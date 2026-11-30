@@ -46,7 +46,7 @@ import {
 import { AddToListField, LineAmount, RemoveLineButton, UNIT_LABEL, useRemoveWithUndo } from '@/components/shopping/LineControls'
 import { HabitualStar, HabitualSwitch, HabitualTag, isHabitual } from '@/components/shopping/HabitualToggle'
 import { MenuSheet, SheetAction } from '@/components/menu/MenuSheet'
-import { ingredientDisplayName, missingQuantity, parseShoppingAmount, shoppingProgress } from '@ona/shared'
+import { ingredientDisplayName, listBuyAs, missingQuantity, parseShoppingAmount, shoppingProgress } from '@ona/shared'
 
 function todayIso(): string {
   const now = new Date()
@@ -897,6 +897,7 @@ function ItemRow({
 }) {
   const isManual = item.kind === 'manual'
   const buy = variant === 'buy'
+  const buyAs = item.ingredientId && !item.amountText ? listBuyAs(item.name, item.haveQuantity > 0 ? missingQuantity(item) : item.quantity, item.unit) : null
   return (
     <motion.li
       initial={{ opacity: 0, x: -8 }}
@@ -954,6 +955,13 @@ function ItemRow({
             <>
               {item.quantity} {item.unit}
             </>
+          )}
+          {buyAs && (
+            // Garlic in heads, mushrooms in trays (PRO-1307).
+            <span className="font-sans text-[12px]" data-testid="shopping-buy-as">
+              {buy && !(item.haveQuantity > 0) ? '' : ' · '}
+              {buyAs.pieces}
+            </span>
           )}
           {item.menuQuantity != null && (
             // The household's own amount or unit (PRO-175, PRO-292).

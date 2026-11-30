@@ -14,7 +14,7 @@ import type {
   ShoppingItem,
   Unit,
 } from '@ona/shared'
-import { isNotBought, isTaperDish, leftoverShares, listAisleFor, recipeDishesOf, resolveBuyRule, shoppingGroupOf, slotServingsOverride } from '@ona/shared'
+import { exactBuyRule, isNotBought, isTaperDish, leftoverShares, listAisleFor, listPieceGrams, recipeDishesOf, resolveBuyRule, shoppingGroupOf, slotServingsOverride } from '@ona/shared'
 
 /**
  * Shopping list aggregator (Task 15).
@@ -928,16 +928,35 @@ interface CanonicalLine {
   suffix?: string
 }
 
+/**
+ * PRO-1307: fruit and veg sold by the piece fold into what is bought. The
+ * rule says what a recipe «u» weighs (`listPieceGrams`: a clove of garlic 5 g,
+ * a mushroom 20 g, an onion 150 g), so «ajo 10 g» + «ajo 3 u» are one line of
+ * cloves, and a spoon of chopped onion (15 g, 5 g a teaspoon) joins the
+ * onions instead of a «cebolla · varias presentaciones» line. Mushrooms (a
+ * recipe «u» that isn't the sale unit and has no name of its own) go to
+ * grams: «champiñones 34 u» → 700 g, three trays. Anything without such a
+ * rule converts as before.
+ */
 function pickCanonicalLines(bucket: IngredientBucket): CanonicalLine[] {
   const { catalog, byUnit } = bucket
   if (byUnit.size === 0) return []
-  if (byUnit.size === 1) {
+  const rule = exactBuyRule(catalog.name)
+  const pieceG = listPieceGrams(rule)
+  const toGrams = pieceG != null && !!rule?.unit && rule.ug != null && !rule.uName
+  if (byUnit.size === 1 && !(toGrams && byUnit.has('u'))) {
     const [[unit, info]] = [...byUnit.entries()]
     return [{ quantity: info.quantity, unit }]
   }
+  // The rule's weight of a recipe «u» beats the catalogue's when the rule has
+  // one (`ug`: the catalogue may weigh a whole head of garlic); else the
+  // catalogue's, else the shop's piece.
+  const unitWeightOf = (c: CatalogRow) => (rule?.ug != null && pieceG != null ? pieceG : c.unitWeight ?? catalog.unitWeight ?? pieceG)
+  const groupUnitWeight = unitWeightOf(catalog)
 
   // Decide canonical unit:
-  //   Prefer `u` when unitWeight is set AND at least one recipe used `u`.
+  //   Grams for a piece rule whose «u» is a nameless bit (mushrooms).
+  //   Prefer `u` when there is a unit weight AND at least one recipe used `u`.
   //   Otherwise prefer `g` if any unit can convert to g (density OR unitWeight).
   //   Otherwise prefer `ml`.
   const usedU = byUnit.get('u')?.explicit === true
@@ -945,9 +964,11 @@ function pickCanonicalLines(bucket: IngredientBucket): CanonicalLine[] {
   const usedMl = byUnit.get('ml')?.explicit === true
 
   let canonical: BuyableUnit
-  if (usedU && catalog.unitWeight && catalog.unitWeight > 0) {
+  if (toGrams) {
+    canonical = 'g'
+  } else if (usedU && groupUnitWeight && groupUnitWeight > 0) {
     canonical = 'u'
-  } else if (usedG || catalog.density != null || catalog.unitWeight != null) {
+  } else if (usedG || catalog.density != null || groupUnitWeight != null) {
     canonical = 'g'
   } else if (usedMl) {
     canonical = 'ml'
@@ -962,13 +983,13 @@ function pickCanonicalLines(bucket: IngredientBucket): CanonicalLine[] {
   let canonicalQty = 0
   const orphans: Array<{ unit: BuyableUnit; quantity: number }> = []
   for (const part of bucket.parts) {
-    const converted = convert(
-      part.quantity,
-      part.unit,
-      canonical,
-      part.catalog.density ?? catalog.density,
-      part.catalog.unitWeight ?? catalog.unitWeight,
-    )
+    const density = part.catalog.density ?? catalog.density
+    const unitWeight = unitWeightOf(part.catalog)
+    let converted = convert(part.quantity, part.unit, canonical, density, unitWeight)
+    // A spoon of a piece rule's product with no density weighs as water (PRO-1307).
+    if (converted == null && pieceG != null && (part.unit === 'cda' || part.unit === 'cdita')) {
+      converted = convert(part.quantity * (part.unit === 'cda' ? 15 : 5), 'g', canonical, density, unitWeight)
+    }
     if (converted == null || !Number.isFinite(converted)) {
       orphans.push({ unit: part.unit, quantity: part.quantity })
     } else {

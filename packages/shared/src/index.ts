@@ -608,6 +608,28 @@ export type {
   TasteStatus,
   TasteVerdictRow,
 } from './types/taste.js'
+export {
+  REPERTOIRE_SOURCES,
+  REPERTOIRE_ANSWERS,
+  REPERTOIRE_ANSWER_LABELS,
+  REPERTOIRE_ANSWER_VERDICT,
+  COOKING_FORMATS,
+  COOKING_FORMAT_LABELS,
+  repertoireDeckRequestSchema,
+  repertoireAnswerSchema,
+  repertoireFormatsSchema,
+} from './types/repertoire.js'
+export type {
+  RepertoireSource,
+  RepertoireAnswer,
+  CookingFormat,
+  RepertoireDeckRequest,
+  RepertoireCard,
+  RepertoireDeckResponse,
+  RepertoireAnswerInput,
+  RepertoireFormatsInput,
+  RepertoireStatus,
+} from './types/repertoire.js'
 export type {
   ProfileFactOrigin,
   ProfileFactStatus,

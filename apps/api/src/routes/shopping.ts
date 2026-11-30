@@ -29,6 +29,7 @@ import {
   householdMultiplier,
   householdSizeToCounts,
   resolveBuyRule,
+  proteinAisleByName,
   type Aisle,
   type DayMenu,
   type BuyableUnit,
@@ -898,7 +899,7 @@ function aisleForName(name: string): Aisle {
   if (shop === 'fruteria') return 'produce'
   if (shop === 'carniceria' || shop === 'charcuteria' || shop === 'pescaderia') return 'proteinas'
   if (shop === 'despensa') return 'despensa'
-  return 'otros'
+  return proteinAisleByName(name) ?? 'otros'
 }
 
 // POST /shopping-list/:listId/items — append a manual free-text item.

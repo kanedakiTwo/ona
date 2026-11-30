@@ -14,7 +14,7 @@ import type {
   ShoppingItem,
   Unit,
 } from '@ona/shared'
-import { isNotBought, isTaperDish, leftoverShares, recipeDishesOf, resolveBuyRule, shoppingGroupOf, slotServingsOverride } from '@ona/shared'
+import { isNotBought, isTaperDish, leftoverShares, listAisleFor, recipeDishesOf, resolveBuyRule, shoppingGroupOf, slotServingsOverride } from '@ona/shared'
 
 /**
  * Shopping list aggregator (Task 15).
@@ -787,7 +787,7 @@ export function splitFixedLines(
   return { matched, unmatched }
 }
 
-/** Pure: fixed lines without a catalogue ingredient → their own list lines («Otros»), with their exact amounts. */
+/** Pure: fixed lines without a catalogue ingredient → their own list lines («Otros», or «Carnes y pescados» by name), with their exact amounts. */
 export function fixedLinesToItems(lines: FixedLine[]): ShoppingItem[] {
   return lines
     .map((l) => ({
@@ -798,7 +798,7 @@ export function fixedLinesToItems(lines: FixedLine[]): ShoppingItem[] {
       // rounding to 50 g (280 g of cereales stays 280 g).
       quantity: l.unit === 'cda' || l.unit === 'cdita' ? roundForUnit(l.quantity, l.unit) : Math.round(l.quantity),
       unit: l.unit,
-      aisle: 'otros' as Aisle,
+      aisle: listAisleFor(l.name, null, null),
       checked: false,
       inStock: false,
       kind: 'menu' as const,
@@ -820,7 +820,9 @@ export function fixedLinesToItems(lines: FixedLine[]): ShoppingItem[] {
  *     the others go in `mergedIngredientIds` so what was marked on any of the
  *     old lines stays marked (`carryItemState`).
  *   - The aisle comes from the buy rule when it has one (eggs, tofu →
- *     «Lácteos y huevos»), else from the catalogue.
+ *     «Lácteos y huevos»), else from the catalogue; a catalogue row without
+ *     one (or in «otros») that is fish, seafood or meat goes to «Carnes y
+ *     pescados» (PRO-1287).
  */
 export function aggregateScaledRows(scaled: ScaledRow[], catalogById: Map<string, CatalogRow>): ShoppingItem[] {
   const buckets = new Map<string, IngredientBucket>()
@@ -898,7 +900,7 @@ export function aggregateScaledRows(scaled: ScaledRow[], catalogById: Map<string
         name: line.suffix ? `${baseName} · ${line.suffix}` : baseName,
         quantity: rounded,
         unit: line.unit,
-        aisle: bucket.ruleAisle ?? bucket.catalog.aisle ?? 'otros',
+        aisle: listAisleFor(rep.name, bucket.ruleAisle, bucket.catalog.aisle),
         checked: false,
         inStock: false,
         ...(others.length ? { mergedIngredientIds: others } : {}),

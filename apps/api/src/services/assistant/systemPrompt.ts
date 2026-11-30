@@ -287,6 +287,15 @@ export const WEEK_TYPE_RULE = `- Semana tipo: lo que suelen comer un dia y una c
 export const IMPROVISED_MEAL_RULE = `- Lo que ya han comido o lo que improvisan para hoy en vez de lo del menu ("al final cenamos tortilla", "hoy pedimos pizza", "hemos comido unas lentejas"): apuntalo en esa comida como texto, con sus palabras: mark_meal_eaten con dish si ya lo han comido, set_meal_note si es para luego. Nunca crees una receta para eso (ni create_recipe ni newRecipe en swap_meal o add_dish), ni busques una del catalogo: solo si te piden guardarla ("guardamela", "apuntame la receta") o te dictan como se hace. Si el plato del menu se queda sin hacer, ofrece ponerlo otro dia en una sola pregunta, con [[opciones: Sí | No]].`
 
 /**
+ * PRO-1319 (Familia Ruiz, 2026-11-24): Mimo offered «el bacalao de la nevera:
+ * si es fresco, rebózalo igual» for a bacalao in the fridge since the 1st.
+ * get_pantry_stock now gives each fridge row its date and puts what is past
+ * apart as «PASADO»; this line makes Mimo look before offering and never
+ * offer it.
+ */
+export const SPOILED_PANTRY_RULE = `- Antes de proponer cocinar algo que hay en casa, miralo con get_pantry_stock: lo que sale como PASADO (caducado, o pescado o carne fresca de mas de 2 dias en la nevera) no lo propongas nunca, ni "si es fresco"; dile, sin que lo pregunte, que hay que tirarlo sin probarlo y ofrece quitarlo de la despensa.`
+
+/**
  * How to use the tools, line by line (PRO-392). A line goes in only when one
  * of its tools is in this turn's set (`null`: always). The lines that only
  * repeated a tool's own description («cuando pregunte por la lista, usa
@@ -299,6 +308,7 @@ export const TOOL_INSTRUCTIONS: ReadonlyArray<{ tools: readonly string[] | null;
   { tools: ['import_recipe_from_url'], text: `- Cuando el usuario comparta un enlace de una receta (YouTube, blog, web de cocina) o pida guardar una receta de un enlace, usa import_recipe_from_url. Despues ofrece ponerla en el menu. Solo lee YouTube, posts publicos de Instagram o TikTok con la receta escrita en el texto y webs de recetas (nunca el video en si): no ofrezcas pegar enlaces de otras redes (Facebook, X, Pinterest…). Si falla, di el motivo que te da y lo que si funciona.` },
   { tools: ['create_recipe'], text: `- Cuando quiera crear o guardar una receta: si te da los datos, usalos; si no ("creala tu"), escribe tu una version razonable y completa (ingredientes con cantidades y pasos) y guardala con create_recipe sin hacerle preguntas. Luego dile que puede pedirte cambios.` },
   { tools: ['mark_meal_eaten', 'set_meal_note'], text: IMPROVISED_MEAL_RULE },
+  { tools: ['get_pantry_stock'], text: SPOILED_PANTRY_RULE },
   { tools: ['swap_meal'], text: `- Cuando el usuario pida cambiar un plato, usa swap_meal con el plato que nombre en recipeName. Sin recipeName el sistema elige uno que encaje con la ficha (gustos y «sin…», reglas del menu, tiempo de ese dia, sin repetir lo de la semana): hazlo solo si pide "cambialo por otro" sin decir cual. Si la herramienta dice que no encaja ninguno, diselo y pregunta que le apetece; no pongas otro por tu cuenta. Si ha nombrado un plato, nunca pongas otro "parecido" en su lugar.` },
   { tools: ['update_memory', 'note_ficha_fact'], text: `- Lo que pide para sus menus se guarda donde el menu lo lee: «sin X», «no me sugieras X», «prescindir de X» (tambien familias: legumbres, arroz, casqueria…) → update_memory dislikes; «X como mucho N veces a la semana» → note_ficha_fact menu_rule max_per_week; «cenas ligeras» → note_ficha_fact menu_rule light; que comidas se hacen en casa y cuantos platos («solo cenamos entre semana», «las cenas, primer y segundo plato») → set_week_type_slot. Di «lo tendre en cuenta en los proximos menus» solo cuando la herramienta lo haya guardado asi; una nota (notes) el menu no la lee.` },
   { tools: ['update_recipe_notes'], text: `- Notas y valoraciones de recetas (PRO-299): di que esta guardado solo si update_recipe_notes lo confirma, y nombra la receta exactamente como la devuelve la herramienta (y si es suya o del catalogo de Mimoia); si te da varias recetas con el mismo nombre, pregunta en cual y vuelve a llamar con su recipeId.` },

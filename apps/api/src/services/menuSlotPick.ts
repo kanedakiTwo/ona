@@ -105,7 +105,7 @@ export async function loadSlotPickContext(menu: SlotPickMenu, requesterId: strin
 export const WORKDAY_MAX_MINUTES = 60
 
 /** Minutes a recipe takes in total, when known (total, else prep + cook). */
-function totalMinutesOf(r: { totalTime?: number | null; prepTime?: number | null; cookTime?: number | null }): number | null {
+export function totalMinutesOf(r: { totalTime?: number | null; prepTime?: number | null; cookTime?: number | null }): number | null {
   if (r.totalTime && r.totalTime > 0) return r.totalTime
   const sum = (r.prepTime ?? 0) + (r.cookTime ?? 0)
   return sum > 0 ? sum : null

@@ -16,6 +16,7 @@ import { logRecipeAllergenMismatches } from '../services/nutrition/recipeAllerge
 import { applyRecipeDishTypes } from '../services/dishTypes.js'
 import { applyWeekTypeMigration } from '../services/weekType.js'
 import { applyUndercookedMarks } from '../services/undercookedRecipes.js'
+import { applyEverydayTags } from '../services/everydayRecipes.js'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
@@ -138,6 +139,13 @@ async function main() {
     await applyUndercookedMarks(db)
   } catch (err) {
     console.error('[undercooked-marks] failed:', err)
+  }
+  // Idempotent, additive (D-1037): Cocina's «de diario» recipes (COC-513) get
+  // their hidden tag `diario`, read by the menu (PRO-1200) and the repertoire deck.
+  try {
+    await applyEverydayTags(db)
+  } catch (err) {
+    console.error('[everyday-tags] failed:', err)
   }
   await pool.end()
 }

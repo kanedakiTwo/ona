@@ -5,7 +5,7 @@
  * menu generator reads, and the memory writes of «¿Qué es lo que no?».
  */
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
-import type { TasteProteinGroup, TasteReason, TasteStatus, TasteVerdict, TasteVerdictRow } from '@ona/shared'
+import { detectSeason, REPERTOIRE_ANSWER_VERDICT, REPERTOIRE_REASON_KIND, type CookingFormat, type RepertoireAnswer, type TasteProteinGroup, type TasteReason, type TasteStatus, type TasteVerdict, type TasteVerdictRow } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { householdMembers, recipeVerdicts, recipes, userMemories, users } from '../db/schema.js'
 import { loadMatchableRecipes } from './matchableRecipes.js'
@@ -14,6 +14,8 @@ import { getMemoryForUser, setMemoryFact } from './userMemoryStore.js'
 import { compileRestrictions, mergeRestrictions, normalizeText, violatesRestrictions, type CompiledRestrictions, type RestrictableRecipe } from './dietaryRestrictions.js'
 import type { TasteRecipe } from './tasteDeck.js'
 import type { TasteMemoryFact } from './tasteAI.js'
+import { hasAllergenDoubt, isExoticRecipe } from './repertoire.js'
+import { seasonFitFor } from './recipeMatcher.js'
 
 type Db = typeof defaultDb
 
@@ -24,6 +26,12 @@ export interface TasteState {
   onboardingAt?: string
   whatsappOfferedAt?: string
   flags?: TasteProteinGroup[]
+  /** D-1037 «Lo que ya cocináis»: when this person answered it (sign-up or the card on /menu). */
+  repertoireAt?: string
+  /** D-1037: the one-time card on /menu was closed. */
+  repertoireDismissedAt?: string
+  /** D-1037: «¿Cómo cocináis entre semana?» (the household reads every member's). */
+  formats?: CookingFormat[]
 }
 
 /**
@@ -56,8 +64,17 @@ export async function householdMemberIds(userId: string, db: Db = defaultDb): Pr
   return Array.from(new Set([userId, ...rows.map((r) => r.userId)]))
 }
 
+/** Pure (D-1037 audit): someone in the household has an allergy or a diet (vetoes of taste don't count). */
+export function householdHasDiet(members: Parameters<typeof householdTasteRules>[0]): boolean {
+  return members.some((m) => mergeRestrictions(m.restrictions, m.memory).length > 0)
+}
+
 /** Every member's restrictions and vetoes, from the DB (PRO-197). */
 export async function loadHouseholdTasteRules(userId: string, db: Db = defaultDb): Promise<CompiledRestrictions> {
+  return householdTasteRules(await loadHouseholdTasteMembers(userId, db))
+}
+
+async function loadHouseholdTasteMembers(userId: string, db: Db = defaultDb): Promise<Parameters<typeof householdTasteRules>[0]> {
   const memberIds = await householdMemberIds(userId, db)
   const [profiles, memories] = await Promise.all([
     db.select({ id: users.id, restrictions: users.restrictions }).from(users).where(inArray(users.id, memberIds)),
@@ -66,16 +83,14 @@ export async function loadHouseholdTasteRules(userId: string, db: Db = defaultDb
       .from(userMemories)
       .where(and(inArray(userMemories.userId, memberIds), inArray(userMemories.key, ['restrictions', 'dislikes']))),
   ])
-  return householdTasteRules(
-    profiles.map((p) => {
-      const mine = memories.filter((m) => m.userId === p.id)
-      const fact = (key: string) => {
-        const row = mine.find((m) => m.key === key)
-        return row ? { value: row.value } : null
-      }
-      return { restrictions: p.restrictions ?? [], memory: { restrictions: fact('restrictions'), dislikes: fact('dislikes') } }
-    }),
-  )
+  return profiles.map((p) => {
+    const mine = memories.filter((m) => m.userId === p.id)
+    const fact = (key: string) => {
+      const row = mine.find((m) => m.key === key)
+      return row ? { value: row.value } : null
+    }
+    return { restrictions: p.restrictions ?? [], memory: { restrictions: fact('restrictions'), dislikes: fact('dislikes') } }
+  })
 }
 
 /**
@@ -97,15 +112,32 @@ export function breaksTasteRules(recipe: RestrictableRecipe & { name: string }, 
  * the restrictions and vetoes of every member of the household.
  */
 export async function loadTasteCatalog(userId: string, db: Db = defaultDb): Promise<TasteRecipe[]> {
-  const [matchable, rules] = await Promise.all([loadMatchableRecipes(userId, db), loadHouseholdTasteRules(userId, db)])
+  const { recipes: all, allowedIds } = await loadTasteCatalogWithRules(userId, db)
+  return all.filter((r) => allowedIds.has(r.id))
+}
+
+/**
+ * The catalogue as cards, every one (`recipes`), and the ids no one in the
+ * household is kept from (`allowedIds`, PRO-197's filter). D-1037's deck
+ * needs both: a dish they named whose recipe is forbidden is neither shown
+ * nor sent to the catalogue's wishes.
+ */
+export async function loadTasteCatalogWithRules(userId: string, db: Db = defaultDb): Promise<{ recipes: TasteRecipe[]; allowedIds: Set<string>; rules: CompiledRestrictions }> {
+  const [matchable, members] = await Promise.all([loadMatchableRecipes(userId, db), loadHouseholdTasteMembers(userId, db)])
+  const rules = householdTasteRules(members)
+  // D-1037 audit: with an allergy or a diet at home, no recipe whose allergens the import doubted.
+  const strict = householdHasDiet(members)
+  const season = detectSeason()
   const extra = await db
-    .select({ id: recipes.id, imageUrl: recipes.imageUrl, totalTime: recipes.totalTime })
+    .select({ id: recipes.id, imageUrl: recipes.imageUrl, totalTime: recipes.totalTime, catalogSource: recipes.catalogSource })
     .from(recipes)
     .where(isNull(recipes.authorId))
   const byId = new Map(extra.map((r) => [r.id, r]))
-  return matchable
-    .filter((r) => byId.has(r.id) && !breaksTasteRules(r, rules))
-    .map((r) => ({
+  const catalogue = matchable.filter((r) => byId.has(r.id))
+  return {
+    rules,
+    allowedIds: new Set(catalogue.filter((r) => !breaksTasteRules(r, rules) && !(strict && hasAllergenDoubt(r))).map((r) => r.id)),
+    recipes: catalogue.map((r) => ({
       id: r.id,
       name: r.name,
       imageUrl: byId.get(r.id)!.imageUrl ?? null,
@@ -115,7 +147,31 @@ export async function loadTasteCatalog(userId: string, db: Db = defaultDb): Prom
       equipment: r.equipment ?? [],
       course: r.course ?? null,
       ingredients: r.ingredients.map((i) => ({ ingredientName: i.ingredientName, quantity: i.quantity, unit: i.unit })),
-    }))
+      internalTags: r.internalTags ?? [],
+      dishTypes: r.dishTypes ?? [],
+      activeTime: r.activeTime ?? null,
+      meals: r.meals ?? [],
+      exotic: isExoticRecipe({ internalTags: r.internalTags, catalogSource: byId.get(r.id)!.catalogSource }),
+      inSeason: seasonFitFor(r, season) !== null,
+    })),
+  }
+}
+
+/**
+ * D-1037: the household's «Lo que ya cocináis» — done when any member
+ * answered it (`repertoireAt`), and the ways of cooking every member picked,
+ * together. A read error: not done, none.
+ */
+export async function loadHouseholdRepertoire(userId: string, db: Db = defaultDb): Promise<{ done: boolean; formats: CookingFormat[] }> {
+  try {
+    const memberIds = await householdMemberIds(userId, db)
+    const rows = await db.select({ tasteState: users.tasteState }).from(users).where(inArray(users.id, memberIds))
+    const states = rows.map((r) => (r.tasteState ?? {}) as TasteState)
+    const formats = Array.from(new Set(states.flatMap((s) => (Array.isArray(s.formats) ? s.formats : []))))
+    return { done: states.some((s) => Boolean(s.repertoireAt)), formats }
+  } catch {
+    return { done: false, formats: [] }
+  }
 }
 
 export async function listVerdicts(userId: string, db: Db = defaultDb) {
@@ -170,6 +226,68 @@ export async function saveVerdict(
       target: [recipeVerdicts.userId, recipeVerdicts.recipeId],
       set: { verdict: input.verdict, reason, updatedAt: new Date() },
     })
+}
+
+/**
+ * D-1037: a card of «¿Cocináis algo parecido a esto?» answered. The verdict
+ * the generator reads (`REPERTOIRE_ANSWER_VERDICT`) with the answer kept on
+ * its reason, so the repertoire is only what was said here. Same row as
+ * «Afina tu menú»: answering again or `DELETE /taste/:recipeId` undoes it.
+ */
+export async function saveRepertoireVerdict(userId: string, recipeId: string, answer: RepertoireAnswer, db: Db = defaultDb): Promise<void> {
+  const verdict = REPERTOIRE_ANSWER_VERDICT[answer]
+  const reason = { kind: REPERTOIRE_REASON_KIND, answer }
+  await db
+    .insert(recipeVerdicts)
+    .values({ userId, recipeId, verdict, reason })
+    .onConflictDoUpdate({
+      target: [recipeVerdicts.userId, recipeVerdicts.recipeId],
+      set: { verdict, reason, updatedAt: new Date() },
+    })
+}
+
+/** The household's repertoire (D-1037): «A menudo» and «A veces» of any member, minus anyone's «No para mí»; «Nunca, pero me apetece» apart. */
+export interface HouseholdRepertoire {
+  often: Set<string>
+  sometimes: Set<string>
+  /** often ∪ sometimes. */
+  all: Set<string>
+  want: Set<string>
+}
+
+/** Pure: verdict rows → the repertoire. Only rows whose reason is a repertoire answer count. */
+export function repertoireSets(rows: ReadonlyArray<{ recipeId: string; verdict: string; reason: unknown }>): HouseholdRepertoire {
+  const often = new Set<string>()
+  const sometimes = new Set<string>()
+  const want = new Set<string>()
+  const nope = new Set<string>()
+  for (const r of rows) {
+    if (r.verdict === 'nope') {
+      nope.add(r.recipeId)
+      continue
+    }
+    const reason = r.reason && typeof r.reason === 'object' ? (r.reason as { kind?: unknown; answer?: unknown }) : null
+    if (reason?.kind !== REPERTOIRE_REASON_KIND) continue
+    if (r.verdict === 'love' && reason.answer === 'often') often.add(r.recipeId)
+    else if (r.verdict === 'love' && reason.answer === 'sometimes') sometimes.add(r.recipeId)
+    else if (r.verdict === 'like' && reason.answer === 'want') want.add(r.recipeId)
+  }
+  for (const id of nope) {
+    often.delete(id)
+    sometimes.delete(id)
+    want.delete(id)
+  }
+  for (const id of often) sometimes.delete(id)
+  return { often, sometimes, all: new Set([...often, ...sometimes]), want }
+}
+
+export async function loadHouseholdRepertoireSets(userId: string, db: Db = defaultDb): Promise<HouseholdRepertoire> {
+  const memberIds = await householdMemberIds(userId, db)
+  const rows = await db
+    .select({ recipeId: recipeVerdicts.recipeId, verdict: recipeVerdicts.verdict, reason: recipeVerdicts.reason })
+    .from(recipeVerdicts)
+    .where(and(inArray(recipeVerdicts.userId, memberIds), inArray(recipeVerdicts.verdict, ['love', 'like', 'nope'])))
+  return repertoireSets(rows)
 }
 
 /** How many verdicts the user has (skips included: a card answered is a card seen). */

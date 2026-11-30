@@ -40,6 +40,18 @@ export const REPERTOIRE_ANSWER_VERDICT = {
   notForUs: 'nope',
 } as const satisfies Record<RepertoireAnswer, 'love' | 'like' | 'nope'>
 
+/**
+ * The answer is also kept on the verdict (`recipe_verdicts.reason`, audit of
+ * 2026-11-30): only «A menudo» and «A veces» given on these cards are the
+ * household's repertoire (the ~90 % of the week); an old «Me encanta» of
+ * «Afina tu menú» is not.
+ */
+export const REPERTOIRE_REASON_KIND = 'repertoire' as const
+export interface RepertoireVerdictReason {
+  kind: typeof REPERTOIRE_REASON_KIND
+  answer: RepertoireAnswer
+}
+
 /** Ways of cooking on weekdays («¿Cómo cocináis entre semana?»), multi-choice. */
 export const COOKING_FORMATS = [
   'plancha_verdura',

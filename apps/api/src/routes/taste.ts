@@ -11,11 +11,38 @@
  *   POST   /taste/offers          { event } → stamp an offer (never repeats)
  *   POST   /taste/flags           { group } → «No coméis carne?» to confirm later
  *
+ * D-1037 «Lo que ya cocináis» (`services/repertoire.ts`):
+ *   POST   /taste/repertoire/deck     { text, source } → ~24 cards (named first), never stored as is
+ *   POST   /taste/repertoire/answer   { recipeId, answer, source } → the verdict (answering again overwrites it)
+ *   POST   /taste/repertoire/formats  { formats, source } → ways of cooking on weekdays
+ *   GET    /taste/repertoire/status   → { done, dismissed, formats }
+ *   POST   /taste/repertoire/dismiss  {} → the card on /menu (and «Saltar» in the sign-up), once
+ *
  * Per-route auth (no catch-all), mounted before the catch-all routers.
  */
 import { Router } from 'express'
 import { z } from 'zod'
-import { TASTE_BATCH_SIZE, TASTE_PROTEIN_GROUPS, tasteVerdictSchema, type TasteNextResponse, type TasteProteinGroup } from '@ona/shared'
+import {
+  TASTE_BATCH_SIZE,
+  TASTE_PROTEIN_GROUPS,
+  repertoireAnswerSchema,
+  repertoireDeckRequestSchema,
+  repertoireFormatsSchema,
+  tasteVerdictSchema,
+  type RepertoireDeckResponse,
+  type RepertoireStatus,
+  type TasteNextResponse,
+  type TasteProteinGroup,
+} from '@ona/shared'
+import { and, eq, or, sql } from 'drizzle-orm'
+import { db } from '../db/connection.js'
+import { usageEvents, users } from '../db/schema.js'
+import { buildRepertoireDeck, mergeFavoriteDishes } from '../services/repertoire.js'
+import { extractDishesWithClaude, pickSimilarWithClaude } from '../services/tasteAI.js'
+import { writtenDishBreaks } from '../services/weekTypePlan.js'
+import { recordWishesFromFavoriteDishes } from '../services/catalogWishes.js'
+import { getPrimaryHouseholdId } from '../services/scopeResolver.js'
+import { trackEvent } from '../services/usageEvents.js'
 import { authMiddleware, type AuthRequest } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
 import { candidatePool, starterBatch, toCard, varietyBatch, varietyOrder, type TasteRecipe } from '../services/tasteDeck.js'
@@ -28,7 +55,10 @@ import {
   loadTasteCatalog,
   patchTasteState,
   getTasteState,
+  loadHouseholdRepertoire,
+  loadTasteCatalogWithRules,
   recipeExists,
+  saveRepertoireVerdict,
   saveVerdict,
   tasteRoundEnded,
   tasteStatus,
@@ -228,6 +258,109 @@ router.post('/taste/flags', authMiddleware, validate(flagSchema), async (req: Au
     res.json({ ok: true, flags })
   } catch (err) {
     console.error('[taste] flag error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ─── «Lo que ya cocináis» (D-1037) ───────────────────────────
+
+/** The model's whole budget for one deck (reading the answer + picking the similar ones); past it, plan B. */
+export const REPERTOIRE_AI_BUDGET_MS = 8000
+
+router.post('/taste/repertoire/deck', authMiddleware, validate(repertoireDeckRequestSchema), async (req: AuthRequest, res) => {
+  try {
+    const userId = req.userId!
+    const started = Date.now()
+    const { text, source } = req.body as z.infer<typeof repertoireDeckRequestSchema>
+    const { recipes: catalog, allowedIds, rules } = await loadTasteCatalogWithRules(userId)
+    const left = () => started + REPERTOIRE_AI_BUDGET_MS - Date.now()
+    const deck = await buildRepertoireDeck({
+      text,
+      catalog,
+      allowedIds,
+      dishBreaks: (dish) => writtenDishBreaks(dish, rules),
+      extract: (t) => (left() > 1000 ? extractDishesWithClaude(t, { timeoutMs: left(), userId }) : Promise.resolve(null)),
+      pick: (input) => (left() > 1000 ? pickSimilarWithClaude(input, { timeoutMs: left(), userId }) : Promise.resolve(null)),
+    })
+    // Only a recipe of the very name they said becomes a sign-up dish (never «pollo»:
+    // it would weigh every recipe with chicken); what the catalogue lacks goes to Cocina.
+    // The text itself is never stored.
+    if (deck.exactRecipeNames.length) {
+      const [u] = await db.select({ favoriteDishes: users.favoriteDishes }).from(users).where(eq(users.id, userId)).limit(1)
+      await db.update(users).set({ favoriteDishes: mergeFavoriteDishes(u?.favoriteDishes, deck.exactRecipeNames) }).where(eq(users.id, userId))
+    }
+    void recordWishesFromFavoriteDishes(userId, deck.unmatched)
+    await patchTasteState(userId, { repertoireAt: new Date().toISOString() })
+    trackEvent('repertoire_intake', {
+      userId,
+      channel: 'web',
+      props: { source, named: deck.cards.filter((c) => c.named).length, recognized: deck.recognizedDishes.length, fallback: deck.fallback, ms: Date.now() - started },
+    })
+    const body: RepertoireDeckResponse = { cards: deck.cards, recognizedDishes: deck.recognizedDishes, fallback: deck.fallback }
+    res.json(body)
+  } catch (err) {
+    console.error('[taste] repertoire deck error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/taste/repertoire/answer', authMiddleware, validate(repertoireAnswerSchema), async (req: AuthRequest, res) => {
+  try {
+    const { recipeId, answer } = req.body as z.infer<typeof repertoireAnswerSchema>
+    if (!(await recipeExists(recipeId))) {
+      res.status(404).json({ error: 'Recipe not found' })
+      return
+    }
+    // Upsert: «Deshacer» sends another answer, which replaces this one (DELETE /taste/:recipeId forgets it).
+    await saveRepertoireVerdict(req.userId!, recipeId, answer)
+    trackEvent('repertoire_answer', { userId: req.userId!, channel: 'web', props: { answer } })
+    res.json({ ok: true })
+  } catch (err) {
+    console.error('[taste] repertoire answer error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/taste/repertoire/formats', authMiddleware, validate(repertoireFormatsSchema), async (req: AuthRequest, res) => {
+  try {
+    const { formats, source } = req.body as z.infer<typeof repertoireFormatsSchema>
+    const unique = Array.from(new Set(formats))
+    await patchTasteState(req.userId!, { formats: unique })
+    trackEvent('repertoire_formats', { userId: req.userId!, channel: 'web', props: { source, formats: unique.length } })
+    res.json({ ok: true, formats: unique })
+  } catch (err) {
+    console.error('[taste] repertoire formats error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/** An intake recorded before `repertoireAt` existed, of the user or their household. */
+async function hasIntakeEvent(userId: string): Promise<boolean> {
+  const householdId = await getPrimaryHouseholdId(userId).catch(() => null)
+  const who = householdId ? or(eq(usageEvents.userId, userId), eq(usageEvents.householdId, householdId)) : eq(usageEvents.userId, userId)
+  const rows = await db.select({ one: sql<number>`1` }).from(usageEvents).where(and(eq(usageEvents.name, 'repertoire_intake'), who)).limit(1)
+  return rows.length > 0
+}
+
+router.get('/taste/repertoire/status', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const userId = req.userId!
+    const [{ state }, household] = await Promise.all([getTasteState(userId), loadHouseholdRepertoire(userId)])
+    const done = household.done || (await hasIntakeEvent(userId).catch(() => false))
+    const body: RepertoireStatus = { done, dismissed: Boolean(state.repertoireDismissedAt), formats: household.formats }
+    res.json(body)
+  } catch (err) {
+    console.error('[taste] repertoire status error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/taste/repertoire/dismiss', authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    await patchTasteState(req.userId!, { repertoireDismissedAt: new Date().toISOString() })
+    res.json({ ok: true })
+  } catch (err) {
+    console.error('[taste] repertoire dismiss error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

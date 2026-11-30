@@ -17,6 +17,15 @@ export interface TasteRecipe {
   equipment: string[]
   course: string | null
   ingredients: Array<{ ingredientName: string; quantity: number; unit: string }>
+  /** D-1037 («Lo que ya cocináis», `repertoire.ts`): what the deck of the household's repertoire weighs. */
+  internalTags?: string[]
+  dishTypes?: string[]
+  activeTime?: number | null
+  meals?: string[]
+  /** From a book or a cuisine far from a Spanish home (Ottolenghi, Adrià, curry…): never offered as «parecido». */
+  exotic?: boolean
+  /** False when it isn't a dish of this season (no gazpacho in December). */
+  inSeason?: boolean
 }
 
 /** Basics never offered in «¿Qué es lo que no?» (nobody dislikes salt; everything has onion). */

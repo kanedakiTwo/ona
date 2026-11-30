@@ -34,6 +34,8 @@ import type { RecipeWithCourse } from './matchableRecipes.js'
 import { loadFichaMenuConstraints, withFichaFilters } from './profile/reader.js'
 import { normaliseEquipment, withWorkCapFallback } from './recipeMatcher.js'
 import { memoryTastes } from './menuTastes.js'
+import { loadHouseholdRepertoireSets } from './tasteStore.js'
+import { hasRepertoire } from './menuFavoriteShare.js'
 import { schoolDinnerPool } from './schoolMenu.js'
 import { resolveScope, scopeWhere } from './scopeResolver.js'
 import { getMemoryForUser } from './userMemoryStore.js'
@@ -98,7 +100,11 @@ export async function loadSlotPickContext(menu: SlotPickMenu, requesterId: strin
   // PRO-1200: «de diario» while starting, at most 2 from outside a week after.
   const everyday = everydayPolicy(recipes, await loadIsStarting(menu.userId, menu.weekStart), [...rated.favoriteRecipeIds, ...rated.likedRecipeIds])
 
-  return { memory, restrictions, dislikes, availableEquipment, unavailableEquipment, tastes, rated, recipes, everyday, season: detectSeason(), weeklyLimits, lightMeals, efforts }
+  // D-1037 audit: «Cambiar» tries first the household's repertoire not already in the week.
+  const answers = await loadHouseholdRepertoireSets(menu.userId).catch(() => null)
+  const repertoire = answers && hasRepertoire(answers.all.size) ? answers.all : new Set<string>()
+
+  return { memory, restrictions, dislikes, availableEquipment, unavailableEquipment, tastes, rated, recipes, everyday, season: detectSeason(), weeklyLimits, lightMeals, efforts, repertoire }
 }
 
 /** A working day's lunch or dinner, when the household said no time: at most this, in total. */
@@ -207,6 +213,9 @@ export async function slotPickOptions(ctx: SlotPickContext, menu: SlotPickMenu, 
     workdayCap,
     byId: new Map(ctx.recipes.map((r) => [r.id, r as RecipeWithCourse])),
   })
+  // D-1037 audit: with the week, the repertoire's recipes not in it (nor in this slot) go first.
+  const inSlot = new Set((days?.[dayIndex]?.[meal]?.dishes ?? []).flatMap((d) => (d.kind === 'recipe' ? [d.recipeId] : [])))
+  const fromRepertoire = days && ctx.repertoire?.size ? preferred.filter((r) => ctx.repertoire!.has(r.id) && !usedRecipeIds.has(r.id) && !inSlot.has(r.id)) : []
   const options = {
     meal: meal as Meal,
     season: ctx.season,
@@ -224,5 +233,5 @@ export async function slotPickOptions(ctx: SlotPickContext, menu: SlotPickMenu, 
     // PRO-1200: the rest of the week's dishes say how many from outside are left.
     everyday: slotEveryday(ctx.everyday, usedRecipeIds),
   }
-  return { pool, options, preferred }
+  return { pool, options, preferred: fromRepertoire.length ? fromRepertoire : preferred }
 }

@@ -615,7 +615,43 @@ export const BREAKDOWN_EVENTS = [
   'mimo_code_reply',
   // 2026-11-26: the nutritionist's diet sent to Mimo, PDF or photo.
   'mimo_diet_document',
+  // D-1037: «Lo que ya cocináis» (seconds, ms and the share go to `repertoire`, averaged).
+  'repertoire_intake',
+  'repertoire_answer',
+  'repertoire_formats',
+  'repertoire_said',
 ] as const
+
+/** Numeric props averaged apart (`repertoire`), never broken down value by value. */
+const AVERAGED_PROPS = ['cards', 'seconds', 'ms', 'share']
+
+export interface RepertoireUsageRow {
+  name: string
+  count: number
+  share: number | null
+  seconds: number | null
+  ms: number | null
+}
+
+/**
+ * Pure (D-1037): «Lo que ya cocináis» in the window — answers read
+ * (`intakes`, average `intakeMs`), open questions on the web (`said`, average
+ * `saidSeconds`), cards answered, and the weeks of households with a
+ * repertoire with the average share of it served (`servedShare`, 0-1).
+ */
+export function buildRepertoireUsage(rows: readonly RepertoireUsageRow[]) {
+  const row = (name: string) => rows.find((r) => r.name === name)
+  const round = (n: number | null | undefined, d = 0) => (n == null || !Number.isFinite(n) ? null : Math.round(n * 10 ** d) / 10 ** d)
+  return {
+    intakes: row('repertoire_intake')?.count ?? 0,
+    intakeMs: round(row('repertoire_intake')?.ms),
+    said: row('repertoire_said')?.count ?? 0,
+    saidSeconds: round(row('repertoire_said')?.seconds),
+    answers: row('repertoire_answer')?.count ?? 0,
+    weeks: row('repertoire_menu')?.count ?? 0,
+    servedShare: round(row('repertoire_menu')?.share, 2),
+  }
+}
 
 export const USAGE_DEFINITIONS = {
   activeHouseholds: 'Distinct households with at least one usage event that day / ISO week (Europe/Madrid), not counting app_opened_installed (opening the installed app is not using it). Events without a household (deleted accounts) are counted in events but not here.',
@@ -633,7 +669,8 @@ export const USAGE_DEFINITIONS = {
   screens: 'PRO-120: screen_viewed per ISO week; each row is one person and screen and Madrid day (capped on the server), so views = people-days. top = the screens with views, most viewed first.',
   householdsBySystem:
     'PRO-307: active households of the window (see activeHouseholds) by the system of the last browser they came in with: the most recent usage event with a device (screen_viewed, from the day this shipped, 2026-10-22; or app_opened_installed) — android, ios (iPhone; iPadOS Safari says it is a Mac and counts as desktop), desktop, unknown (no such event: WhatsApp only, or no web visit since). Only that word is stored, never the browser string. Counts only.',
-  breakdown: 'PRO-120: for recipe_viewed (from), taste_tuning (action, where), push_opened (kind), alerts_changed (kind, on) and feedback_left (channel: boton, mimo, whatsapp) — and, since PRO-1024, the tricks\' events (menu_generated, shopping_list_viewed range, meal_adjusted, taper_set, leftover_dish_set, dish_added, template_changed, memory_set, recipe_rated, recipe_note_saved, favorite_toggled, recipe_photo_main, with_what_i_have_used, shopping_line_edited, staple_toggled, content_shared, week_printed, handsfree_started) — and, since PRO-1174, meal_swapped (how: auto = «al azar», picked = chosen; target: meal or dish; from: receta) and menu_sheet_action (sheet, action; crossed in menuSheetActions) — and, since PRO-1292, mimo_code_reply (kind: ver_menu = the menu of a day or the week read without the model, paso_cocina = «siguiente» / «anterior» / «repite» in cook mode, ver_lista = the shopping list, PRO-1302) — and, since 2026-11-26, mimo_diet_document (kind: pdf = a PDF that reached Mimo, from the web chat or a WhatsApp PDF that is not the school menu; photo = a photo sent with words about a diet, nutritionist or doctor, from the web chat or WhatsApp, where it is not imported as a recipe) — how many events in the window had each value. tasteCards = cards answered, summed by action. Counts only, never text.',
+  breakdown: 'PRO-120: for recipe_viewed (from), taste_tuning (action, where), push_opened (kind), alerts_changed (kind, on) and feedback_left (channel: boton, mimo, whatsapp) — and, since PRO-1024, the tricks\' events (menu_generated, shopping_list_viewed range, meal_adjusted, taper_set, leftover_dish_set, dish_added, template_changed, memory_set, recipe_rated, recipe_note_saved, favorite_toggled, recipe_photo_main, with_what_i_have_used, shopping_line_edited, staple_toggled, content_shared, week_printed, handsfree_started) — and, since PRO-1174, meal_swapped (how: auto = «al azar», picked = chosen; target: meal or dish; from: receta) and menu_sheet_action (sheet, action; crossed in menuSheetActions) — and, since PRO-1292, mimo_code_reply (kind: ver_menu = the menu of a day or the week read without the model, paso_cocina = «siguiente» / «anterior» / «repite» in cook mode, ver_lista = the shopping list, PRO-1302) — and, since 2026-11-26, mimo_diet_document (kind: pdf = a PDF that reached Mimo, from the web chat or a WhatsApp PDF that is not the school menu; photo = a photo sent with words about a diet, nutritionist or doctor, from the web chat or WhatsApp, where it is not imported as a recipe) — and, since D-1037, repertoire_intake (source, named, recognized, fallback), repertoire_answer (answer), repertoire_formats (source, formats) and repertoire_said (source, action, voice, empty); their seconds, ms and the served share are averaged in repertoire — how many events in the window had each value. tasteCards = cards answered, summed by action. Counts only, never text.',
+  repertoire: 'D-1037 «Lo que ya cocináis», in the window: intakes = repertoire_intake (answers read into a deck; intakeMs = their average time on the server), said = repertoire_said (the open question left on the web; saidSeconds = average seconds on it), answers = repertoire_answer (cards answered), weeks = repertoire_menu (weeks generated for a household with a repertoire) and servedShare = the average share of their lunch and dinner dishes that came from the repertoire (target 0.9, one slot kept for the new idea). The props of repertoire_intake (source, named, recognized, fallback), repertoire_answer (answer), repertoire_formats (source, formats) and repertoire_said (source, action, voice, empty) are in breakdown. Counts and averages only, never text.',
   menuSheetActions: 'PRO-1174: menu_sheet_action in the window, the options tapped in the menu\'s «···» sheets, by sheet — comida (one dish), comida_varios (several dishes or a note), plato (each dish of that list), vacio (a meal with no dish), no_hay (a meal the day doesn\'t have), dia (the day\'s footer), semana (the week\'s sheet; a row of the week view opens the meal\'s sheets since PRO-1178) — with its total and the taps of each option (closed list MENU_SHEET_ACTIONS), most tapped first. A tap is counted when the option is tapped, before any confirmation. Web only. Counts only.',
   mimoSkills: 'PRO-1022: mimo_skill_used in the window, one row per Mimo tool (skill = the tool name) that returned data, most used first: total and by where the conversation was — web (chat in the app), whatsapp, telegram, voice. A tool that failed or found nothing (data null) leaves none. Counts only, never text.',
   ...GROWTH_DEFINITIONS,
@@ -719,13 +756,23 @@ export async function loadUsageReport(opts: UsageLoadOptions, db: Db = defaultDb
     SELECT e.name, kv.key, kv.value, COUNT(*)::int AS count
       FROM usage_events e LEFT JOIN users u ON u.id = e.user_id
       CROSS JOIN LATERAL jsonb_each_text(COALESCE(e.props, '{}'::jsonb)) AS kv(key, value)
-      WHERE e.name IN (${breakdownNames}) AND kv.key <> 'cards' AND e.created_at >= ${from} AND ${counted}
+      WHERE e.name IN (${breakdownNames}) AND kv.key NOT IN (${sql.join(AVERAGED_PROPS.map((k) => sql`${k}`), sql`, `)}) AND e.created_at >= ${from} AND ${counted}
       GROUP BY 1, 2, 3
   `)
   const tasteCardsQ = db.execute(sql`
     SELECT e.props->>'action' AS action, COALESCE(SUM((e.props->>'cards')::numeric), 0)::int AS cards
       FROM usage_events e LEFT JOIN users u ON u.id = e.user_id
       WHERE e.name = 'taste_tuning' AND e.created_at >= ${from} AND ${counted}
+      GROUP BY 1
+  `)
+  // D-1037: «Lo que ya cocináis», counts and averages.
+  const repertoireQ = db.execute(sql`
+    SELECT e.name, COUNT(*)::int AS count,
+           AVG((e.props->>'share')::numeric)::float AS share,
+           AVG((e.props->>'seconds')::numeric)::float AS seconds,
+           AVG((e.props->>'ms')::numeric)::float AS ms
+      FROM usage_events e LEFT JOIN users u ON u.id = e.user_id
+      WHERE e.name IN ('repertoire_intake', 'repertoire_said', 'repertoire_answer', 'repertoire_menu') AND e.created_at >= ${from} AND ${counted}
       GROUP BY 1
   `)
   // PRO-1022: Mimo's tools by name and canal. Counts only leave.
@@ -772,7 +819,7 @@ export async function loadUsageReport(opts: UsageLoadOptions, db: Db = defaultDb
       GROUP BY 1
   `)
   const days = dayRange(fromDay, today)
-  const [onboardingStepRows, screenRows, breakdownRows, tasteCardRows, mimoSkillRows, menuSheetRows, growth] = await Promise.all([
+  const [onboardingStepRows, screenRows, breakdownRows, tasteCardRows, mimoSkillRows, menuSheetRows, growth, repertoireRows] = await Promise.all([
     onboardingStepsQ,
     screensQ,
     breakdownQ,
@@ -781,6 +828,7 @@ export async function loadUsageReport(opts: UsageLoadOptions, db: Db = defaultDb
     menuSheetQ,
     // PRO-379: the growth line, the trial today and time to the first menu. Counts only leave.
     loadGrowthReport({ includeInternal: inc, now }, db),
+    repertoireQ,
   ])
   const [counts, householdDays, since, householdState, invited, inviteShared, proactive, familyInvites, lastDevice, signupAttribution, signupMenus, signupPeople] = await Promise.all([
     countsQ,
@@ -864,6 +912,9 @@ export async function loadUsageReport(opts: UsageLoadOptions, db: Db = defaultDb
     ),
     menuSheetActions: buildMenuSheetActions(
       (menuSheetRows.rows as any[]).map((r) => ({ sheet: String(r.sheet), action: String(r.action), count: Number(r.count) })),
+    ),
+    repertoire: buildRepertoireUsage(
+      (repertoireRows.rows as any[]).map((r) => ({ name: String(r.name), count: Number(r.count), share: r.share == null ? null : Number(r.share), seconds: r.seconds == null ? null : Number(r.seconds), ms: r.ms == null ? null : Number(r.ms) })),
     ),
     growth: growth.growth,
     trial: growth.trial,

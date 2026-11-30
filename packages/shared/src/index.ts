@@ -615,6 +615,7 @@ export {
   REPERTOIRE_ANSWER_VERDICT,
   COOKING_FORMATS,
   COOKING_FORMAT_LABELS,
+  REPERTOIRE_REASON_KIND,
   repertoireDeckRequestSchema,
   repertoireAnswerSchema,
   repertoireFormatsSchema,
@@ -629,6 +630,7 @@ export type {
   RepertoireAnswerInput,
   RepertoireFormatsInput,
   RepertoireStatus,
+  RepertoireVerdictReason,
 } from './types/repertoire.js'
 export type {
   ProfileFactOrigin,

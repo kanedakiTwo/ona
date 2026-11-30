@@ -97,6 +97,15 @@ export const USAGE_EVENTS = [
   'mimo_code_reply',
   // 2026-11-26: a diet from a nutritionist or doctor sent to Mimo (`props.kind`: pdf · photo; chatAttachment.ts).
   'mimo_diet_document',
+  // D-1037 «Lo que ya cocináis»: the answer read into a deck (`source` alta · menu, `named` dishes said with a
+  // card, `recognized` dishes understood, `fallback`, `ms`), each card answered (`answer`), the ways of cooking
+  // picked (`formats` = how many), the open question on the web (`repertoire_said`) and, per generated week of a
+  // household with a repertoire, the share of it served (`repertoire_menu`: `share` 0-1, `dishes`, `repertoire`).
+  'repertoire_intake',
+  'repertoire_answer',
+  'repertoire_formats',
+  'repertoire_said',
+  'repertoire_menu',
 ] as const
 export type UsageEventName = (typeof USAGE_EVENTS)[number]
 
@@ -115,6 +124,8 @@ export const PASSIVE_USAGE_EVENTS: ReadonlySet<string> = new Set<UsageEventName>
   // PRO-381: Mimo made the week, not the household; seeing the card is looking.
   'autoplan_generated',
   'autoplan_viewed',
+  // D-1037: the generator served the week; nobody did anything.
+  'repertoire_menu',
 ])
 
 /**
@@ -741,6 +752,8 @@ export const USAGE_SCREENS = [
   'imprimir',
   'recetarios',
   'tiendas',
+  // D-1037: «Lo que ya cocináis» from the card on /menu.
+  'repertorio',
 ] as const
 export const SHARED_CONTENT = ['receta', 'lista', 'semana'] as const
 export const HANDSFREE_WHERE = ['cocina', 'panel'] as const
@@ -762,6 +775,8 @@ export const CLIENT_USAGE_EVENTS = [
   'handsfree_started',
   // PRO-1174: the options of the menu's «···» sheets.
   'menu_sheet_action',
+  // D-1037: the open question «¿Qué soléis cocinar en casa?» (never its text).
+  'repertoire_said',
 ] as const
 export type ClientUsageEvent = (typeof CLIENT_USAGE_EVENTS)[number]
 
@@ -807,6 +822,13 @@ export function clientEventProps(name: unknown, raw: unknown): { name: ClientUsa
     case 'handsfree_started': {
       const where = oneOf(HANDSFREE_WHERE, p.where)
       return where ? { name: ev, props: { where } } : null
+    }
+    case 'repertoire_said': {
+      const source = oneOf(['alta', 'menu'] as const, p.source)
+      const action = oneOf(['siguiente', 'saltar'] as const, p.action)
+      if (!source || !action) return null
+      const seconds = typeof p.seconds === 'number' && Number.isFinite(p.seconds) ? Math.min(3600, Math.max(0, Math.round(p.seconds))) : 0
+      return { name: ev, props: { source, action, seconds, voice: p.voice === true, empty: p.empty === true } }
     }
     case 'menu_sheet_action':
       // An option of that sheet only (MENU_SHEET_ACTIONS): anything else is not stored.

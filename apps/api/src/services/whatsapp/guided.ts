@@ -27,7 +27,7 @@
  * 1,500 input + 200 output tokens ≈ $0.0025 a message at Haiku's list price.
  */
 import Anthropic from '@anthropic-ai/sdk'
-import { AI_DISCLOSURE, AI_DISCLOSURE_FIRST_PERSON, AI_DISCLOSURE_SHORT } from '@ona/shared'
+import { AI_DISCLOSURE, AI_DISCLOSURE_FIRST_PERSON, AI_DISCLOSURE_RETURN, AI_DISCLOSURE_SHORT } from '@ona/shared'
 import { env } from '../../config/env.js'
 import { recordAnthropicCost, type AnthropicUsageLike } from '../costLedger.js'
 import { healthClaimWords, talksHealthEffects } from '../assistant/healthGuard.js'
@@ -213,7 +213,7 @@ export function openingOf(text: string): string {
   return (first ?? '').split(' ').slice(0, 2).join(' ')
 }
 
-const DISCLOSURES = [AI_DISCLOSURE, AI_DISCLOSURE_FIRST_PERSON, AI_DISCLOSURE_SHORT]
+const DISCLOSURES = [AI_DISCLOSURE, AI_DISCLOSURE_FIRST_PERSON, AI_DISCLOSURE_RETURN, AI_DISCLOSURE_SHORT]
 
 /** Sentences of 4+ words without links, normalised (for the repetition check). */
 export function sentencesOf(text: string): string[] {

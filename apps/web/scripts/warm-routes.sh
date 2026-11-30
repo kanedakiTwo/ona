@@ -29,6 +29,7 @@ ROUTES=(
   /recuperar
   /reset
   /onboarding
+  /repertorio
   /menu
   /cocinar
   /profile/pantry

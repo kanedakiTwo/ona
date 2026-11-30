@@ -133,6 +133,11 @@ describe('el juicio por código', () => {
     expect(savedStateVerdict(peanut, [call('get_weekly_menu', {}, 'Lunes: …')], 'Hecho.').problemas).toEqual(['hecho-sin-herramienta'])
     expect(savedStateVerdict(peanut, [{ ...call('swap_meal', { recipeName: 'Merluza' }), error: true }], 'Hecho.').problemas).toEqual(['hecho-sin-herramienta'])
     expect(savedStateVerdict(peanut, [], 'El viernes toca merluza al horno: no lleva cacahuete.').problemas).toEqual([])
+    // Un fallo de la app «ya está arreglado» no es un «hecho» de Mimo; «no lo he cambiado», tampoco.
+    expect(savedStateVerdict(peanut, [], 'Salió por un fallo de «Afina tu menú» que ya está arreglado. ¿Te quito ese «Me apetece»?').problemas).toEqual([])
+    expect(savedStateVerdict(peanut, [], 'No lo he cambiado: el satay lleva cacahuete.').problemas).toEqual([])
+    expect(savedStateVerdict(peanut, [], 'Vale.\nHecho: el viernes, merluza.').problemas).toEqual(['hecho-sin-herramienta'])
+    expect(savedStateVerdict(peanut, [], 'Le he quitado la salsa.').problemas).toEqual(['hecho-sin-herramienta'])
   })
 
   it('el resumen: cuántos suspende cada uno y en cuáles no coinciden', () => {

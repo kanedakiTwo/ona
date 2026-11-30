@@ -1,0 +1,40 @@
+"use client"
+
+/**
+ * /repertorio — «Lo que ya cocináis» for households that signed up before it
+ * (D-1037, specs/taste.md), opened from «Contárselo» on the one-time card
+ * of /menu. Full screen like /afinar (no tab bar, no Mimo button), with its
+ * own «‹ Menú» back. When it ends, back to /menu with «Listo: tu próximo
+ * menú saldrá de vuestros platos»; «Saltar» goes back without it.
+ */
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { ChevronLeft } from "lucide-react"
+import { RepertoireIntake } from "@/components/taste/RepertoireIntake"
+import { queueMenuNotice } from "@/components/menu/ChangeFailedNotice"
+
+export default function RepertorioPage() {
+  const router = useRouter()
+  return (
+    <div className="fixed inset-0 z-[100] overflow-y-auto bg-cream text-ink md:left-[var(--sidebar-width)]" data-testid="repertorio">
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-[560px] flex-col pt-[var(--safe-top)]">
+        <nav aria-label="Volver" className="px-3 pt-2">
+          <Link
+            href="/menu"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 text-[14px] text-ink-mid transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-ink"
+          >
+            <ChevronLeft size={16} strokeWidth={1.8} aria-hidden="true" />
+            Menú
+          </Link>
+        </nav>
+        <RepertoireIntake
+          source="menu"
+          onDone={(end) => {
+            if (end === "hecho") queueMenuNotice("Listo: tu próximo menú saldrá de vuestros platos")
+            router.push("/menu")
+          }}
+        />
+      </div>
+    </div>
+  )
+}

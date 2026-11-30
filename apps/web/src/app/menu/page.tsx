@@ -22,7 +22,8 @@ import { SeanEllisCard } from "@/components/menu/SeanEllisCard"
 import { AutoplanCard } from "@/components/menu/AutoplanCard"
 import { PendingSignUpCard } from "@/components/menu/PendingSignUpCard"
 import { AccountAccessNotice } from "@/components/billing/AccountAccessNotice"
-import { TasteIntroScreen, TasteMenuCard } from "@/components/taste/TasteOffers"
+import { TasteIntroScreen } from "@/components/taste/TasteOffers"
+import { RepertoireMenuCard, useRepertoireOffer } from "@/components/taste/RepertoireOffer"
 import { AfinaNoticeCard } from "@/components/taste/AfinaNoticeCard"
 import { useTasteStatus } from "@/hooks/useTaste"
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
@@ -232,6 +233,9 @@ export default function MenuPage() {
   // Household diner count — the fallback when a slot has no override.
   const { data: profile } = useUser(user?.id)
   const tasteStatus = useTasteStatus()
+  // D-1037: «Que tu menú se parezca a tu casa» takes the «Afina tu menú» slot while it shows.
+  const repertoireOffer = useRepertoireOffer()
+  const tasteIntro = !repertoireOffer.pending && !repertoireOffer.show ? <TasteIntroScreen /> : null
   const defaultDiners = menuDiners({
     adults: (profile?.adults as number | undefined) ?? user?.adults,
     kidsCount: (profile?.kidsCount as number | undefined) ?? user?.kidsCount,
@@ -578,9 +582,9 @@ export default function MenuPage() {
 
   // «Primeros pasos» (PRO-07): once the week is on screen, so step 1 has a dish to light up.
   // The «Novedad» screen (PRO-146) covers the menu: the first-steps guide waits until it's answered.
-  const tasteIntroOpen = Boolean(tasteStatus.data?.showIntro)
+  const tasteIntroOpen = Boolean(tasteStatus.data?.showIntro) && !repertoireOffer.show
   const firstSteps = (
-    <FirstStepsGuide userId={user.id} ready={Boolean(menu) && !menuLoading && !isPastWeek && !tasteStatus.isPending && !tasteIntroOpen} />
+    <FirstStepsGuide userId={user.id} ready={Boolean(menu) && !menuLoading && !isPastWeek && !tasteStatus.isPending && !repertoireOffer.pending && !tasteIntroOpen} />
   )
 
   const weekSheet = (
@@ -853,7 +857,7 @@ export default function MenuPage() {
                 <PendingSignUpCard />
                 <NoHealthDataNotice />
                 <AfinaNoticeCard />
-                <TasteMenuCard />
+                <RepertoireMenuCard />
                 <WhatsAppNudgeCard />
                 <SeanEllisCard />
                 {favoritesNotice}
@@ -896,7 +900,7 @@ export default function MenuPage() {
             <AccountAccessNotice />
             <NoHealthDataNotice />
             <AfinaNoticeCard />
-            <TasteMenuCard />
+            <RepertoireMenuCard />
             <WhatsAppNudgeCard />
             <SeanEllisCard />
             {statusCard}
@@ -905,7 +909,7 @@ export default function MenuPage() {
         {weekSheet}
         {firstSteps}
         <ChangeFailedNotice />
-        <TasteIntroScreen />
+        {tasteIntro}
         <PriceSurveySheet />
       </div>
     )
@@ -933,7 +937,7 @@ export default function MenuPage() {
 
       <NoHealthDataNotice />
       <AfinaNoticeCard />
-      <TasteMenuCard />
+      <RepertoireMenuCard />
       <WhatsAppNudgeCard />
       <SeanEllisCard />
 
@@ -1025,7 +1029,7 @@ export default function MenuPage() {
       {weekSheet}
       {firstSteps}
       <ChangeFailedNotice />
-      <TasteIntroScreen />
+      {tasteIntro}
       <PriceSurveySheet />
     </div>
   )

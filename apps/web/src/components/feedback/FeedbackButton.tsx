@@ -17,7 +17,7 @@ import { isCookPath, isRecipeDetailPath } from "@/components/mimo/MimoButton"
 import { useFloatingButtonsHidden } from "@/hooks/useFloatingButtonsHidden"
 
 export function feedbackButtonHidden(pathname: string | null): boolean {
-  return !pathname || isCookPath(pathname) || pathname.startsWith("/onboarding") || pathname.startsWith("/afinar")
+  return !pathname || isCookPath(pathname) || pathname.startsWith("/onboarding") || pathname.startsWith("/afinar") || pathname.startsWith("/repertorio")
 }
 
 /** Mirror of Mimo's button, on the left, clear of each page's fixed bars. */

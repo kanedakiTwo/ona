@@ -112,11 +112,12 @@ export async function registerFreshUser(
 }
 
 /**
- * «Afina tu menú» (PRO-146) comes first in the sign-up and, for accounts
- * onboarded without it, as a full-screen «Novedad» over /menu. Every spec
- * that isn't about it marks the sign-up step as already shown (same endpoint
- * the sign-up step calls), which turns both off; `afina-tu-menu.spec.ts`
- * passes `{ keepTaste: true }`. Specs that reach /onboarding must navigate
+ * The repertoire intake (D-1037; before, «Afina tu menú», PRO-146) comes
+ * first in the sign-up and, for accounts onboarded without it, «Novedad»
+ * and the cards over /menu. Every spec that isn't about them marks the
+ * sign-up step as already shown (same endpoint the sign-up step calls) and
+ * closes the repertoire card, which turns them all off;
+ * `afina-tu-menu.spec.ts` and `repertoire-intake.spec.ts` pass `{ keepTaste: true }`. Specs that reach /onboarding must navigate
  * there after this (they all `page.goto('/onboarding')`).
  */
 export async function skipTasteOffer(page: Page): Promise<void> {
@@ -128,6 +129,12 @@ export async function skipTasteOffer(page: Page): Promise<void> {
     data: { event: 'onboarding' },
   })
   if (!res.ok()) throw new Error(`taste offer failed: ${res.status()} ${await res.text()}`)
+  // D-1037: and the one-time «Que tu menú se parezca a tu casa» card on /menu.
+  const dismissed = await page.request.post(`${apiUrl}/taste/repertoire/dismiss`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: {},
+  })
+  if (!dismissed.ok()) throw new Error(`repertoire dismiss failed: ${dismissed.status()} ${await dismissed.text()}`)
 }
 
 /**

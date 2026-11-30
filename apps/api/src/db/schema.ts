@@ -260,8 +260,8 @@ export const ingredients = pgTable('ingredients', {
   fatAcids: jsonb('fat_acids').default({}),
   carbTypes: jsonb('carb_types').default({}),
   /**
-   * Prep-time requirements that need anticipating in advance. Populated by
-   * the LLM script `pnpm prep-requirements:populate` over the catalogue; the
+   * Prep-time requirements that need anticipating in advance. Populated once
+   * by an LLM script over the catalogue (removed in PRO-1316); the
    * notification scheduler (PR-D) reads it to enqueue "saca el pescado del
    * congelador" alerts. Shape:
    *   { method: 'thaw_24h' | 'thaw_48h' | 'soak_overnight' | ..., notes?: string }
@@ -322,6 +322,12 @@ export const recipes = pgTable('recipes', {
   tips: text('tips'),
   substitutions: text('substitutions'),
   storage: text('storage'),
+  /**
+   * D-1028: «Y si tienes más tiempo…» — how the quick version gets better
+   * with more time (the slow sofrito, the dried pulse soaked overnight…).
+   * Public, shown at the end of the ficha. Null = no section.
+   */
+  moreTime: text('more_time'),
   /**
    * PRO-372: «Se puede congelar» / «No se congela» and «Aguanta N días en
    * nevera» seals on the ficha. Null = no data yet (no seal). Filled by

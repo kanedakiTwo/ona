@@ -42,12 +42,14 @@ import { slotWithDishes } from '../menuDishes.js'
 import { addDays, madridParts, madridWeekStart } from '../madridTime.js'
 import { DAY_PROP, dateLabel, isMenuDayError, menuDayOf, resolveMenuDay, type MenuDay } from './menuDay.js'
 import { appSkills, bestMatch, dishNoteText, markEatenAsNote, PANTRY_BATCH_MAX, pantryBatchSummary, pantryNameOk, searchWords, toBuyable } from './appSkills.js'
-import { setHaveAtHome } from '../shoppingItemState.js'
+import { setHaveAtHome, type ConvertQty } from '../shoppingItemState.js'
+import { syncPantryForLine } from '../shoppingPantrySync.js'
 import { convert as convertUnits } from '../shoppingList.js'
 import { createDishRecipe, NEW_RECIPE_PROP, NOTE_THEN_RECIPE_HINT, type NewRecipeParam } from './dishRecipe.js'
 import { shopOrderSkills } from './shopOrderSkills.js'
 import { householdHabitsSkills } from './householdHabitsSkills.js'
 import { fichaSkills } from './fichaSkills.js'
+import { chatAllergySkills } from './chatAllergySkills.js'
 import { tasteSkills } from './tasteSkills.js'
 import { fixedMealSkills } from './fixedMealSkills.js'
 import { taperSkills } from './taperSkills.js'
@@ -69,6 +71,8 @@ import { loadUserRestrictions, findRecipesWithWhatIHave } from '../withWhatIHave
 import { withHouseholdRestrictions } from '../householdAllergies.js'
 import { withMenuOnlyRestrictions } from '../menuOnlyRestrictions.js'
 import { loadRecentUserTexts, saidRestrictionsForMenu, saidRestrictionsLine, type SaidRestrictions } from '../saidRestrictions.js'
+import { addPending, chatAllergyChannel } from '../chatAllergies.js'
+import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
 import { isCoeliacHousehold, needsGlutenFreeLabel, recipeDietNotices } from '../glutenFreeCharcuterie.js'
 import { compileRestrictions, hasMilkAllergy, nameHasTerm, normalizeText, violatesRestrictions, type RestrictableRecipe } from '../dietaryRestrictions.js'
 import { addPantryForUser, deletePantryForUser, listPantryForUser, NoHouseholdError, patchPantryForUser, type AddPantryInput } from '../pantryStore.js'
@@ -76,7 +80,7 @@ import { enqueuePrepAlertsForMenu } from '../notificationScheduler.js'
 import { NotARecipeError } from '../recipeUrlExtractor.js'
 import { importFailureReason, importFailureReply, IMPORT_WORKS, unsupportedNetwork, unsupportedNetworkReply } from '../sources/importFailure.js'
 import type { SkillDefinition, SkillContext, SkillResult } from './types.js'
-import { HEALTH_CONSENT_SKILL_REPLY, RELIGION_CONSENT_SKILL_REPLY, WHATSAPP_HEALTH_DATA_REPLY, hasHealthConsent, saidAllergyReply } from '../healthConsent.js'
+import { HEALTH_CONSENT_SKILL_REPLY, RELIGION_CONSENT_SKILL_REPLY, WHATSAPP_HEALTH_DATA_REPLY, hasHealthConsent, saidAllergyReply, whatsappHealthReply } from '../healthConsent.js'
 import { divertDietFacts } from './dietFacts.js'
 import { saveOnboarding } from '../onboarding.js'
 import { ingredientMarksOf } from '../ingredientRoles.js'
@@ -201,7 +205,10 @@ async function restrictionsFor(ctx: SkillContext): Promise<{ restrictions: strin
  */
 async function saidForMenu(ctx: SkillContext, fromModel: unknown): Promise<SaidRestrictions | null> {
   const saved = () => restrictionsFor(ctx).then((own) => withHouseholdRestrictions(own.restrictions, ctx.userId, ctx.db))
-  return saidRestrictionsForMenu(ctx.userId, ctx.db, fromModel, saved, loadRecentUserTexts)
+  const said = await saidRestrictionsForMenu(ctx.userId, ctx.db, fromModel, saved, loadRecentUserTexts)
+  // PRO-1305: and the next menus of the 30 days too (the autopilot's included), not only this one.
+  if (said && chatAllergyChannel(ctx)) await addPending(ctx.userId, said.apply).catch((err) => console.warn('[said-allergies] pending not kept:', err?.message ?? err))
+  return said
 }
 
 const RESTRICTIONS_SAID_PROP = {
@@ -403,6 +410,8 @@ export function recipeDetailsSummary(r: {
   householdNote?: HouseholdRecipeNote | null
   /** PRO-1037: the minutes were estimated from the steps, not given. */
   timesEstimated?: boolean
+  /** D-1028: «Y si tienes más tiempo…» of the recipe. */
+  moreTime?: string | null
 }): string {
   const label = timesLabel(r)
   const minutes = label ? `${label}${r.timesEstimated ? ', estimado' : ''}` : '? min'
@@ -420,6 +429,8 @@ export function recipeDetailsSummary(r: {
   if (r.householdNote !== undefined) lines.push(...householdNoteLines(r.householdNote))
   // PRO-1071: «la nota de trucos» was read as the household's note (2026-11-01).
   if (r.tips) lines.push(`Trucos de la receta (vienen con la receta, no son la nota del hogar): ${untrustedText(r.tips, 400)}`)
+  // D-1028: the slower, better version, for when they have time.
+  if (r.moreTime?.trim()) lines.push(`Y si tiene más tiempo (lo dice la receta): ${untrustedText(r.moreTime, 600)}`)
   if (r.sourceUrl) lines.push(`Receta original (enlace): ${r.sourceUrl}`)
   const out = lines.join('\n')
   return out.length > 4000 ? `${out.slice(0, 3990)}…` : out
@@ -583,7 +594,7 @@ export function pickRecipeByName<T extends { name: string; authorId?: string | n
 
 const getRecipeDetails: SkillDefinition = {
   name: 'get_recipe_details',
-  description: 'Busca una receta (del catalogo o del usuario) y devuelve sus detalles: ingredientes con cantidades, pasos numerados, raciones, minutos en total y de trabajo, trucos, el enlace a la receta original (video o web) si lo tiene y la nota y sustituciones que el hogar apunto en ella (las que ve en la app). Usala para explicar como se hace, guiar paso a paso, dar el enlace o contestar que lleva. Si pregunta por un plato del menu ("la receta de hoy", "la cena del jueves", "¿lo de hoy lleva pan?"), pasa day y meal (no el nombre): lee la receta que esta en el menu ese dia, nunca otra que se llame parecido. Por nombre, mira primero las recetas del menu de esta semana. Si el plato esta en el menu, pasa servings con las raciones que da get_todays_menu o get_weekly_menu para esa comida: las cantidades vuelven ya calculadas para esas raciones.',
+  description: 'Busca una receta (del catalogo o del usuario) y devuelve sus detalles: ingredientes con cantidades, pasos numerados, raciones, minutos en total y de trabajo, trucos, «Y si tienes más tiempo…» (como mejorarla con más tiempo), el enlace a la receta original (video o web) si lo tiene y la nota y sustituciones que el hogar apunto en ella (las que ve en la app). Usala para explicar como se hace, guiar paso a paso, dar el enlace o contestar que lleva. Si pregunta por un plato del menu ("la receta de hoy", "la cena del jueves", "¿lo de hoy lleva pan?"), pasa day y meal (no el nombre): lee la receta que esta en el menu ese dia, nunca otra que se llame parecido. Por nombre, mira primero las recetas del menu de esta semana. Si el plato esta en el menu, pasa servings con las raciones que da get_todays_menu o get_weekly_menu para esa comida: las cantidades vuelven ya calculadas para esas raciones.',
   parameters: {
     type: 'object',
     properties: {
@@ -650,6 +661,7 @@ const getRecipeDetails: SkillDefinition = {
       sourceUrl: recipe.sourceUrl,
       householdNote,
       timesEstimated: (recipe.internalTags ?? []).includes(TIMES_ESTIMATED_TAG),
+      moreTime: recipe.moreTime ?? null,
     })
     const withNotices = dietNotices.length > 0 ? `${details}\nAviso para este hogar: ${dietNotices.join('. ')}.` : details
     // PRO-1071: whose recipe it is (Mimo called Carmen's own puchero «del catálogo»).
@@ -670,6 +682,7 @@ const getRecipeDetails: SkillDefinition = {
         seasons: recipe.seasons,
         steps,
         sourceUrl: recipe.sourceUrl ?? null,
+        moreTime: recipe.moreTime ?? null,
         ingredients: scaledRows,
         dietNotices,
         householdNote,
@@ -1157,7 +1170,7 @@ const generateWeeklyMenu: SkillDefinition = {
     const result = await withMenuOnlyRestrictions(said?.apply ?? [], () =>
       generateAndSaveWeek(ctx, weekStart, previous, undefined, fridge.plan, params?.only_favorites === true),
     ).finally(claim.release)
-    const lines = [result.summary, fridge.saved?.trim(), said && saidRestrictionsLine(said, ctx.channel)].filter(Boolean)
+    const lines = [result.summary, fridge.saved?.trim(), said && saidRestrictionsLine(said, ctx.surface === 'telegram' ? 'telegram' : ctx.channel)].filter(Boolean)
     return { ...result, summary: lines.join('\n') }
   },
 }
@@ -1510,7 +1523,7 @@ const completeOnboarding: SkillDefinition = {
     // The sign-up's own call: a button that answered its questions is no reason to stop here.
     const menu = results[0] ?? (await generateWeeklyMenu.handler({ restrictions_said: params?.restrictions_said }, { ...ctx, button: undefined }))
     const nextLine = results.length > 1 ? ` Tambien he generado la semana que viene (${results[1].summary})` : ''
-    const saidLine = said && results.length > 0 ? `\n${saidRestrictionsLine(said, ctx.channel)}${ownVersionLine}` : ''
+    const saidLine = said && results.length > 0 ? `\n${saidRestrictionsLine(said, ctx.surface === 'telegram' ? 'telegram' : ctx.channel)}${ownVersionLine}` : ''
     return {
       data: menu.data,
       uiHint: menu.uiHint,
@@ -2182,7 +2195,8 @@ interface StockState {
 async function markOneInStock(params: StockParams, ctx: SkillContext, state: StockState): Promise<SkillResult> {
   const { userId, db } = ctx
   const { list, items, pantry } = state
-  const item = list ? findShoppingItem(items, params.ingredient) : null
+  // A menu line before a manual one with the same name (PRO-1265: «arroz» twice in «Ya en casa»).
+  const item = list ? (findShoppingItem(items.filter((i) => i?.kind !== 'manual'), params.ingredient) ?? findShoppingItem(items, params.ingredient)) : null
   const pantryHit = findPantryRow(pantry, params.ingredient)
   const current = item ? Boolean(item.inStock) : Boolean(pantryHit)
   const next = params.inStock != null ? !!params.inStock : !current
@@ -2223,7 +2237,9 @@ async function markOneInStock(params: StockParams, ctx: SkillContext, state: Sto
   }
 
   let touched = false
-  if (item) {
+  // A manual line never goes «en casa» by itself (PRO-1265): «tengo tamari»
+  // goes to the pantry; the household's own line stays as they left it.
+  if (item && !(next && item.kind === 'manual')) {
     item.inStock = next
     await state.saveList()
     touched = true
@@ -2234,6 +2250,23 @@ async function markOneInStock(params: StockParams, ctx: SkillContext, state: Sto
     ? await storePantryAmount(ctx, pantryHit, String(item?.name ?? params.ingredient), params, location, pantry)
     : null
   if (stored) touched = true
+  // Without one, a menu line's amount: «Ya en casa» is what the pantry holds (PRO-1265).
+  if (!stored && next && item?.ingredientId && item.kind !== 'manual' && item.kind !== 'staple') {
+    const [ing] = await db
+      .select({ density: ingredients.density, unitWeight: ingredients.unitWeight })
+      .from(ingredients)
+      .where(eq(ingredients.id, item.ingredientId))
+      .limit(1)
+    const convert: ConvertQty = (_id, q, from, to) => convertUnits(q, from, to, ing?.density, ing?.unitWeight)
+    await syncPantryForLine(userId, item, true, { convert, location, db })
+    touched = true
+    if (location && pantryHit && (pantryHit as { location?: string }).location !== location) await patchPantryForUser(userId, pantryHit.id, { location }, db)
+    return {
+      data: { name: item.name, inStock: true },
+      summary: `${item.name} marcado como en casa${location && location !== 'despensa' ? ` (${location})` : ''}.`,
+      uiHint: 'confirmation',
+    }
+  }
   if (!stored && next && pantryHit && location && (pantryHit as { location?: string }).location !== location) {
     await patchPantryForUser(userId, pantryHit.id, { location }, db)
     touched = true
@@ -3288,6 +3321,7 @@ const addRecipeToMine: SkillDefinition = {
           tips: full.tips,
           substitutions: full.substitutions,
           storage: full.storage,
+          moreTime: full.moreTime,
           nutritionPerServing: full.nutritionPerServing,
           tags: full.tags ?? [],
           dishTypes: full.dishTypes ?? null,
@@ -3399,10 +3433,28 @@ const updateMemory: SkillDefinition = {
       .filter((f) => f.key === 'restrictions')
       .flatMap((f) => (Array.isArray(f.value) ? f.value : [f.value]))
       .filter((v): v is string => typeof v === 'string')
+    // PRO-1305 (D-1025): an allergy said in the chat (web or WhatsApp) goes
+    // through the chat's permission: saved with the code's notice, or the
+    // one-time question; «ya no…» deletes it. The rest of the facts go on.
+    let allergyNote = ''
+    if (params.facts.some((f) => f.key === 'restrictions')) {
+      const removed = params.facts
+        .filter((f) => f.key === 'restrictions')
+        .flatMap((f) => (Array.isArray((f as { remove?: unknown }).remove) ? ((f as { remove?: unknown[] }).remove as unknown[]) : []))
+      const notes = [
+        saidAllergies.length ? await noteChatAllergies(ctx, saidAllergies) : null,
+        removed.length ? await deleteChatAllergies(ctx, removed) : null,
+      ]
+      if (notes.some((n) => n !== null)) {
+        allergyNote = notes.filter(Boolean).join(' ')
+        params = { facts: params.facts.filter((f) => f.key !== 'restrictions') }
+        if (params.facts.length === 0) return { data: null, summary: allergyNote, uiHint: 'text' }
+      }
+    }
     if (ctx.channel === 'whatsapp' && params.facts.some((f) => isHealthMemoryKey(f.key))) {
       params = { facts: params.facts.filter((f) => !isHealthMemoryKey(f.key)) }
       if (params.facts.length === 0) {
-        return { data: null, summary: saidAllergies.length ? saidAllergyReply(saidAllergies, 'whatsapp') : WHATSAPP_HEALTH_DATA_REPLY, uiHint: 'text' }
+        return { data: null, summary: [allergyNote, !allergyNote && saidAllergies.length ? saidAllergyReply(saidAllergies, 'whatsapp') : whatsappHealthReply(ctx)].filter(Boolean).join(' '), uiHint: 'text' }
       }
     }
     // PRO-201: what the household doesn't eat by diet («vegetariano», «sin
@@ -3466,7 +3518,7 @@ const updateMemory: SkillDefinition = {
     const kept = keptManual.length ? ` No he tocado ${keptManual.join(', ')}: lo puso el usuario a mano.` : ''
     return {
       data: { updated: merged.length },
-      summary: `Apuntado. (${keys})${kept}`,
+      summary: `Apuntado. (${keys})${kept}${allergyNote ? ` ${allergyNote}` : ''}`,
       uiHint: 'confirmation',
     }
   },
@@ -3576,6 +3628,8 @@ export const skills: SkillDefinition[] = [
   ...householdHabitsSkills,
   // Mimo habla de la ficha (PRO-319, specs/household-profile.md) — fichaSkills.ts:
   ...fichaSkills,
+  // PRO-1305: borrar una alergia o retirar el permiso desde el chat.
+  ...chatAllergySkills,
   // «Afina tu menú»: ver y quitar valoraciones (PRO-297) — tasteSkills.ts:
   ...tasteSkills,
   // Comidas fijas (PRO-218, specs/menus.md):

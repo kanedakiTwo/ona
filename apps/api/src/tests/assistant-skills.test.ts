@@ -24,6 +24,8 @@ vi.mock('../services/menuGenerator.js', () => ({
 vi.mock('../services/recipeMatcher.js', () => ({
   findRecipeForSlot: vi.fn(() => ({ id: 'r-new', name: 'Receta nueva' })),
   normaliseEquipment: (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim(),
+  // D-1028: the real wrapper (with the cap first, then without it).
+  withWorkCapFallback: (o: { workCap?: number | null }, find: (o: unknown) => unknown) => find(o) ?? (o.workCap ? find({ ...o, workCap: null }) : undefined),
 }))
 vi.mock('../services/calorieCalculator.js', () => ({
   calculateMenuCaloriesFromDB: vi.fn(async () => 12345),
@@ -650,7 +652,7 @@ describe('generate_weekly_menu', () => {
     expect(r.summary).toContain('Menu generado')
   })
 
-  it('PRO-1041: «soy celíaca» without the consent — the generator runs with it (this menu only) and Mimo gets the marked link', async () => {
+  it('PRO-1041: «soy celíaca» without the consent — the generator runs with it and Mimo is told to save it with its tools', async () => {
     const { generateMenu } = await import('../services/menuGenerator.js')
     const { menuOnlyRestrictions } = await import('../services/menuOnlyRestrictions.js')
     const inserted = { id: 'm-new', days: [{}, {}, {}, {}, {}, {}, {}] }
@@ -664,8 +666,9 @@ describe('generate_weekly_menu', () => {
     expect(during).toEqual(['sin gluten'])
     expect(menuOnlyRestrictions()).toEqual([])
     expect(r.summary).toContain('Menu generado')
-    expect(r.summary).toMatch(/Aplicado solo a este menu \(no esta guardado\): sin gluten/)
-    expect(r.summary).toContain('/profile/casa/alergias?next=%2Fmenu#marcar=sin%20gluten')
+    expect(r.summary).toMatch(/Aplicado a este menu y a los de los proximos 30 dias, pero no esta en su ficha: sin gluten/)
+    // PRO-1305: no link from Mimo; saving goes through the chat's permission.
+    expect(r.summary).not.toContain('/profile/casa/alergias')
   })
 
   it('hands Mimo how close the week came to their tastes (PRO-155), and nothing when the evaluator fails', async () => {
@@ -1632,7 +1635,8 @@ describe('skill export coverage', () => {
     // and 96 with set_alert_time (PRO-1301, alertTimes.test.ts).
     // and 97 with set_batch_day (PRO-1046, batchDay.test.ts).
     // and 98 with check_menu_for_baby (PRO-1035, mimoBabyWeek.test.ts).
-    expect(skills.length).toBe(98)
+    // and 100 with forget_allergy + withdraw_health_permission (PRO-1305, chatAllergies tests).
+    expect(skills.length).toBe(100)
   })
 
   it('every skill has a unique name', () => {

@@ -14,7 +14,9 @@
  *     can be closed. Mimo also files it when the answer comes in the chat
  *     (tool `answer_sean_ellis`, D-051).
  *   - Once per person: `users.sean_ellis_at`, stamped when asked on
- *     WhatsApp, when the card is closed and when it is answered.
+ *     WhatsApp, when the card is closed and when it is answered. Never to
+ *     whoever has an answer saved, nor again to a WhatsApp number that
+ *     already got it or answered it from another account (PRO-1322).
  *   - The answer is an opinion (`user_feedback`, tag `sean_ellis`) with the
  *     option in `answer`; the agents only see counts by option (D-094).
  *
@@ -59,6 +61,7 @@ export interface SeanEllisState {
   createdAt: Date
   /** Asked on WhatsApp, card closed or answered: never again. */
   askedAt: Date | null
+  /** An answer saved (`sean_ellis`), also from another account on the same WhatsApp number, or the question already sent there (PRO-1322). */
   answered: boolean
   /** A child account in its household. */
   child: boolean
@@ -136,7 +139,21 @@ export function createDbSeanEllisStore(db: Db = defaultDb): SeanEllisStore {
       const since = new Date(now.getTime() - SEAN_ELLIS_AFTER_DAYS * DAY_MS).toISOString()
       const res = await db.execute(sql`
         SELECT u.created_at, u.sean_ellis_at,
-               EXISTS (SELECT 1 FROM user_feedback f WHERE f.user_id = u.id AND f.tag = ${SEAN_ELLIS_TAG}) AS answered,
+               -- PRO-1322: an answer saved by this account or by another one
+               -- that wrote from the same WhatsApp number, or the question
+               -- already sent to that number, counts as answered.
+               (EXISTS (
+                  SELECT 1 FROM user_feedback f
+                   WHERE f.tag = ${SEAN_ELLIS_TAG}
+                     AND (f.user_id = u.id OR f.user_id IN (
+                       SELECT w.user_id FROM whatsapp_links wl JOIN whatsapp_messages w ON w.phone = wl.phone
+                        WHERE wl.user_id = u.id AND w.user_id IS NOT NULL
+                     ))
+                ) OR EXISTS (
+                  SELECT 1 FROM whatsapp_links wl JOIN whatsapp_messages w ON w.phone = wl.phone
+                   WHERE wl.user_id = u.id AND w.direction = 'out' AND w.kind = 'survey'
+                     AND w.status = 'sent' AND strpos(w.body, ${SEAN_ELLIS_MARKER}) > 0
+                )) AS answered,
                EXISTS (SELECT 1 FROM household_members hm WHERE hm.user_id = u.id AND hm.role = 'child') AS child,
                COALESCE((
                  SELECT json_agg(json_build_object('email', u2.email, 'role', u2.role))
@@ -177,6 +194,7 @@ export function createDbSeanEllisStore(db: Db = defaultDb): SeanEllisStore {
       const res = await db.execute(sql`
         UPDATE users SET sean_ellis_at = ${now.toISOString()}::timestamptz
          WHERE id = ${userId}::uuid AND sean_ellis_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM user_feedback f WHERE f.user_id = ${userId}::uuid AND f.tag = ${SEAN_ELLIS_TAG})
         RETURNING id
       `)
       return res.rows.length > 0

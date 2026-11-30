@@ -141,6 +141,20 @@ describe('on WhatsApp: once, after a reply, as a message of its own (19-nov)', (
     expect(late.state.askedAt).toBeNull()
   })
 
+  it('never to whoever already has an answer saved, even without the stamp (PRO-1322)', async () => {
+    const { store, state: s, answers } = memoryStore(inbound)
+    answers.push({ channel: 'chat', answer: 'muy', text: 'Muy decepcionado/a' })
+    expect(await maybeSeanEllisQuestion('u1', { mode: 'whatsapp', otherOffer: false, store, now: NOW, ...RULES })).toBeNull()
+    expect(s.askedAt).toBeNull()
+    const steps: ReplyOfferSteps = {
+      family: async (_u, r) => r,
+      invite: async (_u, r) => r,
+      leftovers: async () => null,
+      seanEllis: (u, o) => maybeSeanEllisQuestion(u, { ...o, store, now: NOW, ...RULES }),
+    }
+    expect(await appendReplyOffers('u1', 'Hecho.', { mode: 'whatsapp', invite: true }, steps)).toEqual({ message: 'Hecho.', offerAdded: false, survey: null })
+  })
+
   it('a failing store asks nothing', async () => {
     const store = { load: async () => { throw new Error('db down') } } as unknown as SeanEllisStore
     expect(await maybeSeanEllisQuestion('u1', { mode: 'whatsapp', otherOffer: false, store, now: NOW, ...RULES })).toBeNull()

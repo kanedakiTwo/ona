@@ -11,6 +11,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { EVERYDAY_RECIPE_TAG, REPERTOIRE_ANSWER_VERDICT, REPERTOIRE_REASON_KIND, type DayMenu } from '@ona/shared'
 import { buildRepertoireDeck, hasAllergenDoubt, isExoticRecipe, isVagueAnswer, mergeFavoriteDishes, splitDishes, REPERTOIRE_DECK_SIZE } from '../services/repertoire.js'
 import { extractDishesWithClaude, normalizeSaidDishes } from '../services/tasteAI.js'
+import { compileRestrictions, violatesRestrictions } from '../services/dietaryRestrictions.js'
+import { findRecipeForSlot, type RecipeWithIngredients } from '../services/recipeMatcher.js'
+import { pickForSlot } from '../services/menuSlotPick.js'
 import type { TasteRecipe } from '../services/tasteDeck.js'
 import { householdHasDiet, repertoireSets } from '../services/tasteStore.js'
 import { ensureFavoriteShare, hasRepertoire, repertoireRestsToday, reserveNewIdea, servedShare, NEW_IDEAS_PER_WEEK, REPERTOIRE_SHARE } from '../services/menuFavoriteShare.js'
@@ -176,6 +179,44 @@ describe('the deck', () => {
   it('favourite dishes: merged without repeats, the newest 30', () => {
     expect(mergeFavoriteDishes(['Lentejas estofadas'], ['lentejas estofadas', 'Tortilla de patatas'])).toEqual(['Lentejas estofadas', 'Tortilla de patatas'])
     expect(mergeFavoriteDishes(Array.from({ length: 30 }, (_, i) => `Plato ${i}`), ['Nuevo'])).toHaveLength(30)
+  })
+})
+
+describe('the default deck goes through the same filters', () => {
+  it('a fixed card of TASTE_STARTER_DECK that is exotic, over 90 min or out of season drops; «de diario» fills in', async () => {
+    const ramen = r('Ramen casero', { exotic: true })
+    const cocido = r('Cocido madrileño', { totalTime: 180, internalTags: [EVERYDAY_RECIPE_TAG] })
+    const coliflor = r('Coliflor gratinada', { inSeason: false, internalTags: [EVERYDAY_RECIPE_TAG] })
+    const lentejasFixed = r('Lentejas estofadas', { internalTags: [EVERYDAY_RECIPE_TAG] })
+    const everyday = Array.from({ length: 30 }, (_, i) => r(`Merluza en salsa ${i}`, { internalTags: [EVERYDAY_RECIPE_TAG] }))
+    const all = [ramen, cocido, coliflor, lentejasFixed, ...everyday]
+    const deck = await buildRepertoireDeck({ text: 'de todo', catalog: all, allowedIds: new Set(all.map((x) => x.id)), ...noModel })
+    const ids = deck.cards.map((c) => c.recipeId)
+    expect(deck.fallback).toBe(true)
+    expect(ids[0]).toBe(lentejasFixed.id)
+    for (const out of [ramen, cocido, coliflor]) expect(ids).not.toContain(out.id)
+    expect(ids).toHaveLength(REPERTOIRE_DECK_SIZE)
+  })
+})
+
+describe('recipes with allergens in doubt, for a household with an allergy or a diet', () => {
+  const doubt = { id: 'doubt', name: 'Croquetas de la abuela', meals: ['lunch', 'dinner'], seasons: [], tags: [], internalTags: ['alergenos:duda'], allergens: [], course: 'main', ingredients: [{ ingredientName: 'patata', quantity: 200, unit: 'g', allergenTags: [] }] } as unknown as RecipeWithIngredients & { course: 'main' }
+  const sure = { ...doubt, id: 'sure', name: 'Merluza a la plancha', internalTags: [] } as typeof doubt
+  const options = (restrictions: string[], dislikes: string[] = []) => ({ meal: 'lunch' as const, season: 'autumn' as const, usedRecipeIds: new Set<string>(), restrictions, dislikes, favoriteRecipeIds: new Set<string>() })
+
+  it('the restriction check refuses them with any allergy or diet; taste vetoes alone don’t', () => {
+    expect(violatesRestrictions(doubt, compileRestrictions(['sin gluten']))).toBe(true)
+    expect(violatesRestrictions(doubt, compileRestrictions(['Vegetariano']))).toBe(true)
+    expect(violatesRestrictions(sure, compileRestrictions(['sin gluten']))).toBe(false)
+    expect(violatesRestrictions(doubt, compileRestrictions([], ['cilantro']))).toBe(false)
+    expect(violatesRestrictions(doubt, compileRestrictions([]))).toBe(false)
+  })
+
+  it('the matcher every pick goes through (weekly menu, «Cambiar», Mimo’s swap, autopilot) never returns one', () => {
+    for (let i = 0; i < 20; i++) expect(findRecipeForSlot([doubt, sure], options(['sin gluten']))?.id).toBe('sure')
+    expect(findRecipeForSlot([doubt], options(['alergia al huevo']))).toBeUndefined()
+    expect(pickForSlot({ pool: [doubt] as any, options: options(['sin lactosa']) }, null)).toBeUndefined()
+    expect(findRecipeForSlot([doubt], options([]))?.id).toBe('doubt')
   })
 })
 

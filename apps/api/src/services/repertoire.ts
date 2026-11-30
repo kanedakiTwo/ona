@@ -40,15 +40,9 @@ const SIMPLE_WORK_MINUTES = 30
 /** Candidates the model chooses from. */
 const SIMILAR_CANDIDATES = 80
 
-// ─── Allergens in doubt ─────────────────────────────────────
+// ─── Allergens in doubt (`allergenDoubt.ts`) ────────────────
 
-/** Internal tag the catalogue import sets when the allergens are in doubt (as `routes/recipes.ts`). */
-export const ALLERGEN_DOUBT_TAG = 'alergenos:duda'
-
-/** Pure: the import wasn't sure of this recipe's allergens. */
-export function hasAllergenDoubt(r: { internalTags?: readonly string[] | null }): boolean {
-  return (r.internalTags ?? []).some((t) => t.toLowerCase() === ALLERGEN_DOUBT_TAG)
-}
+export { ALLERGEN_DOUBT_TAG, hasAllergenDoubt } from './allergenDoubt.js'
 
 // ─── Exotic ─────────────────────────────────────────────────
 
@@ -111,17 +105,28 @@ const isEveryday = (r: TasteRecipe) => (r.internalTags ?? []).includes(EVERYDAY_
 const workMinutes = (r: TasteRecipe) => r.activeTime ?? r.prepTime ?? null
 /** A lunch or dinner dish (not a dessert, nor only a breakfast). */
 const isMainDish = (r: TasteRecipe) => r.course !== 'dessert' && (!r.meals?.length || r.meals.some((m) => m === 'lunch' || m === 'dinner'))
+/** More than this in all is no weekday dish (never offered unless they named it). */
+const LONG_TOTAL_MINUTES = 90
+
+/**
+ * Pure: a recipe the deck may offer on its own (not named by the household) —
+ * the similar ones and the default deck alike: a lunch or dinner dish of this
+ * season, not exotic, not over 90 minutes in all.
+ */
+export function offerable(r: TasteRecipe): boolean {
+  return isMainDish(r) && r.inSeason !== false && !r.exotic && !((r.totalTime ?? 0) > LONG_TOTAL_MINUTES)
+}
 
 /**
  * Pure: the recipes like the named ones, best first — same dish type (+3),
  * «de diario» (+3), ≤ 30 min of work (+2), same protein (+1), more than
- * 90 minutes in all (−2). Only lunch or dinner dishes, never exotic.
+ * Only what the deck may offer by itself (`offerable`).
  */
 export function similarCandidates(named: readonly TasteRecipe[], pool: readonly TasteRecipe[], exclude: ReadonlySet<string>): TasteRecipe[] {
   const types = new Set(named.flatMap((r) => r.dishTypes ?? []))
   const proteins = new Set(named.map((r) => proteinKind(r)))
   const scored = pool
-    .filter((r) => !exclude.has(r.id) && !r.exotic && isMainDish(r))
+    .filter((r) => !exclude.has(r.id) && offerable(r))
     .map((r, i) => {
       let score = 0
       if ((r.dishTypes ?? []).some((t) => types.has(t))) score += 3
@@ -129,7 +134,6 @@ export function similarCandidates(named: readonly TasteRecipe[], pool: readonly 
       const work = workMinutes(r)
       if (work != null && work <= SIMPLE_WORK_MINUTES) score += 2
       if (proteins.has(proteinKind(r))) score += 1
-      if ((r.totalTime ?? 0) > 90) score -= 2
       return { r, score, i }
     })
   scored.sort((a, b) => b.score - a.score || a.i - b.i)
@@ -246,14 +250,15 @@ export async function buildRepertoireDeck(input: RepertoireDeckInput): Promise<R
     matched: found(m),
     extractedBy,
   }
-  // Never out of season, never a dessert or only a breakfast.
-  const fits = (r: TasteRecipe) => !used.has(r.id) && isMainDish(r) && r.inSeason !== false
+  // The same filters for the default deck and the similar ones (`offerable`).
+  const fits = (r: TasteRecipe) => !used.has(r.id) && offerable(r)
 
   if (fallback) {
     const pool = allowed.filter(fits)
     for (const r of starterDeck(pool)) if (need() > 0 && !used.has(r.id)) (cards.push(asCard(r, null)), used.add(r.id))
-    const everyday = pool.filter((r) => !used.has(r.id) && isEveryday(r) && !r.exotic)
-    const rest = pool.filter((r) => !used.has(r.id) && !isEveryday(r) && !r.exotic)
+    // A fixed card of TASTE_STARTER_DECK that doesn't pass is not in `pool`: «de diario» fills its place.
+    const everyday = pool.filter((r) => !used.has(r.id) && isEveryday(r))
+    const rest = pool.filter((r) => !used.has(r.id) && !isEveryday(r))
     const seen = cards.map((c) => allowedById.get(c.recipeId)!).filter(Boolean)
     for (const r of [...varietyOrder(everyday, seen), ...varietyOrder(rest, seen)]) {
       if (need() <= 0) break

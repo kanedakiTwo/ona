@@ -66,6 +66,7 @@ import { loadMatchableRecipes } from '../matchableRecipes.js'
 import { unlistedDietMentions } from '../stepDietMentions.js'
 import { generationSkips, loadPreviousWeek, unskipDay, withoutPastMeals } from '../menuWeek.js'
 import { askedBeforeMenu, buttonAsksForWeek, claimMenuGeneration } from '../menuRequestGuard.js'
+import { loadCreatorFirstMenu } from '../creatorRecipes.js'
 import { cookingFreqForMealCounts, placeSignupDishes, recipeForDish, weekTypeForMealCounts, type PlacedDish, type SignupDish } from '../signupFirstMenu.js'
 import { loadUserRestrictions, findRecipesWithWhatIHave } from '../withWhatIHave.js'
 import { withHouseholdRestrictions } from '../householdAllergies.js'
@@ -1196,11 +1197,13 @@ async function generateAndSaveWeek(
   signup?: { pastMeals: Meal[]; dishes: SignupDish[] },
 ): Promise<SkillResult & { left?: SignupDish[] }> {
     const { userId, db } = ctx
+    // PRO-1194: the sign-up's weeks of a household that came with a creator's link take her recipes.
+    const creator = signup && fromDate ? await loadCreatorFirstMenu(userId, weekStart, fromDate, db).catch(() => null) : null
     const generated = await generateMenu(
       userId, weekStart, undefined, db,
       previous.locked, previous.days, previous.bannedRecipeIds, generationSkips(previous.skippedDays, weekStart, fromDate),
       weekPlan,
-      { onlyFavorites },
+      { onlyFavorites, ...(creator ? { creator } : {}) },
     )
     const { favoritesShort } = generated
     // PRO-1296: what the week couldn't keep, said with a way out.
@@ -1210,7 +1213,7 @@ async function generateAndSaveWeek(
     let left: SignupDish[] | undefined
     if (signup) {
       days = withoutPastMeals(days, weekStart, fromDate, signup.pastMeals)
-      const placing = placeSignupDishes(days, signup.dishes, previous.locked)
+      const placing = placeSignupDishes(days, signup.dishes, previous.locked, creator?.ids)
       days = placing.days
       placedDishes = placing.placed
       left = placing.left

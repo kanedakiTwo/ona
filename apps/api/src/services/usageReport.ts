@@ -16,6 +16,7 @@ import { buildReferralReport, loadInvitedSignups } from './referralRewards.js'
 import { loadProactiveReport } from './proactiveReport.js'
 import { GROWTH_DEFINITIONS, firstWeekHit, loadGrowthReport } from './growthReport.js'
 import { optInDeclinedSql } from './whatsapp/optInOffer.js'
+import { CREATOR_RECIPES_DEFINITION, loadCreatorRecipeReport } from './creatorRecipes.js'
 import {
   ONBOARDING_STEPS,
   PASSIVE_USAGE_EVENTS,
@@ -637,6 +638,7 @@ export const USAGE_DEFINITIONS = {
   menuSheetActions: 'PRO-1174: menu_sheet_action in the window, the options tapped in the menu\'s «···» sheets, by sheet — comida (one dish), comida_varios (several dishes or a note), plato (each dish of that list), vacio (a meal with no dish), no_hay (a meal the day doesn\'t have), dia (the day\'s footer), semana (the week\'s sheet; a row of the week view opens the meal\'s sheets since PRO-1178) — with its total and the taps of each option (closed list MENU_SHEET_ACTIONS), most tapped first. A tap is counted when the option is tapped, before any confirmation. Web only. Counts only.',
   mimoSkills: 'PRO-1022: mimo_skill_used in the window, one row per Mimo tool (skill = the tool name) that returned data, most used first: total and by where the conversation was — web (chat in the app), whatsapp, telegram, voice. A tool that failed or found nothing (data null) leaves none. Counts only, never text.',
   ...GROWTH_DEFINITIONS,
+  creatorRecipes: CREATOR_RECIPES_DEFINITION,
   referrals: 'By ISO week (inviteShared: of the tap; the rest: of the invited sign-up), all time, not the window. signupsWithInviter = accounts that signed up with someone else’s «Invitar a otro hogar» code (not into the inviter’s own household); week3Resolved = of those, households with a menu generated and the shopping list opened on days 14–20 after signing up; inviters = distinct codes. Counts only.',
 }
 
@@ -782,7 +784,7 @@ export async function loadUsageReport(opts: UsageLoadOptions, db: Db = defaultDb
     // PRO-379: the growth line, the trial today and time to the first menu. Counts only leave.
     loadGrowthReport({ includeInternal: inc, now }, db),
   ])
-  const [counts, householdDays, since, householdState, invited, inviteShared, proactive, familyInvites, lastDevice, signupAttribution, signupMenus, signupPeople] = await Promise.all([
+  const [counts, householdDays, since, householdState, invited, inviteShared, proactive, familyInvites, lastDevice, signupAttribution, signupMenus, signupPeople, creatorRecipes] = await Promise.all([
     countsQ,
     householdDaysQ,
     sinceQ,
@@ -795,6 +797,8 @@ export async function loadUsageReport(opts: UsageLoadOptions, db: Db = defaultDb
     signupAttributionQ,
     signupMenusQ,
     signupPeopleQ,
+    // PRO-1194: the creator's recipes against the rest of the catalogue, in households that came with her link.
+    loadCreatorRecipeReport({ from, fromDay, includeInternal: inc }, db),
   ])
 
   const input: UsageInput = {
@@ -868,6 +872,7 @@ export async function loadUsageReport(opts: UsageLoadOptions, db: Db = defaultDb
     growth: growth.growth,
     trial: growth.trial,
     timeToFirstMenu: growth.timeToFirstMenu,
+    creatorRecipes,
     referrals: buildReferralReport(invited, (inviteShared.rows as any[]).map((r) => ({ day: r.day, count: Number(r.count) }))),
     definitions: USAGE_DEFINITIONS,
     dataSince: sinceRaw ? new Date(sinceRaw).toISOString() : null,

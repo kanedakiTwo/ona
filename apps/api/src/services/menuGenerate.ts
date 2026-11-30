@@ -20,6 +20,7 @@ import { withHouseholdRestrictions } from './householdAllergies.js'
 import { loadMatchableRecipes } from './matchableRecipes.js'
 import { generationSkips, loadPreviousWeek, menuHasDishes, withoutPastMeals, type PreviousWeek } from './menuWeek.js'
 import { placeSignupDishes, recipeForDish, type SignupDish } from './signupFirstMenu.js'
+import { loadCreatorFirstMenu } from './creatorRecipes.js'
 import { getMemoryForUser } from './userMemoryStore.js'
 import { enqueuePrepAlertsForMenu } from './notificationScheduler.js'
 import { calculateMenuNutrientsFromDB } from './nutrientCalculator.js'
@@ -46,6 +47,8 @@ export async function generateAndSaveMenu(input: GenerateWeekInput) {
   const previous = input.previous ?? (await loadPreviousWeek(userId, weekStart))
   const carryBanned = previous.bannedRecipeIds
   const carrySkipped = previous.skippedDays
+  // PRO-1194: the sign-up's weeks of a household that came with a creator's link take her recipes.
+  const creator = input.fromDate ? await loadCreatorFirstMenu(userId, weekStart, input.fromDate).catch(() => null) : null
 
   const generated = await generateMenu(
     userId,
@@ -57,7 +60,7 @@ export async function generateAndSaveMenu(input: GenerateWeekInput) {
     carryBanned,
     generationSkips(carrySkipped, weekStart, input.fromDate),
     input.weekPlan,
-    { onlyFavorites: input.onlyFavorites === true },
+    { onlyFavorites: input.onlyFavorites === true, ...(creator ? { creator } : {}) },
   )
   const { warnings, favoritesShort } = generated
   // 19-nov: on the first menu's day, the meals already gone stay empty too.
@@ -65,7 +68,7 @@ export async function generateAndSaveMenu(input: GenerateWeekInput) {
   // PRO-1296: the web sign-up's first menu takes the dishes they make often, as on WhatsApp.
   if (input.fromDate) {
     const dishes = await signupDishesForWeek(userId, householdId, weekStart, input.fromDate).catch(() => [])
-    if (dishes.length) days = placeSignupDishes(days, dishes, previous.locked).days
+    if (dishes.length) days = placeSignupDishes(days, dishes, previous.locked, creator?.ids).days
   }
 
   // Save to menus table — carry the lists forward so the matcher honours

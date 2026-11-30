@@ -114,6 +114,8 @@ export function placeSignupDishes(
   days: DayMenu[],
   dishes: readonly SignupDish[],
   locked: LockedSlots = {},
+  /** PRO-1194: recipes never taken out for a dish (the creator's, in the first menu). */
+  keep?: ReadonlySet<string>,
 ): { days: DayMenu[]; placed: PlacedDish[]; left: SignupDish[] } {
   const next = days.map((d) => ({ ...d }))
   const placed: PlacedDish[] = []
@@ -127,7 +129,7 @@ export function placeSignupDishes(
     const slot = next[dayIndex]?.[meal]
     if (!slot || locked[String(dayIndex)]?.[meal]) return -1
     return (slot.dishes ?? []).findIndex(
-      (d) => d.kind === 'recipe' && (d.variant ?? 'planned') === 'planned' && !d.leftoverOf && !asksWeekType(d) && (d.course == null || d.course === 'main'),
+      (d) => d.kind === 'recipe' && (d.variant ?? 'planned') === 'planned' && !d.leftoverOf && !asksWeekType(d) && (d.course == null || d.course === 'main') && !keep?.has(d.recipeId),
     )
   }
   const freeSlot = (recipe: DishCandidate | null): { dayIndex: number; meal: 'lunch' | 'dinner'; at: number } | null => {

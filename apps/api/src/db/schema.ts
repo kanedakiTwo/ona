@@ -427,6 +427,12 @@ export interface CatalogSourceInfo {
    * through `catalogSourceCredit` — ever leaves the API; the rest stays inside.
    */
   credit?: string | null
+  /**
+   * PRO-1194: the `cr-<alias>` of the creator this recipe is from (one who
+   * collaborates, with her own link). Whoever signs up with that link gets
+   * her recipes in the first menu (services/creatorRecipes.ts).
+   */
+  creatorRef?: string | null
   batch: string
   auditIssues: string[]
   allergenDoubt: boolean

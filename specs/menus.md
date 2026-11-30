@@ -174,6 +174,17 @@ Why (Miguel, 2026-11-12): a new household has no favourites, «Me apetece» or s
 - **By hand, nothing changes:** «Elegir otra receta», the search and Mimo naming a recipe can put any recipe.
 - Tests: `everydayMenu.test.ts` (invented catalogue: a new household only gets `diario`; a slot none fits gets another; past starting, at most 2 from outside; favourites don't count; no `diario` → the same menu as before).
 
+## Las recetas de tu creadora (PRO-1194)
+
+Why (E-80, D-1034): a creator brings people with her link (`cr-<alias>`, 4 weeks free, PRO-353); the first menu of whoever comes with it should bring her recipes, to see whether they get cooked more than the rest of the catalogue.
+
+- **Which recipes are hers:** catalogue recipes whose `catalog_source.creatorRef` is her `cr-<alias>` (set by hand, `PATCH /admin/catalog-recipes/:id/source` `{ creatorRef }`, see [Catalog import](./catalog-import.md)). Only creators with their own `cr-` link (the ones who accepted to collaborate) — that is the permission (D-1034). A link with the network (`cr-<alias>-ig`) counts for `cr-<alias>`.
+- **Who gets them:** the household created by someone who came with her link (account or waitlist row, the same rule as the 4-week trial, `creatorRefsSql`), on **its first menu**: the sign-up's weeks (`fromDate`, web and WhatsApp), never if it had menus before signing up.
+- **How many and where:** up to **3 in all** across the sign-up's weeks (Friday to Sunday the sign-up makes two: the second takes what's left), the ones the draw already brought count. One per day, Monday first, dinner before lunch, each in place of the main dish drawn there. **Every filter of a drawn dish applies** (allergies, diet, dislikes, time, equipment, season, «No para mí»): they are picked through the matcher slot by slot (`findForCourse`); none fits → none goes in. Never on a locked slot, the week type's preset or táper slots, a leftover, a batch dish, or what the household chose (favourites, «Me encanta», the fridge's dish); the dishes said in the sign-up (PRO-1296) never take their place.
+- **What the household sees:** under her dish, in the day's card and the meal rows, her credit line («Inspirada en una receta de Maribel Reig»); on the day's photo card it links to her original (new tab). `GET /menu…` hydrates `creator: { credit, sourceUrl }` on her dishes (not stored). After that they are dishes like any other («Cambiar», «···»).
+- **The count:** `creatorRecipes` in `GET /admin/usage` ([Metrics](./metrics.md)).
+- Code: `services/creatorRecipes.ts` (`loadCreatorFirstMenu`, `ensureCreatorRecipes`), the `creator` option of `generateMenu`. Tests: `creatorRecipes.test.ts` (unit), `creatorFirstMenu.smoke.ts` (real API + DB: a `cr-` sign-up gets them with her credit; a gluten household never gets her gluten one; no link, none).
+
 ## Lo que la casa hace a mano (PRO-1262)
 
 Why (hogares de prueba, 2026-11-17 → 26): the weeks Mimo made on Thursday didn't look like the household's. The Ruiz family (three kids; tortilla, macarrones, croquetas…) got lamb-stuffed peppers (85 min), roast chicken (90 min) and sfiha (122 min) on weekdays and changed 6 of 9 dishes; Dani y Sara («Batch cooking») got a different dish every meal, each «Solo hoy: 2», no leftovers. The generator does it for every generated week (the Thursday one, «Llenar con mi semana tipo», Mimo's), not with «Solo con mis favoritas».

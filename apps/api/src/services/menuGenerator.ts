@@ -24,6 +24,7 @@ import {
 import type { DayMenu, DayTemplate, DayTimeBudget, Meal, Season, Sex, ActivityLevel, LockedSlots, WeekPlan } from '@ona/shared'
 import { applyWeekPlan } from './weekPlan.js'
 import { ensureFridgeRecipe, loadFridgeTerms, recipesUsingFridge, rememberFridge } from './fridgeBoost.js'
+import { ensureCreatorRecipes } from './creatorRecipes.js'
 import { normaliseEquipment, withWorkCapFallback, type MatcherOptions, type RecipeWithIngredients } from './recipeMatcher.js'
 import { findForCourse } from './courseAwareMatcher.js'
 import { proteinKind } from './tasteDeck.js'
@@ -501,8 +502,12 @@ export async function generateMenu(
   bannedRecipeIds?: Set<string>,
   skippedDays?: Set<number>,
   weekPlan?: WeekPlan,
-  /** PRO-377: `onlyFavorites` — the week out of the household's favourites. */
-  options: { onlyFavorites?: boolean } = {},
+  /**
+   * PRO-377: `onlyFavorites` — the week out of the household's favourites.
+   * PRO-1194: `creator` — the first menu of a household that came with a
+   * creator's link takes up to `want` of her recipes (`ids`), as they fit.
+   */
+  options: { onlyFavorites?: boolean; creator?: { ids: ReadonlySet<string>; want: number } | null } = {},
 ): Promise<{ days: DayMenu[]; warnings: string[]; favoritesShort?: number }> {
   // 1. Fetch user profile
   const [user] = await db
@@ -791,12 +796,45 @@ export async function generateMenu(
   // Favourites first (a batch can cook them), the batch, then favourites again where the batch left room.
   const habits = (days: DayMenu[]) => withFavorites(withBatch(withFavorites(days)))
 
+  // PRO-1194: the creator's recipes in the first menu of whoever came with
+  // her link, through the matcher (every filter of a drawn dish), never in
+  // place of what the household chose, the fridge's dish or a batch.
+  const creatorPool = options.creator ? drawPool.filter((r) => options.creator!.ids.has(r.id)) : []
+  const withCreator = (days: DayMenu[]) =>
+    !options.creator || onlyFavoriteIds || creatorPool.length === 0
+      ? days
+      : ensureCreatorRecipes(days, {
+          ids: options.creator.ids,
+          want: options.creator.want,
+          // Never a locked slot, the week type's preset or its táper slots.
+          skipSlot: (dayIndex, meal) => !!lockedSlots[String(dayIndex)]?.[meal] || notDrawn(dayIndex, meal),
+          skippedDays,
+          keep: (d) => chosenIds.has(d.recipeId) || fridgeRecipeIds.has(d.recipeId),
+          pick: (dayIndex, meal, used) =>
+            findForCourse(creatorPool, null, {
+              meal: meal as Meal,
+              season,
+              usedRecipeIds: used,
+              restrictions,
+              favoriteRecipeIds: rated.favoriteRecipeIds,
+              likedRecipeIds: rated.likedRecipeIds,
+              bannedRecipeIds: rated.bannedRecipeIds,
+              dayIndex,
+              dislikes,
+              availableEquipment,
+              unavailableEquipment,
+              tastes,
+              timeBudget: timeBudgetByDay?.[dayIndex] ?? null,
+              workCap: workCapOf(dayIndex, meal),
+            }),
+        }).days
+
   // Order: the fridge dish (PRO-229) on the drawn week (never on a preset
-  // slot), what the household does by hand (PRO-1262), then the «En lugar
-  // de …» of a concrete recipe that breaks a restriction, then the week
-  // type's tápers (PRO-223).
+  // slot), what the household does by hand (PRO-1262), the creator's
+  // recipes (PRO-1194), then the «En lugar de …» of a concrete recipe that
+  // breaks a restriction, then the week type's tápers (PRO-223).
   const finish = (days: DayMenu[]) =>
-    applyWeekTypeTapers(markWeekTypeConflicts(habits(withFridge(days)), plan.conflicts), plan.tapers, { locked: lockedSlots, skippedDays, template })
+    applyWeekTypeTapers(markWeekTypeConflicts(withCreator(habits(withFridge(days))), plan.conflicts), plan.tapers, { locked: lockedSlots, skippedDays, template })
 
   // A dish type with no recipe that fits goes to Cocina's wishes (best effort).
   const wishes = (warnings: string[]) => {

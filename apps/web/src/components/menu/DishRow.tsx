@@ -8,6 +8,7 @@
  */
 import type { Dish } from "@ona/shared"
 import { Coffee, MoreHorizontal, Sparkles } from "lucide-react"
+import { CreatorCredit } from "./CreatorCredit"
 
 interface Props {
   dish: Dish
@@ -74,6 +75,7 @@ export function DishRow({ dish, onOpen, onOptions }: Props) {
         <span className="min-w-0 flex-1">
           {course && <span className="block text-[10px] uppercase tracking-[0.15em] text-ink-muted">{course}</span>}
           <span className="block truncate text-[14px] font-medium text-ink">{name}</span>
+          <CreatorCredit dish={dish} />
           {dish.totalTime != null && <span className="block text-[12px] text-ink-muted">{dish.totalTime} min</span>}
         </span>
       </button>

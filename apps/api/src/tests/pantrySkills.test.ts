@@ -3,7 +3,7 @@
  * what /pantry shows) plus the list's "ya lo tengo" flags; "tengo X" / "se me
  * acabó X" write both. Before 2026-10-07 it only saw the list flags.
  */
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 
 const pantry: any[] = []
 vi.mock('../services/pantryStore.js', () => ({
@@ -51,6 +51,12 @@ const ctx = (db: any) => ({ userId: 'u-1', db })
 describe('get_pantry_stock', () => {
   beforeEach(() => {
     pantry.length = 0
+    // «Today» is fixed: what is past depends on it (PRO-1319).
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-10T18:00:00Z'))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('combines the pantry (quantities, expiry) with the list flags, without duplicates', async () => {
@@ -64,6 +70,24 @@ describe('get_pantry_stock', () => {
     pantry.push({ id: 'p-1', name: 'Aceite', quantity: 0, unit: 'u', expiresAt: null })
     const r = await get('get_pantry_stock').handler({}, ctx(makeDb([])))
     expect(r.summary).toBe('Tienes en casa: Aceite.')
+  })
+
+  it('the fridge says since when, and fresh fish or meat of more than 2 days goes apart as PASADO (PRO-1319)', async () => {
+    vi.setSystemTime(new Date('2026-11-24T18:30:00Z'))
+    pantry.push(
+      { id: 'p-1', name: 'Bacalao', quantity: 400, unit: 'g', expiresAt: null, location: 'nevera', storedAt: '2026-11-01T10:00:00.000Z' },
+      { id: 'p-2', name: 'Pechuga de pollo', quantity: 500, unit: 'g', expiresAt: null, location: 'nevera', storedAt: '2026-11-23T10:00:00.000Z' },
+      { id: 'p-3', name: 'Jamón serrano', quantity: 200, unit: 'g', expiresAt: null, location: 'nevera', storedAt: '2026-11-01T10:00:00.000Z' },
+      { id: 'p-4', name: 'Yogures', quantity: 4, unit: 'u', expiresAt: '2026-11-20', location: 'nevera', storedAt: '2026-11-10T10:00:00.000Z' },
+      { id: 'p-5', name: 'Merluza', quantity: 600, unit: 'g', expiresAt: null, location: 'congelador', storedAt: '2026-11-01T10:00:00.000Z' },
+    )
+    const r = await get('get_pantry_stock').handler({}, ctx(makeDb([])))
+    expect(r.summary).toBe(
+      'Tienes en casa: Pechuga de pollo 500 g [nevera desde 2026-11-23], Jamón serrano 200 g [nevera desde 2026-11-01], Merluza 600 g [congelador desde 2026-11-01].'
+      + ' PASADO, NO LO PROPONGAS para cocinar (ni «si es fresco»); dile que hay que tirarlo sin probarlo y ofrece quitarlo de la despensa:'
+      + ' Bacalao 400 g [nevera desde 2026-11-01]: pescado o carne fresca, 23 días en la nevera; Yogures 4 u (caduca 2026-11-20) [nevera desde 2026-11-10]: caducó el 2026-11-20.',
+    )
+    expect((r.data as any).spoiled.map((x: any) => x.name)).toEqual(['Bacalao', 'Yogures'])
   })
 })
 

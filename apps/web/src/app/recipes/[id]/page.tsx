@@ -21,6 +21,7 @@ import { AddToCookbookButton } from "@/components/recipes/AddToCookbookButton"
 import { RecipePhotoGallery } from "@/components/recipes/RecipePhotoGallery"
 import { ServingsScaler } from "@/components/recipes/ServingsScaler"
 import { IngredientsSection } from "@/components/recipes/detail/IngredientsSection"
+import { BaseInfoBlock, RecipeBasesBlock } from "@/components/recipes/detail/RecipeBasesBlock"
 import { useRecipeNotes, useSaveRecipeNotes } from "@/hooks/useRecipeNotes"
 import type { IngredientOverride, Recipe } from "@ona/shared"
 import { StepsSection } from "@/components/recipes/detail/StepsSection"
@@ -326,6 +327,8 @@ export default function RecipeDetailPage() {
           }
           saving={saveNotes.isPending}
         />
+        {/* PRO-373 / PRO-1341: the bases it uses — «la hago» o «la compro». */}
+        <RecipeBasesBlock bases={recipe.bases} signedIn={!!user} />
         {/* "Para hacer la compra" — only sent to the author / admins. */}
         <ShoppingIssues issues={recipe.shoppingIssues} editHref={`/recipes/${recipe.id}/edit`} />
       </>
@@ -799,21 +802,8 @@ function RecipeHeader({
           )}
         </p>
       )}
-      {recipe.bases && recipe.bases.length > 0 && (
-        // PRO-373: bases cooked another day (sofrito, verduras asadas…).
-        <p className="text-[15px] leading-snug text-[#4A4239]" data-testid="recipe-bases">
-          Usa:{" "}
-          {recipe.bases.map((b, i) => (
-            <span key={b.id}>
-              {i > 0 && ", "}
-              <Link href={`/recipes/${b.id}`} className="underline decoration-[#C65D38] underline-offset-2 hover:text-[#C65D38]">
-                {b.name}
-              </Link>{" "}
-              ({formatBaseServings(b.servings)})
-            </span>
-          ))}
-        </p>
-      )}
+      {/* PRO-1341: a base's ficha — the dishes that use it, a batch, «Si no la haces». */}
+      <BaseInfoBlock info={recipe.baseInfo} freezable={recipe.freezable} />
       {isDesktop && metaParts.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-x-[18px] gap-y-1 text-[15px] text-[#4A4239]">
           {metaParts.map((p) => (
@@ -947,11 +937,6 @@ function DesktopSection({
 
 function EmptyLine({ children }: { children: ReactNode }) {
   return <p className="py-4 text-[14px] italic text-[#7A7066]">{children}</p>
-}
-
-/** «2 raciones», «1 ración», «1,5 raciones» (PRO-373). */
-function formatBaseServings(n: number): string {
-  return `${(Math.round(n * 10) / 10).toLocaleString("es-ES")} ${n === 1 ? "ración" : "raciones"}`
 }
 
 /**

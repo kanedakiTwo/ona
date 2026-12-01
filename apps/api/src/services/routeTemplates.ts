@@ -186,6 +186,7 @@ export const API_ROUTE_TEMPLATES: readonly string[] = [
   '/recipe-of-the-day/:x/photo/:x',
   '/recipes',
   '/recipes/:x',
+  '/recipes/:x/base-choice',
   '/recipes/:x/cookbooks',
   '/recipes/:x/copy',
   '/recipes/:x/notes',

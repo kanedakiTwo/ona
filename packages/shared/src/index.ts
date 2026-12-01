@@ -7,6 +7,7 @@ export type {
   Recipe,
   RecipeShoppingIssue,
   RecipeBaseUse,
+  RecipeBaseInfo,
   RecipeIngredient,
   RecipeIngredientInput,
   RecipeStep,
@@ -380,6 +381,8 @@ export { buildRecipePayload, moreTimePayload } from './recipeFormPayload.js'
 export type { IngredientRowState, RecipeFormState } from './recipeFormPayload.js'
 export { RATING_PROMPT_CHOICES, RATING_PROMPT_COOLDOWN_DAYS, shouldAskRating } from './ratingPrompt.js'
 export { FEATURED_RECIPES, RETIRED_RECIPE_TAG, BASE_RECIPE_TAG, isBaseRecipe, EVERYDAY_RECIPE_TAG, isEverydayRecipe } from './featuredRecipes.js'
+export { BASE_CHOICES, BASE_CHOICE_SOURCES, BASE_SERVING_AMOUNT, isBaseChoice, baseChoicePrefKey, baseIdOfPrefKey, canBuyBase, baseChoiceProblem, effectiveBaseChoice, baseSlug, formatBaseAmount } from './recipeBases.js'
+export type { BaseChoice, BaseChoiceSource, BaseBuyability } from './recipeBases.js'
 
 // Units
 export { normalizeTerm } from './units/normalize.js'

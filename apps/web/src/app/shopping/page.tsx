@@ -975,6 +975,12 @@ function ItemRow({
             Para {item.bases.length === 1 ? 'la base' : 'las bases'}: {item.bases.join(', ')}
           </span>
         )}
+        {Array.isArray(item.forDishes) && item.forDishes.length > 0 && (
+          // PRO-1341: a base bought made («la compro»), summed for these dishes.
+          <span className="block text-[12px] text-ink-muted" data-testid="shopping-for-dishes">
+            Para: {item.forDishes.join(', ')}
+          </span>
+        )}
       </button>
 
       {buy && <HabitualStar item={item} listId={listId} busy={busy} />}

@@ -406,6 +406,14 @@ export const recipes = pgTable('recipes', {
    * null for every other recipe. Set by the batch import (`featuredOn`).
    */
   featuredOn: date('featured_on'),
+  /**
+   * PRO-1341 (D-1033): on a base, «Si no la haces» — the catalogue product to
+   * buy instead, what to look for on its label (never a brand) and whether a
+   * serving (100) is g or ml. Null = it isn't sold made: only «la hago».
+   */
+  baseBought: jsonb('base_bought').$type<{ ingredientId: string; label: string | null; unit: 'g' | 'ml' }>(),
+  /** PRO-1341: «solo casera» (the sofrito): never «la compro». */
+  baseHomeMadeOnly: boolean('base_home_made_only').notNull().default(false),
 
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
@@ -507,6 +515,13 @@ export const recipeBases = pgTable('recipe_bases', {
   recipeId: uuid('recipe_id').notNull().references(() => recipes.id, { onDelete: 'cascade' }),
   baseRecipeId: uuid('base_recipe_id').notNull().references(() => recipes.id, { onDelete: 'restrict' }),
   servingsUsed: real('servings_used').notNull(),
+  /**
+   * PRO-1341 (D-1033): how a household starts with the base in this dish —
+   * 'make' («la hago») or 'buy' («la compro»), set by Cocina dish by dish.
+   * Null = 'make'. The household's own choice (`household_buy_prefs`,
+   * `base:<id>`) wins.
+   */
+  startsWith: text('starts_with'),
 }, (table) => [
   primaryKey({ columns: [table.recipeId, table.baseRecipeId] }),
   index('idx_recipe_bases_base').on(table.baseRecipeId),

@@ -307,8 +307,9 @@ export const SAME_FOOD_PER_WEEK = 2
  * variety? Not the same protein kind (carne, pescado, legumbre, huevo) as the
  * other meal of that day, the same main food at most `SAME_FOOD_PER_WEEK`
  * times a week, and one protein kind in no more than a third of the week's
- * lunches and dinners. The slot itself doesn't count (its dish is the one
- * being changed). Used by the repertoire's share and the new idea: if it
+ * lunches and dinners — or, when the draw already went over, no more than
+ * the slot's own dish gave (a chicken for a pork is fine with 5 meats). The
+ * slot itself doesn't count (its dish is the one being changed). Used by the repertoire's share and the new idea: if it
  * lowers the share, so be it (Miguel, 2026-12-01).
  */
 export function fitsWeekVariety(
@@ -323,25 +324,36 @@ export function fitsWeekVariety(
   let dishes = 1
   let sameKind = kind ? 1 : 0
   let sameFood = food ? 1 : 0
+  // What the slot's own dish adds today: a swap that doesn't make the week worse is fine.
+  let slotKind = 0
+  let slotFood = 0
   for (const [d, day] of days.entries()) {
     for (const [m, slot] of Object.entries(day ?? {})) {
-      if (!SHARE_MEALS.has(m) || (d === dayIndex && m === meal)) continue
+      if (!SHARE_MEALS.has(m)) continue
+      const here = d === dayIndex && m === meal
       for (const x of slot?.dishes ?? []) {
         if (!counts(x)) continue
-        dishes++
         const r = byId.get(x.recipeId)
-        if (!r) continue
-        const k = kindOf(r)
+        const k = r ? kindOf(r) : null
+        const f = r ? mainFoodKey(r as never) : null
+        if (here) {
+          if (kind && k === kind) slotKind++
+          if (food && f === food) slotFood++
+          continue
+        }
+        dishes++
         if (kind && k === kind) {
           sameKind++
           if (d === dayIndex) return false
         }
-        if (food && mainFoodKey(r as never) === food) sameFood++
+        if (food && f === food) sameFood++
       }
     }
   }
-  if (sameFood > SAME_FOOD_PER_WEEK) return false
-  return !kind || sameKind <= Math.max(2, Math.ceil(dishes / 3))
+  const kindCap = Math.max(2, Math.ceil(dishes / 3))
+  // Over a limit only when the slot's own dish wasn't of that food or kind (else the count doesn't grow).
+  if (sameFood > SAME_FOOD_PER_WEEK && slotFood === 0) return false
+  return !kind || sameKind <= kindCap || slotKind > 0
 }
 
 /**

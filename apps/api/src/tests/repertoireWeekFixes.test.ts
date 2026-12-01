@@ -119,6 +119,17 @@ describe('M3 · the repertoire never breaks the week’s variety', () => {
     days[6].lunch = { dishes: [dish('len2')] }
     expect(fitsWeekVariety(recipe('x', 'Hummus', ['garbanzos']), 5, 'dinner', days, byId)).toBe(false)
   })
+
+  it('when the draw already went over, a swap that doesn’t make it worse is fine (hogar 17: 5 meats drawn)', () => {
+    const days = week()
+    for (const [d, id] of [[0, 'c0'], [1, 'c1'], [2, 'c2'], [3, 'c3'], [4, 'c4']] as const) {
+      byId.set(id, recipe(id, `Cerdo ${id}`, ['cerdo']))
+      days[d].lunch = { dishes: [dish(id)] }
+    }
+    // A chicken for a pork: still 5 meats, fine. For a vegetable dish: 6, no.
+    expect(fitsWeekVariety(byId.get('p1')!, 4, 'lunch', days, byId)).toBe(true)
+    expect(fitsWeekVariety(byId.get('p1')!, 5, 'lunch', days, byId)).toBe(false)
+  })
 })
 
 describe('M2 · only main dishes count for the repertoire’s 90 %', () => {

@@ -248,17 +248,14 @@ export interface Recipe {
    * absent when it uses none.
    */
   bases?: RecipeBaseUse[]
-<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
   /**
    * PRO-1342: the side the dish links («Acompáñalo con: Patatas panaderas»),
    * from `recipe_bases` to a recipe tagged `acompañamiento`, with whether the
    * reader's household took it off. Sent by GET /recipes/:id; absent when none.
    */
   sides?: RecipeSideUse[]
-=======
   /** PRO-1341: set when the recipe is a base (its ficha's «Base · la usan N platos»). */
   baseInfo?: RecipeBaseInfo
->>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
 
   ingredients: RecipeIngredient[]
   steps: RecipeStep[]

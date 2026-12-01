@@ -381,13 +381,10 @@ export { buildRecipePayload, moreTimePayload } from './recipeFormPayload.js'
 export type { IngredientRowState, RecipeFormState } from './recipeFormPayload.js'
 export { RATING_PROMPT_CHOICES, RATING_PROMPT_COOLDOWN_DAYS, shouldAskRating } from './ratingPrompt.js'
 export { FEATURED_RECIPES, RETIRED_RECIPE_TAG, BASE_RECIPE_TAG, isBaseRecipe, EVERYDAY_RECIPE_TAG, isEverydayRecipe } from './featuredRecipes.js'
-<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
 export { SIDE_RECIPE_TAG, SIDE_SKIP_CHOICE, isSideRecipe, sideSkipPrefKey, withSideTimes } from './recipeSides.js'
 export type { RecipeSideUse } from './recipeSides.js'
-=======
 export { BASE_CHOICES, BASE_CHOICE_SOURCES, BASE_SERVING_AMOUNT, isBaseChoice, baseChoicePrefKey, baseIdOfPrefKey, canBuyBase, baseChoiceProblem, effectiveBaseChoice, baseSlug, formatBaseAmount } from './recipeBases.js'
 export type { BaseChoice, BaseChoiceSource, BaseBuyability } from './recipeBases.js'
->>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
 
 // Units
 export { normalizeTerm } from './units/normalize.js'

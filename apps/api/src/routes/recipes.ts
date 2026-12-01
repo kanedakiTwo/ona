@@ -107,12 +107,9 @@ import { canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisib
 import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
 import { catalogSourceCredit } from '../services/catalogImport.js'
 import { isBookRecipe, loadSitemapRecipes } from '../services/recipeSeo.js'
-<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
 import { loadRecipeBaseUses } from '../services/recipeBases.js'
 import { loadRecipeSideUses, setSideSkipped } from '../services/recipeSides.js'
-=======
 import { loadBaseInfo, loadRecipeBaseUses, setBaseChoice } from '../services/recipeBases.js'
->>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
 import { recheckMenusForRecipe } from '../services/menuRecipeRecheck.js'
 import { ingredientMarksOf } from '../services/ingredientRoles.js'
 import { z } from 'zod'
@@ -753,20 +750,6 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
 
     const isEditor = !!req.userId && (row.authorId === req.userId || req.user?.role === 'admin')
     const recipe = isEditor ? withEditorFields(toDetailRecipe(row, ings, steps), row) : toDetailRecipe(row, ings, steps)
-<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
-    // PRO-373: «Usa: Sofrito (2 raciones)», with a link to each base.
-    const bases = await loadRecipeBaseUses(id, { userId: req.userId, isAdmin: req.user?.role === 'admin' })
-    // PRO-1342: a linked side is «Acompáñalo con…», not a base («Usa: …»).
-    const sides = await loadRecipeSideUses(id, {
-      userId: req.userId,
-      isAdmin: req.user?.role === 'admin',
-      householdId: req.userId ? await getPrimaryHouseholdId(req.userId) : null,
-    })
-    const sideIds = new Set(sides.map((s) => s.id))
-    const plainBases = bases.filter((b) => !sideIds.has(b.id))
-    if (plainBases.length > 0) recipe.bases = plainBases
-    if (sides.length > 0) recipe.sides = sides
-=======
     // PRO-373: «Usa: Sofrito (2 raciones)», with a link to each base;
     // PRO-1341: with «la hago» / «la compro» for the reader's household.
     const viewer = {
@@ -775,10 +758,14 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
       householdId: req.userId ? await getPrimaryHouseholdId(req.userId) : null,
     }
     const bases = await loadRecipeBaseUses(id, viewer)
-    if (bases.length > 0) recipe.bases = bases
+    // PRO-1342: a linked side is «Acompáñalo con…», not a base («Usa: …»).
+    const sides = await loadRecipeSideUses(id, viewer)
+    const sideIds = new Set(sides.map((s) => s.id))
+    const plainBases = bases.filter((b) => !sideIds.has(b.id))
+    if (plainBases.length > 0) recipe.bases = plainBases
+    if (sides.length > 0) recipe.sides = sides
     // PRO-1341: a base's ficha — «la usan N platos», a batch, «Si no la haces».
     if (isBaseRecipe(row)) recipe.baseInfo = await loadBaseInfo(row, viewer)
->>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
     // The reader's heart (it was never sent, so the button looked dead: it
     // saved the favourite and the refetch said «not favourite» again).
     if (req.userId) recipe.is_favorite = (await favoriteIdsOf(req.userId, [id])).has(id)
@@ -807,14 +794,11 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
       target !== recipe.servings
     ) {
       const scaled = scaleRecipe(recipe, target)
-<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
-      // PRO-1342: the side is one serving per person, so it follows the dish.
-      if (scaled.sides) scaled.sides = scaled.sides.map((s) => ({ ...s, servings: Math.round(((s.servings * target) / recipe.servings) * 10) / 10 }))
-=======
       // PRO-1341: the base's grams follow the dish's servings.
       const factor = target / recipe.servings
       if (scaled.bases) scaled.bases = scaled.bases.map((b) => (b.amount != null ? { ...b, amount: Math.round(b.amount * factor) } : b))
->>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
+      // PRO-1342: the side is one serving per person, so it follows the dish.
+      if (scaled.sides) scaled.sides = scaled.sides.map((s) => ({ ...s, servings: Math.round(((s.servings * target) / recipe.servings) * 10) / 10 }))
       res.json({ ...scaled, scaledFrom: scaled.scaledFrom })
       return
     }
@@ -826,19 +810,10 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
   }
 })
 
-<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
 // PUT /recipes/:id/side { skip: boolean } — PRO-1342 (D-1033): «Sin
 // acompañamiento» for this dish in the reader's household (`household_buy_prefs`,
 // `side:<dish id>`), or back with it. The shopping list follows it.
 router.put('/recipes/:id/side', requireRecipeId(), authMiddleware, async (req: AuthRequest, res) => {
-=======
-// PUT /recipes/:id/base-choice { choice: 'make' | 'buy', from?: 'ficha' | 'mimo' }
-// — PRO-1341 (D-1033): the household's «la hago» / «la compro» for this base,
-// for all its dishes (`household_buy_prefs`, `base:<id>`); the shopping list
-// follows it. A «solo casera» base or one without «Si no la haces» only takes
-// «la hago» (400 BASE_NOT_BUYABLE). Counted as `base_choice_set`.
-router.put('/recipes/:id/base-choice', requireRecipeId(), authMiddleware, async (req: AuthRequest, res) => {
->>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
   try {
     const id = String(req.params.id)
     const row = await fetchRecipeById(id)
@@ -846,11 +821,37 @@ router.put('/recipes/:id/base-choice', requireRecipeId(), authMiddleware, async 
       res.status(404).json({ error: 'Recipe not found' })
       return
     }
-<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
     const skip = req.body?.skip
     if (typeof skip !== 'boolean') {
       res.status(400).json({ error: 'Di si lo quieres con acompañamiento o sin él.', code: 'INVALID_CHOICE' })
-=======
+      return
+    }
+    const householdId = await getPrimaryHouseholdId(req.userId!)
+    if (!householdId) {
+      res.status(400).json({ error: 'No tienes casa todavía.', code: 'NO_HOUSEHOLD' })
+      return
+    }
+    await setSideSkipped(householdId, id, skip)
+    res.json({ skip })
+  } catch (err) {
+    console.error('PUT /recipes/:id/side error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// PUT /recipes/:id/base-choice { choice: 'make' | 'buy', from?: 'ficha' | 'mimo' }
+// — PRO-1341 (D-1033): the household's «la hago» / «la compro» for this base,
+// for all its dishes (`household_buy_prefs`, `base:<id>`); the shopping list
+// follows it. A «solo casera» base or one without «Si no la haces» only takes
+// «la hago» (400 BASE_NOT_BUYABLE). Counted as `base_choice_set`.
+router.put('/recipes/:id/base-choice', requireRecipeId(), authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const id = String(req.params.id)
+    const row = await fetchRecipeById(id)
+    if (!row || !(await canViewRecipe(req.userId, row.authorId)) || isHiddenDraft(row, req.user?.role === 'admin')) {
+      res.status(404).json({ error: 'Recipe not found' })
+      return
+    }
     const choice = req.body?.choice
     const problem = baseChoiceProblem({ homeMadeOnly: !!row.baseHomeMadeOnly, hasProduct: !!row.baseBought?.ingredientId }, choice)
     if (problem === 'eleccion') {
@@ -862,7 +863,6 @@ router.put('/recipes/:id/base-choice', requireRecipeId(), authMiddleware, async 
         error: problem === 'solo_casera' ? `${row.name} se hace siempre en casa.` : `${row.name} no se vende hecha: solo «la hago».`,
         code: 'BASE_NOT_BUYABLE',
       })
->>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
       return
     }
     const householdId = await getPrimaryHouseholdId(req.userId!)
@@ -870,19 +870,12 @@ router.put('/recipes/:id/base-choice', requireRecipeId(), authMiddleware, async 
       res.status(400).json({ error: 'No tienes casa todavía.', code: 'NO_HOUSEHOLD' })
       return
     }
-<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
-    await setSideSkipped(householdId, id, skip)
-    res.json({ skip })
-  } catch (err) {
-    console.error('PUT /recipes/:id/side error:', err)
-=======
     await setBaseChoice(householdId, id, choice)
     const from = req.body?.from === 'mimo' || isInternalCall(req) ? 'mimo' : 'ficha'
     trackEvent('base_choice_set', { userId: req.userId, householdId, channel: requestChannel(req), props: { base: baseSlug(row.name), choice, from } })
     res.json({ choice })
   } catch (err) {
     console.error('PUT /recipes/:id/base-choice error:', err)
->>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
     res.status(500).json({ error: 'Internal server error' })
   }
 })

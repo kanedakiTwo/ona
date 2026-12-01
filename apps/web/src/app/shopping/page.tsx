@@ -975,17 +975,16 @@ function ItemRow({
             Para {item.bases.length === 1 ? 'la base' : 'las bases'}: {item.bases.join(', ')}
           </span>
         )}
-<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
         {Array.isArray(item.sides) && item.sides.length > 0 && (
           // PRO-1342: the side linked to a dish («Sin acompañamiento» on the ficha takes it off).
           <span className="block text-[12px] text-ink-muted" data-testid="shopping-sides">
             Para acompañar: {item.sides.join(', ')}
-=======
+          </span>
+        )}
         {Array.isArray(item.forDishes) && item.forDishes.length > 0 && (
           // PRO-1341: a base bought made («la compro»), summed for these dishes.
           <span className="block text-[12px] text-ink-muted" data-testid="shopping-for-dishes">
             Para: {item.forDishes.join(', ')}
->>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
           </span>
         )}
       </button>

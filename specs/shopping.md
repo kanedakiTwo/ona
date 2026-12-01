@@ -38,6 +38,7 @@ Each item in `shopping_lists.items` (JSONB array) has:
 - `aisle` — `produce | proteinas | lacteos | panaderia | despensa | congelados | otros`
 - `mergedIngredientIds` — (menu items, optional) the other catalogue ingredients joined into this line because they are the same product (PRO-177)
 - `bases` — (menu items, optional) names of the bases whose ingredients are in this line (PRO-373)
+- `forDishes` — (menu items, optional) a base bought made («la compro»): the dishes it is for, «Para: …» (PRO-1341)
 - `checked` — boolean, user has bought this
 - `inStock` — boolean, user already had this in pantry
 - `haveQuantity` / `haveSource` — (menu items, optional) part already bought / at home (PRO-199)
@@ -87,6 +88,8 @@ Default range when neither `from` nor `to` is passed: **today (Madrid) → end o
 ### Bases (PRO-373)
 
 A dish that uses a base cooked another day (`recipe_bases`, see [Recipes](./recipes.md) → Bases de batch cooking) adds the base's ingredients to the list. Before scaling, `generateShoppingList` reads the `recipe_bases` of the week's dishes (and of those bases, up to 3 levels) and `withBaseServings` (pure) gives each base the servings the dishes use: a dish cooked for D diners uses `servings_used × D / dish.servings`; the shares of every dish that uses the same base **add up into one base**, so it is bought once, scaled: two dishes for 2 of their 4, each with 2 servings of a 4-serving sofrito → half the sofrito, once (not twice in full). Overrides and «al menos N» of the base apply as for any recipe. A line with ingredients of a base carries `bases` (its names) and reads «Para la base: Sofrito» under the name on `/shopping` (testid `shopping-bases`). There is no «Por recetas» view of the list today; when there is one, it should name the base the same way. Test: `recipeBases.test.ts`.
+
+**«La hago» o «la compro»** (PRO-1341, D-1033; [Recipes](./recipes.md) → Bases: «hazla o cómprala»). Each link of the week takes the household's choice for the base (`household_buy_prefs`, `base:<id>`), else Cocina's start (`recipe_bases.starts_with`), else «la hago»; a «solo casera» base or one without «Si no la haces» is always «la hago». `splitBaseServings` (pure) splits them: **«la hago»** is the rule above — the base's ingredients once for every dish that makes it; **«la compro»** doesn't cook the base (nor its own bases): the servings of every dish that buys it add up and become **one line of the product** of «Si no la haces» (`base_bought.ingredientId`), 100 g or ml a serving, rounded like any line (400 g + 300 g → «tomate frito · 700 g»), with `forDishes` (the dishes' names) read as **«Para: Albóndigas, Arroz a la cubana»** under it on `/shopping` (testid `shopping-for-dishes`). It joins a line of the same product the recipes already buy, and goes to shop orders and the supermarket cart as any product. The rolling list is built on each read, so a choice changes it the next time it is opened. Tests: `recipeBaseChoice.test.ts` (one summed line with «la compro», ingredients once with «la hago», the household's choice wins, «solo casera» always made), `e2e/recipe-bases.spec.ts`.
 
 ### Note dishes (multi-dish slots)
 

@@ -1,4 +1,4 @@
-import { AI_DISCLOSURE_FIRST_PERSON, AI_SIGNATURE } from '@ona/shared'
+import { AI_DISCLOSURE_RETURN, AI_SIGNATURE } from '@ona/shared'
 import { WA_BUTTON_BODY_MAX, WA_TEXT_MAX } from './format.js'
 import { WA_CAPTION_MAX, type OutboundMessage } from './render.js'
 
@@ -8,7 +8,8 @@ import { WA_CAPTION_MAX, type OutboundMessage } from './render.js'
  *   - `withAiSignature`: a message Mimo sends on its own inside the 24 h
  *     window ends with «— Mimo, asistente con IA»;
  *   - `withReturnDisclosure`: the first message to someone who hadn't
- *     written in 30 days or more starts with `AI_DISCLOSURE_FIRST_PERSON`.
+ *     written in 30 days or more starts with `AI_DISCLOSURE_RETURN` (that
+ *     it is an AI, without the health clause: PRO-1329).
  * When the text would no longer fit (button body, caption), the notice goes
  * as its own text message, after or before.
  */
@@ -44,12 +45,12 @@ export function withAiSignature(messages: OutboundMessage[]): OutboundMessage[] 
 export function withReturnDisclosure(messages: OutboundMessage[]): OutboundMessage[] {
   if (messages.length === 0) return messages
   const [first, ...rest] = messages
-  if (first.text.startsWith(AI_DISCLOSURE_FIRST_PERSON)) return messages
-  const opened = fits(first, `${AI_DISCLOSURE_FIRST_PERSON}\n\n${first.text}`)
+  if (first.text.startsWith(AI_DISCLOSURE_RETURN)) return messages
+  const opened = fits(first, `${AI_DISCLOSURE_RETURN}\n\n${first.text}`)
   // A picture that fails sends its fallback instead: that one opens with it too.
   if (opened?.type === 'image') return [{ ...opened, fallback: withReturnDisclosure(opened.fallback) }, ...rest]
   if (opened) return [opened, ...rest]
-  return [{ type: 'text', text: AI_DISCLOSURE_FIRST_PERSON }, ...messages]
+  return [{ type: 'text', text: AI_DISCLOSURE_RETURN }, ...messages]
 }
 
 /** The signature out of a stored body, so the model never sees it as its own words (and copies it). */

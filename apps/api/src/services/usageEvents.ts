@@ -97,6 +97,8 @@ export const USAGE_EVENTS = [
   'mimo_code_reply',
   // 2026-11-26: a diet from a nutritionist or doctor sent to Mimo (`props.kind`: pdf · photo; chatAttachment.ts).
   'mimo_diet_document',
+  // PRO-1341 (D-1033): «la hago» / «la compro» for a base (`props.base` = its slug, `props.choice` make · buy, `props.from` ficha · mimo).
+  'base_choice_set',
 ] as const
 export type UsageEventName = (typeof USAGE_EVENTS)[number]
 

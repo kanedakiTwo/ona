@@ -36,6 +36,11 @@ export interface ShoppingItem {
    * are in this line — cooked once for the dishes of the week that use them.
    */
   bases?: string[]
+  /**
+   * PRO-1341: a base the household buys made («la compro»): the dishes it is
+   * for («Para: Albóndigas, Arroz a la cubana»), under the product's line.
+   */
+  forDishes?: string[]
   /** Manual items: 'default' when the user typed no amount (stored as 1 u). */
   quantitySource?: 'user' | 'default'
   /**

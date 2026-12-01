@@ -9,7 +9,10 @@
 import { describe, expect, it } from 'vitest'
 import { detectSeason, type DayMenu } from '@ona/shared'
 import { API_URL, reachable } from './smokeEnv.js'
+import { inArray } from 'drizzle-orm'
 import { signupDishesForWeek } from '../services/menuGenerate.js'
+import { db } from '../db/connection.js'
+import { recipes as recipesTable } from '../db/schema.js'
 
 async function call(method: string, path: string, payload?: unknown, headers: Record<string, string> = {}) {
   const r = await fetch(`${API_URL}${path}`, {
@@ -90,10 +93,13 @@ describe.skipIf(!reachable)('alta de la web: sus platos en el primer menú (PRO-
 
     const list = await call('GET', '/recipes?fitsMe=1', undefined, auth)
     const recipes: any[] = Array.isArray(list.body) ? list.body : list.body.recipes ?? list.body.items ?? []
-    const loved = recipes
-      .filter((r) => (r.meals ?? []).includes('dinner') && r.course !== 'dessert')
+    const candidates = recipes
+      // Since 2026-12-01 they go through the generator's rules: a main dish (a side or a starter isn't placed alone).
+      .filter((r) => (r.meals ?? []).includes('dinner') && (r.course == null || r.course === 'main'))
       .filter((r) => (!r.seasons?.length || r.seasons.includes(detectSeason())) && r.totalTime != null && r.totalTime <= 45)
-      .slice(-3)
+    // …and the week's variety first: greens on their own («Guisantes lágrima») may give way in the small seed.
+    const types = new Map((await db.select({ id: recipesTable.id, dishTypes: recipesTable.dishTypes }).from(recipesTable).where(inArray(recipesTable.id, candidates.map((r) => r.id)))).map((r) => [r.id, r.dishTypes ?? []]))
+    const loved = candidates.filter((r) => (types.get(r.id) ?? []).some((t) => t !== 'verduras')).slice(-3)
     expect(loved).toHaveLength(3)
     for (const r of loved) expect((await call('POST', '/taste', { recipeId: r.id, verdict: 'love' }, auth)).status).toBeLessThan(300)
 

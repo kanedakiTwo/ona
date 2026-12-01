@@ -1178,6 +1178,13 @@ export const telegramLinks = pgTable('telegram_links', {
   lastInboundAt: timestamp('last_inbound_at', { withTimezone: true }),
   /** Highest `update_id` handled: a repeated or older update is dropped. */
   lastUpdateId: bigint('last_update_id', { mode: 'number' }),
+  /**
+   * «Avisos por Telegram» (piece 3): on → the avisos go here and not by
+   * WhatsApp (one alert, one channel). Set on linking to «on» unless the
+   * person already gets them by WhatsApp; the profile switch and BAJA / ALTA
+   * in the chat change it.
+   */
+  notify: boolean('notify').notNull().default(false),
   history: jsonb('history').notNull().default([]).$type<Array<{
     direction: 'in' | 'out'
     kind: string

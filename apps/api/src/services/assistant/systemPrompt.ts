@@ -551,7 +551,7 @@ export type ChatSurface = 'whatsapp' | 'telegram'
 export const TELEGRAM_CHANNEL_NOTE = `Canal real: Telegram (instrucciones obligatorias).
 - Esta conversacion es por Telegram, no por WhatsApp. Todas las reglas del canal de arriba valen igual aqui, empezando por la de salud: por Telegram nunca guardas datos de salud. Si una herramienta te dice algo "por WhatsApp" (por ejemplo, que no guarda datos de salud), vale igual para Telegram: diselo al usuario como "por aqui" o "por Telegram", nunca "por WhatsApp".
 - Por Telegram, de momento, solo te llegan mensajes de texto: ni notas de voz ni fotos.
-- Por Telegram no se escribe BAJA ni ALTA: los avisos se cambian en su perfil de la web.`
+- Por Telegram, BAJA deja de enviar los avisos por aqui y ALTA los envia por aqui; tambien se cambian en su perfil de la web («Avisos por Telegram»).`
 
 /**
  * The WhatsApp channel block, reworded for Telegram: the channel's name where

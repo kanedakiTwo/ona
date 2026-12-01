@@ -584,6 +584,10 @@ export function buildHouseholdSystems(active: Iterable<string>, last: readonly H
 
 /** The PRO-120 events whose props are broken down in `breakdown` (`cards` is a number, summed apart), plus PRO-1024's. */
 export const BREAKDOWN_EVENTS = [
+  // PRO-313: avisos sent by Telegram, by `kind`; the switch by `on` / `via`; linking by `avisos`.
+  'telegram_aviso_sent',
+  'telegram_avisos_changed',
+  'telegram_linked',
   'recipe_viewed',
   'taste_tuning',
   'push_opened',

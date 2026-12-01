@@ -27,7 +27,7 @@ export default function PrivacidadPage() {
         <h1 className="font-display text-4xl text-[#1A1612] md:text-5xl">Política de privacidad</h1>
 
         <div className="mt-8 space-y-5 text-[15px] leading-relaxed text-[#4A4239]">
-          <p className="text-sm text-[#7A7066]">Última actualización: 26 de noviembre de 2026</p>
+          <p className="text-sm text-[#7A7066]">Última actualización: 1 de diciembre de 2026</p>
 
           <H2>1. Quién trata tus datos</H2>
           <p data-testid="privacy-controller">
@@ -96,8 +96,11 @@ export default function PrivacidadPage() {
               al mes.
             </li>
             <li>
-              <strong>Conversaciones con el asistente</strong> (chat, voz y WhatsApp): el texto de los mensajes y la
-              transcripción de las notas de voz. Si conectas WhatsApp, también tu número de teléfono.{' '}
+              <strong>Conversaciones con el asistente</strong> (chat, voz, WhatsApp y Telegram): el texto de los mensajes y
+              la transcripción de las notas de voz. Si conectas WhatsApp, también tu número de teléfono.{' '}
+              <span data-testid="privacy-telegram-data">
+                Si conectas Telegram, también tu identificador de Telegram, tu nombre visible y tu usuario.
+              </span>{' '}
               <span data-testid="privacy-web-chat">
                 Lo que hablas con Mimo en la web (lo que le escribes o le dices, lo que te responde y lo que hizo por
                 ti) se guarda durante 90 días y después se borra solo.
@@ -116,7 +119,7 @@ export default function PrivacidadPage() {
             <li>Responder a lo que le pidas al asistente y hacer los cambios que le pidas.</li>
             <li>
               Preparar la ficha de tu hogar (vuestros gustos y costumbres a la hora de comer) a partir de lo que hablas
-              con Mimo en la web y por WhatsApp, para que tus menús y sus respuestas se ajusten mejor a vosotros.
+              con Mimo en la web, por WhatsApp y por Telegram, para que tus menús y sus respuestas se ajusten mejor a vosotros.
             </li>
             <li>Revisar, de forma interna, conversaciones con Mimo, en la web y por WhatsApp, para detectar errores del asistente y corregirlos.</li>
             <li>Controlar el gasto en IA por usuario y mantener el servicio seguro.</li>
@@ -139,7 +142,8 @@ export default function PrivacidadPage() {
               botón del chat), y que puedes retirar cuando quieras en tu perfil o pidiéndoselo a Mimo. Si lo retiras,
               los borramos.
             </span>{" "}
-            Los avisos proactivos por WhatsApp solo se envían si los activas, y puedes darte de baja escribiendo BAJA.
+            Los avisos proactivos por WhatsApp solo se envían si los activas; por Telegram, al conectarlo, salvo que ya
+            te lleguen por WhatsApp. En los dos puedes darte de baja escribiendo BAJA o desde tu perfil.
             El menú de los viernes por email es un consentimiento aparte (art. 6.1.a RGPD y art. 21 de la LSSI): lo
             quitas en tu
             perfil o con el enlace de cada email.
@@ -160,6 +164,14 @@ export default function PrivacidadPage() {
             <li><strong>Stripe (a través de Link)</strong>: el cobro de las suscripciones. Recibe tu email y, cuando pagas, los datos de pago que escribes directamente en su página; Link actúa como vendedor registrado y emite los recibos. Nosotros guardamos solo el plan, su estado, sus fechas y las referencias de Stripe, nunca tu tarjeta.</li>
             <li data-testid="privacy-processor-oracle"><strong>Oracle Cloud</strong>: guarda cada noche una copia de seguridad de la base de datos, cifrada con una clave que solo tiene Mimoia, en su centro de datos de Madrid (Unión Europea). Oracle no puede leerla.</li>
           </ul>
+          <p data-testid="privacy-telegram">
+            <strong>Telegram</strong> (solo si conectas a Mimo por Telegram): tus mensajes con Mimo y sus respuestas
+            pasan por Telegram, que no trata los datos por cuenta nuestra, sino como responsable de su propio servicio,
+            con su política de privacidad (telegram.org/privacy). Telegram guarda los datos de quien se registró desde
+            la Unión Europea en los Países Bajos y puede compartirlos con empresas de su grupo fuera de la Unión
+            Europea, con cláusulas contractuales tipo. Los chats con Mimo en Telegram no van cifrados de extremo a
+            extremo. Por Telegram no guardamos datos de salud: para alergias, dietas o tu ficha, usa la app.
+          </p>
           <p>
             Algunos de estos proveedores están en Estados Unidos. Las transferencias se amparan en el Marco de
             Privacidad de Datos UE-EE. UU. o en cláusulas contractuales tipo de la Comisión Europea.
@@ -169,10 +181,13 @@ export default function PrivacidadPage() {
           <p>
             Mientras tengas la cuenta, salvo el chat con Mimo en la web, que se borra solo a los 90 días. Puedes
             borrar la cuenta tú mismo en <strong>Perfil → Borrar mi cuenta</strong>: se eliminan al momento tu perfil, tus
-            menús, tu memoria, tus recetas propias, tus conversaciones con Mimo en la web y tu historial de WhatsApp. Si
-            compartes hogar, el hogar sigue para los demás miembros. Los registros de costes y de fallos se conservan
+            menús, tu memoria, tus recetas propias, tus conversaciones con Mimo en la web y tu historial de WhatsApp y
+            de Telegram. Si compartes hogar, el hogar sigue para los demás miembros. Los registros de costes y de fallos se conservan
             sin vincularlos a ti. Si pagas una suscripción, se cancela en ese momento; Stripe y Link conservan los
-            recibos el tiempo que exige la ley fiscal.
+            recibos el tiempo que exige la ley fiscal.{' '}
+            <span data-testid="privacy-telegram-unlink">
+              Si desconectas Telegram, borramos el vínculo; lo que hay en la app de Telegram lo puedes borrar tú allí.
+            </span>
           </p>
           <p data-testid="privacy-backups-retention">
             Las copias de seguridad, cifradas, se guardan 14 días y después se borran solas. Si borras la cuenta o

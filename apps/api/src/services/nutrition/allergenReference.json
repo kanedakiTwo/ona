@@ -446,10 +446,12 @@
     {
       "ingrediente": "salsa bechamel",
       "alergenos": [
+        "gluten",
         "lactosa"
       ],
       "grupo": "Lácteos",
-      "por": "PRO-193, PRO-332 y Cocina 2026-11-12 (helados)"
+      "por": "PRO-193, PRO-332 y Cocina 2026-11-12 (helados)",
+      "nota": "Lleva harina de trigo: gluten (2026-12-01, salsas compuestas)."
     },
     {
       "ingrediente": "pisto manchego",
@@ -1721,6 +1723,125 @@
       "grupo": "Miel para bebés",
       "por": "Auditoría 2026-11-18",
       "nota": "No es un alérgeno de la UE: el riesgo para menores de 1 año (botulismo) lo lleva otra regla, no el detector de alérgenos."
+    },
+    {
+      "ingrediente": "alioli",
+      "alergenos": [
+        "huevo"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "allioli",
+      "alergenos": [
+        "huevo"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "ali-oli",
+      "alergenos": [
+        "huevo"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "aioli",
+      "alergenos": [
+        "huevo"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "mahonesa",
+      "alergenos": [
+        "huevo"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "salsa rosa",
+      "alergenos": [
+        "huevo"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "salsa tártara",
+      "alergenos": [
+        "huevo",
+        "mostaza"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "salsa césar",
+      "alergenos": [
+        "huevo",
+        "lactosa",
+        "pescado"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "salsa holandesa",
+      "alergenos": [
+        "huevo",
+        "lactosa"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "besamel",
+      "alergenos": [
+        "gluten",
+        "lactosa"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "pesto",
+      "alergenos": [
+        "frutos_secos",
+        "lactosa"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "salsa romesco",
+      "alergenos": [
+        "frutos_secos",
+        "gluten"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "salsa brava",
+      "alergenos": [
+        "gluten"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "tzatziki",
+      "alergenos": [
+        "lactosa"
+      ],
+      "grupo": "Salsas compuestas",
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
     }
   ]
 }

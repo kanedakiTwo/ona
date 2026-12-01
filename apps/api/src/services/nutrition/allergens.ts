@@ -490,12 +490,46 @@ export function lacksPro1096Sesame(name: string, stored: readonly string[] | nul
   return PRO1096_SESAME_TERMS.some((t) => nameHasTerm(n, t))
 }
 /**
- * PRO-399: mole (the Mexican sauce or paste) is ground with peanuts, nuts,
- * sesame and bread or biscuits — the «mole rojo» of 2026-11-12 went out with
- * none of them. Whole word, so «guacamole» stays out.
+ * Sauces and preparations whose name doesn't say what they are made of.
+ * Bought versions carry these allergens almost always, so the rule is
+ * prudent: an extra tag only hides a recipe, a missing one is a reaction.
+ *
+ * - PRO-399: mole (the Mexican sauce or paste) is ground with peanuts, nuts,
+ *   sesame and bread or biscuits — the «mole rojo» of 2026-11-12 went out
+ *   with none of them. Whole word, so «guacamole» stays out.
+ * - 2026-12-01: «alioli» reached production without egg and «Butifarra con
+ *   judías» was offered to a household allergic to egg. Same review for the
+ *   other mayonnaise-based sauces, bechamel (flour and milk), pesto (pine
+ *   nuts or cashews and cheese), romesco (almonds, hazelnuts and fried
+ *   bread), salsa brava (thickened with flour) and tzatziki (yogurt).
+ *
+ * Gluten is dropped when the name says «sin gluten», as everywhere else.
+ * Exported for the boot step (`allergenBackfill.ts`), which adds the tags a
+ * stored row lacks, and for the test that keeps them.
  */
-const MOLE_KEYWORDS = ['mole']
-const MOLE_TAGS: readonly AllergenTag[] = ['cacahuetes', 'frutos_secos', 'gluten', 'sesamo']
+export const COMPOUND_PREPARATIONS: ReadonlyArray<{ terms: readonly string[]; tags: readonly AllergenTag[] }> = [
+  { terms: ['mole'], tags: ['cacahuetes', 'frutos_secos', 'gluten', 'sesamo'] },
+  { terms: ['alioli', 'allioli', 'ali oli', 'ali-oli', 'all i oli', 'aioli'], tags: ['huevo'] },
+  { terms: ['mayonesa', 'mahonesa', 'salsa rosa', 'salsa golf'], tags: ['huevo'] },
+  { terms: ['tartara'], tags: ['huevo', 'mostaza'] },
+  { terms: ['salsa cesar'], tags: ['huevo', 'lactosa', 'pescado'] },
+  { terms: ['salsa holandesa', 'bearnesa'], tags: ['huevo', 'lactosa'] },
+  { terms: ['bechamel', 'besamel'], tags: ['gluten', 'lactosa'] },
+  { terms: ['pesto'], tags: ['frutos_secos', 'lactosa'] },
+  { terms: ['romesco'], tags: ['frutos_secos', 'gluten'] },
+  { terms: ['salsa brava', 'salsa de bravas'], tags: ['gluten'] },
+  { terms: ['tzatziki', 'tsatsiki', 'tzatsiki'], tags: ['lactosa'] },
+]
+
+/** Tags the compound preparations in a normalised name carry. */
+export function compoundPreparationTags(normalizedName: string): AllergenTag[] {
+  const out = new Set<AllergenTag>()
+  for (const c of COMPOUND_PREPARATIONS) {
+    if (!c.terms.some((t) => nameHasTerm(normalizedName, t))) continue
+    for (const t of c.tags) if (t !== 'gluten' || !normalizedName.includes('sin gluten')) out.add(t)
+  }
+  return [...out].sort()
+}
 
 const LUPIN_KEYWORDS = ['altramuz', 'altramuces']
 /** PRO-363: raisins («pasas», «uvas pasas») are usually kept with sulphites. Exported for the boot step. */
@@ -534,9 +568,7 @@ export function inferAllergenTagsFromName(name: string): AllergenTag[] {
   if (hasAnyTerm(n, MUSTARD_KEYWORDS)) tags.add('mostaza')
   if (hasAnyTerm(n, SESAME_KEYWORDS)) tags.add('sesamo')
   if (hasAnyTerm(n, LUPIN_KEYWORDS)) tags.add('altramuces')
-  if (hasAnyTerm(n, MOLE_KEYWORDS)) {
-    for (const t of MOLE_TAGS) if (t !== 'gluten' || !n.includes('sin gluten')) tags.add(t)
-  }
+  for (const t of compoundPreparationTags(n)) tags.add(t)
   if (hasAnyTerm(n, SULFITE_KEYWORDS)) tags.add('sulfitos')
 
   return Array.from(tags).sort()

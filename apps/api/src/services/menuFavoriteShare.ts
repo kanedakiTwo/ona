@@ -92,6 +92,12 @@ export interface FavoriteShareOptions {
    * than the chosen recipes there are (a short repertoire doesn't break it).
    */
   reserve?: number
+  /**
+   * 2026-12-01 (simulación del alta): a drawn dish that is a weak whole meal
+   * (greens on their own, no protein). Those spots are swapped first, so what
+   * stays from the draw is a proper dish.
+   */
+  weak?: (dish: RecipeDish) => boolean
 }
 
 /** Pure: the week with at least `share` of its lunch and dinner dishes chosen ones, as far as `pick` finds them. */
@@ -122,6 +128,10 @@ export function ensureFavoriteShare(days: DayMenu[], o: FavoriteShareOptions): {
   for (let i = spots.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1))
     ;[spots[i], spots[j]] = [spots[j], spots[i]]
+  }
+  if (o.weak) {
+    const isWeak = (s: (typeof spots)[number]) => o.weak!(out[s.dayIndex][s.meal]!.dishes[s.position] as RecipeDish)
+    spots.sort((a, b) => Number(isWeak(b)) - Number(isWeak(a)))
   }
   let swapped = 0
   for (const { dayIndex, meal, position } of spots) {
@@ -188,6 +198,41 @@ export function reserveNewIdea(
     extra--
     swapped++
   }
+  return { days: swapped ? out : days, swapped }
+}
+
+/**
+ * Pure (D-1037, M4 of 2026-12-01): with a repertoire, what stays from outside
+ * it is the week's new idea for the household — never greens on their own
+ * («Acelgas rehogadas» as a whole dinner). Each counted dish of an own slot
+ * that is not in `chosen` and is `weak` is swapped for what `pick` finds (a
+ * new idea with a protein), when it finds one that isn't weak.
+ */
+export function replaceWeakOutsiders(
+  days: DayMenu[],
+  o: Omit<FavoriteShareOptions, 'share' | 'reserve' | 'random' | 'weak'> & { weak: (dish: RecipeDish) => boolean },
+): { days: DayMenu[]; swapped: number } {
+  const out = days.map((d) => ({ ...(d ?? {}) }))
+  const used = new Set<string>()
+  for (const day of out) for (const slot of Object.values(day)) for (const d of slot?.dishes ?? []) if (d.kind === 'recipe') used.add(d.recipeId)
+  let swapped = 0
+  out.forEach((day, dayIndex) => {
+    for (const [meal, slot] of Object.entries(day)) {
+      if (!SHARE_MEALS.has(meal) || !slot) continue
+      if (o.skippedDays?.has(dayIndex) || o.locked?.[String(dayIndex)]?.[meal] || o.keep?.(dayIndex, meal) || slot.taper) continue
+      slot.dishes.forEach((d, position) => {
+        if (!counts(d) || o.chosen.has(d.recipeId) || d.batchDate || d.fromWeekType || (d.course != null && d.course !== 'main') || !o.weak(d)) return
+        const other = o.pick(dayIndex, meal, d, out, used)
+        if (!other || o.chosen.has(other.recipeId) || used.has(other.recipeId) || o.weak(other)) return
+        const dishes = [...out[dayIndex][meal]!.dishes]
+        dishes[position] = other
+        out[dayIndex][meal] = { ...out[dayIndex][meal]!, dishes }
+        used.delete(d.recipeId)
+        used.add(other.recipeId)
+        swapped++
+      })
+    }
+  })
   return { days: swapped ? out : days, swapped }
 }
 

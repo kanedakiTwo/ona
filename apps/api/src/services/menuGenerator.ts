@@ -48,7 +48,7 @@ import { everydayPolicy, everydayTries, isDiscovery, loadIsStarting, type Everyd
 import { countsFor, isLightDish, withinLimits, type WeeklyLimit } from './menuRules.js'
 import { applySlotRules, pickForSlot, withinWorkday, WORKDAY_MAX_MINUTES } from './menuSlotPick.js'
 import { applyBatchWeek, dropOrphanLeftovers } from './menuBatchWeek.js'
-import { ensureFavoriteShare, fitsWeekVariety, hasRepertoire, loadFavoriteShare, loadLastWeekRecipes, NEW_IDEAS_PER_WEEK, REPERTOIRE_SHARE, repertoireMainIds, repertoireRestsToday, reserveNewIdea } from './menuFavoriteShare.js'
+import { ensureFavoriteShare, fitsWeekVariety, replaceWeakOutsiders, hasRepertoire, loadFavoriteShare, loadLastWeekRecipes, NEW_IDEAS_PER_WEEK, REPERTOIRE_SHARE, repertoireMainIds, repertoireRestsToday, reserveNewIdea } from './menuFavoriteShare.js'
 import { loadHouseholdRepertoire, loadHouseholdRepertoireSets } from './tasteStore.js'
 import { hasAllergenDoubt } from './repertoire.js'
 import { madridToday } from './usageEvents.js'
@@ -888,6 +888,8 @@ export async function generateMenu(
       return picked ? { kind: 'recipe', recipeId: picked.id, recipeName: picked.name, course: picked.course ?? null } : null
     }
   const chosenPool = drawPool.filter((r) => chosenIds.has(r.id))
+  // A whole meal without a protein (greens on their own): swapped first, never left as the new idea.
+  const weakDish = (d: RecipeDish) => { const r = byId.get(d.recipeId); return !r || mainProteinOf(r) == null }
   // D-1037: with a repertoire, the share is REPERTOIRE_SHARE of it alone (one slot kept for the new
   // idea), out of the time caps, never on last week's same day, an «A veces» every other week at most.
   const repertoirePool = drawPool.filter((r) => repertoireIds.has(r.id))
@@ -897,12 +899,17 @@ export async function generateMenu(
   const share = onlyFavoriteIds ? 0 : withRepertoire ? REPERTOIRE_SHARE : await loadFavoriteShare(userId, weekStart, chosenIds, db)
   const withFavorites = (days: DayMenu[]) =>
     withRepertoire
-      ? ensureFavoriteShare(days, { share, chosen: repertoireIds, locked: lockedSlots, skippedDays, keep: notDrawn, pick: repertoirePick, reserve: NEW_IDEAS_PER_WEEK }).days
+      ? ensureFavoriteShare(days, { share, chosen: repertoireIds, locked: lockedSlots, skippedDays, keep: notDrawn, pick: repertoirePick, reserve: NEW_IDEAS_PER_WEEK, weak: weakDish }).days
       : ensureFavoriteShare(days, { share, chosen: chosenIds, locked: lockedSlots, skippedDays, keep: notDrawn, pick: pickFrom(chosenPool, chosenIds) }).days
   // The new idea: «de diario» (or a «Nunca, pero me apetece») they don't cook yet.
   // M4 (2026-12-01): a proper main with protein first, never greens on their own while there is one.
   const want = repertoireAnswers?.want ?? new Set<string>()
   const ideaPool = ideaCandidates(drawPool, repertoireIds, want)
+  // What stays from outside the repertoire is the household's new idea: never greens on their own.
+  const withProperOutsiders = (days: DayMenu[]) =>
+    withRepertoire && ideaPool.length
+      ? replaceWeakOutsiders(days, { chosen: repertoireIds, weak: weakDish, locked: lockedSlots, skippedDays, keep: notDrawn, pick: pickFrom(ideaPool, undefined, false, { variety: 'prefer' }) }).days
+      : days
   const withNewIdea = (days: DayMenu[]) =>
     withRepertoire
       ? reserveNewIdea(days, { count: NEW_IDEAS_PER_WEEK, chosen: repertoireIds, locked: lockedSlots, skippedDays, keep: notDrawn, pick: pickFrom(ideaPool.length ? ideaPool : drawPool.filter((r) => !repertoireIds.has(r.id)), undefined, false, { variety: 'prefer' }) }).days
@@ -938,7 +945,7 @@ export async function generateMenu(
         })
   // The sign-up's dishes, favourites (a batch can cook them), the batch, favourites again where the batch
   // left room, the new idea; and never leftovers of a dish a later step swapped (A3).
-  const habits = (days: DayMenu[]) => dropOrphanLeftovers(withNewIdea(withFavorites(withBatch(withFavorites(withSignup(days))))))
+  const habits = (days: DayMenu[]) => dropOrphanLeftovers(withProperOutsiders(withNewIdea(withFavorites(withBatch(withFavorites(withSignup(days)))))))
 
   // Order: the fridge dish (PRO-229) on the drawn week (never on a preset
   // slot), what the household does by hand (PRO-1262), then the «En lugar

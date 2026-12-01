@@ -436,7 +436,8 @@ export function withWorkCapFallback<T>(options: MatcherOptions, find: (o: Matche
 /**
  * Simulación del alta (2026-12-01): a vegan household with «rápido» got three
  * empty meals. When `find` finds nothing, the same search again, loosening in
- * this order: the time limits (the day's, the work cap, the caprichos), then
+ * this order: the time limits (the day's doubled, then none; the work cap and
+ * the caprichos), then
  * the season, then a dish already in the week (`usedRecipeIds`). Allergies,
  * diets, dislikes, vetoes, equipment and the meal stay: with nothing that
  * fits them, still nothing.
@@ -444,6 +445,10 @@ export function withWorkCapFallback<T>(options: MatcherOptions, find: (o: Matche
 export function relaxedFind<T>(options: MatcherOptions, find: (o: MatcherOptions) => T | undefined): T | undefined {
   const found = find(options)
   if (found !== undefined) return found
+  // Double the day's limit first (a 50-minute dish before a 140-minute one), then none.
+  const budget = options.timeBudget ?? (options.maxPrepMinutes ? { mode: 'total' as const, minutes: options.maxPrepMinutes } : null)
+  const doubled = budget ? find({ ...options, timeBudget: { ...budget, minutes: budget.minutes * 2 }, maxPrepMinutes: null, workCap: null, noCaprichos: false }) : undefined
+  if (doubled !== undefined) return doubled
   const noTime: MatcherOptions = { ...options, timeBudget: null, maxPrepMinutes: null, workCap: null, noCaprichos: false }
   return find(noTime) ?? find({ ...noTime, anySeason: true }) ?? find({ ...noTime, anySeason: true, usedRecipeIds: new Set() })
 }

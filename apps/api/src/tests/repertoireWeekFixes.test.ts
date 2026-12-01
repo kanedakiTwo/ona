@@ -21,7 +21,8 @@ vi.mock('../services/usageEvents.js', async (importOriginal) => ({
 }))
 import type { DayMenu, RecipeDish } from '@ona/shared'
 import { applyBatchWeek, dropOrphanLeftovers } from '../services/menuBatchWeek.js'
-import { fitsWeekVariety, repertoireMainIds, signupPlacement, trackRepertoireServed } from '../services/menuFavoriteShare.js'
+import { ensureFavoriteShare, fitsWeekVariety, replaceWeakOutsiders, repertoireMainIds, signupPlacement, trackRepertoireServed } from '../services/menuFavoriteShare.js'
+import { relaxedFind } from '../services/recipeMatcher.js'
 import { courseForSwap, ideaCandidates } from '../services/menuGenerator.js'
 import { findForCourse } from '../services/courseAwareMatcher.js'
 import type { RecipeWithCourse } from '../services/matchableRecipes.js'
@@ -195,5 +196,54 @@ describe('a repertoire recipe with no course can take a drawn main’s place (ho
     const opts = { meal: 'lunch' as const, season: 'winter' as const, usedRecipeIds: new Set<string>(), restrictions: [], favoriteRecipeIds: new Set<string>() }
     expect(findForCourse([macarrones], 'main', opts)).toBeUndefined()
     expect(findForCourse([macarrones], courseForSwap('main'), opts)).toBe(macarrones)
+  })
+})
+
+describe('M4 · what is left from outside the repertoire is never greens on their own (hogar 1: «Acelgas rehogadas»)', () => {
+  const weak = (d: RecipeDish) => d.recipeId.startsWith('verdura')
+  const greensWeek = () => {
+    const days = week()
+    days[2].dinner = { dishes: [dish('verdura-acelgas')] }
+    days[4].lunch = { dishes: [dish('verdura-judias')] }
+    return days
+  }
+  const chosen = new Set(Array.from({ length: 11 }, (_, i) => `rep${i}`))
+  const pickRep = (_d: number, _m: string, _x: RecipeDish, _days: DayMenu[], used: ReadonlySet<string>) => {
+    const next = [...chosen].find((id) => !used.has(id))
+    return next ? dish(next) : null
+  }
+
+  it('the share swaps the dishes without protein first', () => {
+    for (let seed = 0; seed < 10; seed++) {
+      const { days } = ensureFavoriteShare(greensWeek(), { share: 0.5, chosen, pick: pickRep, weak, random: () => (seed * 0.097) % 1 })
+      const ids = days.flatMap((d) => Object.values(d).flatMap((s) => (s?.dishes ?? []).map((x) => (x as RecipeDish).recipeId)))
+      expect(ids.some((id) => id.startsWith('verdura'))).toBe(false)
+    }
+  })
+
+  it('a dish from outside without protein becomes an idea with protein; one with protein stays', () => {
+    const days = greensWeek()
+    const { days: out, swapped } = replaceWeakOutsiders(days, {
+      chosen,
+      weak,
+      pick: (_d, _m, _x, _days, used) => (used.has('bonito') ? dish('tortilla') : dish('bonito')),
+    })
+    expect(swapped).toBe(2)
+    expect((out[2].dinner!.dishes[0] as RecipeDish).recipeId).toBe('bonito')
+    expect((out[4].lunch!.dishes[0] as RecipeDish).recipeId).toBe('tortilla')
+    expect(out[0]).toEqual(days[0])
+    // Nothing better: left as it is.
+    expect(replaceWeakOutsiders(greensWeek(), { chosen, weak, pick: () => null }).swapped).toBe(0)
+  })
+})
+
+describe('time is loosened step by step: double first, then none (hogar 11b: a 140-minute dish on a Friday)', () => {
+  it('a 50-minute dish within double a 30-minute limit wins before the limit goes', () => {
+    const seen: Array<number | null> = []
+    relaxedFind({ meal: 'dinner', season: 'winter', usedRecipeIds: new Set(), restrictions: [], favoriteRecipeIds: new Set(), timeBudget: { mode: 'total', minutes: 30 } }, (o) => {
+      seen.push(o.timeBudget?.minutes ?? null)
+      return o.timeBudget?.minutes === 60 ? 'found' : undefined
+    })
+    expect(seen).toEqual([30, 60])
   })
 })

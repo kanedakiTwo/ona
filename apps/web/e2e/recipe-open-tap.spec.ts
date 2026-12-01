@@ -57,8 +57,12 @@ test('tocar un plato del menú, «Ver receta», Mis recetas y el catálogo abre 
   const base = await (await page.request.get(`${API}/recipes/${dishes[0].recipeId}`, { headers })).json()
   const { ingredientId, ingredientName } = base.ingredients.find((i: { ingredientId?: string }) => i.ingredientId)
   const mine = `Receta propia ${Date.now()}`
+<<<<<<< 2e25285ff3004600a498428361bb1b896e533ec0
   // `?force=1`: the body's `force` is dropped by the schema, and 100 g of the
   // dish's first ingredient (aceite, 50 g por ración) can be out of range.
+=======
+  // `?force=1`, as «Guardar igualmente»: 100 g of a random ingredient can be out of its range (the body's `force` is dropped by the schema).
+>>>>>>> f97201bb3449083e4ee8289ccd135b07e897a36f
   const created = await page.request.post(`${API}/recipes?force=1`, {
     headers,
     data: {
@@ -69,7 +73,6 @@ test('tocar un plato del menú, «Ver receta», Mis recetas y el catálogo abre 
       equipment: ['sartén'],
       ingredients: [{ ingredientId, quantity: 100, unit: 'g' }],
       steps: [{ index: 0, text: `Saltea la ${ingredientName} y sirve.` }],
-      force: true,
     },
   })
   expect(created.status(), await created.text()).toBe(201)

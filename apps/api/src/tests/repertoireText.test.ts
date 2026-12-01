@@ -123,4 +123,12 @@ describe('a close match is a main dish, never a dessert', () => {
     const deck = await buildRepertoireDeck({ text: 'huevos, lentejas', catalog, allowedIds: new Set(catalog.map((x) => x.id)), extract: async () => null, pick: async () => null })
     expect(deck.cards.map((c) => c.recipeId)).not.toContain(flan.id)
   })
+  it('a cream they have for dinner still counts (a starter is a lunch or dinner dish); a snack does not (hogar 14)', async () => {
+    const crema = r('Crema de verduras de aprovechamiento', { course: 'starter' })
+    const bocadillo = r('Bocadillo de tortilla francesa', { meals: ['snack'] })
+    const catalog = [crema, bocadillo, r('Lentejas guisadas'), ...Array.from({ length: 30 }, (_, i) => r(`Pollo ${i}`))]
+    const deck = await buildRepertoireDeck({ text: 'crema de verduras, tortilla francesa, lentejas', catalog, allowedIds: new Set(catalog.map((x) => x.id)), extract: async () => null, pick: async () => null })
+    expect(deck.recognizedDishes).toEqual(['crema de verduras', 'lentejas'])
+    expect(deck.cards.map((c) => c.recipeId)).not.toContain(bocadillo.id)
+  })
 })

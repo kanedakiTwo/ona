@@ -210,7 +210,7 @@ export function matchDishes(
   const byName = new Map<string, TasteRecipe>()
   for (const r of [...allowed].sort((a, b) => a.name.length - b.name.length)) if (!byName.has(nameKey(r.name))) byName.set(nameKey(r.name), r)
   const out: Matched = { exact: [], close: [], recognized: [], unmatched: [] }
-  const allowedMains = allowed.filter((r) => isMainDish(r) && r.course !== 'starter')
+  const allowedMains = allowed.filter(isMainDish)
   const used = new Set<string>()
   for (const d of dishes.slice(0, REPERTOIRE_MAX_DISHES)) {
     const exact = byName.get(nameKey(d.dish))

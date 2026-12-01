@@ -18,8 +18,12 @@
  */
 import { and, desc, eq, gte, inArray, like, lt } from 'drizzle-orm'
 import { addDaysIso, isTaperVariant, type DayMenu, type LockedSlots, type RecipeDish } from '@ona/shared'
+import { isBaseRecipe, isSideRecipe } from '@ona/shared'
 import { menuEdits, menus, notificationSchedule } from '../db/schema.js'
 import { resolveScope, scopeWhere } from './scopeResolver.js'
+import { mainFoodKey } from './menuRules.js'
+import { proteinKind } from './tasteDeck.js'
+import { trackEvent } from './usageEvents.js'
 
 export const FAVORITE_SHARE_WEEKS = 4
 
@@ -262,4 +266,104 @@ export async function loadFavoriteShare(userId: string, weekStart: string, chose
   } catch {
     return 0
   }
+}
+
+// ─── Simulación del alta (2026-12-01) ───────────────────────
+
+/**
+ * Pure (M2): the repertoire recipes that are a lunch or dinner on their own —
+ * a main or a dish with no course, never a starter, a dessert, a side or a
+ * base — and still in the pool. Only these count for `REPERTOIRE_MIN_CHOSEN`
+ * and the 90 %: the menu never serves the others as a dish, so they only
+ * inflated the target.
+ */
+export function repertoireMainIds(
+  answered: Iterable<string>,
+  pool: ReadonlyArray<{ id: string; course?: string | null; tags?: readonly string[] | null; internalTags?: readonly string[] | null }>,
+): Set<string> {
+  const byId = new Map(pool.map((r) => [r.id, r]))
+  const out = new Set<string>()
+  for (const id of answered) {
+    const r = byId.get(id)
+    if (!r || (r.course != null && r.course !== 'main') || isSideRecipe(r) || isBaseRecipe(r)) continue
+    out.add(id)
+  }
+  return out
+}
+
+type VarietyRecipe = { name: string; ingredients: ReadonlyArray<{ ingredientName: string }> }
+
+/** The protein kind of a main dish for the variety rules; null for vegetables. */
+const kindOf = (r: VarietyRecipe): string | null => {
+  const k = proteinKind({ name: r.name, ingredients: r.ingredients as never })
+  return k === 'verdura' ? null : k
+}
+
+/** The same main food («pollo», «lenteja»…) at most this many times a week. */
+export const SAME_FOOD_PER_WEEK = 2
+
+/**
+ * Pure (M3): may `candidate` go in that slot without breaking the week's
+ * variety? Not the same protein kind (carne, pescado, legumbre, huevo) as the
+ * other meal of that day, the same main food at most `SAME_FOOD_PER_WEEK`
+ * times a week, and one protein kind in no more than a third of the week's
+ * lunches and dinners. The slot itself doesn't count (its dish is the one
+ * being changed). Used by the repertoire's share and the new idea: if it
+ * lowers the share, so be it (Miguel, 2026-12-01).
+ */
+export function fitsWeekVariety(
+  candidate: VarietyRecipe,
+  dayIndex: number,
+  meal: string,
+  days: ReadonlyArray<DayMenu | null | undefined>,
+  byId: ReadonlyMap<string, VarietyRecipe>,
+): boolean {
+  const kind = kindOf(candidate)
+  const food = mainFoodKey(candidate as never)
+  let dishes = 1
+  let sameKind = kind ? 1 : 0
+  let sameFood = food ? 1 : 0
+  for (const [d, day] of days.entries()) {
+    for (const [m, slot] of Object.entries(day ?? {})) {
+      if (!SHARE_MEALS.has(m) || (d === dayIndex && m === meal)) continue
+      for (const x of slot?.dishes ?? []) {
+        if (!counts(x)) continue
+        dishes++
+        const r = byId.get(x.recipeId)
+        if (!r) continue
+        const k = kindOf(r)
+        if (kind && k === kind) {
+          sameKind++
+          if (d === dayIndex) return false
+        }
+        if (food && mainFoodKey(r as never) === food) sameFood++
+      }
+    }
+  }
+  if (sameFood > SAME_FOOD_PER_WEEK) return false
+  return !kind || sameKind <= Math.max(2, Math.ceil(dishes / 3))
+}
+
+/**
+ * Pure (A1): what the web sign-up's dishes do in the first menu. With a
+ * repertoire, nothing by force — its 90 % already brings them, with the
+ * rules. Without one, their recipes go through the generator's rules
+ * (season, time, a main, the week's variety; `generateMenu`'s
+ * `signupRecipeIds`) and a dish with no recipe stays a note, as before.
+ */
+export function signupPlacement<D extends { recipe: { id: string } | null }>(dishes: readonly D[], withRepertoire: boolean): { recipeIds: string[]; notes: D[] } {
+  if (withRepertoire) return { recipeIds: [], notes: [] }
+  return { recipeIds: dishes.flatMap((d) => (d.recipe ? [d.recipe.id] : [])), notes: dishes.filter((d) => !d.recipe) }
+}
+
+/**
+ * D-1037: the share of its repertoire a week was served (`repertoire_menu`,
+ * /admin/usage), measured on the menu as it is saved — after the meals
+ * already gone and anything placed after the draw (2026-12-01: it used to be
+ * measured before, 0,875 in the panel for a menu that was 100 %).
+ */
+export function trackRepertoireServed(userId: string, days: ReadonlyArray<DayMenu | null | undefined>, repertoireIds: ReadonlySet<string> | undefined): void {
+  if (!repertoireIds?.size) return
+  const served = servedShare(days, repertoireIds)
+  trackEvent('repertoire_menu', { userId, props: { share: served.share, dishes: served.dishes, repertoire: repertoireIds.size } })
 }

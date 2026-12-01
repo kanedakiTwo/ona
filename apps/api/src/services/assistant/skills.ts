@@ -1,3 +1,4 @@
+import { trackRepertoireServed } from '../menuFavoriteShare.js'
 import crypto from 'crypto'
 import { refreshRecipeDishTypes } from '../dishTypes.js'
 import { fromWeekTypeOf, poolOfDishType, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeHasMeal } from '../weekType.js'
@@ -1234,6 +1235,8 @@ async function generateAndSaveWeek(
       placedDishes = placing.placed
       left = placing.left
     }
+    // D-1037: the share of its repertoire, on the menu as it is saved.
+    trackRepertoireServed(userId, days, generated.repertoireIds)
 
     // Save to menus table — dual-write household_id so shared-scope reads
     // pick it up. Null is acceptable if the user somehow lacks a primary

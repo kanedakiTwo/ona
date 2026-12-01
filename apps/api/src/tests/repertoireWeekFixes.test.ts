@@ -1,0 +1,173 @@
+/**
+ * Simulación del alta «Lo que ya cocináis» (2026-12-01, 26 hogares, nota
+ * media 5,5): the first menu's rules that broke.
+ *
+ * - A1 · the sign-up's dishes went in by force, after the draw and with no
+ *   rule: gazpacho, salmorejo and a tomato salad three December nights in a
+ *   row, starters as a whole dinner, the batch broken, the new idea eaten.
+ * - A3 · the batch dated before the sign-up, its substitute from anywhere,
+ *   leftovers of a dish no longer in the menu.
+ * - M3 · the repertoire's share broke the variety: chicken in 7 of 12 dishes,
+ *   lentils at lunch and dinner the same day.
+ * - M4 · the new idea as a dish of sautéed greens on its own.
+ * - M2 · starters and desserts counted for the 90 %.
+ */
+import { describe, it, expect, vi } from 'vitest'
+
+const tracked = vi.hoisted(() => [] as Array<{ name: string; props: unknown }>)
+vi.mock('../services/usageEvents.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/usageEvents.js')>()),
+  trackEvent: (name: string, o: { props?: unknown }) => void tracked.push({ name, props: o?.props }),
+}))
+import type { DayMenu, RecipeDish } from '@ona/shared'
+import { applyBatchWeek, dropOrphanLeftovers } from '../services/menuBatchWeek.js'
+import { fitsWeekVariety, repertoireMainIds, signupPlacement, trackRepertoireServed } from '../services/menuFavoriteShare.js'
+import { ideaCandidates } from '../services/menuGenerator.js'
+import type { RecipeWithCourse } from '../services/matchableRecipes.js'
+
+const dish = (recipeId: string, extra: Partial<RecipeDish> = {}): RecipeDish => ({ kind: 'recipe', recipeId, recipeName: recipeId, course: null, ...extra })
+const week = (): DayMenu[] => Array.from({ length: 7 }, (_, d) => ({ lunch: { dishes: [dish(`l${d}`)] }, dinner: { dishes: [dish(`d${d}`)] } }))
+
+const recipe = (id: string, name: string, ingredients: string[], extra: Partial<RecipeWithCourse> = {}) =>
+  ({
+    id,
+    name,
+    meals: ['lunch', 'dinner'],
+    seasons: [],
+    tags: [],
+    internalTags: [],
+    course: 'main',
+    ingredients: ingredients.map((n, i) => ({ ingredientId: `${id}-${i}`, ingredientName: n, quantity: 100, unit: 'g' })),
+    ...extra,
+  }) as unknown as RecipeWithCourse
+
+describe('A3 · the batch never before the sign-up or today', () => {
+  // Sign-up on Tuesday 1-dic: Monday is gone (skipped), the batch can't be Sunday 29-nov.
+  it('Wednesday’s batch is cooked today (Tuesday), not the Sunday before; it must keep 2 days, not 4', () => {
+    const asked: number[] = []
+    const out = applyBatchWeek(week(), {
+      weekStart: '2026-11-30',
+      skippedDays: new Set([0]),
+      notBefore: '2026-12-01',
+      keeps: (_id, days) => (asked.push(days), true),
+    })
+    expect(out[2].lunch!.dishes[0]).toMatchObject({ recipeId: 'l2', batchDate: '2026-12-01' })
+    expect(out[3].lunch!.dishes[0]).toMatchObject({ recipeId: 'l2', variant: 'leftover' })
+    expect(asked.every((d) => d === 2)).toBe(true)
+    // Monday was skipped: no batch on it, nor leftovers on Tuesday.
+    expect(out[1]).toEqual(week()[1])
+  })
+
+  it('a pair whose first day is already past isn’t batched', () => {
+    const out = applyBatchWeek(week(), { weekStart: '2026-11-30', notBefore: '2026-12-03' })
+    for (const d of [0, 1, 2]) expect(out[d]).toEqual(week()[d])
+  })
+
+  it('with no limit (a week ahead), the Sunday before as always', () => {
+    const out = applyBatchWeek(week(), { weekStart: '2026-12-07', notBefore: '2026-12-01' })
+    expect(out[0].lunch!.dishes[0]).toMatchObject({ batchDate: '2026-12-06' })
+  })
+
+  it('leftovers of a dish no longer in its source slot are cooked that day instead', () => {
+    const out = applyBatchWeek(week(), { weekStart: '2026-12-07' })
+    // Something later swapped Wednesday's dinner (the source of Thursday's leftovers).
+    out[2] = { ...out[2], dinner: { dishes: [dish('lentejas')] } }
+    const fixed = dropOrphanLeftovers(out)
+    const thursday = fixed[3].dinner!.dishes[0] as RecipeDish
+    expect(thursday.recipeId).toBe('d2')
+    expect(thursday.variant).toBeUndefined()
+    expect(thursday.leftoverOf).toBeUndefined()
+    // A leftover whose source is still there stays.
+    expect((fixed[1].lunch!.dishes[0] as RecipeDish).variant).toBe('leftover')
+  })
+})
+
+describe('M3 · the repertoire never breaks the week’s variety', () => {
+  const pollo = (id: string) => recipe(id, `Pollo ${id}`, ['pollo', 'patata'])
+  const byId = new Map<string, RecipeWithCourse>()
+  for (const r of [pollo('p1'), pollo('p2'), pollo('p3'), recipe('len1', 'Lentejas guisadas', ['lentejas']), recipe('len2', 'Lentejas estofadas', ['lentejas']), recipe('gar', 'Garbanzos con espinacas', ['garbanzos', 'espinacas']), recipe('alu', 'Alubias blancas', ['alubias']), recipe('fab', 'Fabada', ['fabes', 'alubias'])])
+    byId.set(r.id, r)
+  for (let d = 0; d < 7; d++) for (const m of ['l', 'd']) byId.set(`${m}${d}`, recipe(`${m}${d}`, `Verduras ${m}${d}`, ['calabacín']))
+
+  it('not the same protein at lunch and dinner the same day', () => {
+    const days = week()
+    days[3].dinner = { dishes: [dish('len1')] }
+    expect(fitsWeekVariety(byId.get('gar')!, 4, 'lunch', days, byId)).toBe(true)
+    expect(fitsWeekVariety(byId.get('len2')!, 3, 'lunch', days, byId)).toBe(false)
+    expect(fitsWeekVariety(byId.get('gar')!, 3, 'lunch', days, byId)).toBe(false)
+  })
+
+  it('the same main food at most twice a week (chicken in 7 of 12 dishes, hogar 17)', () => {
+    const days = week()
+    days[0].lunch = { dishes: [dish('p1')] }
+    expect(fitsWeekVariety(byId.get('p2')!, 2, 'lunch', days, byId)).toBe(true)
+    days[2].lunch = { dishes: [dish('p2')] }
+    expect(fitsWeekVariety(byId.get('p3')!, 5, 'dinner', days, byId)).toBe(false)
+    // The slot being changed doesn't count against itself.
+    expect(fitsWeekVariety(byId.get('p3')!, 2, 'lunch', days, byId)).toBe(true)
+  })
+
+  it('one kind of protein in no more than a third of the week (legumes in 7 of 12, hogar 19)', () => {
+    const days = week()
+    days[0].lunch = { dishes: [dish('len1')] }
+    days[1].lunch = { dishes: [dish('gar')] }
+    days[2].lunch = { dishes: [dish('alu')] }
+    days[4].lunch = { dishes: [dish('fab')] }
+    // 14 dishes → at most 5 of a kind; 4 legumes so far: one more fits, then no more.
+    expect(fitsWeekVariety(byId.get('len2')!, 6, 'lunch', days, byId)).toBe(true)
+    days[6].lunch = { dishes: [dish('len2')] }
+    expect(fitsWeekVariety(recipe('x', 'Hummus', ['garbanzos']), 5, 'dinner', days, byId)).toBe(false)
+  })
+})
+
+describe('M2 · only main dishes count for the repertoire’s 90 %', () => {
+  it('starters, desserts and sides out; a main or a dish with no course in', () => {
+    const pool = [
+      recipe('main', 'Tortilla de patatas', ['huevo', 'patata']),
+      recipe('none', 'Lentejas', ['lentejas'], { course: null }),
+      recipe('starter', 'Gazpacho', ['tomate'], { course: 'starter' }),
+      recipe('dessert', 'Flan de huevo casero', ['huevo'], { course: 'dessert' }),
+      recipe('side', 'Patatas panaderas', ['patata'], { internalTags: ['acompañamiento'] }),
+    ]
+    expect([...repertoireMainIds(new Set(['main', 'none', 'starter', 'dessert', 'side', 'gone']), pool)].sort()).toEqual(['main', 'none'])
+  })
+})
+
+describe('M4 · the new idea is a proper main dish, never greens on their own', () => {
+  it('a dish with protein first; greens only when nothing else is there', () => {
+    const acelgas = recipe('acelgas', 'Acelgas rehogadas', ['acelgas', 'ajo'], { internalTags: ['diario'] })
+    const bonito = recipe('bonito', 'Bonito encebollado', ['bonito', 'cebolla'], { internalTags: ['diario'] })
+    const tortilla = recipe('tortilla', 'Tortilla de patatas', ['huevo', 'patata'], { internalTags: ['diario'] })
+    const starter = recipe('ensaladilla', 'Ensaladilla rusa', ['atún', 'patata'], { internalTags: ['diario'], course: 'starter' })
+    const ideas = ideaCandidates([acelgas, bonito, tortilla, starter], new Set(['tortilla']), new Set())
+    expect(ideas.map((r) => r.id)).toEqual(['bonito'])
+    expect(ideaCandidates([acelgas], new Set(), new Set()).map((r) => r.id)).toEqual(['acelgas'])
+  })
+})
+
+describe('A1 · the sign-up’s dishes never by force', () => {
+  const said = [
+    { dish: 'gazpacho', recipe: { id: 'gaz', name: 'Gazpacho' } },
+    { dish: 'tortilla de patatas', recipe: { id: 'tor', name: 'Tortilla de patatas' } },
+    { dish: 'filloas', recipe: null },
+  ]
+  it('a household with a repertoire: nothing forced (its 90 % brings them with the rules)', () => {
+    expect(signupPlacement(said, true)).toEqual({ recipeIds: [], notes: [] })
+  })
+  it('without one: the recipes go through the generator’s rules; a dish with no recipe stays a note', () => {
+    expect(signupPlacement(said, false)).toEqual({ recipeIds: ['gaz', 'tor'], notes: [said[2]] })
+  })
+})
+
+describe('A1 · repertoire_menu measures the menu as it is saved', () => {
+  it('the share of the saved days (the meals already gone don’t count); nothing without a repertoire', () => {
+    tracked.length = 0
+    const days = week()
+    days[0] = {} // the sign-up day's meals already gone
+    days[1].lunch = { dishes: [dish('lentejas')] }
+    trackRepertoireServed('u1', days, new Set(['lentejas', 'tortilla']))
+    expect(tracked).toEqual([{ name: 'repertoire_menu', props: { share: 1 / 12, dishes: 12, repertoire: 2 } }])
+    trackRepertoireServed('u1', days, undefined)
+    expect(tracked).toHaveLength(1)
+  })
+})

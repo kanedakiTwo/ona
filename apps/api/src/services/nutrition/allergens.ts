@@ -324,6 +324,23 @@ const NOT_MILK_PHRASES = [
   'crema de almendra',
 ]
 
+/**
+ * Pure: the name with its plant «milks» read as what they are made of
+ * («leche de coco» → «coco», «yogur de soja» → «soja», «queso vegano» →
+ * «vegano»), so a diet or allergy term like «leche» or «yogur» doesn't take
+ * them for dairy (simulación del alta 2026-12-01: a vegan household lost its
+ * coconut curry). Real dairy in the same name is kept. Normalised input.
+ */
+export function withoutPlantDairy(normalizedName: string): string {
+  let s = normalizedName
+  for (const p of NOT_MILK_PHRASES) {
+    if (!s.includes(p)) continue
+    const rest = p.replace(/^(leche|yogur|yogures|nata|queso|quesos|mantequilla|crema|helado|kefir)\s+(de\s+)?/, '')
+    s = s.split(p).join(` ${rest} `)
+  }
+  return s
+}
+
 const EGG_KEYWORDS = ['huevo', 'clara', 'yema', 'mayonesa']
 
 const TREE_NUT_KEYWORDS = [

@@ -7,7 +7,7 @@
  *   API_URL=http://localhost:8765 DATABASE_URL=… pnpm --filter @ona/api exec vitest run src/tests/webSignupDishes.smoke.ts
  */
 import { describe, expect, it } from 'vitest'
-import type { DayMenu } from '@ona/shared'
+import { detectSeason, type DayMenu } from '@ona/shared'
 import { API_URL, reachable } from './smokeEnv.js'
 import { signupDishesForWeek } from '../services/menuGenerate.js'
 
@@ -51,6 +51,9 @@ describe.skipIf(!reachable)('alta de la web: sus platos en el primer menú (PRO-
     const names = new Set<string>()
     const picked = recipes
       .filter((r) => (r.meals ?? []).includes('dinner') && r.course !== 'dessert' && !(r.tags ?? []).includes('postre'))
+      // 2026-12-01: they go in with the generator's rules (never by force): of this season and a weekday's time.
+      .filter((r) => !r.seasons?.length || r.seasons.includes(detectSeason()))
+      .filter((r) => r.totalTime != null && r.totalTime <= 45)
       // A name no other recipe contains, so the dish is that recipe.
       .filter((r) => !recipes.some((o) => o.id !== r.id && o.name.toLowerCase().includes(r.name.toLowerCase())))
       .filter((r) => !names.has(r.name) && names.add(r.name))
@@ -87,7 +90,10 @@ describe.skipIf(!reachable)('alta de la web: sus platos en el primer menú (PRO-
 
     const list = await call('GET', '/recipes?fitsMe=1', undefined, auth)
     const recipes: any[] = Array.isArray(list.body) ? list.body : list.body.recipes ?? list.body.items ?? []
-    const loved = recipes.filter((r) => (r.meals ?? []).includes('dinner') && r.course !== 'dessert').slice(-3)
+    const loved = recipes
+      .filter((r) => (r.meals ?? []).includes('dinner') && r.course !== 'dessert')
+      .filter((r) => (!r.seasons?.length || r.seasons.includes(detectSeason())) && r.totalTime != null && r.totalTime <= 45)
+      .slice(-3)
     expect(loved).toHaveLength(3)
     for (const r of loved) expect((await call('POST', '/taste', { recipeId: r.id, verdict: 'love' }, auth)).status).toBeLessThan(300)
 

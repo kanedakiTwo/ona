@@ -164,6 +164,17 @@ export interface MatcherOptions {
   /** D-1028: recipes the household chose itself («mis favoritas»): the cap never takes them out. */
   workCapExempt?: ReadonlySet<string>
   /**
+   * D-1037 (simulación del alta, 2026-12-01): the household's repertoire keeps
+   * its own time — the day's limit (`timeBudget`, «rápido» entre semana) never
+   * takes them out, as the work cap doesn't.
+   */
+  timeBudgetExempt?: ReadonlySet<string>
+  /**
+   * Last resort so a meal is never left empty (`relaxedFind`): the season is
+   * not checked. Allergies and diets always are.
+   */
+  anySeason?: boolean
+  /**
    * PRO-1340 (`menuCaprichos.ts`): the week has no room for another
    * `precio:capricho` dish (or it is a weekday and the weekend has room).
    * Searched first with it, then without it (`withWorkCapFallback`).
@@ -240,7 +251,9 @@ export function matchRecipes(
     if (mealFitFor(recipe, meal) == null) return false
 
     // 2. Season match (fit-aware, same shape as the meal check).
-    if (recipe.seasonFit) {
+    if (options.anySeason) {
+      // relaxedFind's last steps: any season.
+    } else if (recipe.seasonFit) {
       if (!recipe.seasonFit[season]) return false
     } else if (!isInSeason(recipe.seasons as Season[], season)) return false
 
@@ -264,7 +277,7 @@ export function matchRecipes(
     // 6. Time budget (PRO-138): a «total» day compares totalTime (else
     //    prep + cook), a «trabajo» day activeTime (else prepTime). With a
     //    limit, a recipe without that time does not pass.
-    if (!fitsTimeBudget(recipe, budget)) return false
+    if (!options.timeBudgetExempt?.has(recipe.id) && !fitsTimeBudget(recipe, budget)) return false
     // 6b. D-1028: no more than `workCap` minutes of the cook's time.
     if (options.workCap && !options.workCapExempt?.has(recipe.id) && !fitsEverydayWork(recipe, options.workCap)) return false
     // 6c. PRO-1340: no other capricho this week (a favourite always passes).
@@ -418,6 +431,21 @@ export function withWorkCapFallback<T>(options: MatcherOptions, find: (o: Matche
   const found = withCap(options)
   if (found !== undefined || !options.noCaprichos) return found
   return withCap({ ...options, noCaprichos: false })
+}
+
+/**
+ * Simulación del alta (2026-12-01): a vegan household with «rápido» got three
+ * empty meals. When `find` finds nothing, the same search again, loosening in
+ * this order: the time limits (the day's, the work cap, the caprichos), then
+ * the season, then a dish already in the week (`usedRecipeIds`). Allergies,
+ * diets, dislikes, vetoes, equipment and the meal stay: with nothing that
+ * fits them, still nothing.
+ */
+export function relaxedFind<T>(options: MatcherOptions, find: (o: MatcherOptions) => T | undefined): T | undefined {
+  const found = find(options)
+  if (found !== undefined) return found
+  const noTime: MatcherOptions = { ...options, timeBudget: null, maxPrepMinutes: null, workCap: null, noCaprichos: false }
+  return find(noTime) ?? find({ ...noTime, anySeason: true }) ?? find({ ...noTime, anySeason: true, usedRecipeIds: new Set() })
 }
 
 export function findRecipeForSlot(

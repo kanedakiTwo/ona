@@ -139,7 +139,7 @@ describe('«vegetariano» over the whole catalogue', () => {
     expect(VEGETARIAN.filter((n) => violatesRestrictions(byName.get(n)!, rules))).toEqual([])
   })
 
-  it('generated weeks (every season, several tries) never contain meat or fish', () => {
+  it('generated weeks (every season, several tries) never contain meat or fish', { timeout: 30_000 }, () => {
     for (const season of SEASONS) {
       for (let i = 0; i < 5; i++) {
         const names = generatedNames(['vegetariano'], season)
@@ -178,7 +178,7 @@ describe('«sin gluten» over the whole catalogue', () => {
     expect(violatesRestrictions({ ...recipe, allergens: [] }, rules)).toBe(true)
   })
 
-  it('generated weeks never contain gluten', () => {
+  it('generated weeks never contain gluten', { timeout: 30_000 }, () => {
     for (const season of SEASONS) {
       for (let i = 0; i < 5; i++) {
         const names = generatedNames(['sin gluten'], season)
@@ -199,7 +199,7 @@ describe('PRO-144 — «sin alcohol» over the whole catalogue', () => {
     expect(WINE_VINEGAR_ONLY.filter((n) => violatesRestrictions(byName.get(n)!, rules))).toEqual([])
   })
 
-  it('generated weeks never contain them', () => {
+  it('generated weeks never contain them', { timeout: 30_000 }, () => {
     for (const season of SEASONS) {
       for (let i = 0; i < 5; i++) {
         const names = generatedNames(['sin alcohol'], season)

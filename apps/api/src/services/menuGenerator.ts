@@ -26,7 +26,7 @@ import {
 import type { DayMenu, DayTemplate, DayTimeBudget, Meal, Season, Sex, ActivityLevel, LockedSlots, WeekPlan } from '@ona/shared'
 import { applyWeekPlan } from './weekPlan.js'
 import { ensureFridgeRecipe, loadFridgeTerms, recipesUsingFridge, rememberFridge } from './fridgeBoost.js'
-import { normaliseEquipment, withWorkCapFallback, type MatcherOptions, type RecipeWithIngredients } from './recipeMatcher.js'
+import { normaliseEquipment, relaxedFind, withWorkCapFallback, type MatcherOptions, type RecipeWithIngredients } from './recipeMatcher.js'
 import { findForCourse } from './courseAwareMatcher.js'
 import { proteinKind } from './tasteDeck.js'
 import { dishCountFor, coursesFor } from './menuDishes.js'
@@ -47,11 +47,11 @@ import { loadSchoolDinnerAvoidGroups, withoutFoodGroup } from './schoolMenu.js'
 import { everydayPolicy, everydayTries, isDiscovery, loadIsStarting, type EverydayPolicy } from './everydayMenu.js'
 import { countsFor, isLightDish, withinLimits, type WeeklyLimit } from './menuRules.js'
 import { applySlotRules, pickForSlot, withinWorkday, WORKDAY_MAX_MINUTES } from './menuSlotPick.js'
-import { applyBatchWeek } from './menuBatchWeek.js'
-import { ensureFavoriteShare, hasRepertoire, loadFavoriteShare, loadLastWeekRecipes, NEW_IDEAS_PER_WEEK, REPERTOIRE_SHARE, repertoireRestsToday, reserveNewIdea, servedShare } from './menuFavoriteShare.js'
+import { applyBatchWeek, dropOrphanLeftovers } from './menuBatchWeek.js'
+import { ensureFavoriteShare, fitsWeekVariety, hasRepertoire, loadFavoriteShare, loadLastWeekRecipes, NEW_IDEAS_PER_WEEK, REPERTOIRE_SHARE, repertoireMainIds, repertoireRestsToday, reserveNewIdea } from './menuFavoriteShare.js'
 import { loadHouseholdRepertoire, loadHouseholdRepertoireSets } from './tasteStore.js'
 import { hasAllergenDoubt } from './repertoire.js'
-import { trackEvent } from './usageEvents.js'
+import { madridToday } from './usageEvents.js'
 import { countCaprichos, countChosenCaprichos, householdCaprichos, isCapricho, lunchesAndDinnersOf, weekCaprichoCap, type CaprichoRule } from './menuCaprichos.js'
 
 /**
@@ -310,7 +310,7 @@ export function buildRandomMenu(
         ...(ownOfType.length ? [ownOfType] : []),
         ...everydayTries([typed], everyday, discoveriesLeft),
       ]
-      const opts = { meal: meal as Meal, season, usedRecipeIds, restrictions, favoriteRecipeIds, likedRecipeIds, bannedRecipeIds, dayIndex, dislikes, availableEquipment, unavailableEquipment, tastes, timeBudget: timeBudgetByDay?.[dayIndex] ?? null, workCap: workCapOf?.(dayIndex, meal) ?? null, workCapExempt: capExempt, ...caprichoOptions(dayIndex, meal) }
+      const opts = { meal: meal as Meal, season, usedRecipeIds, restrictions, favoriteRecipeIds, likedRecipeIds, bannedRecipeIds, dayIndex, dislikes, availableEquipment, unavailableEquipment, tastes, timeBudget: timeBudgetByDay?.[dayIndex] ?? null, workCap: workCapOf?.(dayIndex, meal) ?? null, workCapExempt: capExempt, timeBudgetExempt: workCapExemptIds, ...caprichoOptions(dayIndex, meal) }
       const picked = pickWithin(tries, null, opts, dayIndex, meal)
       if (picked) {
         if (onlyFavoriteIds && !onlyFavoriteIds.has(picked.id)) favoritesShort++
@@ -423,6 +423,8 @@ export function buildRandomMenu(
           // D-1028: 30 min of work at most, save a holiday or guests; the favourites of «mis favoritas» never drop.
           workCap: workCapOf?.(dayIndex, meal) ?? null,
           workCapExempt: capExempt,
+          // D-1037 (2026-12-01): the repertoire is out of the day's limit too («rápido» entre semana).
+          timeBudgetExempt: workCapExemptIds,
           // PRO-1340: at most the week's caprichos, on the weekend while it has room.
           ...caprichoOptions(dayIndex, meal),
         }
@@ -434,7 +436,10 @@ export function buildRandomMenu(
         const triesOf = (ps: RecipeWithCourse[][]) => [...(onlyFavoriteIds ? ps.map((p) => p.filter((r) => onlyFavoriteIds.has(r.id))) : []), ...everydayTries(ps, everyday, discoveriesLeft)]
         const light = course !== 'dessert' && !!menuRules?.lightMeals?.includes(meal)
         const tries = light ? [...triesOf(pools.map((p) => p.filter((r) => isLightDish(r)))), ...triesOf(pools)] : triesOf(pools)
+        // 2026-12-01: a lunch or dinner is never left empty while a recipe fits the allergies and diet
+        // (`relaxedFind`: the time limits first, then the season and the week's repeats).
         const picked = pickWithin(tries, course, opts, dayIndex, meal)
+          ?? (course === 'main' || course === null ? relaxedFind(opts, (o) => firstFound([capped(slotPool)], course, o)) : undefined)
         if (picked && light && !isLightDish(picked)) warnings.push(`light_short_${meal}_d${dayIndex}`)
         if (picked && onlyFavoriteIds && !onlyFavoriteIds.has(picked.id)) favoritesShort++
         if (!picked) {
@@ -556,9 +561,14 @@ export async function generateMenu(
   bannedRecipeIds?: Set<string>,
   skippedDays?: Set<number>,
   weekPlan?: WeekPlan,
-  /** PRO-377: `onlyFavorites` — the week out of the household's favourites. */
-  options: { onlyFavorites?: boolean } = {},
-): Promise<{ days: DayMenu[]; warnings: string[]; favoritesShort?: number; caprichos?: number }> {
+  /**
+   * PRO-377: `onlyFavorites` — the week out of the household's favourites.
+   * `signupRecipeIds` (2026-12-01, the web sign-up's first menu): recipes of
+   * the dishes they said, placed with the generator's rules when the
+   * household has no repertoire (`signupPlacement`); never by force.
+   */
+  options: { onlyFavorites?: boolean; signupRecipeIds?: readonly string[] } = {},
+): Promise<{ days: DayMenu[]; warnings: string[]; favoritesShort?: number; caprichos?: number; repertoireIds?: ReadonlySet<string> }> {
   // 1. Fetch user profile
   const [user] = await db
     .select()
@@ -690,8 +700,8 @@ export async function generateMenu(
 
   // PRO-1200: «de diario» while the household is starting, at most 2 from outside after.
   // D-1037: the repertoire in the pool; enough of it → ~90 % of the week and one new idea, «de diario».
-  const poolIds = new Set(allRecipes.map((r) => r.id))
-  const repertoireIds = new Set([...(repertoireAnswers?.all ?? [])].filter((id) => poolIds.has(id)))
+  // 2026-12-01 (M2): only the main dishes count — a starter, dessert or side is never served as a dish.
+  const repertoireIds = repertoireMainIds(repertoireAnswers?.all ?? [], allRecipes)
   const withRepertoire = !onlyFavoriteIds && hasRepertoire(repertoireIds.size)
   const everyday = everydayPolicy(allRecipes, await loadIsStarting(userId, weekStart, db), chosenIds, { repertoire: withRepertoire })
 
@@ -849,8 +859,15 @@ export async function generateMenu(
   // locked slot, the week type's preset or táper slots, nor with «mis favoritas».
   const byId = byIdAll
   const notDrawn = (dayIndex: number, meal: string) => !!presets[String(dayIndex)]?.[meal] || plan.tapers.some((t) => t.dayIndex === dayIndex && t.meal === meal)
-  const pickFrom = (pool: RecipeWithCourse[], exempt?: ReadonlySet<string>, noWorkdayCap = false) =>
+  // 2026-12-01: `budgetExempt` keeps the repertoire out of the day's time limit; `variety` (M3) keeps to
+  // what doesn't break the week's variety (`fitsWeekVariety`): only that ('strict') or that first ('prefer').
+  const pickFrom = (pool: RecipeWithCourse[], exempt?: ReadonlySet<string>, noWorkdayCap = false, more: { budgetExempt?: ReadonlySet<string>; variety?: 'strict' | 'prefer' } = {}) =>
     (dayIndex: number, meal: string, dish: RecipeDish, days: DayMenu[], used: ReadonlySet<string>): RecipeDish | null => {
+      if (more.variety) {
+        const varied = pool.filter((r) => fitsWeekVariety(r, dayIndex, meal, days, byId))
+        const found = pickFrom(varied, exempt, noWorkdayCap, { budgetExempt: more.budgetExempt })(dayIndex, meal, dish, days, used)
+        return found ?? (more.variety === 'prefer' ? pickFrom(pool, exempt, noWorkdayCap, { budgetExempt: more.budgetExempt })(dayIndex, meal, dish, days, used) : null)
+      }
       const avoidGroup = meal === 'dinner' ? dinnerAvoidGroups?.[dayIndex] : undefined
       const rules = applySlotRules(avoidGroup ? withoutFoodGroup(pool, avoidGroup) : pool, {
         meal, dayIndex, days, weeklyLimits: weeklyLimits ?? [], lightMeals: lightMeals ?? [], workdayCap: noWorkdayCap ? null : workdayCapOf(dayIndex, meal), byId,
@@ -860,7 +877,7 @@ export async function generateMenu(
         options: {
           meal: meal as Meal, season, usedRecipeIds: new Set(used), restrictions, favoriteRecipeIds: rated.favoriteRecipeIds, likedRecipeIds: rated.likedRecipeIds,
           bannedRecipeIds: rated.bannedRecipeIds, dayIndex, dislikes, availableEquipment, unavailableEquipment, tastes,
-          timeBudget: timeBudgetByDay?.[dayIndex] ?? null, workCap: workCapOf(dayIndex, meal), workCapExempt: exempt,
+          timeBudget: timeBudgetByDay?.[dayIndex] ?? null, workCap: workCapOf(dayIndex, meal), workCapExempt: exempt, timeBudgetExempt: more.budgetExempt,
           // PRO-1340: within the week's caprichos, on the weekend.
           ...(caprichoRule.special?.(dayIndex, meal) ? {} : {
             noCaprichos: dayIndex < 5 || countChosenCaprichos(days, isCaprichoId, caprichoRule, { locked: lockedSlots, skip: { dayIndex, meal } }) >= caprichoRule.cap,
@@ -874,19 +891,29 @@ export async function generateMenu(
   // D-1037: with a repertoire, the share is REPERTOIRE_SHARE of it alone (one slot kept for the new
   // idea), out of the time caps, never on last week's same day, an «A veces» every other week at most.
   const repertoirePool = drawPool.filter((r) => repertoireIds.has(r.id))
+  // 2026-12-01 (M3): never breaking the week's variety, even if the share comes out lower.
   const repertoirePick = (dayIndex: number, meal: string, dish: RecipeDish, days: DayMenu[], used: ReadonlySet<string>) =>
-    pickFrom(repertoirePool.filter((r) => !repertoireRestsToday(r.id, dayIndex, lastWeek, sometimes)), repertoireIds, true)(dayIndex, meal, dish, days, used)
+    pickFrom(repertoirePool.filter((r) => !repertoireRestsToday(r.id, dayIndex, lastWeek, sometimes)), repertoireIds, true, { budgetExempt: repertoireIds, variety: 'strict' })(dayIndex, meal, dish, days, used)
   const share = onlyFavoriteIds ? 0 : withRepertoire ? REPERTOIRE_SHARE : await loadFavoriteShare(userId, weekStart, chosenIds, db)
   const withFavorites = (days: DayMenu[]) =>
     withRepertoire
       ? ensureFavoriteShare(days, { share, chosen: repertoireIds, locked: lockedSlots, skippedDays, keep: notDrawn, pick: repertoirePick, reserve: NEW_IDEAS_PER_WEEK }).days
       : ensureFavoriteShare(days, { share, chosen: chosenIds, locked: lockedSlots, skippedDays, keep: notDrawn, pick: pickFrom(chosenPool, chosenIds) }).days
   // The new idea: «de diario» (or a «Nunca, pero me apetece») they don't cook yet.
+  // M4 (2026-12-01): a proper main with protein first, never greens on their own while there is one.
   const want = repertoireAnswers?.want ?? new Set<string>()
-  const ideaPool = drawPool.filter((r) => !repertoireIds.has(r.id) && (isEverydayRecipe(r) || want.has(r.id)))
+  const ideaPool = ideaCandidates(drawPool, repertoireIds, want)
   const withNewIdea = (days: DayMenu[]) =>
     withRepertoire
-      ? reserveNewIdea(days, { count: NEW_IDEAS_PER_WEEK, chosen: repertoireIds, locked: lockedSlots, skippedDays, keep: notDrawn, pick: pickFrom(ideaPool.length ? ideaPool : drawPool.filter((r) => !repertoireIds.has(r.id))) }).days
+      ? reserveNewIdea(days, { count: NEW_IDEAS_PER_WEEK, chosen: repertoireIds, locked: lockedSlots, skippedDays, keep: notDrawn, pick: pickFrom(ideaPool.length ? ideaPool : drawPool.filter((r) => !repertoireIds.has(r.id)), undefined, false, { variety: 'prefer' }) }).days
+      : days
+  // A1 (2026-12-01): the web sign-up's dishes, without a repertoire, with the generator's rules
+  // (season, time, a main, variety first) and never over a batch, the week type's or a locked slot.
+  const signupIds = new Set((options.signupRecipeIds ?? []).filter((id) => byId.has(id)))
+  const signupPool = drawPool.filter((r) => signupIds.has(r.id))
+  const withSignup = (days: DayMenu[]) =>
+    !withRepertoire && !onlyFavoriteIds && signupPool.length
+      ? ensureFavoriteShare(days, { share: 1, chosen: signupIds, locked: lockedSlots, skippedDays, keep: notDrawn, pick: pickFrom(signupPool, undefined, false, { variety: 'prefer' }) }).days
       : days
   const keepsFor = (recipeId: string, days: number) => {
     const fridgeDays = byId.get(recipeId)?.fridgeDays
@@ -902,24 +929,24 @@ export async function generateMenu(
           skippedDays,
           keep: notDrawn,
           keeps: keepsFor,
-          replace: (dayIndex, meal, dish, keepDays, used) => pickFrom(drawPool.filter((r) => keepsFor(r.id, keepDays)))(dayIndex, meal, dish, days, used),
+          // A3 (2026-12-01): never dated before today (nor the sign-up day); the substitute from the repertoire first.
+          notBefore: madridToday(),
+          replace: (dayIndex, meal, dish, keepDays, used) =>
+            (withRepertoire
+              ? pickFrom(repertoirePool.filter((r) => keepsFor(r.id, keepDays)), repertoireIds, true, { budgetExempt: repertoireIds, variety: 'prefer' })(dayIndex, meal, dish, days, used)
+              : null) ?? pickFrom(drawPool.filter((r) => keepsFor(r.id, keepDays)))(dayIndex, meal, dish, days, used),
         })
-  // Favourites first (a batch can cook them), the batch, then favourites again where the batch left room.
-  const habits = (days: DayMenu[]) => withNewIdea(withFavorites(withBatch(withFavorites(days))))
+  // The sign-up's dishes, favourites (a batch can cook them), the batch, favourites again where the batch
+  // left room, the new idea; and never leftovers of a dish a later step swapped (A3).
+  const habits = (days: DayMenu[]) => dropOrphanLeftovers(withNewIdea(withFavorites(withBatch(withFavorites(withSignup(days))))))
 
   // Order: the fridge dish (PRO-229) on the drawn week (never on a preset
   // slot), what the household does by hand (PRO-1262), then the «En lugar
   // de …» of a concrete recipe that breaks a restriction, then the week
   // type's tápers (PRO-223).
-  const finish = (days: DayMenu[]) => {
-    const out = applyWeekTypeTapers(markWeekTypeConflicts(habits(withFridge(days)), plan.conflicts), plan.tapers, { locked: lockedSlots, skippedDays, template })
-    // D-1037: the share of its repertoire the week was served, for /admin/usage.
-    if (withRepertoire) {
-      const served = servedShare(out, repertoireIds)
-      trackEvent('repertoire_menu', { userId, props: { share: served.share, dishes: served.dishes, repertoire: repertoireIds.size } })
-    }
-    return out
-  }
+  // D-1037: the share of its repertoire is measured by whoever saves the week (`trackRepertoireServed`).
+  const finish = (days: DayMenu[]) =>
+    applyWeekTypeTapers(markWeekTypeConflicts(habits(withFridge(days)), plan.conflicts), plan.tapers, { locked: lockedSlots, skippedDays, template })
 
   // A dish type with no recipe that fits goes to Cocina's wishes (best effort).
   const wishes = (warnings: string[]) => {
@@ -934,6 +961,7 @@ export async function generateMenu(
   const withShort = (out: { days: DayMenu[]; warnings: string[] }) => ({
     ...(onlyFavoriteIds ? { ...out, favoritesShort: countOutsideFavorites(out.days, onlyFavoriteIds, lockedSlots) } : out),
     caprichos: countCaprichos(out.days, isCaprichoId),
+    ...(withRepertoire ? { repertoireIds } : {}),
   })
 
   if (bestDays) {
@@ -986,4 +1014,17 @@ export function countOutsideFavorites(days: DayMenu[], favoriteIds: ReadonlySet<
     }
   })
   return n
+}
+
+/**
+ * Pure (D-1037, M4 of 2026-12-01): the recipes the week's new idea is drawn
+ * from — «de diario» or a «Nunca, pero me apetece», not in the repertoire,
+ * a main (or no course) and not a side. Those with a protein (meat, fish,
+ * legumes, egg) when there is any: never «Acelgas rehogadas» as a whole meal
+ * while a proper dish fits.
+ */
+export function ideaCandidates<R extends RecipeWithCourse>(pool: readonly R[], repertoireIds: ReadonlySet<string>, want: ReadonlySet<string>): R[] {
+  const ideas = pool.filter((r) => !repertoireIds.has(r.id) && (isEverydayRecipe(r) || want.has(r.id)) && (r.course == null || r.course === 'main') && !isSideRecipe(r))
+  const withProtein = ideas.filter((r) => mainProteinOf(r) != null)
+  return withProtein.length ? withProtein : ideas
 }

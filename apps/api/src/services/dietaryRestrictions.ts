@@ -17,7 +17,7 @@
  *
  * Spec: specs/menus.md ("Restrictions & allergies").
  */
-import { ALLERGEN_TAGS, inferAllergenTagsFromName, nameHasTerm, type AllergenTag } from './nutrition/allergens.js'
+import { ALLERGEN_TAGS, inferAllergenTagsFromName, nameHasTerm, withoutPlantDairy, type AllergenTag } from './nutrition/allergens.js'
 import type { DietCategory, DietMention } from './stepDietMentions.js'
 import { hasAllergenDoubt } from './allergenDoubt.js'
 
@@ -627,7 +627,9 @@ export function violatesRestrictions(recipe: RestrictableRecipe, rules: Compiled
     }
     if (rules.terms.length > 0 || rules.alcohol || rules.halal) {
       const name = normalizeText(ing.ingredientName)
-      if (rules.terms.some((t) => nameHasTerm(name, t))) return true
+      // Plant «milks» are not dairy for a vegan or a milk allergy («leche de coco», 2026-12-01).
+      const termName = withoutPlantDairy(name)
+      if (rules.terms.some((t) => nameHasTerm(termName, t))) return true
       if (rules.alcohol && nameHasAlcohol(name)) return true
       if (rules.halal && nameIsHaram(name)) return true
     }

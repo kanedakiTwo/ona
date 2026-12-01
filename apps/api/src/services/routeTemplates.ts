@@ -255,6 +255,7 @@ export const API_ROUTE_TEMPLATES: readonly string[] = [
   '/taste/verdicts',
   '/telegram/link',
   '/telegram/link-code',
+  '/telegram/status',
   '/telegram/webhook',
   '/tts',
   '/tts/voices',

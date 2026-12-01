@@ -108,6 +108,12 @@ export const USAGE_EVENTS = [
   'repertoire_menu',
   // PRO-1341 (D-1033): «la hago» / «la compro» for a base (`props.base` = its slug, `props.choice` make · buy, `props.from` ficha · mimo).
   'base_choice_set',
+  // PRO-313 (Telegram, pieces 2 and 3): the chat linked from «Iniciar» (`props.avisos` = they come here), unlinked from
+  // Perfil, «Avisos por Telegram» switched (`props.on`, `props.via` perfil · chat) and each aviso sent there (`props.kind`).
+  'telegram_linked',
+  'telegram_unlinked',
+  'telegram_avisos_changed',
+  'telegram_aviso_sent',
 ] as const
 export type UsageEventName = (typeof USAGE_EVENTS)[number]
 
@@ -128,6 +134,10 @@ export const PASSIVE_USAGE_EVENTS: ReadonlySet<string> = new Set<UsageEventName>
   'autoplan_viewed',
   // D-1037: the generator served the week; nobody did anything.
   'repertoire_menu',
+  // PRO-313: unlinking, a switch and an aviso Mimo sent are not using Mimoia.
+  'telegram_unlinked',
+  'telegram_avisos_changed',
+  'telegram_aviso_sent',
 ])
 
 /**
@@ -589,6 +599,12 @@ const ROUTE_EVENTS: RouteEvent[] = [
   // PRO-120: an opinion left with the «Opinión» button (Mimo's own calls carry the internal header; see skillUsageEvents).
   { method: 'POST', re: /^\/feedback\/?$/, event: () => ({ name: 'feedback_left', props: { channel: 'boton' } }) },
   { method: 'DELETE', re: /^\/whatsapp\/link\/?$/, event: () => ({ name: 'whatsapp_unlinked' }) },
+  { method: 'DELETE', re: /^\/telegram\/link\/?$/, event: () => ({ name: 'telegram_unlinked' }) },
+  {
+    method: 'PATCH',
+    re: /^\/telegram\/link\/?$/,
+    event: (req) => (typeof req.body?.notify === 'boolean' ? { name: 'telegram_avisos_changed', props: { on: req.body.notify, via: 'perfil' } } : null),
+  },
 ]
 
 /**

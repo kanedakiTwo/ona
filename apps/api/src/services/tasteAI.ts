@@ -249,8 +249,8 @@ export interface SaidDish {
   dish: string
 }
 
-/** Most dishes read from one answer. */
-export const REPERTOIRE_MAX_DISHES = 15
+/** Most dishes read from one answer (15 until 2026-12-01: a household that wrote ~40 got 4 read). */
+export const REPERTOIRE_MAX_DISHES = 40
 
 const DISHES_SYSTEM = `Un hogar de España cuenta a Mimoia, un planificador de menús, qué suele cocinar en casa, con sus palabras (a veces es un audio transcrito). Saca SOLO los platos concretos que nombra.
 - "dish": el nombre corto y corriente del plato en español, en minúsculas ("lentejas", "tortilla de patatas", "pollo al horno", "merluza a la plancha", "macarrones con tomate"). Quita lo que no es el plato ("de mi madre", "los domingos", "a veces").

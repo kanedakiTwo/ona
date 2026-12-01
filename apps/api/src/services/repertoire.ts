@@ -6,8 +6,9 @@
  * 1. the dishes named, split by commas and «y» (`splitDishes`) and matched
  *    with the catalogue without the model: a recipe of that very name is a
  *    named card (`named`, `saidAs`); one whose name has every word of the dish
- *    (`recipeForDish`, as the WhatsApp sign-up) comes next. Only when that
- *    finds fewer than 2 does Claude read the answer (`extractDishesWithClaude`);
+ *    (`recipeForDish`, as the WhatsApp sign-up, simple typos forgiven) comes
+ *    next. When that finds fewer than 2, or fewer than half the pieces,
+ *    Claude reads the answer (`extractDishesWithClaude`);
  * 2. up to `REPERTOIRE_DECK_SIZE` with recipes like them: same dish types or
  *    protein, «de diario» and ≤ 30 min of work first, of this season, never a
  *    book or cuisine far from a Spanish home (`isExoticRecipe`). Claude picks
@@ -67,7 +68,17 @@ export function isExoticRecipe(r: {
 // ─── The answer ─────────────────────────────────────────────
 
 const VAGUE = /^(de todo( un poco)?|un poco de todo|lo normal|lo tipico|lo de siempre|cualquier cosa|lo que sea|nada|no se|ni idea|variado|comida normal|comida sana|sano|normal|de todo, la verdad)$/
-const LEAD = /^(pues|bueno|normalmente|en casa|solemos|soléis|soleis|hacemos|cocinamos|comemos|cenamos|hago|como|ceno|mucho|muchas veces|a menudo|a veces|también|tambien|sobre todo|y|o)(?=\s|$)\s*/i
+const DAYS = '(?:lunes|martes|miercoles|miércoles|jueves|viernes|sabados?|sábados?|domingos?|fines? de semana|finde)'
+const KIN = '(?:madre|abuela|abuelo|suegra|padre|mujer|marido|pareja|tía|tia)'
+const LEAD = new RegExp(
+  `^(pues|bueno|normalmente|en casa|solemos|soléis|soleis|hacemos|cocinamos|comemos|cenamos|hago|como|ceno|mucho|muchas veces|a menudo|a veces|también|tambien|sobre todo|ahora|antes|siempre|casi siempre|de vez en cuando|cada semana|alguna vez|en (?:verano|invierno)|(?:los|el|cada|todos los) ${DAYS}|(?:mi|la) ${KIN} (?:hace|nos hace|prepara|cocina)|y|o)(?=\\s|$)\\s*`,
+  'i',
+)
+/** What comes after the dish («los viernes», «de mi madre», «a veces», «en verano»). */
+const TRAIL = new RegExp(
+  `\\s+((?:los|el|cada|todos los) ${DAYS}|(?:de|que hace|como (?:la |lo |las |los )?hace) (?:mi|la|el) ${KIN}|a veces|a menudo|de vez en cuando|casi siempre|siempre|cada semana|alguna vez|en (?:verano|invierno))$`,
+  'i',
+)
 
 /** Pure: nothing to read in the answer («de todo», «lo normal», empty). */
 export function isVagueAnswer(text: string): boolean {
@@ -87,7 +98,9 @@ export function splitDishes(text: string): SaidDish[] {
     const said = raw.trim()
     let dish = said.toLowerCase()
     for (let i = 0; i < 4; i++) dish = dish.replace(LEAD, '')
+    for (let i = 0; i < 3; i++) dish = dish.replace(TRAIL, '')
     dish = dish.replace(/^(hacer|cocinar|comer|cenar)\s+/, '').replace(/^(el|la|los|las|un|una|unos|unas)\s+/, '').trim()
+    for (let i = 0; i < 3; i++) dish = dish.replace(TRAIL, '').trim()
     const words = dish.split(/\s+/).filter(Boolean)
     if (dish.length < 3 || words.length > 6) continue
     const key = normalizeText(dish)
@@ -197,10 +210,12 @@ export function matchDishes(
   const byName = new Map<string, TasteRecipe>()
   for (const r of [...allowed].sort((a, b) => a.name.length - b.name.length)) if (!byName.has(nameKey(r.name))) byName.set(nameKey(r.name), r)
   const out: Matched = { exact: [], close: [], recognized: [], unmatched: [] }
+  const allowedMains = allowed.filter((r) => isMainDish(r) && r.course !== 'starter')
   const used = new Set<string>()
   for (const d of dishes.slice(0, REPERTOIRE_MAX_DISHES)) {
     const exact = byName.get(nameKey(d.dish))
-    const recipe = exact ?? recipeForDish(d.dish, allowed)
+    // A close match is a lunch or dinner dish («huevos» is not «Flan de huevo casero», 2026-12-01).
+    const recipe = exact ?? recipeForDish(d.dish, allowedMains)
     if (recipe) {
       out.recognized.push(d.dish)
       if (used.has(recipe.id)) continue
@@ -225,10 +240,12 @@ export async function buildRepertoireDeck(input: RepertoireDeckInput): Promise<R
   const allowedById = new Map(allowed.map((r) => [r.id, r]))
 
   const vague = isVagueAnswer(input.text)
-  let m = matchDishes(vague ? [] : splitDishes(input.text), allowed, input.catalog, input.dishBreaks, false)
+  const pieces = vague ? [] : splitDishes(input.text)
+  let m = matchDishes(pieces, allowed, input.catalog, input.dishBreaks, false)
   let extractedBy: RepertoireDeck['extractedBy'] = 'plain'
-  // Claude reads the answer only when the plain match understood fewer than 2.
-  if (!vague && found(m) < REPERTOIRE_MIN_DISHES) {
+  // Claude reads the answer when the plain match understood fewer than 2, or fewer than half the
+  // pieces (2026-12-01: a partial reading stayed partial). Within the route's 8 s budget.
+  if (!vague && (found(m) < REPERTOIRE_MIN_DISHES || m.recognized.length < pieces.length / 2)) {
     const said = await input.extract(input.text).catch(() => null)
     if (said?.length) {
       const ai = matchDishes(said, allowed, input.catalog, input.dishBreaks)

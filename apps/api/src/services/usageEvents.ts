@@ -280,6 +280,7 @@ export const MEMORY_SET_KEYS = [
   'cooking_skill',
   'cuisine_bias',
   'weekly_budget_eur',
+  'caprichos_per_week',
   'dislikes',
   'notes',
 ] as const
@@ -604,6 +605,15 @@ export function routeUsageEvent(
 }
 
 /**
+ * PRO-1340: props a route only knows once it ran (how many caprichos the
+ * generated week has, whether the swapped dish was one), added to its event.
+ */
+export function setRouteUsageProps(res: Response, name: UsageEventName, props: UsageProps): void {
+  const locals = res.locals as { usageProps?: Partial<Record<UsageEventName, UsageProps>> }
+  locals.usageProps = { ...locals.usageProps, [name]: { ...locals.usageProps?.[name], ...props } }
+}
+
+/**
  * App-level middleware (index.ts, before the routers): once a tracked route
  * finishes with 2xx, record the event for the user `authMiddleware` attached.
  */
@@ -614,7 +624,8 @@ export function trackUsageRoutes(req: Request, res: Response, next: NextFunction
       res.on('finish', () => {
         const userId = (req as Request & { userId?: string }).userId
         if (userId && res.statusCode >= 200 && res.statusCode < 300) {
-          for (const ev of evs) trackEvent(ev.name, { userId, channel: ev.channel, props: ev.props })
+          const extra = (res.locals as { usageProps?: Partial<Record<UsageEventName, UsageProps>> } | undefined)?.usageProps
+          for (const ev of evs) trackEvent(ev.name, { userId, channel: ev.channel, props: extra?.[ev.name] ? { ...ev.props, ...extra[ev.name] } : ev.props })
         }
       })
     }
@@ -655,6 +666,11 @@ export function skillUsageEvents(
   return [...actionSkillEvents(skillName, result, channel, input), ...used]
 }
 
+/** Pure (PRO-1340): `caprichos` of a generated week, when the tool's data says it. */
+function caprichosProp(data: any): UsageProps {
+  return typeof data?.caprichos === 'number' ? { caprichos: data.caprichos } : {}
+}
+
 /** Pure: the events of the tools that stand for a product action (menu, list, recipe…). */
 function actionSkillEvents(
   skillName: string,
@@ -663,17 +679,19 @@ function actionSkillEvents(
   input?: any,
 ): Array<{ name: UsageEventName; props?: UsageProps }> {
   switch (skillName) {
+    // PRO-1340: and how many caprichos the week has.
     case 'generate_weekly_menu':
-      return [{ name: 'menu_generated', props: weekPlanProps(input) }]
+      return [{ name: 'menu_generated', props: { ...weekPlanProps(input), ...caprichosProp(result.data) } }]
     // PRO-1024: what Mimo saved, by key; never a health key nor the value.
     case 'update_memory':
       return memorySetEvents(Array.isArray(input?.facts) ? input.facts.map((f: any) => f?.key) : [])
     case 'toggle_favorite':
       return typeof result.data?.favorited === 'boolean' ? [{ name: 'favorite_toggled', props: { on: result.data.favorited } }] : []
     case 'complete_onboarding':
-      return [{ name: 'onboarding_completed' }, { name: 'menu_generated' }]
+      return [{ name: 'onboarding_completed' }, { name: 'menu_generated', ...(typeof result.data?.caprichos === 'number' ? { props: caprichosProp(result.data) } : {}) }]
+    // PRO-1340: `capricho` when the dish it took out was one.
     case 'swap_meal':
-      return [{ name: 'meal_swapped', props: { target: 'meal', how: input?.recipeId || input?.recipeName ? 'picked' : 'auto' } }]
+      return [{ name: 'meal_swapped', props: { target: 'meal', how: input?.recipeId || input?.recipeName ? 'picked' : 'auto', ...(result.data?.capricho === true ? { capricho: true } : {}) } }]
     case 'get_shopping_list':
       return [{ name: 'shopping_list_viewed' }]
     case 'check_shopping_item':

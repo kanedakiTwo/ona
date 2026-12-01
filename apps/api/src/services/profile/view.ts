@@ -124,6 +124,8 @@ export function factSentence(type: string, value: unknown, who: Who, validUntil:
       return `Nivel de cocina: ${({ easy: 'fácil', medium: 'medio', advanced: 'avanzado' } as Record<string, string>)[String(value)] ?? String(value)}`
     case 'weekly_budget_eur':
       return `Presupuesto: ${value} € a la semana`
+    case 'caprichos_per_week':
+      return Number(value) === 0 ? 'Ningún capricho en el menú' : Number(value) === 1 ? 'Un capricho por semana en el menú' : `Hasta ${value} caprichos por semana en el menú`
     case 'household.adults':
       return `${value} ${Number(value) === 1 ? 'adulto' : 'adultos'} en casa`
     case 'household.kids_2_to_10':
@@ -164,7 +166,7 @@ export function factSentence(type: string, value: unknown, who: Who, validUntil:
 const TOPIC_OF: Record<string, FichaTopic> = {
   fixed_dish: 'como_comeis', skipped_meal: 'como_comeis', dish_frequency: 'como_comeis', meal_times: 'como_comeis', cooking_style: 'como_comeis',
   equipment: 'en_la_cocina', temporary_situation: 'en_la_cocina', batch_cooking: 'en_la_cocina', cooking_skill: 'en_la_cocina', prep_habits: 'en_la_cocina',
-  time_available: 'tiempo_y_compra', effort: 'tiempo_y_compra', shopping: 'tiempo_y_compra', shopper: 'tiempo_y_compra', weekly_budget_eur: 'tiempo_y_compra',
+  time_available: 'tiempo_y_compra', effort: 'tiempo_y_compra', shopping: 'tiempo_y_compra', shopper: 'tiempo_y_compra', weekly_budget_eur: 'tiempo_y_compra', caprichos_per_week: 'tiempo_y_compra',
   affinity: 'gustos', dislikes: 'gustos', novelty: 'gustos', cuisine_bias: 'gustos',
   protein_minimum: 'como_comes', nutrition_principles: 'como_comes', menu_rule: 'como_comeis',
   'household.adults': 'la_casa', 'household.kids_2_to_10': 'la_casa', region: 'la_casa',
@@ -214,6 +216,8 @@ export function howIUse(type: string, value: unknown): string {
       return 'Con esto calculo las raciones y la lista de la compra.'
     case 'region':
       return 'Los festivos de tu comunidad cuentan como fin de semana en el menú.'
+    case 'caprichos_per_week':
+      return 'El menú no pone más platos de capricho a la semana, y «Cambiar» tampoco; lo que elegís vosotros, vuestras favoritas, los festivos y los días con invitados no cuentan.'
     default:
       return 'Mimo lo tiene en cuenta cuando habla contigo y cuando te propone cambios.'
   }

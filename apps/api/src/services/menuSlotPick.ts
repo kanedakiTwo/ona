@@ -15,8 +15,12 @@
  * (`menuRules.ts`: weekly limits, light meals), a reasonable time on a
  * working day and, while one fits, a dish whose main food isn't elsewhere in
  * the week and, as a single dish, has protein (`pickForSlot`).
+ *
+ * PRO-1340: and, with the week, no other capricho once the week has the
+ * household's quota of them (`menuCaprichos.ts`); changing the capricho
+ * itself may bring another one.
  */
-import type { Course, DayMenu, Meal } from '@ona/shared'
+import type { Course, DayMenu, LockedSlots, Meal } from '@ona/shared'
 import { EVERYDAY_WORK_MINUTES, detectSeason, weekHolidays } from '@ona/shared'
 import { eq } from 'drizzle-orm'
 import { db } from '../db/connection.js'
@@ -30,6 +34,7 @@ import { regionFromMemory, slotTimeBudget } from './menuHolidays.js'
 import { findForCourse } from './courseAwareMatcher.js'
 import { proteinKind } from './tasteDeck.js'
 import { isLightDish, limitCounts, mainFoodKey, withinLimits } from './menuRules.js'
+import { countChosenCaprichos, householdCaprichos, isCapricho, lunchesAndDinnersOf, weekCaprichoCap } from './menuCaprichos.js'
 import type { RecipeWithCourse } from './matchableRecipes.js'
 import { loadFichaMenuConstraints, withFichaFilters } from './profile/reader.js'
 import { normaliseEquipment, withWorkCapFallback } from './recipeMatcher.js'
@@ -43,6 +48,8 @@ export interface SlotPickMenu {
   householdId: string | null
   weekStart: string
   bannedRecipeIds: string[] | null
+  /** Meals chosen by hand (PRO-1175, `LockedSlots`): their caprichos don't count (PRO-1340). */
+  locked?: unknown
 }
 
 export type SlotPickContext = Awaited<ReturnType<typeof loadSlotPickContext>>
@@ -85,9 +92,11 @@ export async function loadSlotPickContext(menu: SlotPickMenu, requesterId: strin
     .from(userFavorites)
     .where(scopeWhere(userFavorites.userId, userFavorites.householdId, favScope))
 
+  // PRO-1340: the household's favourites never count as the week's capricho.
+  const favorites: ReadonlySet<string> = new Set<string>(favRows.map((f: any) => f.recipeId))
   // «¿Qué tal?» ratings (PRO-111): 5 stars boost, 1 star never auto-picked.
   const rated = withHouseholdRatings(
-    new Set<string>(favRows.map((f: any) => f.recipeId)),
+    new Set<string>(favorites),
     new Set(menu.bannedRecipeIds ?? []),
     await loadHouseholdRatingSets(requesterId),
   )
@@ -98,7 +107,7 @@ export async function loadSlotPickContext(menu: SlotPickMenu, requesterId: strin
   // PRO-1200: «de diario» while starting, at most 2 from outside a week after.
   const everyday = everydayPolicy(recipes, await loadIsStarting(menu.userId, menu.weekStart), [...rated.favoriteRecipeIds, ...rated.likedRecipeIds])
 
-  return { memory, restrictions, dislikes, availableEquipment, unavailableEquipment, tastes, rated, recipes, everyday, season: detectSeason(), weeklyLimits, lightMeals, efforts }
+  return { memory, restrictions, dislikes, availableEquipment, unavailableEquipment, tastes, rated, favorites, recipes, everyday, season: detectSeason(), weeklyLimits, lightMeals, efforts }
 }
 
 /** A working day's lunch or dinner, when the household said no time: at most this, in total. */
@@ -187,6 +196,22 @@ export function pickForSlot<T extends RecipeWithCourse>(
 }
 
 /**
+ * Pure (PRO-1340): whether one slot's change may bring a capricho: not once
+ * the rest of the week has the household's quota of them (its favourites and
+ * the meals chosen by hand left out).
+ */
+export function slotCaprichoOptions(
+  days: readonly DayMenu[],
+  dayIndex: number,
+  meal: string,
+  i: { byId: ReadonlyMap<string, { internalTags?: string[] | null }>; favorites: ReadonlySet<string>; quota: unknown; locked?: LockedSlots | null },
+): { noCaprichos: boolean; caprichoExempt: ReadonlySet<string> } {
+  const cap = weekCaprichoCap(householdCaprichos(i.quota), lunchesAndDinnersOf(days as ReadonlyArray<Record<string, unknown>>))
+  const chosen = countChosenCaprichos(days, (id) => isCapricho(i.byId.get(id)), { exempt: i.favorites }, { locked: i.locked, skip: { dayIndex, meal } })
+  return { noCaprichos: chosen >= cap, caprichoExempt: i.favorites }
+}
+
+/**
  * The pool and the matcher options for one slot. With `days` (the week as it
  * is), also the household's menu rules and the preferred pool (`applySlotRules`).
  */
@@ -198,6 +223,7 @@ export async function slotPickOptions(ctx: SlotPickContext, menu: SlotPickMenu, 
   const start = typeof menu.weekStart === 'string' ? menu.weekStart : String(menu.weekStart)
   const holiday = weekHolidays(start.slice(0, 10), regionFromMemory(ctx.memory?.region?.value)).some((h) => h.dayIndex === dayIndex)
   const workdayCap = !said && (meal === 'lunch' || meal === 'dinner') && dayIndex < 5 && !holiday ? effort?.totalMinutes ?? WORKDAY_MAX_MINUTES : null
+  const byId = new Map(ctx.recipes.map((r) => [r.id, r as RecipeWithCourse]))
   const { pool, preferred } = applySlotRules(school as RecipeWithCourse[], {
     meal,
     dayIndex,
@@ -205,7 +231,7 @@ export async function slotPickOptions(ctx: SlotPickContext, menu: SlotPickMenu, 
     weeklyLimits: ctx.weeklyLimits ?? [],
     lightMeals: ctx.lightMeals ?? [],
     workdayCap,
-    byId: new Map(ctx.recipes.map((r) => [r.id, r as RecipeWithCourse])),
+    byId,
   })
   const options = {
     meal: meal as Meal,
@@ -223,6 +249,8 @@ export async function slotPickOptions(ctx: SlotPickContext, menu: SlotPickMenu, 
     workCap: holiday ? null : EVERYDAY_WORK_MINUTES,
     // PRO-1200: the rest of the week's dishes say how many from outside are left.
     everyday: slotEveryday(ctx.everyday, usedRecipeIds),
+    // PRO-1340: the week's caprichos (not on a holiday), with `withWorkCapFallback`.
+    ...(days && !holiday ? slotCaprichoOptions(days, dayIndex, meal, { byId, favorites: ctx.favorites, quota: ctx.memory?.caprichos_per_week?.value, locked: (menu.locked ?? null) as LockedSlots | null }) : {}),
   }
   return { pool, options, preferred }
 }

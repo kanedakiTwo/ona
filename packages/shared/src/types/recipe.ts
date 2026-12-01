@@ -262,6 +262,13 @@ export interface Recipe {
 
   is_favorite?: boolean
   /**
+   * «Lo cocináis»: the signed-in reader's household said it cooks this recipe
+   * («A menudo» / «A veces» of «Lo que ya cocináis», or «Lo cocinamos en casa»
+   * on the recipe). Sent by GET /recipes and GET /recipes/:id like
+   * `is_favorite`; absent when it isn't in the repertoire or for anonymous callers.
+   */
+  repertoire?: 'often' | 'sometimes'
+  /**
    * Rows the shopping list / shop orders can't use as written (BUY_* lint:
    * "cilantro al gusto", "ternera" with no cut…). Only sent to the author
    * and admins on GET /recipes/:id; empty = ready to shop.

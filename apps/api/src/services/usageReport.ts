@@ -641,8 +641,9 @@ export interface RepertoireUsageRow {
  * `saidSeconds`), cards answered, and the weeks of households with a
  * repertoire with the average share of it served (`servedShare`, 0-1).
  */
-export function buildRepertoireUsage(rows: readonly RepertoireUsageRow[]) {
+export function buildRepertoireUsage(rows: readonly RepertoireUsageRow[], skipped: ReadonlyArray<{ fromRepertoire: string | null; count: number }> = []) {
   const row = (name: string) => rows.find((r) => r.name === name)
+  const skippedOf = (v: string | null) => skipped.filter((s) => s.fromRepertoire === v).reduce((n, s) => n + s.count, 0)
   const round = (n: number | null | undefined, d = 0) => (n == null || !Number.isFinite(n) ? null : Math.round(n * 10 ** d) / 10 ** d)
   return {
     intakes: row('repertoire_intake')?.count ?? 0,
@@ -652,6 +653,8 @@ export function buildRepertoireUsage(rows: readonly RepertoireUsageRow[]) {
     answers: row('repertoire_answer')?.count ?? 0,
     weeks: row('repertoire_menu')?.count ?? 0,
     servedShare: round(row('repertoire_menu')?.share, 2),
+    // Lines taken off the list («No lo compro»): asked for by a repertoire dish, by other dishes only, and before it was measured.
+    skippedLines: { repertoire: skippedOf('true'), other: skippedOf('false'), unknown: skippedOf(null) },
   }
 }
 
@@ -672,7 +675,7 @@ export const USAGE_DEFINITIONS = {
   householdsBySystem:
     'PRO-307: active households of the window (see activeHouseholds) by the system of the last browser they came in with: the most recent usage event with a device (screen_viewed, from the day this shipped, 2026-10-22; or app_opened_installed) — android, ios (iPhone; iPadOS Safari says it is a Mac and counts as desktop), desktop, unknown (no such event: WhatsApp only, or no web visit since). Only that word is stored, never the browser string. Counts only.',
   breakdown: 'PRO-120: for recipe_viewed (from), taste_tuning (action, where), push_opened (kind), alerts_changed (kind, on) and feedback_left (channel: boton, mimo, whatsapp) — and, since PRO-1024, the tricks\' events (menu_generated, shopping_list_viewed range, meal_adjusted, taper_set, leftover_dish_set, dish_added, template_changed, memory_set, recipe_rated, recipe_note_saved, favorite_toggled, recipe_photo_main, with_what_i_have_used, shopping_line_edited, staple_toggled, content_shared, week_printed, handsfree_started) — and, since PRO-1174, meal_swapped (how: auto = «al azar», picked = chosen; target: meal or dish; from: receta; since PRO-1340, capricho: true = the dish taken out was a capricho; and menu_generated.caprichos = caprichos in the generated week) and menu_sheet_action (sheet, action; crossed in menuSheetActions) — and, since PRO-1292, mimo_code_reply (kind: ver_menu = the menu of a day or the week read without the model, paso_cocina = «siguiente» / «anterior» / «repite» in cook mode, ver_lista = the shopping list, PRO-1302) — and, since 2026-11-26, mimo_diet_document (kind: pdf = a PDF that reached Mimo, from the web chat or a WhatsApp PDF that is not the school menu; photo = a photo sent with words about a diet, nutritionist or doctor, from the web chat or WhatsApp, where it is not imported as a recipe) — and, since PRO-1341, base_choice_set (base: the base\'s slug, salsa-de-tomate; choice: make = «la hago», buy = «la compro»; from: ficha or mimo) — and, since D-1037, repertoire_intake (source, named, recognized, fallback), repertoire_answer (answer), repertoire_formats (source, formats) and repertoire_said (source, action, voice, empty); their seconds, ms and the served share are averaged in repertoire — how many events in the window had each value. tasteCards = cards answered, summed by action. Counts only, never text.',
-  repertoire: 'D-1037 «Lo que ya cocináis», in the window: intakes = repertoire_intake (answers read into a deck; intakeMs = their average time on the server), said = repertoire_said (the open question left on the web; saidSeconds = average seconds on it), answers = repertoire_answer (cards answered), weeks = repertoire_menu (weeks generated for a household with a repertoire) and servedShare = the average share of their lunch and dinner dishes that came from the repertoire (target 0.9, one slot kept for the new idea). The props of repertoire_intake (source, named, recognized, fallback), repertoire_answer (answer), repertoire_formats (source, formats) and repertoire_said (source, action, voice, empty) are in breakdown. Counts and averages only, never text.',
+  repertoire: 'D-1037 «Lo que ya cocináis», in the window: intakes = repertoire_intake (answers read into a deck; intakeMs = their average time on the server), said = repertoire_said (the open question left on the web; saidSeconds = average seconds on it), answers = repertoire_answer (cards answered), weeks = repertoire_menu (weeks generated for a household with a repertoire) and servedShare = the average share of their lunch and dinner dishes that came from the repertoire (target 0.9, one slot kept for the new idea); skippedLines = shopping_line_edited with action skip («No lo compro esta semana») by fromRepertoire: repertoire = some «A menudo» / «A veces» dish of the weeks the line covers asks for that ingredient, other = only other dishes, unknown = before it was measured (2026-12-01). The props of repertoire_intake (source, named, recognized, fallback), repertoire_answer (answer), repertoire_formats (source, formats) and repertoire_said (source, action, voice, empty) are in breakdown. Counts and averages only, never text.',
   menuSheetActions: 'PRO-1174: menu_sheet_action in the window, the options tapped in the menu\'s «···» sheets, by sheet — comida (one dish), comida_varios (several dishes or a note), plato (each dish of that list), vacio (a meal with no dish), no_hay (a meal the day doesn\'t have), dia (the day\'s footer), semana (the week\'s sheet; a row of the week view opens the meal\'s sheets since PRO-1178) — with its total and the taps of each option (closed list MENU_SHEET_ACTIONS), most tapped first. A tap is counted when the option is tapped, before any confirmation. Web only. Counts only.',
   mimoSkills: 'PRO-1022: mimo_skill_used in the window, one row per Mimo tool (skill = the tool name) that returned data, most used first: total and by where the conversation was — web (chat in the app), whatsapp, telegram, voice. A tool that failed or found nothing (data null) leaves none. Counts only, never text.',
   ...GROWTH_DEFINITIONS,
@@ -777,6 +780,13 @@ export async function loadUsageReport(opts: UsageLoadOptions, db: Db = defaultDb
       WHERE e.name IN ('repertoire_intake', 'repertoire_said', 'repertoire_answer', 'repertoire_menu') AND e.created_at >= ${from} AND ${counted}
       GROUP BY 1
   `)
+  // The lines taken off the list, from a repertoire dish or not (`fromRepertoire`).
+  const skippedLinesQ = db.execute(sql`
+    SELECT e.props->>'fromRepertoire' AS from_repertoire, COUNT(*)::int AS count
+      FROM usage_events e LEFT JOIN users u ON u.id = e.user_id
+      WHERE e.name = 'shopping_line_edited' AND e.props->>'action' = 'skip' AND e.created_at >= ${from} AND ${counted}
+      GROUP BY 1
+  `)
   // PRO-1022: Mimo's tools by name and canal. Counts only leave.
   const mimoSkillsQ = db.execute(sql`
     SELECT e.props->>'skill' AS skill, e.props->>'canal' AS canal, COUNT(*)::int AS count
@@ -821,7 +831,7 @@ export async function loadUsageReport(opts: UsageLoadOptions, db: Db = defaultDb
       GROUP BY 1
   `)
   const days = dayRange(fromDay, today)
-  const [onboardingStepRows, screenRows, breakdownRows, tasteCardRows, mimoSkillRows, menuSheetRows, growth, repertoireRows] = await Promise.all([
+  const [onboardingStepRows, screenRows, breakdownRows, tasteCardRows, mimoSkillRows, menuSheetRows, growth, repertoireRows, skippedLineRows] = await Promise.all([
     onboardingStepsQ,
     screensQ,
     breakdownQ,
@@ -831,6 +841,7 @@ export async function loadUsageReport(opts: UsageLoadOptions, db: Db = defaultDb
     // PRO-379: the growth line, the trial today and time to the first menu. Counts only leave.
     loadGrowthReport({ includeInternal: inc, now }, db),
     repertoireQ,
+    skippedLinesQ,
   ])
   const [counts, householdDays, since, householdState, invited, inviteShared, proactive, familyInvites, lastDevice, signupAttribution, signupMenus, signupPeople] = await Promise.all([
     countsQ,
@@ -917,6 +928,7 @@ export async function loadUsageReport(opts: UsageLoadOptions, db: Db = defaultDb
     ),
     repertoire: buildRepertoireUsage(
       (repertoireRows.rows as any[]).map((r) => ({ name: String(r.name), count: Number(r.count), share: r.share == null ? null : Number(r.share), seconds: r.seconds == null ? null : Number(r.seconds), ms: r.ms == null ? null : Number(r.ms) })),
+      (skippedLineRows.rows as any[]).map((r) => ({ fromRepertoire: r.from_repertoire == null ? null : String(r.from_repertoire), count: Number(r.count) })),
     ),
     growth: growth.growth,
     trial: growth.trial,

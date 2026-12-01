@@ -93,6 +93,8 @@ export interface RecipeDish {
   totalTime?: number | null
   /** D-1028: hydrated too, for «Esta semana: … de cocina». */
   activeTime?: number | null
+  /** «Lo cocináis»: hydrated when the recipe is in the household's repertoire; NOT persisted. */
+  repertoire?: 'often' | 'sometimes'
 }
 
 export interface NoteDish {

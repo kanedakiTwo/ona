@@ -197,6 +197,13 @@ export function buildRandomMenu(
    * favoritas»: out of D-1028's work cap and the weekday's total.
    */
   workCapExemptIds?: ReadonlySet<string>,
+  /**
+   * «Semana tipo × repertorio»: a slot of a dish type («legumbre el
+   * miércoles») tries first the household's repertoire recipes of that type
+   * not yet in the week (every usual filter, never one that `rests` that day:
+   * `repertoireRestsToday`), then draws as before. Absent = as before.
+   */
+  weekTypeRepertoire?: { ids: ReadonlySet<string>; rests?: (recipeId: string, dayIndex: number) => boolean },
 ): { days: DayMenu[]; warnings: string[]; favoritesShort: number } {
   const capExempt = onlyFavoriteIds ?? workCapExemptIds
   // PRO-373: a base (sofrito, verduras asadas…) is never a dish of the menu,
@@ -294,7 +301,15 @@ export function buildRandomMenu(
       if (spec.kind !== 'type') return undefined
       // Only recipes of that type, with every filter as usual (the school menu too) and the weekly limits.
       const typed = capped(slotPool.filter((r) => r.dishTypes?.includes(spec.type)))
-      const tries = [...(onlyFavoriteIds ? [typed.filter((r) => onlyFavoriteIds.has(r.id))] : []), ...everydayTries([typed], everyday, discoveriesLeft)]
+      // The household's own dishes of that type first (`weekTypeRepertoire`); none fits → as before.
+      const ownOfType = weekTypeRepertoire?.ids.size
+        ? typed.filter((r) => weekTypeRepertoire.ids.has(r.id) && !weekTypeRepertoire.rests?.(r.id, dayIndex))
+        : []
+      const tries = [
+        ...(onlyFavoriteIds ? [typed.filter((r) => onlyFavoriteIds.has(r.id))] : []),
+        ...(ownOfType.length ? [ownOfType] : []),
+        ...everydayTries([typed], everyday, discoveriesLeft),
+      ]
       const opts = { meal: meal as Meal, season, usedRecipeIds, restrictions, favoriteRecipeIds, likedRecipeIds, bannedRecipeIds, dayIndex, dislikes, availableEquipment, unavailableEquipment, tastes, timeBudget: timeBudgetByDay?.[dayIndex] ?? null, workCap: workCapOf?.(dayIndex, meal) ?? null, workCapExempt: capExempt, ...caprichoOptions(dayIndex, meal) }
       const picked = pickWithin(tries, null, opts, dayIndex, meal)
       if (picked) {
@@ -727,6 +742,14 @@ export async function generateMenu(
   // Per-recipe metabolic profile, once (scoreMenu runs every iteration).
   const metabolic = new Map(allRecipes.map((r) => [r.id, recipeMetabolicProfile(r.ingredients.map((i) => i.ingredientName), season)]))
 
+  // D-1037 audit: last week's dishes, so a repertoire dish never repeats last week's same day and an
+  // «A veces» comes every other week at most — in the week type's slots (drawn first) and in the share.
+  const lastWeek = withRepertoire ? await loadLastWeekRecipes(userId, weekStart, db) : []
+  const sometimes = repertoireAnswers?.sometimes ?? new Set<string>()
+  const weekTypeRepertoire = withRepertoire
+    ? { ids: repertoireIds, rests: (id: string, dayIndex: number) => repertoireRestsToday(id, dayIndex, lastWeek, sometimes) }
+    : undefined
+
   // 6. Iterative optimization
   let bestDays: DayMenu[] | null = null
   let bestFitness: number = MENU_GENERATION.MIN_FITNESS
@@ -762,6 +785,7 @@ export async function generateMenu(
       onlyFavoriteIds ? undefined : workdayCapOf,
       caprichoRule,
       withRepertoire ? repertoireIds : undefined,
+      weekTypeRepertoire,
     )
 
     // Verify the menu has at least some recipes
@@ -849,8 +873,6 @@ export async function generateMenu(
   const chosenPool = drawPool.filter((r) => chosenIds.has(r.id))
   // D-1037: with a repertoire, the share is REPERTOIRE_SHARE of it alone (one slot kept for the new
   // idea), out of the time caps, never on last week's same day, an «A veces» every other week at most.
-  const lastWeek = withRepertoire ? await loadLastWeekRecipes(userId, weekStart, db) : []
-  const sometimes = repertoireAnswers?.sometimes ?? new Set<string>()
   const repertoirePool = drawPool.filter((r) => repertoireIds.has(r.id))
   const repertoirePick = (dayIndex: number, meal: string, dish: RecipeDish, days: DayMenu[], used: ReadonlySet<string>) =>
     pickFrom(repertoirePool.filter((r) => !repertoireRestsToday(r.id, dayIndex, lastWeek, sometimes)), repertoireIds, true)(dayIndex, meal, dish, days, used)
@@ -946,6 +968,7 @@ export async function generateMenu(
     onlyFavoriteIds ? undefined : workdayCapOf,
     caprichoRule,
     withRepertoire ? repertoireIds : undefined,
+    weekTypeRepertoire,
   )
   wishes(fallback.warnings)
   return withShort({ days: finish(fallback.days), warnings: [...plan.warnings, ...fallback.warnings] })

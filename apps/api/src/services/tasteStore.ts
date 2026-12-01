@@ -5,7 +5,7 @@
  * menu generator reads, and the memory writes of «¿Qué es lo que no?».
  */
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
-import { detectSeason, REPERTOIRE_ANSWER_VERDICT, REPERTOIRE_REASON_KIND, type CookingFormat, type RepertoireAnswer, type TasteProteinGroup, type TasteReason, type TasteStatus, type TasteVerdict, type TasteVerdictRow } from '@ona/shared'
+import { detectSeason, REPERTOIRE_ANSWER_VERDICT, REPERTOIRE_REASON_KIND, type CookingFormat, type RepertoireAnswer, type RepertoireFrequency, type TasteProteinGroup, type TasteReason, type TasteStatus, type TasteVerdict, type TasteVerdictRow } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { householdMembers, recipeVerdicts, recipes, userMemories, users } from '../db/schema.js'
 import { loadMatchableRecipes } from './matchableRecipes.js'
@@ -30,6 +30,8 @@ export interface TasteState {
   repertoireAt?: string
   /** D-1037: the one-time card on /menu was closed. */
   repertoireDismissedAt?: string
+  /** «Ahora no» on «¿Añadimos más platos de los que cocináis?» (put off `REPERTOIRE_ASK_AGAIN_DAYS`). */
+  repertoireMoreDismissedAt?: string
   /** D-1037: «¿Cómo cocináis entre semana?» (the household reads every member's). */
   formats?: CookingFormat[]
 }
@@ -162,15 +164,17 @@ export async function loadTasteCatalogWithRules(userId: string, db: Db = default
  * answered it (`repertoireAt`), and the ways of cooking every member picked,
  * together. A read error: not done, none.
  */
-export async function loadHouseholdRepertoire(userId: string, db: Db = defaultDb): Promise<{ done: boolean; formats: CookingFormat[] }> {
+export async function loadHouseholdRepertoire(userId: string, db: Db = defaultDb): Promise<{ done: boolean; formats: CookingFormat[]; lastIntakeAt: Date | null }> {
   try {
     const memberIds = await householdMemberIds(userId, db)
     const rows = await db.select({ tasteState: users.tasteState }).from(users).where(inArray(users.id, memberIds))
     const states = rows.map((r) => (r.tasteState ?? {}) as TasteState)
     const formats = Array.from(new Set(states.flatMap((s) => (Array.isArray(s.formats) ? s.formats : []))))
-    return { done: states.some((s) => Boolean(s.repertoireAt)), formats }
+    // The newest deck any member was dealt (`repertoireAt`, stamped by every deck).
+    const stamps = states.map((s) => (s.repertoireAt ? Date.parse(s.repertoireAt) : NaN)).filter((t) => Number.isFinite(t))
+    return { done: states.some((s) => Boolean(s.repertoireAt)), formats, lastIntakeAt: stamps.length ? new Date(Math.max(...stamps)) : null }
   } catch {
-    return { done: false, formats: [] }
+    return { done: false, formats: [], lastIntakeAt: null }
   }
 }
 
@@ -246,6 +250,32 @@ export async function saveRepertoireVerdict(userId: string, recipeId: string, an
     })
 }
 
+/**
+ * «Lo cocinamos en casa» on a recipe: the household's mark, whoever set it.
+ * Clears every member's «A menudo» / «A veces» of that recipe (only those,
+ * never a «No para mí» nor a verdict of «Afina tu menú»), then, with an
+ * answer, writes the user's own. So the recipe shows what was just chosen.
+ */
+export async function setHouseholdRepertoireMark(userId: string, recipeId: string, answer: RepertoireFrequency | null, db: Db = defaultDb): Promise<void> {
+  const memberIds = await householdMemberIds(userId, db)
+  await db
+    .delete(recipeVerdicts)
+    .where(
+      and(
+        inArray(recipeVerdicts.userId, memberIds),
+        eq(recipeVerdicts.recipeId, recipeId),
+        eq(recipeVerdicts.verdict, 'love'),
+        sql`${recipeVerdicts.reason}->>'kind' = ${REPERTOIRE_REASON_KIND}`,
+      ),
+    )
+  if (answer) await saveRepertoireVerdict(userId, recipeId, answer, db)
+}
+
+/** Pure: a recipe's «Lo cocináis» mark in the household's repertoire, or null. */
+export function repertoireMarkOf(sets: Pick<HouseholdRepertoire, 'often' | 'sometimes'>, recipeId: string): RepertoireFrequency | null {
+  return sets.often.has(recipeId) ? 'often' : sets.sometimes.has(recipeId) ? 'sometimes' : null
+}
+
 /** The household's repertoire (D-1037): «A menudo» and «A veces» of any member, minus anyone's «No para mí»; «Nunca, pero me apetece» apart. */
 export interface HouseholdRepertoire {
   often: Set<string>
@@ -288,6 +318,63 @@ export async function loadHouseholdRepertoireSets(userId: string, db: Db = defau
     .from(recipeVerdicts)
     .where(and(inArray(recipeVerdicts.userId, memberIds), inArray(recipeVerdicts.verdict, ['love', 'like', 'nope'])))
   return repertoireSets(rows)
+}
+
+/**
+ * Every recipe the household already answered (any verdict of any member: the
+ * repertoire cards, a mark on a recipe, «Afina tu menú»): «¿Añadimos más
+ * platos…?» never asks them again.
+ */
+export async function householdAnsweredRecipeIds(userId: string, db: Db = defaultDb): Promise<Set<string>> {
+  const memberIds = await householdMemberIds(userId, db)
+  const rows = await db.select({ recipeId: recipeVerdicts.recipeId }).from(recipeVerdicts).where(inArray(recipeVerdicts.userId, memberIds))
+  return new Set(rows.map((r) => r.recipeId))
+}
+
+/** When anyone in the household last answered a repertoire card or marked a recipe (null: never). */
+export async function lastRepertoireAnswerAt(userId: string, db: Db = defaultDb): Promise<Date | null> {
+  const memberIds = await householdMemberIds(userId, db)
+  const [r] = await db
+    .select({ at: sql<Date | string | null>`max(${recipeVerdicts.updatedAt})` })
+    .from(recipeVerdicts)
+    .where(and(inArray(recipeVerdicts.userId, memberIds), sql`${recipeVerdicts.reason}->>'kind' = ${REPERTOIRE_REASON_KIND}`))
+  return r?.at ? new Date(r.at) : null
+}
+
+/** Days «¿Añadimos más platos…?» waits (and «Ahora no» puts it off) once the repertoire has `REPERTOIRE_MIN_DISHES_TO_WAIT`. */
+export const REPERTOIRE_ASK_AGAIN_DAYS = 21
+/** Menus the household must have generated since the last answer before it is asked again. */
+export const REPERTOIRE_ASK_AGAIN_MENUS = 2
+/** Below this many repertoire dishes it is asked again the day after the last answer. */
+export const REPERTOIRE_MIN_DISHES_TO_WAIT = 4
+
+const DAY_MS = 86_400_000
+const madridDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' })
+
+/**
+ * Pure: whether /menu offers «¿Añadimos más platos de los que cocináis?».
+ * Only once the household went through «Lo que ya cocináis» (`done`), and
+ * not within 21 days of «Ahora no». With fewer than 4 repertoire dishes, from
+ * the day after (Madrid) the last answer or deck; with more, after 21 days
+ * and 2 menus generated since. No date at all (an intake before the stamps
+ * existed): offered.
+ */
+export function repertoireAskAgain(input: {
+  now: Date
+  done: boolean
+  repertoireSize: number
+  /** The newest of the last answer and the last deck dealt. */
+  lastAt: Date | null
+  /** `menu_generated` of the household since `lastAt`. */
+  menusSince: number
+  dismissedAt: Date | null
+}): boolean {
+  const { now, lastAt } = input
+  if (!input.done) return false
+  if (input.dismissedAt && now.getTime() - input.dismissedAt.getTime() < REPERTOIRE_ASK_AGAIN_DAYS * DAY_MS) return false
+  if (!lastAt) return true
+  if (input.repertoireSize < REPERTOIRE_MIN_DISHES_TO_WAIT) return madridDay(now) > madridDay(lastAt)
+  return now.getTime() - lastAt.getTime() >= REPERTOIRE_ASK_AGAIN_DAYS * DAY_MS && input.menusSince >= REPERTOIRE_ASK_AGAIN_MENUS
 }
 
 /** How many verdicts the user has (skips included: a card answered is a card seen). */

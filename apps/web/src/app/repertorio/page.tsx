@@ -6,7 +6,10 @@
  * of /menu. Full screen like /afinar (no tab bar, no Mimo button), with its
  * own «‹ Menú» back. When it ends, back to /menu with «Listo: tu próximo
  * menú saldrá de vuestros platos»; «Saltar» goes back without it.
+ * `?mas=1` («¿Añadimos más platos de los que cocináis?» on /menu): straight
+ * to new cards, never one the household already answered.
  */
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ChevronLeft } from "lucide-react"
@@ -15,6 +18,11 @@ import { queueMenuNotice } from "@/components/menu/ChangeFailedNotice"
 
 export default function RepertorioPage() {
   const router = useRouter()
+  // Read once on the client (avoids a Suspense boundary for useSearchParams).
+  const [more, setMore] = useState<boolean | null>(null)
+  useEffect(() => {
+    setMore(new URLSearchParams(window.location.search).get("mas") === "1")
+  }, [])
   return (
     <div className="fixed inset-0 z-[100] overflow-y-auto bg-cream text-ink md:left-[var(--sidebar-width)]" data-testid="repertorio">
       <div className="mx-auto flex min-h-[100dvh] w-full max-w-[560px] flex-col pt-[var(--safe-top)]">
@@ -27,13 +35,15 @@ export default function RepertorioPage() {
             Menú
           </Link>
         </nav>
-        <RepertoireIntake
-          source="menu"
-          onDone={(end) => {
-            if (end === "hecho") queueMenuNotice("Listo: tu próximo menú saldrá de vuestros platos")
-            router.push("/menu")
-          }}
-        />
+        {more !== null && (
+          <RepertoireIntake
+            source={more ? "mas" : "menu"}
+            onDone={(end) => {
+              if (end === "hecho") queueMenuNotice(more ? "Listo: lo tendré en cuenta en el próximo menú" : "Listo: tu próximo menú saldrá de vuestros platos")
+              router.push("/menu")
+            }}
+          />
+        )}
       </div>
     </div>
   )

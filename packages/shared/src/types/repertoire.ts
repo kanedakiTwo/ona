@@ -12,8 +12,13 @@
 import { z } from 'zod'
 import type { TasteCard } from './taste.js'
 
-/** Where the intake runs: the sign-up, or the one-time card on /menu. */
-export const REPERTOIRE_SOURCES = ['alta', 'menu'] as const
+/**
+ * Where an answer comes from: the sign-up (`alta`), the one-time card on
+ * /menu (`menu`), «¿Añadimos más platos de los que cocináis?» (`mas`, the
+ * deck again without the open question), the recipe's «Lo cocinamos en casa»
+ * (`receta`) or Perfil → «Afina tu menú» (`perfil`).
+ */
+export const REPERTOIRE_SOURCES = ['alta', 'menu', 'mas', 'receta', 'perfil'] as const
 export type RepertoireSource = (typeof REPERTOIRE_SOURCES)[number]
 
 /** The four answers of a card, in button order. */
@@ -40,6 +45,9 @@ export const REPERTOIRE_ANSWER_VERDICT = {
   notForUs: 'nope',
 } as const satisfies Record<RepertoireAnswer, 'love' | 'like' | 'nope'>
 
+/** The two answers that make a recipe part of the household's repertoire («Lo cocináis»). */
+export type RepertoireFrequency = Extract<RepertoireAnswer, 'often' | 'sometimes'>
+
 /**
  * The answer is also kept on the verdict (`recipe_verdicts.reason`, audit of
  * 2026-11-30): only «A menudo» and «A veces» given on these cards are the
@@ -50,6 +58,17 @@ export const REPERTOIRE_REASON_KIND = 'repertoire' as const
 export interface RepertoireVerdictReason {
   kind: typeof REPERTOIRE_REASON_KIND
   answer: RepertoireAnswer
+}
+
+/**
+ * Pure: the repertoire answer a verdict keeps on its reason, or null when the
+ * verdict isn't one (an «Afina tu menú» verdict). Perfil shows and changes
+ * these with their own labels, so a change never drops the repertoire.
+ */
+export function repertoireAnswerOf(reason: unknown): RepertoireAnswer | null {
+  if (!reason || typeof reason !== 'object') return null
+  const r = reason as { kind?: unknown; answer?: unknown }
+  return r.kind === REPERTOIRE_REASON_KIND && (REPERTOIRE_ANSWERS as readonly unknown[]).includes(r.answer) ? (r.answer as RepertoireAnswer) : null
 }
 
 /** Ways of cooking on weekdays («¿Cómo cocináis entre semana?»), multi-choice. */
@@ -123,4 +142,21 @@ export interface RepertoireStatus {
   dismissed: boolean
   /** Ways of cooking they picked. */
   formats: CookingFormat[]
+  /**
+   * «¿Añadimos más platos de los que cocináis?»: the card on /menu offers the
+   * deck again (`repertoireAskAgain`): with fewer than 4 repertoire dishes,
+   * the day after the last answer; else after 21 days and 2 menus generated;
+   * «Ahora no» puts it off 21 days.
+   */
+  more: boolean
 }
+
+/** POST /taste/repertoire/answer and DELETE /taste/repertoire/:recipeId: the household's mark now. */
+export interface RepertoireMarkResponse {
+  ok: true
+  /** «Lo cocináis»: often / sometimes, or null when it isn't in the household's repertoire. */
+  repertoire: RepertoireFrequency | null
+}
+
+/** POST /taste/repertoire/dismiss: `more` = «Ahora no» on «¿Añadimos más…?» (21 days); without it, the one-time card. */
+export const repertoireDismissSchema = z.object({ more: z.boolean().optional() }).default({})

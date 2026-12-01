@@ -35,6 +35,8 @@ export interface CatalogRecipeLike {
   allergens?: readonly string[] | null
   /** The importer wasn't sure of the allergens (internal tag `alergenos:duda`, PRO-376). */
   allergenDoubt?: boolean | null
+  /** «Lo cocináis»: in the reader's household repertoire (GET /recipes, signed in). */
+  repertoire?: 'often' | 'sometimes' | null
 }
 
 /** "Selección Mimoia": system / curated recipes (`authorId IS NULL`). */

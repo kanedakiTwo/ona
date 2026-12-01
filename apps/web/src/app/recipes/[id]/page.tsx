@@ -16,6 +16,8 @@ import { ShoppingIssues } from "@/components/recipes/ShoppingIssues"
 import { DietNotices } from "@/components/recipes/DietNotices"
 import { StorageSeals, hasStorageSeals } from "@/components/recipes/StorageSeals"
 import { CookedBadge } from "@/components/recipes/CookedBadge"
+import { RepertoireMark } from "@/components/recipes/RepertoireMark"
+import { RepertoireControl } from "@/components/recipes/RepertoireControl"
 import { RecipeNotesSection } from "@/components/recipes/RecipeNotesSection"
 import { AddToCookbookButton } from "@/components/recipes/AddToCookbookButton"
 import { RecipePhotoGallery } from "@/components/recipes/RecipePhotoGallery"
@@ -429,6 +431,9 @@ export default function RecipeDetailPage() {
       recipeName={recipe.name}
     />
   ) : null
+  // «Lo cocinamos en casa»: the household's repertoire (catalogue recipes, like the cards), under the title.
+  const repertoireControl =
+    user && recipe.authorId == null ? <RepertoireControl recipeId={recipe.id} repertoire={recipe.repertoire} /> : null
   const seals = hasStorageSeals(recipe)
   const notesBlock = (
     <div>
@@ -613,6 +618,7 @@ export default function RecipeDetailPage() {
             )}
           </div>
           {addToMenuSheet}
+          {repertoireControl}
 
           <DesktopSection title="Ingredientes" aside={servingsStepper}>
             {ingredientsList}
@@ -707,6 +713,7 @@ export default function RecipeDetailPage() {
         className="relative -mt-7 rounded-t-[24px] bg-[#FAF6EE] px-5 pt-5"
       >
         {header}
+        {repertoireControl}
 
         <div ref={tabsAnchorRef} aria-hidden className="h-0" />
         <RecipeTabs
@@ -834,6 +841,7 @@ function RecipeHeader({
             {recipe.sourceType === "youtube" ? " (vídeo)" : ""}
           </a>
         )}
+        <RepertoireMark repertoire={recipe.repertoire} />
         <CookedBadge recipeId={recipe.id} />
       </div>
     </div>

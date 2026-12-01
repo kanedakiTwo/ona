@@ -198,9 +198,11 @@ Why (2026-11-30, «la gente cocina lo que sabe»): a household tells us what it 
 - **Repertoire dishes keep their own time:** like «mis favoritas», they are out of the 30-minutes-of-work cap (D-1028) and the weekday's 60-minute total (PRO-1262) — it's food they already make.
 - **Rest:** a repertoire recipe never goes on the same day it was on last week (last week's newest menu), and an «A veces» one at most every other week (not if it was anywhere in last week).
 - **Ways of cooking** («¿Cómo cocináis entre semana?», every member's together): a recipe of a picked way weighs ×1.5 in the draw (`FORMAT_WEIGHT`, `fitsCookingFormats` in `menuTastes.ts`): by dish type (plancha/brasa or verduras, legumbres, pasta or arroz, huevos, guisos, cremas y sopas, ensaladas or bocadillos), «Al horno» by the oven in its equipment or «al horno / gratinado / asado / horneado» in its name. Never a filter.
+- **The week type's slots** (2026-12-01): a slot that asks for a dish type («legumbres el miércoles») tries first the household's repertoire recipes of that type not already in the week, with every usual filter and the rest rule above (`repertoireRestsToday`); none fits → drawn among that type as before. The dish keeps «Legumbres · semana tipo» and counts toward the 90 % (those slots are never swapped afterwards). `buildRandomMenu`'s `weekTypeRepertoire`, its last parameter.
+- **«Lo cocináis»** on the menu: each recipe dish of a menu response carries `repertoire` (`often`/`sometimes`) when it is in the household's repertoire (hydrated with the photo, never stored); the day's card and the rows of a meal with several dishes show the mark ([Taste](./taste.md)).
 - **«Cambiar»** and the other automatic picks of one dish (`menuSlotPick.ts`, Mimo's swap included): with a repertoire, it tries first the repertoire recipes not already in the week (nor in that meal), then as before. The rest rules above don't apply to it.
 - **Measured:** every generated week of a household with a repertoire leaves `repertoire_menu` with the share served (`servedShare`), averaged in `/admin/usage` ([Metrics](./metrics.md)).
-- Tests: `repertoire.test.ts` (deck, share, new idea, rest, formats), `everydayMenu.test.ts`.
+- Tests: `repertoire.test.ts` (deck, share, new idea, rest, formats), `repertoireMarks.test.ts` (week type's slots), `everydayMenu.test.ts`.
 
 ## Single-Meal Regeneration
 

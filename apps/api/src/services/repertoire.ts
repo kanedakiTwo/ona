@@ -292,6 +292,15 @@ export async function buildRepertoireDeck(input: RepertoireDeckInput): Promise<R
   return { ...base, cards, fallback: false, source }
 }
 
+/**
+ * Pure: what a deck may show — allowed for the household (PRO-197) and never
+ * answered by anyone in it (any answer, a mark by hand, «Afina tu menú»):
+ * «¿Añadimos más platos…?» asks only new ones.
+ */
+export function unansweredAllowed(allowedIds: ReadonlySet<string>, answered: ReadonlySet<string>): Set<string> {
+  return new Set([...allowedIds].filter((id) => !answered.has(id)))
+}
+
 /** Pure: favourite dishes with the new ones (accents and case aside, no repeats), the newest `FAVORITE_DISHES_MAX` kept. */
 export function mergeFavoriteDishes(current: readonly string[] | null | undefined, added: readonly string[]): string[] {
   const seen = new Set<string>()

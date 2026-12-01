@@ -21,6 +21,10 @@
  * Used by the sign-up (`source="alta"`, the step after the allergies) and by
  * /repertorio (`source="menu"`, from the one-time card on /menu). Never
  * blocks: if the deck fails, it goes on without cards.
+ *
+ * `source="mas"` («¿Añadimos más platos de los que cocináis?», /repertorio?mas=1):
+ * no open question nor ways of cooking, straight to «Preparando tus
+ * platos…» and the cards (the API leaves out every recipe already answered).
  */
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
@@ -71,7 +75,8 @@ function Lead({ children }: { children: ReactNode }) {
 
 export function RepertoireIntake({ source, onDone }: { source: RepertoireSource; onDone: (end: RepertoireIntakeEnd) => void }) {
   const qc = useQueryClient()
-  const [screen, setScreen] = useState<Screen>("say")
+  const more = source === "mas"
+  const [screen, setScreen] = useState<Screen>(more ? "waiting" : "say")
   const [text, setText] = useState("")
   const [formats, setFormats] = useState<CookingFormat[]>([])
   const [cards, setCards] = useState<RepertoireCard[]>([])
@@ -136,8 +141,10 @@ export function RepertoireIntake({ source, onDone }: { source: RepertoireSource;
   function finish(end: RepertoireIntakeEnd) {
     recorder.cancel()
     qc.setQueryData<RepertoireStatus>(REPERTOIRE_STATUS_KEY, (old) =>
-      old ? { ...old, ...(end === "hecho" ? { done: true } : { dismissed: true }) } : old,
+      old ? { ...old, more: false, ...(end === "hecho" ? { done: true } : more ? {} : { dismissed: true }) } : old,
     )
+    qc.invalidateQueries({ queryKey: ["recipes"] })
+    qc.invalidateQueries({ queryKey: ["menu"] })
     qc.invalidateQueries({ queryKey: ["taste", "status"] })
     qc.invalidateQueries({ queryKey: ["memory"] })
     onDone(end)
@@ -156,8 +163,7 @@ export function RepertoireIntake({ source, onDone }: { source: RepertoireSource;
     setScreen("formats")
   }
 
-  async function afterFormats() {
-    postRepertoireFormats(formats, source).catch(() => {})
+  async function showDeck() {
     setScreen("waiting")
     const res = await deck.current
     // The deck failed: on without cards (the card on /menu can offer it again).
@@ -166,6 +172,19 @@ export function RepertoireIntake({ source, onDone }: { source: RepertoireSource;
     setCards(res.cards)
     setScreen("cards")
   }
+
+  async function afterFormats() {
+    postRepertoireFormats(formats, source).catch(() => {})
+    await showDeck()
+  }
+
+  // «¿Añadimos más…?»: the deck right away, without the open question.
+  useEffect(() => {
+    if (!more || deck.current) return
+    deck.current = postRepertoireDeck("", source).catch(() => null)
+    void showDeck()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [more])
 
   if (screen === "cards") {
     return (

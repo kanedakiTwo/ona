@@ -624,6 +624,8 @@ export {
   repertoireDeckRequestSchema,
   repertoireAnswerSchema,
   repertoireFormatsSchema,
+  repertoireDismissSchema,
+  repertoireAnswerOf,
 } from './types/repertoire.js'
 export type {
   RepertoireSource,
@@ -636,6 +638,8 @@ export type {
   RepertoireFormatsInput,
   RepertoireStatus,
   RepertoireVerdictReason,
+  RepertoireFrequency,
+  RepertoireMarkResponse,
 } from './types/repertoire.js'
 export type {
   ProfileFactOrigin,

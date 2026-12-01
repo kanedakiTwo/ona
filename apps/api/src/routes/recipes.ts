@@ -95,6 +95,7 @@ import {
 import { NoExtractableContentError } from '../services/sources/youtube.js'
 import { PageFetchError, UnsafeUrlError } from '../services/net/publicFetch.js'
 import { getPrimaryHouseholdId, resolveScope, scopeWhere } from '../services/scopeResolver.js'
+import { loadHouseholdRepertoireSets, repertoireMarkOf } from '../services/tasteStore.js'
 import { sanitizeCustomTags } from '../services/recipeNotesStore.js'
 import { chosenFromIds, findRecipesWithWhatIHave, loadUserRestrictions, MAX_CHOSEN_INGREDIENTS } from '../services/withWhatIHave.js'
 import { recipeIdsNamedByDislikes } from '../services/dishDislikes.js'
@@ -249,6 +250,8 @@ interface RecipeCard {
   isBase?: boolean
   /** The signed-in reader marked it (their own heart); absent for anonymous callers. */
   is_favorite?: boolean
+  /** «Lo cocináis»: in the reader's household repertoire; absent when not, or for anonymous callers. */
+  repertoire?: 'often' | 'sometimes'
 }
 
 /** The recipes among `recipeIds` the user has hearted (their own `user_favorites` rows). */
@@ -257,6 +260,23 @@ async function favoriteIdsOf(userId: string | undefined, recipeIds: string[]): P
   const rows = await db.select({ recipeId: userFavorites.recipeId }).from(userFavorites)
     .where(and(eq(userFavorites.userId, userId), inArray(userFavorites.recipeId, recipeIds)))
   return new Set(rows.map((r) => r.recipeId))
+}
+
+/**
+ * The reader's own marks for a card: their heart and their household's «Lo
+ * cocináis» (`repertoire`, like `is_favorite` only for a signed-in reader).
+ * A read error of the repertoire leaves it out, never the list.
+ */
+async function readerMarksOf(userId: string | undefined, recipeIds: string[]): Promise<(id: string) => { is_favorite?: boolean; repertoire?: 'often' | 'sometimes' }> {
+  if (!userId) return () => ({})
+  const [favs, sets] = await Promise.all([
+    favoriteIdsOf(userId, recipeIds),
+    recipeIds.length ? loadHouseholdRepertoireSets(userId).catch(() => null) : Promise.resolve(null),
+  ])
+  return (id) => {
+    const mark = sets ? repertoireMarkOf(sets, id) : null
+    return { is_favorite: favs.has(id), ...(mark ? { repertoire: mark } : {}) }
+  }
 }
 
 /** Internal tag the catalogue import sets when the allergens are in doubt (`services/catalogImport.ts`). */
@@ -297,11 +317,11 @@ export async function recipeCardsByIds(ids: string[], userId: string | undefined
   if (ids.length === 0) return []
   const rows = (await db.select().from(recipes).where(inArray(recipes.id, ids))) as RecipeRow[]
   const byId = new Map(rows.map((r) => [r.id, r]))
-  const favs = await favoriteIdsOf(userId, ids)
+  const marks = await readerMarksOf(userId, ids)
   return ids
     .map((id) => byId.get(id))
     .filter((r): r is RecipeRow => r != null)
-    .map((r) => (userId ? { ...toCard(r), is_favorite: favs.has(r.id) } : toCard(r)))
+    .map((r) => ({ ...toCard(r), ...marks(r.id) }))
 }
 
 interface IngredientRow {
@@ -649,8 +669,9 @@ router.get('/recipes', optionalAuthMiddleware, async (req: AuthRequest, res) => 
     const rows = pageIds.map((id) => byId.get(id)).filter((r): r is RecipeRow => r != null)
 
     // The reader's own hearts, so a card shows its favourite after a reload.
-    const favs = await favoriteIdsOf(req.userId, rows.map((r) => r.id))
-    const cards = rows.map((r) => (req.userId ? { ...toCard(r), is_favorite: favs.has(r.id) } : toCard(r)))
+    // And their household's «Lo cocináis» (`repertoire`).
+    const marks = await readerMarksOf(req.userId, rows.map((r) => r.id))
+    const cards = rows.map((r) => ({ ...toCard(r), ...marks(r.id) }))
 
     res.set('X-Total-Count', String(total))
     res.json(cards)
@@ -767,7 +788,8 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
     if (isBaseRecipe(row)) recipe.baseInfo = await loadBaseInfo(row, viewer)
     // The reader's heart (it was never sent, so the button looked dead: it
     // saved the favourite and the refetch said «not favourite» again).
-    if (req.userId) recipe.is_favorite = (await favoriteIdsOf(req.userId, [id])).has(id)
+    // And the household's «Lo cocináis» (`repertoire`, «Lo cocinamos en casa» changes it).
+    if (req.userId) Object.assign(recipe, (await readerMarksOf(req.userId, [id]))(id))
     // "¿Se puede comprar?" — for whoever can fix the recipe.
     if (isEditor) {
       recipe.shoppingIssues = recipeShoppingIssues(

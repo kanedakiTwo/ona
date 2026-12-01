@@ -9,6 +9,8 @@ import type {
   CookingFormat,
   RepertoireAnswer,
   RepertoireDeckResponse,
+  RepertoireFrequency,
+  RepertoireMarkResponse,
   RepertoireSource,
   RepertoireStatus,
 } from "@ona/shared"
@@ -30,13 +32,24 @@ export function postRepertoireDeck(text: string, source: RepertoireSource) {
 }
 
 export function postRepertoireAnswer(recipeId: string, answer: RepertoireAnswer, source: RepertoireSource) {
-  return api.post("/taste/repertoire/answer", { recipeId, answer, source })
+  return api.post<RepertoireMarkResponse>("/taste/repertoire/answer", { recipeId, answer, source })
+}
+
+/** «Lo cocinamos en casa» on a recipe: the household's mark («A menudo» / «A veces»). */
+export function postRepertoireMark(recipeId: string, value: RepertoireFrequency) {
+  return postRepertoireAnswer(recipeId, value, "receta")
+}
+
+/** «Quitar»: out of the household's repertoire. */
+export function removeRepertoireMark(recipeId: string) {
+  return api.delete<RepertoireMarkResponse>(`/taste/repertoire/${recipeId}`)
 }
 
 export function postRepertoireFormats(formats: CookingFormat[], source: RepertoireSource) {
   return api.post("/taste/repertoire/formats", { formats, source })
 }
 
-export function postRepertoireDismiss() {
-  return api.post("/taste/repertoire/dismiss", {})
+/** `more`: «Ahora no» on «¿Añadimos más platos…?» (21 days); without it, the one-time card, for good. */
+export function postRepertoireDismiss(more = false) {
+  return api.post("/taste/repertoire/dismiss", more ? { more: true } : {})
 }

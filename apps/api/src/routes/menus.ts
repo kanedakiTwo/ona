@@ -46,6 +46,7 @@ import { isCapricho } from '../services/menuCaprichos.js'
 import { madridParts } from '../services/madridTime.js'
 import { recipeIngredients, ingredients, recipes, userFavorites } from '../db/schema.js'
 import { resolveScope, scopeWhere, getPrimaryHouseholdId, canAccessRow } from '../services/scopeResolver.js'
+import { loadHouseholdRepertoireSets, repertoireMarkOf } from '../services/tasteStore.js'
 import {
   enqueuePrepAlertsForMenu,
   clearPendingForMenu,
@@ -167,6 +168,9 @@ async function hydrateMenuImages<T extends { days: unknown }>(menu: T): Promise<
     .where(inArray(recipes.id, [...ids]))
   // PRO-154: a catalogue recipe gets its photo the first time it's in a menu.
   requestCatalogPhotos(rows)
+  // «Lo cocináis»: the household's repertoire, for the mark on the menu's cards (left out on a read error).
+  const menuOwner = (menu as { userId?: string | null }).userId ?? null
+  const repertoire = menuOwner ? await loadHouseholdRepertoireSets(menuOwner).catch(() => null) : null
   const recipeById = new Map(
     rows.map((r) => [
       r.id,
@@ -196,6 +200,8 @@ async function hydrateMenuImages<T extends { days: unknown }>(menu: T): Promise<
             totalTime: info?.totalTime ?? null,
             activeTime: info?.activeTime ?? null,
             dishTypes: info?.dishTypes ?? null,
+            // Never persisted: undefined drops a stale one from the JSON.
+            repertoire: (repertoire && repertoireMarkOf(repertoire, dish.recipeId)) || undefined,
             // Persisted course (set when the dish was added) wins; otherwise
             // hydrate from the joined recipes.course so the UI eyebrow shows
             // the right label on legacy slots.

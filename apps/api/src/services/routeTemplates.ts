@@ -246,6 +246,7 @@ export const API_ROUTE_TEMPLATES: readonly string[] = [
   '/taste/flags',
   '/taste/next',
   '/taste/offers',
+  '/taste/repertoire/:x',
   '/taste/repertoire/answer',
   '/taste/repertoire/deck',
   '/taste/repertoire/dismiss',

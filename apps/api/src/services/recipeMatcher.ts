@@ -1,6 +1,6 @@
 import type { DayTimeBudget, FitLevel, Meal, RecipeFrequency, Season } from '@ona/shared'
 import { FIT_WEIGHT, FREQUENCY_WEIGHT, appliancesIn, classifyEquipment, fitsEverydayWork, fitsTimeBudget, isInSeason } from '@ona/shared'
-import { compileRestrictions, violatesRestrictions } from './dietaryRestrictions.js'
+import { compileRestrictions, violatesRestrictions, type CompiledRestrictions } from './dietaryRestrictions.js'
 import type { DietCategory } from './stepDietMentions.js'
 import { tasteWeight, type MenuTastes } from './menuTastes.js'
 import { isCapricho } from './menuCaprichos.js'
@@ -205,6 +205,31 @@ export interface MatcherOptions {
  *
  * Favorites appear with higher probability (duplicated in pool).
  */
+/**
+ * The generator calls `matchRecipes` hundreds of times per week (every slot,
+ * every relaxed pass) with the same restrictions over the same recipe
+ * objects: the compiled rules are kept by their text, and each recipe's
+ * verdict by recipe object (a WeakMap, so it goes with the request's recipes).
+ */
+const compiledRules = new Map<string, CompiledRestrictions>()
+const violationsByRules = new WeakMap<CompiledRestrictions, WeakMap<object, boolean>>()
+
+function compiledRulesFor(restrictions: readonly string[], dislikes: readonly string[]): CompiledRestrictions {
+  const key = JSON.stringify([restrictions, dislikes])
+  let rules = compiledRules.get(key)
+  if (!rules) {
+    if (compiledRules.size >= 2000) compiledRules.clear()
+    compiledRules.set(key, (rules = compileRestrictions(restrictions, dislikes)))
+  }
+  return rules
+}
+
+function violationsFor(rules: CompiledRestrictions): WeakMap<object, boolean> {
+  let m = violationsByRules.get(rules)
+  if (!m) violationsByRules.set(rules, (m = new WeakMap()))
+  return m
+}
+
 export function matchRecipes(
   recipes: RecipeWithIngredients[],
   options: MatcherOptions,
@@ -230,7 +255,8 @@ export function matchRecipes(
   // call into allergen tags + whole-word ingredient terms
   // (dietaryRestrictions.ts). Before 2026-10-07 this was an exact-name
   // match, so "sin gluten" or "vegetariano" excluded nothing.
-  const rules = compileRestrictions(restrictions, dislikes ?? [])
+  const rules = compiledRulesFor(restrictions, dislikes ?? [])
+  const violations = violationsFor(rules)
   const ownedAppliances = availableEquipment && availableEquipment.size > 0 ? new Set(appliancesIn([...availableEquipment])) : null
 
   return recipes.filter((recipe) => {
@@ -263,7 +289,9 @@ export function matchRecipes(
     // 4. Restrictions + dislikes: allergen tags (recipe union, ingredient
     //    catalogue tags, name inference) and ingredient terms; dislikes also
     //    against the recipe's name (PRO-1142).
-    if (violatesRestrictions(recipe, rules)) return false
+    let violates = violations.get(recipe)
+    if (violates === undefined) violations.set(recipe, (violates = violatesRestrictions(recipe, rules)))
+    if (violates) return false
 
     // 5. Equipment check (PRO-1140) — every appliance the recipe needs must
     //    be among the user's. Utensils (sartén, cazuela, bol, olla…) are

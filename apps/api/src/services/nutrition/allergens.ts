@@ -561,7 +561,24 @@ const SULFITE_KEYWORDS = ['vino', 'vinagre', 'vinagret*', ...PRO363_SULFITE_TERM
  * `effectiveAllergens` below. The output is deduped and alphabetically
  * sorted for deterministic snapshots.
  */
+/**
+ * Cache of `inferAllergenTagsFromName` by name: it is pure and the menu
+ * generator asks it for the same ingredient names thousands of times per week
+ * (every relaxed pass over the pool). Bounded so a long-lived API can't grow it.
+ */
+const inferredByName = new Map<string, readonly AllergenTag[]>()
+const INFERRED_CACHE_MAX = 20_000
+
 export function inferAllergenTagsFromName(name: string): AllergenTag[] {
+  const hit = inferredByName.get(name)
+  if (hit) return [...hit]
+  const tags = inferAllergenTagsUncached(name)
+  if (inferredByName.size >= INFERRED_CACHE_MAX) inferredByName.clear()
+  inferredByName.set(name, tags)
+  return [...tags]
+}
+
+function inferAllergenTagsUncached(name: string): AllergenTag[] {
   const tags = new Set<AllergenTag>()
   const n = normalize(name)
   if (n.length === 0) return []

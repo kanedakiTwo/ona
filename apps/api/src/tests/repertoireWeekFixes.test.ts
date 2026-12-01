@@ -22,7 +22,8 @@ vi.mock('../services/usageEvents.js', async (importOriginal) => ({
 import type { DayMenu, RecipeDish } from '@ona/shared'
 import { applyBatchWeek, dropOrphanLeftovers } from '../services/menuBatchWeek.js'
 import { fitsWeekVariety, repertoireMainIds, signupPlacement, trackRepertoireServed } from '../services/menuFavoriteShare.js'
-import { ideaCandidates } from '../services/menuGenerator.js'
+import { courseForSwap, ideaCandidates } from '../services/menuGenerator.js'
+import { findForCourse } from '../services/courseAwareMatcher.js'
 import type { RecipeWithCourse } from '../services/matchableRecipes.js'
 
 const dish = (recipeId: string, extra: Partial<RecipeDish> = {}): RecipeDish => ({ kind: 'recipe', recipeId, recipeName: recipeId, course: null, ...extra })
@@ -169,5 +170,19 @@ describe('A1 · repertoire_menu measures the menu as it is saved', () => {
     expect(tracked).toEqual([{ name: 'repertoire_menu', props: { share: 1 / 12, dishes: 12, repertoire: 2 } }])
     trackRepertoireServed('u1', days, undefined)
     expect(tracked).toHaveLength(1)
+  })
+})
+
+describe('a repertoire recipe with no course can take a drawn main’s place (hogar 1: «Macarrones de casa»)', () => {
+  it('a main is looked for as a single dish; a starter or dessert stays itself', () => {
+    expect(courseForSwap('main')).toBeNull()
+    expect(courseForSwap(null)).toBeNull()
+    expect(courseForSwap(undefined)).toBeNull()
+    expect(courseForSwap('starter')).toBe('starter')
+    expect(courseForSwap('dessert')).toBe('dessert')
+    const macarrones = recipe('mac', 'Macarrones de casa', ['macarrones', 'tomate'], { course: null })
+    const opts = { meal: 'lunch' as const, season: 'winter' as const, usedRecipeIds: new Set<string>(), restrictions: [], favoriteRecipeIds: new Set<string>() }
+    expect(findForCourse([macarrones], 'main', opts)).toBeUndefined()
+    expect(findForCourse([macarrones], courseForSwap('main'), opts)).toBe(macarrones)
   })
 })

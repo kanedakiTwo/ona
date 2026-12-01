@@ -884,7 +884,7 @@ export async function generateMenu(
             caprichoExempt: caprichoRule.exempt,
           }),
         },
-      }, dish.course ?? null)
+      }, courseForSwap(dish.course))
       return picked ? { kind: 'recipe', recipeId: picked.id, recipeName: picked.name, course: picked.course ?? null } : null
     }
   const chosenPool = drawPool.filter((r) => chosenIds.has(r.id))
@@ -1027,4 +1027,14 @@ export function ideaCandidates<R extends RecipeWithCourse>(pool: readonly R[], r
   const ideas = pool.filter((r) => !repertoireIds.has(r.id) && (isEverydayRecipe(r) || want.has(r.id)) && (r.course == null || r.course === 'main') && !isSideRecipe(r))
   const withProtein = ideas.filter((r) => mainProteinOf(r) != null)
   return withProtein.length ? withProtein : ideas
+}
+
+/**
+ * Pure (2026-12-01, simulación del alta): the course a swapped dish is looked
+ * for with. A main is looked for as a single dish (main or no course), so the
+ * household's recipes with no course («Macarrones de casa», «Pollo empanado»)
+ * can take a drawn main's place; before, only `course: 'main'` could.
+ */
+export function courseForSwap(course: Course | null | undefined): Course | null {
+  return course === 'main' ? null : course ?? null
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { RecipeSideUse } from '../recipeSides.js'
 import {
   DIFFICULTIES,
   MEALS,
@@ -212,6 +213,12 @@ export interface Recipe {
    * absent when it uses none.
    */
   bases?: RecipeBaseUse[]
+  /**
+   * PRO-1342: the side the dish links («Acompáñalo con: Patatas panaderas»),
+   * from `recipe_bases` to a recipe tagged `acompañamiento`, with whether the
+   * reader's household took it off. Sent by GET /recipes/:id; absent when none.
+   */
+  sides?: RecipeSideUse[]
 
   ingredients: RecipeIngredient[]
   steps: RecipeStep[]

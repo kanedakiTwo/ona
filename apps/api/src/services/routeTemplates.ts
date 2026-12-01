@@ -193,6 +193,7 @@ export const API_ROUTE_TEMPLATES: readonly string[] = [
   '/recipes/:x/photos/:x',
   '/recipes/:x/photos/:x/use-as-recipe-image',
   '/recipes/:x/regenerate-image',
+  '/recipes/:x/side',
   '/recipes/:x/upload-image',
   '/recipes/extract-from-image',
   '/recipes/extract-from-url',

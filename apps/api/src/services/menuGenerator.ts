@@ -20,6 +20,7 @@ import {
   TARGET_MACROS,
   MENU_GENERATION,
   isBaseRecipe,
+  isSideRecipe,
 } from '@ona/shared'
 import type { DayMenu, DayTemplate, DayTimeBudget, Meal, Season, Sex, ActivityLevel, LockedSlots, WeekPlan } from '@ona/shared'
 import { applyWeekPlan } from './weekPlan.js'
@@ -181,7 +182,9 @@ export function buildRandomMenu(
 ): { days: DayMenu[]; warnings: string[]; favoritesShort: number } {
   // PRO-373: a base (sofrito, verduras asadas…) is never a dish of the menu,
   // whatever pool the caller passes (`loadMatchableRecipes` already drops them).
-  if (allRecipes.some((r) => isBaseRecipe(r))) allRecipes = allRecipes.filter((r) => !isBaseRecipe(r))
+  // PRO-1342: nor a side (arroz blanco, patatas panaderas): it comes with its dish.
+  const linkedOnly = (r: Parameters<typeof isBaseRecipe>[0]) => isBaseRecipe(r) || isSideRecipe(r)
+  if (allRecipes.some(linkedOnly)) allRecipes = allRecipes.filter((r) => !linkedOnly(r))
   const usedRecipeIds = new Set<string>()
   const days: DayMenu[] = []
   const warnings: string[] = []

@@ -36,6 +36,8 @@ export interface ShoppingItem {
    * are in this line — cooked once for the dishes of the week that use them.
    */
   bases?: string[]
+  /** PRO-1342: names of the sides (patatas panaderas…) whose ingredients are in this line. */
+  sides?: string[]
   /** Manual items: 'default' when the user typed no amount (stored as 1 u). */
   quantitySource?: 'user' | 'default'
   /**

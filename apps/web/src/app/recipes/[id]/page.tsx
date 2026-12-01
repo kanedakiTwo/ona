@@ -59,7 +59,8 @@ import {
   timelineString,
 } from "@/lib/recipeView"
 import { DIFFICULTY_LABELS, SEASON_LABELS } from "@/lib/labels"
-import { BRAND_NAME, advancePrepLabel, normalizeReferralCode, recipeSharePayload, workTimeLabel } from "@ona/shared"
+import { BRAND_NAME, advancePrepLabel, normalizeReferralCode, recipeSharePayload, withSideTimes, workTimeLabel } from "@ona/shared"
+import { RecipeSidesBlock } from "@/components/recipes/detail/RecipeSidesBlock"
 import { ApiError } from "@/lib/api"
 import { loginHrefFor } from "@/lib/routeAccess"
 import { recipeBackTarget } from "@/lib/menuReturn"
@@ -190,15 +191,17 @@ export default function RecipeDetailPage() {
 
   // ─── Derived state (must be declared before any early return so hook order is stable) ───
   const tags = useMemo(() => (recipe ? publicTagsOf(recipe) : []), [recipe])
+  // PRO-1342: the side's minutes add to the dish's time (unless taken off).
+  const timed = useMemo(() => (recipe ? withSideTimes(recipe, recipe.sides) : undefined), [recipe])
   const timeLine = useMemo(() => {
-    if (!recipe) return ""
+    if (!timed) return ""
     return timelineString({
-      prepTime: recipe.prepTime,
-      cookTime: recipe.cookTime,
-      activeTime: recipe.activeTime,
-      totalTime: recipe.totalTime,
+      prepTime: timed.prepTime,
+      cookTime: timed.cookTime,
+      activeTime: timed.activeTime,
+      totalTime: timed.totalTime,
     })
-  }, [recipe])
+  }, [timed])
 
   if (isLoading || !recipe) {
     if (error) {
@@ -326,6 +329,10 @@ export default function RecipeDetailPage() {
           }
           saving={saveNotes.isPending}
         />
+        {/* PRO-1342: «Acompáñalo con…», with «Sin acompañamiento». */}
+        {recipe.sides && recipe.sides.length > 0 && (
+          <RecipeSidesBlock recipeId={recipe.id} sides={recipe.sides} canChoose={!!user} />
+        )}
         {/* "Para hacer la compra" — only sent to the author / admins. */}
         <ShoppingIssues issues={recipe.shoppingIssues} editHref={`/recipes/${recipe.id}/edit`} />
       </>
@@ -512,7 +519,7 @@ export default function RecipeDetailPage() {
   )
 
   const header = (
-    <RecipeHeader recipe={recipe} tags={tags} isDesktop={isDesktop} />
+    <RecipeHeader recipe={timed ?? recipe} tags={tags} isDesktop={isDesktop} />
   )
 
   // ─── Desktop (lg+): sticky photo left, long-scroll column right ───

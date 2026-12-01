@@ -104,6 +104,7 @@ import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
 import { catalogSourceCredit } from '../services/catalogImport.js'
 import { isBookRecipe, loadSitemapRecipes } from '../services/recipeSeo.js'
 import { loadRecipeBaseUses } from '../services/recipeBases.js'
+import { loadRecipeSideUses, setSideSkipped } from '../services/recipeSides.js'
 import { recheckMenusForRecipe } from '../services/menuRecipeRecheck.js'
 import { ingredientMarksOf } from '../services/ingredientRoles.js'
 import { z } from 'zod'
@@ -737,7 +738,16 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
     const recipe = isEditor ? withEditorFields(toDetailRecipe(row, ings, steps), row) : toDetailRecipe(row, ings, steps)
     // PRO-373: «Usa: Sofrito (2 raciones)», with a link to each base.
     const bases = await loadRecipeBaseUses(id, { userId: req.userId, isAdmin: req.user?.role === 'admin' })
-    if (bases.length > 0) recipe.bases = bases
+    // PRO-1342: a linked side is «Acompáñalo con…», not a base («Usa: …»).
+    const sides = await loadRecipeSideUses(id, {
+      userId: req.userId,
+      isAdmin: req.user?.role === 'admin',
+      householdId: req.userId ? await getPrimaryHouseholdId(req.userId) : null,
+    })
+    const sideIds = new Set(sides.map((s) => s.id))
+    const plainBases = bases.filter((b) => !sideIds.has(b.id))
+    if (plainBases.length > 0) recipe.bases = plainBases
+    if (sides.length > 0) recipe.sides = sides
     // The reader's heart (it was never sent, so the button looked dead: it
     // saved the favourite and the refetch said «not favourite» again).
     if (req.userId) recipe.is_favorite = (await favoriteIdsOf(req.userId, [id])).has(id)
@@ -766,6 +776,8 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
       target !== recipe.servings
     ) {
       const scaled = scaleRecipe(recipe, target)
+      // PRO-1342: the side is one serving per person, so it follows the dish.
+      if (scaled.sides) scaled.sides = scaled.sides.map((s) => ({ ...s, servings: Math.round(((s.servings * target) / recipe.servings) * 10) / 10 }))
       res.json({ ...scaled, scaledFrom: scaled.scaledFrom })
       return
     }
@@ -773,6 +785,35 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
     res.json(recipe)
   } catch (err) {
     console.error('Get recipe error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// PUT /recipes/:id/side { skip: boolean } — PRO-1342 (D-1033): «Sin
+// acompañamiento» for this dish in the reader's household (`household_buy_prefs`,
+// `side:<dish id>`), or back with it. The shopping list follows it.
+router.put('/recipes/:id/side', requireRecipeId(), authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const id = String(req.params.id)
+    const row = await fetchRecipeById(id)
+    if (!row || !(await canViewRecipe(req.userId, row.authorId)) || isHiddenDraft(row, req.user?.role === 'admin')) {
+      res.status(404).json({ error: 'Recipe not found' })
+      return
+    }
+    const skip = req.body?.skip
+    if (typeof skip !== 'boolean') {
+      res.status(400).json({ error: 'Di si lo quieres con acompañamiento o sin él.', code: 'INVALID_CHOICE' })
+      return
+    }
+    const householdId = await getPrimaryHouseholdId(req.userId!)
+    if (!householdId) {
+      res.status(400).json({ error: 'No tienes casa todavía.', code: 'NO_HOUSEHOLD' })
+      return
+    }
+    await setSideSkipped(householdId, id, skip)
+    res.json({ skip })
+  } catch (err) {
+    console.error('PUT /recipes/:id/side error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

@@ -38,6 +38,7 @@ Each item in `shopping_lists.items` (JSONB array) has:
 - `aisle` — `produce | proteinas | lacteos | panaderia | despensa | congelados | otros`
 - `mergedIngredientIds` — (menu items, optional) the other catalogue ingredients joined into this line because they are the same product (PRO-177)
 - `bases` — (menu items, optional) names of the bases whose ingredients are in this line (PRO-373)
+- `sides` — (menu items, optional) names of the sides (acompañamientos) whose ingredients are in this line (PRO-1342)
 - `checked` — boolean, user has bought this
 - `inStock` — boolean, user already had this in pantry
 - `haveQuantity` / `haveSource` — (menu items, optional) part already bought / at home (PRO-199)
@@ -87,6 +88,10 @@ Default range when neither `from` nor `to` is passed: **today (Madrid) → end o
 ### Bases (PRO-373)
 
 A dish that uses a base cooked another day (`recipe_bases`, see [Recipes](./recipes.md) → Bases de batch cooking) adds the base's ingredients to the list. Before scaling, `generateShoppingList` reads the `recipe_bases` of the week's dishes (and of those bases, up to 3 levels) and `withBaseServings` (pure) gives each base the servings the dishes use: a dish cooked for D diners uses `servings_used × D / dish.servings`; the shares of every dish that uses the same base **add up into one base**, so it is bought once, scaled: two dishes for 2 of their 4, each with 2 servings of a 4-serving sofrito → half the sofrito, once (not twice in full). Overrides and «al menos N» of the base apply as for any recipe. A line with ingredients of a base carries `bases` (its names) and reads «Para la base: Sofrito» under the name on `/shopping` (testid `shopping-bases`). There is no «Por recetas» view of the list today; when there is one, it should name the base the same way. Test: `recipeBases.test.ts`.
+
+### Acompañamientos (PRO-1342, D-1033)
+
+A side linked to a dish (a recipe tagged `acompañamiento` in the dish's `recipe_bases`, see [Recipes](./recipes.md) → Acompañamientos) **enters the list with the dish**, scaled like a base (its servings are one per person of the dish's batch). Its lines carry `sides` (its names) instead of `bases` and read «Para acompañar: Patatas panaderas» under the name on `/shopping` (testid `shopping-sides`). When the household chose **«Sin acompañamiento»** for that dish (`household_buy_prefs`, `rule_key` `side:<dish id>`, `choice` `none`), `generateShoppingList` drops that dish's link to the side before scaling (`withoutSkippedSides`, `services/recipeSides.ts`): none of the side's ingredients is bought for it; the dish's own ingredients and bases stay, and another dish with the same side still buys it. Read only with a household (the list route always has it; Mimo's call without a session buys the side). The list is rebuilt on every read, so the change shows the next time it is opened. Tests: `recipeSides.test.ts` (the list with and without the side), `e2e/recipe-sides.spec.ts` (390×844: «Sin acompañamiento» on the ficha takes the side's lines off the list, «Con acompañamiento» brings them back).
 
 ### Note dishes (multi-dish slots)
 

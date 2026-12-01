@@ -975,6 +975,12 @@ function ItemRow({
             Para {item.bases.length === 1 ? 'la base' : 'las bases'}: {item.bases.join(', ')}
           </span>
         )}
+        {Array.isArray(item.sides) && item.sides.length > 0 && (
+          // PRO-1342: the side linked to a dish («Sin acompañamiento» on the ficha takes it off).
+          <span className="block text-[12px] text-ink-muted" data-testid="shopping-sides">
+            Para acompañar: {item.sides.join(', ')}
+          </span>
+        )}
       </button>
 
       {buy && <HabitualStar item={item} listId={listId} busy={busy} />}

@@ -14,7 +14,8 @@ import type {
   ShoppingItem,
   Unit,
 } from '@ona/shared'
-import { isNotBought, isTaperDish, leftoverShares, listAisleFor, recipeDishesOf, resolveBuyRule, shoppingGroupOf, slotServingsOverride } from '@ona/shared'
+import { isNotBought, isSideRecipe, isTaperDish, leftoverShares, listAisleFor, recipeDishesOf, resolveBuyRule, shoppingGroupOf, slotServingsOverride } from '@ona/shared'
+import { skippedSideDishes, withoutSkippedSides } from './recipeSides.js'
 
 /**
  * Shopping list aggregator (Task 15).
@@ -193,6 +194,8 @@ interface IngredientBucket {
   notes: Set<string>
   /** Bases whose ingredients are in this product (PRO-373). */
   bases: Set<string>
+  /** PRO-1342: sides whose ingredients are in this product. */
+  sides: Set<string>
 }
 
 export interface ScaledRow {
@@ -202,6 +205,8 @@ export interface ScaledRow {
   note?: string | null
   /** PRO-373: name of the base this row comes from («Sofrito»). */
   base?: string | null
+  /** PRO-1342: name of the side this row comes from («Patatas panaderas»). */
+  side?: string | null
 }
 
 /** PRO-373: a dish uses `servingsUsed` servings of a base per batch of the dish (`recipe_bases`). */
@@ -506,8 +511,8 @@ export async function generateShoppingList(
   }
 
   // 2. Fetch recipe servings + ingredient rows + catalog density/unitWeight/aisle.
-  const recipeRows: { id: string; name: string; servings: number }[] = recipeIds.length === 0 ? [] : await db
-    .select({ id: recipesTable.id, name: recipesTable.name, servings: recipesTable.servings })
+  const recipeRows: { id: string; name: string; servings: number; tags?: string[] | null; internalTags?: string[] | null }[] = recipeIds.length === 0 ? [] : await db
+    .select({ id: recipesTable.id, name: recipesTable.name, servings: recipesTable.servings, tags: recipesTable.tags, internalTags: recipesTable.internalTags })
     .from(recipesTable)
     .where(inArray(recipesTable.id, recipeIds))
 
@@ -515,6 +520,12 @@ export async function generateShoppingList(
   for (const r of recipeRows) servingsById.set(r.id, r.servings)
   const baseIds = new Set(baseLinks.map((l) => l.baseRecipeId))
   const baseNameById = new Map(recipeRows.filter((r) => baseIds.has(r.id)).map((r) => [r.id, r.name]))
+  // PRO-1342: a side (`acompañamiento`) linked to a dish joins the list like a
+  // base, unless the household eats that dish «Sin acompañamiento».
+  const sideIds = new Set(recipeRows.filter((r) => baseIds.has(r.id) && isSideRecipe(r)).map((r) => r.id))
+  const skippedSides = householdId && sideIds.size > 0
+    ? await skippedSideDishes(householdId, [...new Set(baseLinks.filter((l) => sideIds.has(l.baseRecipeId)).map((l) => l.recipeId))], db)
+    : new Set<string>()
 
   const ingredientRows: Array<{
     recipeId: string
@@ -653,7 +664,7 @@ export async function generateShoppingList(
   }
   // PRO-373: each base counts once, with the servings every dish that uses it
   // adds up to (two dishes on 2 servings of sofrito each → one sofrito of 4).
-  if (baseLinks.length > 0) dinersByRecipe = withBaseServings(dinersByRecipe, baseLinks, servingsById)
+  if (baseLinks.length > 0) dinersByRecipe = withBaseServings(dinersByRecipe, withoutSkippedSides(baseLinks, sideIds, skippedSides), servingsById)
 
   // Re-flatten back into the iteration order downstream code expects.
   const effectiveRows: RecipeRow[] = []
@@ -688,7 +699,7 @@ export async function generateShoppingList(
       quantity: row.quantity * factor,
       unit: row.unit,
       note: row.note ?? null,
-      ...(baseNameById.has(row.recipeId) ? { base: baseNameById.get(row.recipeId) } : {}),
+      ...(baseNameById.has(row.recipeId) ? { [sideIds.has(row.recipeId) ? 'side' : 'base']: baseNameById.get(row.recipeId) } : {}),
     })
   }
 
@@ -844,6 +855,7 @@ export function aggregateScaledRows(scaled: ScaledRow[], catalogById: Map<string
         parts: [],
         notes: new Set(),
         bases: new Set(),
+        sides: new Set(),
       }
       buckets.set(group.key, bucket)
     }
@@ -857,6 +869,7 @@ export function aggregateScaledRows(scaled: ScaledRow[], catalogById: Map<string
     const note = s.note?.trim()
     if (note && !/añadido automáticamente/i.test(note)) bucket.notes.add(note)
     if (s.base) bucket.bases.add(s.base)
+    if (s.side) bucket.sides.add(s.side)
   }
 
   // 5. Pick canonical unit per product, fold compatible units into it.
@@ -906,6 +919,7 @@ export function aggregateScaledRows(scaled: ScaledRow[], catalogById: Map<string
         ...(others.length ? { mergedIngredientIds: others } : {}),
         ...(bucket.notes.size ? { notes: [...bucket.notes] } : {}),
         ...(bucket.bases.size ? { bases: [...bucket.bases] } : {}),
+        ...(bucket.sides.size ? { sides: [...bucket.sides] } : {}),
       })
     }
   }

@@ -250,7 +250,36 @@ const NOT_LEGUME = [
   /(^|[^a-z0-9])mongetes? tendres?/g,
 ]
 
-const RICE_TERMS = ['arroz', 'arroces', 'risotto', 'paella', 'sushi', 'onigiri', 'biryani', 'pilaf', 'jambalaya']
+/**
+ * PRO-1285 (Seguridad, bebé): «sin embutidos» only matched an ingredient
+ * called «embutido», so a household whose baby is «sin embutidos» got a
+ * sándwich mixto (jamón de york) and guisantes with jamón serrano. Every
+ * cured, cooked or smoked meat product counts: any «jamón» (york, cocido,
+ * serrano, ibérico), sausages, bacon and cold cuts. Not fresh «lomo» nor
+ * «jamoncitos de pollo» (whole words).
+ */
+export const CURED_MEAT_TERMS = [
+  'embutido', 'fiambre', 'jamon', 'chorizo', 'chistorra', 'salchichon', 'fuet', 'longaniza', 'sobrasada', 'morcilla',
+  'butifarra', 'mortadela', 'salami', 'pepperoni', 'cecina', 'lacon', 'salchicha', 'frankfurt', 'bacon', 'beicon',
+  'panceta', 'pancetta', 'tocino', 'torrezno', 'guanciale', 'prosciutto', 'speck', 'lomo embuchado', 'cabeza de jabali',
+  'pavo en lonchas', 'pavo cocido', 'fiambre de pavo', 'pechuga de pavo en lonchas', 'chopped', 'cabanossi', 'kabanos',
+]
+
+/**
+ * PRO-1285: «sin sal» (a baby's ración, or a doctor's «poca sal») excluded
+ * every recipe that lists salt — nearly all of them — so the review swapped
+ * half a week and every new pick was whatever happened to list none. Salt
+ * added while cooking is left out of that ración (Mimo's «Aparta la ración»
+ * step); what can't be left out are foods that carry it: cured meat,
+ * salted fish, stock cubes, soy sauce, olives and capers.
+ */
+const SALTY_TERMS = [
+  ...CURED_MEAT_TERMS, 'anchoa', 'bacalao salado', 'bacalao en salazon', 'salazon', 'mojama', 'pastilla de caldo',
+  'caldo en pastilla', 'cubito de caldo', 'cubito', 'avecrem', 'salsa de soja', 'tamari', 'aceituna', 'alcaparra',
+]
+const SALT_KEYS = new Set(['sal', 'sal anadida', 'poca sal', 'sodio', 'bajo en sal', 'baja en sal'])
+
+const RICE_TERMS =['arroz', 'arroces', 'risotto', 'paella', 'sushi', 'onigiri', 'biryani', 'pilaf', 'jambalaya']
 const NOT_RICE = [/(^|[^a-z0-9])(vinagre|vino|papel|harina|leche|fideos) de arroz/g]
 
 const POTATO_TERMS = ['patata', 'papa', 'bravas', 'parmentier', 'rosti']
@@ -292,7 +321,10 @@ const FOOD_CATEGORIES: Record<string, Omit<FoodGroup, 'key'>> = (() => {
   const seafood = { terms: SEAFOOD_TERMS }
   const fish = { terms: FISH_TERMS.filter((t) => !SEAFOOD_TERMS.includes(t)) }
   const meat = { terms: MEAT_TERMS, unless: [...NOT_HARAM, ...NOT_RED_MEAT] }
+  const cured = { terms: CURED_MEAT_TERMS }
   return {
+    embutido: cured, embutidos: cured, fiambre: cured, fiambres: cured, 'embutidos y fiambres': cured,
+    'embutido y fiambre': cured, 'carne procesada': cured, 'carnes procesadas': cured, charcuteria: cured,
     legumbre: legume, legumbres: legume, 'legumbres secas': legume, 'legumbre seca': legume, 'platos de legumbre': legume, 'platos de legumbres': legume,
     arroz: rice, arroces: rice, 'platos de arroz': rice,
     patata: potato, patatas: potato, papa: potato, papas: potato,
@@ -472,6 +504,10 @@ export function compileRestrictions(restrictions: readonly string[], dislikes: r
     const tags = ALLERGEN_ALIASES[key] ?? ((ALLERGEN_TAGS as readonly string[]).includes(key) ? [key as AllergenTag] : null)
     if (tags) {
       tags.forEach((a) => allergens.add(a))
+      continue
+    }
+    if (SALT_KEYS.has(key)) {
+      if (!groups.some((g) => g.key === 'sal')) groups.push(group('sal', SALTY_TERMS))
       continue
     }
     const category = foodCategory(key)

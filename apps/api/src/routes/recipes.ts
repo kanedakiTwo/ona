@@ -44,7 +44,7 @@ import {
   saveOwnRecipeImage,
 } from '../services/recipeOwnImage.js'
 import { recipeShoppingIssues } from '../services/recipeShoppability.js'
-import { isInternalCall, trackEvent } from '../services/usageEvents.js'
+import { isInternalCall, requestChannel, trackEvent } from '../services/usageEvents.js'
 import {
   authMiddleware,
   optionalAuthMiddleware,
@@ -58,7 +58,11 @@ import {
   SEASONS,
   DIFFICULTIES,
   RETIRED_RECIPE_TAG,
+  BASE_RECIPE_TAG,
   PLAN_GRATIS_IMPORTS_MESSAGE,
+  baseChoiceProblem,
+  baseSlug,
+  isBaseRecipe,
   isDishType,
   recipeSearchRank,
   type Course,
@@ -103,7 +107,8 @@ import { canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisib
 import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
 import { catalogSourceCredit } from '../services/catalogImport.js'
 import { isBookRecipe, loadSitemapRecipes } from '../services/recipeSeo.js'
-import { loadRecipeBaseUses } from '../services/recipeBases.js'
+import { loadRecipeSideUses, setSideSkipped } from '../services/recipeSides.js'
+import { loadBaseInfo, loadRecipeBaseUses, setBaseChoice } from '../services/recipeBases.js'
 import { recheckMenusForRecipe } from '../services/menuRecipeRecheck.js'
 import { ingredientMarksOf } from '../services/ingredientRoles.js'
 import { z } from 'zod'
@@ -201,6 +206,9 @@ interface RecipeRow {
   copiedFromRecipeId?: string | null
   /** PRO-154 batch-import source (book, page, batch, audit…). Internal: only its credit line goes out. */
   catalogSource?: CatalogSourceInfo | null
+  /** PRO-1341 (migration 0119): «Si no la haces» and «solo casera», on a base. */
+  baseBought?: { ingredientId: string; label: string | null; unit: 'g' | 'ml' } | null
+  baseHomeMadeOnly?: boolean | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -237,6 +245,8 @@ interface RecipeCard {
    * `alergenos:duda`, never sent itself); «Sin gluten» leaves it out.
    */
   allergenDoubt: boolean
+  /** PRO-1341: a base (salsa, caldo…): the search shows it with its «Base» mark. */
+  isBase?: boolean
   /** The signed-in reader marked it (their own heart); absent for anonymous callers. */
   is_favorite?: boolean
 }
@@ -274,6 +284,7 @@ function toCard(row: RecipeRow): RecipeCard {
     allergens: row.allergens ?? [],
     course: row.course ?? null,
     allergenDoubt: (row.internalTags ?? []).some((t) => t.toLowerCase() === ALLERGEN_DOUBT_TAG),
+    ...(isBaseRecipe(row) ? { isBase: true } : {}),
   }
 }
 
@@ -603,6 +614,9 @@ router.get('/recipes', optionalAuthMiddleware, async (req: AuthRequest, res) => 
     }
     // Retired catalogue recipes (PRO-140) never list; they still open by id.
     conditions.push(sql`NOT (${recipes.authorId} IS NULL AND ${RETIRED_RECIPE_TAG} = ANY(coalesce(${recipes.internalTags}, ARRAY[]::text[])))`)
+    // PRO-1341 (D-1033): bases (salsas, caldos…) aren't dishes to pick: they
+    // show only when searching («bechamel») and in «Bases y salsas».
+    if (!searchWhere) conditions.push(sql`NOT (${BASE_RECIPE_TAG} = ANY(coalesce(${recipes.tags}, ARRAY[]::text[]) || coalesce(${recipes.internalTags}, ARRAY[]::text[])))`)
     const where = conditions.length > 0 ? and(...conditions) : undefined
 
     // Order (PRO-140, services/recipeCatalogOrder.ts): households with it in
@@ -735,9 +749,22 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
 
     const isEditor = !!req.userId && (row.authorId === req.userId || req.user?.role === 'admin')
     const recipe = isEditor ? withEditorFields(toDetailRecipe(row, ings, steps), row) : toDetailRecipe(row, ings, steps)
-    // PRO-373: «Usa: Sofrito (2 raciones)», with a link to each base.
-    const bases = await loadRecipeBaseUses(id, { userId: req.userId, isAdmin: req.user?.role === 'admin' })
-    if (bases.length > 0) recipe.bases = bases
+    // PRO-373: «Usa: Sofrito (2 raciones)», with a link to each base;
+    // PRO-1341: with «la hago» / «la compro» for the reader's household.
+    const viewer = {
+      userId: req.userId,
+      isAdmin: req.user?.role === 'admin',
+      householdId: req.userId ? await getPrimaryHouseholdId(req.userId) : null,
+    }
+    const bases = await loadRecipeBaseUses(id, viewer)
+    // PRO-1342: a linked side is «Acompáñalo con…», not a base («Usa: …»).
+    const sides = await loadRecipeSideUses(id, viewer)
+    const sideIds = new Set(sides.map((s) => s.id))
+    const plainBases = bases.filter((b) => !sideIds.has(b.id))
+    if (plainBases.length > 0) recipe.bases = plainBases
+    if (sides.length > 0) recipe.sides = sides
+    // PRO-1341: a base's ficha — «la usan N platos», a batch, «Si no la haces».
+    if (isBaseRecipe(row)) recipe.baseInfo = await loadBaseInfo(row, viewer)
     // The reader's heart (it was never sent, so the button looked dead: it
     // saved the favourite and the refetch said «not favourite» again).
     if (req.userId) recipe.is_favorite = (await favoriteIdsOf(req.userId, [id])).has(id)
@@ -766,6 +793,11 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
       target !== recipe.servings
     ) {
       const scaled = scaleRecipe(recipe, target)
+      // PRO-1341: the base's grams follow the dish's servings.
+      const factor = target / recipe.servings
+      if (scaled.bases) scaled.bases = scaled.bases.map((b) => (b.amount != null ? { ...b, amount: Math.round(b.amount * factor) } : b))
+      // PRO-1342: the side is one serving per person, so it follows the dish.
+      if (scaled.sides) scaled.sides = scaled.sides.map((s) => ({ ...s, servings: Math.round(((s.servings * target) / recipe.servings) * 10) / 10 }))
       res.json({ ...scaled, scaledFrom: scaled.scaledFrom })
       return
     }
@@ -773,6 +805,76 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
     res.json(recipe)
   } catch (err) {
     console.error('Get recipe error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// PUT /recipes/:id/side { skip: boolean } — PRO-1342 (D-1033): «Sin
+// acompañamiento» for this dish in the reader's household (`household_buy_prefs`,
+// `side:<dish id>`), or back with it. The shopping list follows it.
+router.put('/recipes/:id/side', requireRecipeId(), authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const id = String(req.params.id)
+    const row = await fetchRecipeById(id)
+    if (!row || !(await canViewRecipe(req.userId, row.authorId)) || isHiddenDraft(row, req.user?.role === 'admin')) {
+      res.status(404).json({ error: 'Recipe not found' })
+      return
+    }
+    const skip = req.body?.skip
+    if (typeof skip !== 'boolean') {
+      res.status(400).json({ error: 'Di si lo quieres con acompañamiento o sin él.', code: 'INVALID_CHOICE' })
+      return
+    }
+    const householdId = await getPrimaryHouseholdId(req.userId!)
+    if (!householdId) {
+      res.status(400).json({ error: 'No tienes casa todavía.', code: 'NO_HOUSEHOLD' })
+      return
+    }
+    await setSideSkipped(householdId, id, skip)
+    res.json({ skip })
+  } catch (err) {
+    console.error('PUT /recipes/:id/side error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// PUT /recipes/:id/base-choice { choice: 'make' | 'buy', from?: 'ficha' | 'mimo' }
+// — PRO-1341 (D-1033): the household's «la hago» / «la compro» for this base,
+// for all its dishes (`household_buy_prefs`, `base:<id>`); the shopping list
+// follows it. A «solo casera» base or one without «Si no la haces» only takes
+// «la hago» (400 BASE_NOT_BUYABLE). Counted as `base_choice_set`.
+router.put('/recipes/:id/base-choice', requireRecipeId(), authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const id = String(req.params.id)
+    const row = await fetchRecipeById(id)
+    if (!row || !(await canViewRecipe(req.userId, row.authorId)) || isHiddenDraft(row, req.user?.role === 'admin')) {
+      res.status(404).json({ error: 'Recipe not found' })
+      return
+    }
+    const choice = req.body?.choice
+    const problem = baseChoiceProblem({ homeMadeOnly: !!row.baseHomeMadeOnly, hasProduct: !!row.baseBought?.ingredientId }, choice)
+    if (problem === 'eleccion') {
+      res.status(400).json({ error: 'Elige «la hago» o «la compro».', code: 'INVALID_CHOICE' })
+      return
+    }
+    if (problem) {
+      res.status(400).json({
+        error: problem === 'solo_casera' ? `${row.name} se hace siempre en casa.` : `${row.name} no se vende hecha: solo «la hago».`,
+        code: 'BASE_NOT_BUYABLE',
+      })
+      return
+    }
+    const householdId = await getPrimaryHouseholdId(req.userId!)
+    if (!householdId) {
+      res.status(400).json({ error: 'No tienes casa todavía.', code: 'NO_HOUSEHOLD' })
+      return
+    }
+    await setBaseChoice(householdId, id, choice)
+    const from = req.body?.from === 'mimo' || isInternalCall(req) ? 'mimo' : 'ficha'
+    trackEvent('base_choice_set', { userId: req.userId, householdId, channel: requestChannel(req), props: { base: baseSlug(row.name), choice, from } })
+    res.json({ choice })
+  } catch (err) {
+    console.error('PUT /recipes/:id/base-choice error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

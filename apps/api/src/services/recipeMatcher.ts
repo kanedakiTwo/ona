@@ -3,6 +3,7 @@ import { FIT_WEIGHT, FREQUENCY_WEIGHT, appliancesIn, classifyEquipment, fitsEver
 import { compileRestrictions, violatesRestrictions } from './dietaryRestrictions.js'
 import type { DietCategory } from './stepDietMentions.js'
 import { tasteWeight, type MenuTastes } from './menuTastes.js'
+import { isCapricho } from './menuCaprichos.js'
 
 export interface RecipeWithIngredients {
   id: string
@@ -163,6 +164,14 @@ export interface MatcherOptions {
   /** D-1028: recipes the household chose itself («mis favoritas»): the cap never takes them out. */
   workCapExempt?: ReadonlySet<string>
   /**
+   * PRO-1340 (`menuCaprichos.ts`): the week has no room for another
+   * `precio:capricho` dish (or it is a weekday and the weekend has room).
+   * Searched first with it, then without it (`withWorkCapFallback`).
+   */
+  noCaprichos?: boolean
+  /** PRO-1340: what the household chose (its favourites): `noCaprichos` never takes them out. */
+  caprichoExempt?: ReadonlySet<string>
+  /**
    * PRO-1201: the ficha's cuisines and the cook's level, as weights of the
    * draw (`menuTastes.ts`); they never filter. Absent = as before.
    */
@@ -258,6 +267,8 @@ export function matchRecipes(
     if (!fitsTimeBudget(recipe, budget)) return false
     // 6b. D-1028: no more than `workCap` minutes of the cook's time.
     if (options.workCap && !options.workCapExempt?.has(recipe.id) && !fitsEverydayWork(recipe, options.workCap)) return false
+    // 6c. PRO-1340: no other capricho this week (a favourite always passes).
+    if (options.noCaprichos && isCapricho(recipe) && !options.caprichoExempt?.has(recipe.id)) return false
 
     return true
   })
@@ -395,12 +406,18 @@ export function needsUnavailableEquipment(equipment: readonly string[] | null | 
 /**
  * D-1028: a search with the everyday work cap (`options.workCap`) and, only
  * when nothing fits, the same search without it, so the cap never leaves a
- * meal without a dish (the household's own limits still apply).
+ * meal without a dish (the household's own limits still apply). PRO-1340:
+ * the same for the week's caprichos (`noCaprichos`), loosened last.
  */
 export function withWorkCapFallback<T>(options: MatcherOptions, find: (o: MatcherOptions) => T | undefined): T | undefined {
-  const found = find(options)
-  if (found !== undefined || !options.workCap) return found
-  return find({ ...options, workCap: null })
+  const withCap = (o: MatcherOptions) => {
+    const found = find(o)
+    if (found !== undefined || !o.workCap) return found
+    return find({ ...o, workCap: null })
+  }
+  const found = withCap(options)
+  if (found !== undefined || !options.noCaprichos) return found
+  return withCap({ ...options, noCaprichos: false })
 }
 
 export function findRecipeForSlot(

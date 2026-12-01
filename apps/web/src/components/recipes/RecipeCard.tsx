@@ -18,6 +18,8 @@ export type CatalogCardRecipe = CatalogRecipeLike & {
   name: string
   /** «Con lo que tengo» (PRO-31): what would be missing, basics excluded. Absent on the plain catalogue. */
   missing?: string[]
+  /** PRO-1341: a base (only the search shows them): its «Base» mark. */
+  isBase?: boolean
 }
 
 /** Fraunces at UI sizes: semibold, automatic optical size (not the 144 hero cut of `.font-display`). */
@@ -84,6 +86,12 @@ export function RecipeCard({
         )}
         {time && <TimePill label={time} className="absolute bottom-2 left-2 lg:bottom-2.5 lg:left-2.5" />}
       </span>
+      {recipe.isBase && (
+        // PRO-1341: a base (salsa, caldo…) found by the search.
+        <span data-testid="recipe-card-base" className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6E655B]">
+          Base
+        </span>
+      )}
       <span className={`${DISPLAY_UI} line-clamp-2 text-[17px] leading-[1.2] lg:text-[19px]`}>
         {recipe.name}
       </span>

@@ -78,6 +78,9 @@ export const MEMORY_KEYS = [
   // Comunidad autónoma del hogar (PRO-226), ISO 3166-2:ES code ('MD', 'CT'…):
   // its holidays count as weekend in the menu (constants/holidays.ts).
   'region',
+  // PRO-1340: «caprichos» (dishes whose shopping is a treat) the menu may
+  // choose a week: 0 «vamos justos», 1 by default, 3 «nos da igual el precio».
+  'caprichos_per_week',
 ] as const
 
 export type MemoryKey = (typeof MEMORY_KEYS)[number]
@@ -120,6 +123,7 @@ export const MEMORY_VALUE_SCHEMAS: Record<MemoryKey, z.ZodTypeAny> = {
   nutrition_principles: z.array(z.string().min(3).max(280)),
   prep_habits: z.array(z.string().min(3).max(280)),
   region: z.enum(SPANISH_REGION_CODES as [SpanishRegion, ...SpanishRegion[]]),
+  caprichos_per_week: z.number().int().min(0).max(3),
 }
 
 // ─── Wire shape ─────────────────────────────────────────────────
@@ -192,6 +196,8 @@ export function buildMemoryDigestText(memory: UserMemory): string {
   if (isSpanishRegion(region)) lines.push(`Comunidad autónoma: ${SPANISH_REGIONS[region]} (sus festivos cuentan como fin de semana en el menú).`)
 
   if (m.weekly_budget_eur?.value) lines.push(`Presupuesto semanal: ${m.weekly_budget_eur.value} €.`)
+  const caprichos = m.caprichos_per_week?.value
+  if (typeof caprichos === 'number') lines.push(`Caprichos en el menú: ${caprichos === 0 ? 'ninguno' : caprichos === 1 ? 'uno por semana' : `hasta ${caprichos} por semana`}.`)
   if (m.cooking_skill?.value) lines.push(`Nivel de cocinero: ${m.cooking_skill.value}.`)
 
   const cuisine = (m.cuisine_bias?.value as Record<string, number> | undefined) ?? {}

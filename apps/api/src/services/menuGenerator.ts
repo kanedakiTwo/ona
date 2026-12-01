@@ -21,6 +21,7 @@ import {
   MENU_GENERATION,
   isBaseRecipe,
   isEverydayRecipe,
+  isSideRecipe,
 } from '@ona/shared'
 import type { DayMenu, DayTemplate, DayTimeBudget, Meal, Season, Sex, ActivityLevel, LockedSlots, WeekPlan } from '@ona/shared'
 import { applyWeekPlan } from './weekPlan.js'
@@ -51,6 +52,7 @@ import { ensureFavoriteShare, hasRepertoire, loadFavoriteShare, loadLastWeekReci
 import { loadHouseholdRepertoire, loadHouseholdRepertoireSets } from './tasteStore.js'
 import { hasAllergenDoubt } from './repertoire.js'
 import { trackEvent } from './usageEvents.js'
+import { countCaprichos, countChosenCaprichos, householdCaprichos, isCapricho, lunchesAndDinnersOf, weekCaprichoCap, type CaprichoRule } from './menuCaprichos.js'
 
 /**
  * What the household said about its menu (2026-11-19, `menuRules.ts`):
@@ -183,6 +185,14 @@ export function buildRandomMenu(
    */
   workdayCapOf?: (dayIndex: number, meal: string) => number | null,
   /**
+   * PRO-1340 · «Como mucho un capricho por semana» (`menuCaprichos.ts`): at
+   * most `cap` drawn `precio:capricho` dishes, on Saturday or Sunday while
+   * the weekend has a free lunch or dinner; favourites and special occasions
+   * neither capped nor counted. Searched first within it, then without it.
+   * Absent = no cap (as before).
+   */
+  caprichos?: CaprichoRule,
+  /**
    * D-1037 audit: the household's repertoire keeps its own time, like «mis
    * favoritas»: out of D-1028's work cap and the weekday's total.
    */
@@ -191,7 +201,9 @@ export function buildRandomMenu(
   const capExempt = onlyFavoriteIds ?? workCapExemptIds
   // PRO-373: a base (sofrito, verduras asadas…) is never a dish of the menu,
   // whatever pool the caller passes (`loadMatchableRecipes` already drops them).
-  if (allRecipes.some((r) => isBaseRecipe(r))) allRecipes = allRecipes.filter((r) => !isBaseRecipe(r))
+  // PRO-1342: nor a side (arroz blanco, patatas panaderas): it comes with its dish.
+  const linkedOnly = (r: Parameters<typeof isBaseRecipe>[0]) => isBaseRecipe(r) || isSideRecipe(r)
+  if (allRecipes.some(linkedOnly)) allRecipes = allRecipes.filter((r) => !linkedOnly(r))
   const usedRecipeIds = new Set<string>()
   const days: DayMenu[] = []
   const warnings: string[] = []
@@ -221,6 +233,19 @@ export function buildRandomMenu(
     const cap = opts.timeBudget ? null : workdayCapOf?.(dayIndex, meal)
     const within = (p: RecipeWithCourse[]) => (capExempt?.size ? [...withinWorkday(p, cap!), ...p.filter((r) => capExempt.has(r.id) && !withinWorkday([r], cap!).length)] : withinWorkday(p, cap!))
     return (cap ? firstFound(tries.map(within), course, opts) : undefined) ?? firstFound(tries, course, opts)
+  }
+
+  // PRO-1340: the caprichos the draw chose so far, and whether the weekend has a lunch or dinner to draw.
+  let caprichoCount = 0
+  const lockedHere = (d: number, meal: string) => !!(existingDays && lockedSlots[String(d)]?.[meal] && existingDays[d]?.[meal])
+  const weekendRoom = !!caprichos && [5, 6].some((d) =>
+    !skippedDays?.has(d) && (['lunch', 'dinner'] as const).some((m) => template[d]?.[m] && !lockedHere(d, m) && !caprichos.special?.(d, m)))
+  const caprichoOptions = (dayIndex: number, meal: string): Pick<MatcherOptions, 'noCaprichos' | 'caprichoExempt'> =>
+    !caprichos || caprichos.special?.(dayIndex, meal)
+      ? {}
+      : { noCaprichos: caprichoCount >= caprichos.cap || (dayIndex < 5 && weekendRoom), caprichoExempt: caprichos.exempt }
+  const noteCapricho = (r: RecipeWithCourse, dayIndex: number, meal: string) => {
+    if (caprichos && isCapricho(r) && !caprichos.exempt.has(r.id) && !caprichos.special?.(dayIndex, meal)) caprichoCount++
   }
 
   // If there are locked slots, pre-fill them and mark as used
@@ -270,10 +295,11 @@ export function buildRandomMenu(
       // Only recipes of that type, with every filter as usual (the school menu too) and the weekly limits.
       const typed = capped(slotPool.filter((r) => r.dishTypes?.includes(spec.type)))
       const tries = [...(onlyFavoriteIds ? [typed.filter((r) => onlyFavoriteIds.has(r.id))] : []), ...everydayTries([typed], everyday, discoveriesLeft)]
-      const opts = { meal: meal as Meal, season, usedRecipeIds, restrictions, favoriteRecipeIds, likedRecipeIds, bannedRecipeIds, dayIndex, dislikes, availableEquipment, unavailableEquipment, tastes, timeBudget: timeBudgetByDay?.[dayIndex] ?? null, workCap: workCapOf?.(dayIndex, meal) ?? null, workCapExempt: capExempt }
+      const opts = { meal: meal as Meal, season, usedRecipeIds, restrictions, favoriteRecipeIds, likedRecipeIds, bannedRecipeIds, dayIndex, dislikes, availableEquipment, unavailableEquipment, tastes, timeBudget: timeBudgetByDay?.[dayIndex] ?? null, workCap: workCapOf?.(dayIndex, meal) ?? null, workCapExempt: capExempt, ...caprichoOptions(dayIndex, meal) }
       const picked = pickWithin(tries, null, opts, dayIndex, meal)
       if (picked) {
         if (onlyFavoriteIds && !onlyFavoriteIds.has(picked.id)) favoritesShort++
+        noteCapricho(picked, dayIndex, meal)
         usedRecipeIds.add(picked.id)
         notePick(picked.id)
         countPick(picked)
@@ -382,6 +408,8 @@ export function buildRandomMenu(
           // D-1028: 30 min of work at most, save a holiday or guests; the favourites of «mis favoritas» never drop.
           workCap: workCapOf?.(dayIndex, meal) ?? null,
           workCapExempt: capExempt,
+          // PRO-1340: at most the week's caprichos, on the weekend while it has room.
+          ...caprichoOptions(dayIndex, meal),
         }
         // Favourites first (PRO-377), even over the protein rule, which only
         // asks for another protein when there is one. «De diario» (PRO-1200)
@@ -401,6 +429,7 @@ export function buildRandomMenu(
         usedRecipeIds.add(picked.id)
         notePick(picked.id)
         countPick(picked)
+        noteCapricho(picked, dayIndex, meal)
         const missing = missingType.get(slotKey(dayIndex, meal))?.get(k)
         dishes.push({
           kind: 'recipe',
@@ -514,7 +543,7 @@ export async function generateMenu(
   weekPlan?: WeekPlan,
   /** PRO-377: `onlyFavorites` — the week out of the household's favourites. */
   options: { onlyFavorites?: boolean } = {},
-): Promise<{ days: DayMenu[]; warnings: string[]; favoritesShort?: number }> {
+): Promise<{ days: DayMenu[]; warnings: string[]; favoritesShort?: number; caprichos?: number }> {
   // 1. Fetch user profile
   const [user] = await db
     .select()
@@ -556,6 +585,8 @@ export async function generateMenu(
   const favoriteRecipeIds = new Set<string>(favRows.map((f: any) => f.recipeId))
   // PRO-377: only the starred ones (not the boosts added below).
   const onlyFavoriteIds = options.onlyFavorites ? new Set(favoriteRecipeIds) : undefined
+  // PRO-1340: the household's favourites never count as the week's capricho.
+  const householdFavorites: ReadonlySet<string> = new Set(favoriteRecipeIds)
 
   // 2. Calculate target calories
   const sex = (user.sex as Sex) ?? 'male'
@@ -680,6 +711,19 @@ export async function generateMenu(
   const presets = presetSlots(plan.specs)
   const targetCalories = calculateMenuTargetCalories(sex, weight, height, age, activity, countMealSlots(template) - countLocked(template, presets))
 
+  // PRO-1340 · «Como mucho un capricho por semana»: the household's quota
+  // (memory `caprichos_per_week`, 1 by default; 2 in a week of 14 lunches and
+  // dinners), never on a special occasion (D-1028's: a holiday, guests).
+  const caprichoRule: CaprichoRule = {
+    cap: weekCaprichoCap(householdCaprichos(memory?.caprichos_per_week?.value), lunchesAndDinnersOf(template, skippedDays)),
+    // D-1037: what the household already cooks is never «a capricho», like its favourites.
+    // TODO(test): a repertoire capricho is neither capped nor counted (needs generateMenu with a DB).
+    exempt: withRepertoire ? new Set([...householdFavorites, ...repertoireIds]) : householdFavorites,
+    special: (dayIndex, meal) => workCapOf(dayIndex, meal) == null,
+  }
+  const byIdAll = new Map(allRecipes.map((r) => [r.id, r]))
+  const isCaprichoId = (id: string) => isCapricho(byIdAll.get(id))
+
   // Per-recipe metabolic profile, once (scoreMenu runs every iteration).
   const metabolic = new Map(allRecipes.map((r) => [r.id, recipeMetabolicProfile(r.ingredients.map((i) => i.ingredientName), season)]))
 
@@ -716,6 +760,7 @@ export async function generateMenu(
       workCapOf,
       // «Mis favoritas» keep their own time (D-1028's exemption).
       onlyFavoriteIds ? undefined : workdayCapOf,
+      caprichoRule,
       withRepertoire ? repertoireIds : undefined,
     )
 
@@ -764,6 +809,8 @@ export async function generateMenu(
           timeBudget: timeBudgetByDay?.[dayIndex] ?? null,
           // D-1028: the fridge dish only within the slot's work cap (it replaces a drawn one).
           workCap: workCapOf(dayIndex, meal),
+          // PRO-1340: the fridge dish is never another capricho (a favourite may be).
+          ...(caprichoRule.special?.(dayIndex, meal) ? {} : { noCaprichos: true, caprichoExempt: caprichoRule.exempt }),
           // PRO-1200: while starting, a fridge recipe «de diario» if one fits.
           everyday: everyday?.discoveries === 0 ? everyday.ids : undefined,
         }),
@@ -776,7 +823,7 @@ export async function generateMenu(
   // of chosen recipes (`menuFavoriteShare.ts`) and, when it cooks in batches,
   // the batch of Sunday with its leftovers (`menuBatchWeek.ts`). Never on a
   // locked slot, the week type's preset or táper slots, nor with «mis favoritas».
-  const byId = new Map(allRecipes.map((r) => [r.id, r]))
+  const byId = byIdAll
   const notDrawn = (dayIndex: number, meal: string) => !!presets[String(dayIndex)]?.[meal] || plan.tapers.some((t) => t.dayIndex === dayIndex && t.meal === meal)
   const pickFrom = (pool: RecipeWithCourse[], exempt?: ReadonlySet<string>, noWorkdayCap = false) =>
     (dayIndex: number, meal: string, dish: RecipeDish, days: DayMenu[], used: ReadonlySet<string>): RecipeDish | null => {
@@ -790,6 +837,11 @@ export async function generateMenu(
           meal: meal as Meal, season, usedRecipeIds: new Set(used), restrictions, favoriteRecipeIds: rated.favoriteRecipeIds, likedRecipeIds: rated.likedRecipeIds,
           bannedRecipeIds: rated.bannedRecipeIds, dayIndex, dislikes, availableEquipment, unavailableEquipment, tastes,
           timeBudget: timeBudgetByDay?.[dayIndex] ?? null, workCap: workCapOf(dayIndex, meal), workCapExempt: exempt,
+          // PRO-1340: within the week's caprichos, on the weekend.
+          ...(caprichoRule.special?.(dayIndex, meal) ? {} : {
+            noCaprichos: dayIndex < 5 || countChosenCaprichos(days, isCaprichoId, caprichoRule, { locked: lockedSlots, skip: { dayIndex, meal } }) >= caprichoRule.cap,
+            caprichoExempt: caprichoRule.exempt,
+          }),
         },
       }, dish.course ?? null)
       return picked ? { kind: 'recipe', recipeId: picked.id, recipeName: picked.name, course: picked.course ?? null } : null
@@ -856,8 +908,11 @@ export async function generateMenu(
 
   // PRO-377: dishes of the generated slots not from the favourites (a táper
   // repeats the dinner before; locked slots were not generated).
-  const withShort = (out: { days: DayMenu[]; warnings: string[] }) =>
-    onlyFavoriteIds ? { ...out, favoritesShort: countOutsideFavorites(out.days, onlyFavoriteIds, lockedSlots) } : out
+  // PRO-1340: and how many caprichos the week has (`menu_generated.caprichos`).
+  const withShort = (out: { days: DayMenu[]; warnings: string[] }) => ({
+    ...(onlyFavoriteIds ? { ...out, favoritesShort: countOutsideFavorites(out.days, onlyFavoriteIds, lockedSlots) } : out),
+    caprichos: countCaprichos(out.days, isCaprichoId),
+  })
 
   if (bestDays) {
     wishes(bestWarnings)
@@ -889,6 +944,7 @@ export async function generateMenu(
     menuRules,
     workCapOf,
     onlyFavoriteIds ? undefined : workdayCapOf,
+    caprichoRule,
     withRepertoire ? repertoireIds : undefined,
   )
   wishes(fallback.warnings)

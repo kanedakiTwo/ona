@@ -109,7 +109,7 @@ export async function generateAndSaveMenu(input: GenerateWeekInput) {
     skippedDays: carrySkipped,
   })
 
-  return { menu, days, warnings, favoritesShort }
+  return { menu, days, warnings, favoritesShort, caprichos: generated.caprichos }
 }
 
 /** The Monday (ISO) of the week `isoDate` falls in. */

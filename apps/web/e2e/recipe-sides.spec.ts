@@ -78,9 +78,10 @@ test('«Sin acompañamiento» on the dish takes the side\'s ingredients off the 
   // The ficha: «Acompáñalo con…», at the end of the ingredients.
   await page.goto(`/recipes/${s.dishId}`)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(s.dishName, { timeout: 15_000 })
+  // The ficha refetches at the household's servings: locators, not handles
+  // (the block remounts), and the click scrolls by itself.
   const block = page.getByTestId('recipe-sides')
-  await block.scrollIntoViewIfNeeded()
-  await expect(block).toContainText('Acompáñalo con:')
+  await expect(block).toContainText('Acompáñalo con:', { timeout: 15_000 })
   await expect(block.getByRole('link', { name: s.sideName })).toBeVisible()
   await expect(block).toContainText(/· \d+([,.]\d)? personas?/)
   const withBtn = block.getByRole('button', { name: 'Con acompañamiento' })
@@ -103,7 +104,6 @@ test('«Sin acompañamiento» on the dish takes the side\'s ingredients off the 
   // Kept for the household: the ficha opens with «Sin acompañamiento»; back with it, back in the list.
   await page.goto(`/recipes/${s.dishId}`)
   const again = page.getByTestId('recipe-sides')
-  await again.scrollIntoViewIfNeeded()
   await expect(again.getByRole('button', { name: 'Sin acompañamiento' })).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
   await again.getByRole('button', { name: 'Con acompañamiento' }).click()
   await expect(again.getByRole('button', { name: 'Con acompañamiento' })).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 })

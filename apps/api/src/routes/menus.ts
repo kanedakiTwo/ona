@@ -18,7 +18,7 @@ import { prepareFridgeForMenu } from '../services/fridgeReader.js'
 import { currentWeekStart, fromWeekTypeOf, isChildOfHousehold, loadWeekTypeForUser, poolOfChipType, poolOfDishType, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeMealChange, weekTypeSlotSaving } from '../services/weekType.js'
 import { planWeekType } from '../services/weekTypePlan.js'
 import { currentMenuFit, evaluateAndSaveMenuFit } from '../services/menuFit.js'
-import { findRecipeForSlot, normaliseEquipment, withWorkCapFallback, type RecipeWithIngredients } from '../services/recipeMatcher.js'
+import { findRecipeForSlot, normaliseEquipment, relaxedFind, withWorkCapFallback, type RecipeWithIngredients } from '../services/recipeMatcher.js'
 import { findForCourse } from '../services/courseAwareMatcher.js'
 import { loadHouseholdRatingSets, withHouseholdRatings } from '../services/householdRatings.js'
 import { addDish, removeDishAt, patchDish, reorderDish, coursesFor, moveSlotInWeek, isLeftoverSource } from '../services/menuDishes.js'
@@ -1990,10 +1990,14 @@ router.post('/menu/:menuId/day/:day/meal/:meal/dish/random', async (req: AuthReq
     // First try with the diversity filter applied; if no candidates, fall back
     // to the full pool — the user gets *something* rather than nothing.
     // D-1028: both pools within the work cap first, then without it.
+    const inThisSlot = new Set(slot.dishes.flatMap((d: any) => (d.kind === 'recipe' ? [d.recipeId as string] : [])))
     const picked = withWorkCapFallback(
       matcherOptionsR,
       (o) => findForCourse(diversityFilteredPool, courseForMatcher, o) ?? findForCourse(recipesWithIngredientsR, courseForMatcher, o),
     )
+      // 2026-12-01: like the weekly menu, never «nothing» while a recipe fits the allergies and diet:
+      // the time limits, the season and the week's repeats give way (never a dish already in this slot).
+      ?? relaxedFind(matcherOptionsR, (o) => findForCourse(recipesWithIngredientsR.filter((r) => !inThisSlot.has(r.id)), courseForMatcher, o))
     if (!picked) {
       res.status(409).json({ error: 'No hay recetas disponibles ahora mismo.' }); return
     }

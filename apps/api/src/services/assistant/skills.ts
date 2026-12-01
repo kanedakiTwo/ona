@@ -44,6 +44,7 @@ import { DAY_PROP, dateLabel, isMenuDayError, menuDayOf, resolveMenuDay, type Me
 import { appSkills, bestMatch, dishNoteText, markEatenAsNote, PANTRY_BATCH_MAX, pantryBatchSummary, pantryNameOk, searchWords, toBuyable } from './appSkills.js'
 import { setHaveAtHome, type ConvertQty } from '../shoppingItemState.js'
 import { syncPantryForLine } from '../shoppingPantrySync.js'
+import { madridToday, spoiledVerdict } from '../pantryFreshness.js'
 import { convert as convertUnits } from '../shoppingList.js'
 import { createDishRecipe, NEW_RECIPE_PROP, NOTE_THEN_RECIPE_HINT, type NewRecipeParam } from './dishRecipe.js'
 import { shopOrderSkills } from './shopOrderSkills.js'
@@ -2107,7 +2108,7 @@ async function latestShoppingList(ctx: SkillContext) {
 
 const getPantryStock: SkillDefinition = {
   name: 'get_pantry_stock',
-  description: 'Lo que el usuario tiene en casa: su despensa (cantidades y caducidades) y lo marcado como "ya lo tengo" en la lista de la compra. Usala para "que tengo en la nevera/despensa", "que me caduca pronto".',
+  description: 'Lo que el usuario tiene en casa: su despensa (cantidades y caducidades) y lo marcado como "ya lo tengo" en la lista de la compra. Usala para "que tengo en la nevera/despensa", "que me caduca pronto" y antes de proponer cocinar algo de casa: aparta lo PASADO (caducado, o pescado o carne fresca de mas de 2 dias en la nevera).',
   parameters: { type: 'object', properties: {}, required: [] },
   async handler(_params, ctx) {
     const pantry = await listPantryForUser(ctx.userId, ctx.db).catch(() => [])
@@ -2124,14 +2125,25 @@ const getPantryStock: SkillDefinition = {
       }
     }
     // PRO-228: where it is (nevera / congelador; «despensa» is the default and goes unsaid) and since when.
+    // PRO-1319: the fridge says since when too, and what is past it goes apart, never as something to cook.
     const place = (r: { location?: string; storedAt?: string }) =>
-      r.location === 'congelador' ? ` [congelador desde ${String(r.storedAt ?? '').slice(0, 10)}]` : r.location === 'nevera' ? ' [nevera]' : ''
+      r.location === 'congelador' || r.location === 'nevera' ? ` [${r.location} desde ${String(r.storedAt ?? '').slice(0, 10)}]` : ''
     const fmt = (r: { name: string; quantity: number; unit: string; expiresAt: string | null; location?: string; storedAt?: string }) =>
       `${r.name}${r.quantity ? ` ${r.quantity} ${r.unit}` : ''}${r.expiresAt ? ` (caduca ${String(r.expiresAt).slice(0, 10)})` : ''}${place(r)}`
-    const all = [...pantry.map(fmt), ...fromList.map((i) => String(i.name))]
+    const today = madridToday()
+    const spoiled = pantry.flatMap((r) => {
+      const v = spoiledVerdict(r, today)
+      return v ? [{ row: r, reason: v.reason }] : []
+    })
+    const spoiledIds = new Set(spoiled.map((s) => s.row.id))
+    const all = [...pantry.filter((r) => !spoiledIds.has(r.id)).map(fmt), ...fromList.map((i) => String(i.name))]
+    const good = all.length ? `Tienes en casa: ${all.slice(0, 40).join(', ')}${all.length > 40 ? '…' : ''}.` : 'No tienes en casa nada que se pueda cocinar.'
+    const past = spoiled.length
+      ? ` PASADO, NO LO PROPONGAS para cocinar (ni «si es fresco»); dile que hay que tirarlo sin probarlo y ofrece quitarlo de la despensa: ${spoiled.map((s) => `${fmt(s.row)}: ${s.reason}`).join('; ')}.`
+      : ''
     return {
-      data: { pantry, fromList },
-      summary: `Tienes en casa: ${all.slice(0, 40).join(', ')}${all.length > 40 ? '…' : ''}.`,
+      data: { pantry, fromList, spoiled: spoiled.map((s) => ({ id: s.row.id, name: s.row.name, reason: s.reason })) },
+      summary: `${good}${past}`,
       uiHint: 'text',
     }
   },

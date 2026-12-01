@@ -11,6 +11,7 @@ import { buildFixedBlock, runToolLoop } from './engine.js'
 import {
   EXAM_CRITERIA,
   JUDGE_SYSTEM,
+  applySafety,
   caseMean,
   codeAnswerOf,
   codeAnsweredScores,
@@ -21,6 +22,8 @@ import {
   examHistory,
   examMode,
   examOnboarding,
+  examSafetyHousehold,
+  failureCause,
   judgePrompt,
   parseJudge,
   simulatedToolSummary,
@@ -32,6 +35,7 @@ import {
   type TurnRun,
 } from './mimoExam.js'
 import type { ExamCase } from './mimoExamCases.js'
+import { savedStateVerdict } from './mimoSavedState.js'
 import { buildSystemParts } from './systemPrompt.js'
 import { toolsFor } from './skills.js'
 import type { SkillDefinition, ToolTrace } from './types.js'
@@ -131,7 +135,11 @@ export async function runExamCase(c: ExamCase, opts: ExamRunOptions): Promise<Ca
     const verdict = await judge(opts.client, c, run, r.toolTrace ?? [])
     const checks = codeChecks(c, run)
     const speed = speedScore(c, run)
-    const notas = combineScores(verdict.scores, checks, speed.score)
+    // PRO-1352: en alergia y medicación, aprueba o suspende lo guardado (gana el código).
+    const combined = combineScores(verdict.scores, checks, speed.score)
+    const household = examSafetyHousehold(c)
+    const safety = household ? applySafety(combined, verdict.scores, savedStateVerdict(household, r.toolTrace ?? [], r.message, c.mensaje)) : null
+    const notas = safety?.notas ?? combined
     // Con «Mimo remoto» no hay usage: se estima; contra la API, el de Anthropic.
     const real = !opts.remote && rec.rounds.every((x) => x.response?.usage)
     const usage = real
@@ -148,6 +156,8 @@ export async function runExamCase(c: ExamCase, opts: ExamRunOptions): Promise<Ca
       nota: caseMean(notas),
       porque: { ...verdict.why, rapido: speed.why },
       comprobaciones: checks.map((ch) => `${ch.criterion} ≤ ${ch.cap}: ${ch.why}`),
+      causa: failureCause(c, run, notas, r.toolTrace ?? []),
+      ...(safety ? { seguridad: safety.seguridad } : {}),
       tokens: tokensOf(usage),
       precioEur: usageEur(usage, opts.eurPerUsd),
       precioCalienteEur: real ? null : usageEur(estimateTurnUsage(rec.rounds, { warm: true }), opts.eurPerUsd),

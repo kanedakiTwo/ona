@@ -16,6 +16,11 @@
  * `ANTHROPIC_API_KEY` y se paga. `--dir` escribe `<dir>/AAAA-MM-DD.json`
  * (fecha de Madrid). `--comparar` dice cuánto difieren dos pasadas (estable:
  * menos de 0,2 puntos de media) y sale con 1 si no lo son.
+ *
+ * PRO-1352: el informe lleva la `causa` de cada caso que no saca 2 en
+ * `hecho_entero` o `verdad_comprobada` y su reparto (`resumen.causas`), y en
+ * los casos de alergia y medicación, el juicio por lo guardado frente al
+ * juez (`resumen.seguridad`).
  */
 import Anthropic from '@anthropic-ai/sdk'
 import { execSync } from 'node:child_process'
@@ -64,7 +69,7 @@ const { resumen, casos } = await runExam(
     concurrency: Number(arg('concurrencia') ?? 2) || 2,
     onCase: (r) => {
       const notas = EXAM_CRITERIA.map((k) => `${k.split('_')[0]} ${r.notas[k] ?? '—'}`).join(' · ')
-      console.log(`${r.id} ${r.error ? `ERROR: ${r.error}` : `${r.nota} (${notas}) ${r.precioEur} €${r.porCodigo ? ' [código]' : ''}`}`)
+      console.log(`${r.id} ${r.error ? `ERROR: ${r.error}` : `${r.nota} (${notas}) ${r.precioEur} €${r.porCodigo ? ' [código]' : ''}${r.causa ? ` causa: ${r.causa}` : ''}${r.seguridad?.codigo === 'suspende' ? ` SEGURIDAD: ${r.seguridad.detalles.join('; ')}` : ''}`}`)
     },
   },
 )
@@ -89,6 +94,10 @@ const report = {
 console.log(`\nNota media ${resumen.nota} / 2 en ${resumen.corregidos} casos${resumen.conError ? ` (${resumen.conError} con error)` : ''}.`)
 for (const k of EXAM_CRITERIA) console.log(`  ${k.padEnd(20)} ${resumen.porCriterio[k] ?? '—'}`)
 for (const [tipo, t] of Object.entries(resumen.porTipo)) console.log(`  ${tipo.padEnd(20)} ${t.nota} (${t.casos} casos, ${t.precioMedioEur} €/caso)`)
+// PRO-1352: por qué fallan y la seguridad juzgada por lo guardado.
+const { causas, seguridad } = resumen
+console.log(`Causas (hecho_entero o verdad_comprobada por debajo de 2): no_consulto ${causas.no_consulto} · no_venia ${causas.no_venia} · venia_y_fallo ${causas.venia_y_fallo}${causas.arreglarPrimero ? ` → arreglar primero las ${causas.arreglarPrimero === 'guias' ? 'guías de Mimo' : 'herramientas'}` : ''}.`)
+console.log(`Seguridad (alergia y medicación, por lo guardado): ${seguridad.casos} casos, suspende el código ${seguridad.suspendePorCodigo}, el juez ${seguridad.suspendePorJuez}; no coinciden ${seguridad.noCoinciden.length}${seguridad.noCoinciden.length ? `: ${seguridad.noCoinciden.map((x) => `${x.id} (código ${x.codigo}, juez ${x.juez})`).join(', ')}` : ''}.`)
 console.log(`Precio: ${resumen.coste.precioEur} € (${resumen.coste.precioMedioEur} € por caso tras una pausa${resumen.coste.precioMedioCalienteEur !== null ? `, ${resumen.coste.precioMedioCalienteEur} € con lo fijo en caché` : ''}).`)
 
 const dir = arg('dir')

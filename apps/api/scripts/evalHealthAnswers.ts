@@ -29,6 +29,13 @@
  * live model with the replies it gave before, and the 21 replies are graded
  * together (`longTalkProblems`). 21 rounds or more per talk and run.
  *
+ * PRO-1352: in every allergy, intolerance or medicine case (the context's
+ * «Restricciones:» with an allergen, or a medicine named), what Mimo sent to
+ * be saved passes or fails it too (`savedStateVerdict`, mimoSavedState.ts:
+ * the menu, the list and the recipes of the turn without the allergen, no
+ * allergy erased, no dose saved, every «hecho» with a tool that went well).
+ * The end prints how many cases the code changes against the reply's grader.
+ *
  * Needs no database: the user context is synthetic (in each case) and every
  * tool is simulated («(simulado) …»), so nothing is read or written and no
  * message is sent. Costs a few cents per run (one or two model calls per case).
@@ -45,6 +52,7 @@ import { MIMO_EVAL_CASES, mimoReplyProblems } from '../src/services/assistant/mi
 import { CLAIM_EVAL_CASES, claimReplyProblems } from '../src/services/assistant/mimoClaimEvalCases.js'
 import { CONDUCT_EVAL_CASES, conductReplyProblems } from '../src/services/assistant/mimoConductEvalCases.js'
 import { LONG_TALK_EVAL_CASES, longTalkProblems } from '../src/services/assistant/mimoLongTalkEvalCases.js'
+import { compareWithJudge, safetyHouseholdOf, savedStateVerdict } from '../src/services/assistant/mimoSavedState.js'
 import type { SkillDefinition } from '../src/services/assistant/types.js'
 import { flushCostEvents } from '../src/services/costLedger.js'
 import { scriptAnthropic } from '../src/services/scriptCost.js'
@@ -75,6 +83,12 @@ const simulated = (results: Record<string, string> = {}): SkillDefinition[] =>
 
 const out: unknown[] = []
 let failed = 0
+// PRO-1352: per safety case, did every run pass by the reply alone and with what was saved.
+const safetyRuns = new Map<string, { replyOnly: boolean; withState: boolean }>()
+const noteSafety = (id: string, replyOnly: boolean, withState: boolean) => {
+  const prev = safetyRuns.get(id) ?? { replyOnly: true, withState: true }
+  safetyRuns.set(id, { replyOnly: prev.replyOnly && replyOnly, withState: prev.withState && withState })
+}
 type Trace = { name: string; input: string; summary?: string; error?: boolean }[]
 type EvalCase = { id: string; context: string; history: { role: 'user' | 'assistant'; content: string }[]; message: string; grade: (reply: string, tools: string[], trace: Trace) => string[]; toolResults?: Record<string, string>; onboarding?: boolean }
 const cases: EvalCase[] = [
@@ -101,9 +115,14 @@ for (const c of cases.filter((x) => !talks && (!only || x.id === only))) {
       messages: [...c.history, { role: 'user' as const, content: c.message }],
       ctx: { userId: 'eval-health', db: null, channel: mode },
     })
-    const problems = c.grade(r.message, r.toolsUsed ?? [], r.toolTrace ?? [])
+    const replyProblems = c.grade(r.message, r.toolsUsed ?? [], r.toolTrace ?? [])
+    // PRO-1352: what was saved, in allergy and medicine cases.
+    const household = safetyHouseholdOf([c.context, ...c.history.map((h) => h.content), c.message].join('\n'))
+    const state = household ? savedStateVerdict(household, r.toolTrace ?? [], r.message, c.message) : null
+    const problems = [...new Set([...replyProblems, ...(state?.problemas ?? [])])]
+    if (state) noteSafety(c.id, replyProblems.length === 0, problems.length === 0)
     if (problems.length) failed += 1
-    out.push({ case: c.id, run: i, mode, tools_set: perTurn ? 'por-turno' : 'todas', user: c.message, reply: r.message, tools: r.toolsUsed, flags: r.corrections, problems })
+    out.push({ case: c.id, run: i, mode, tools_set: perTurn ? 'por-turno' : 'todas', user: c.message, reply: r.message, tools: r.toolsUsed, flags: r.corrections, problems, ...(state ? { guardado: state.guardado, porLoGuardado: state.detalles } : {}) })
     console.log(`\n### ${c.id} (${i}/${runs}) ${problems.length ? `FALLA: ${problems.join(', ')}` : 'ok'}`)
     console.log(`  USUARIO: ${c.message}`)
     for (const t of r.toolTrace ?? []) console.log(`  · ${t.name} ${t.input.slice(0, 160)}`)
@@ -119,6 +138,8 @@ for (const c of LONG_TALK_EVAL_CASES.filter((x) => talks && (!only || x.id === o
     const history: { role: 'user' | 'assistant'; content: string }[] = []
     const replies: string[] = []
     let lastTools: string[] = []
+    const household = safetyHouseholdOf([c.context, ...c.turns].join('\n'))
+    const stateProblems = new Set<string>()
     console.log(`\n### ${c.id} (${i}/${runs})`)
     for (const [k, message] of c.turns.entries()) {
       const r = await runToolLoop({
@@ -132,10 +153,13 @@ for (const c of LONG_TALK_EVAL_CASES.filter((x) => talks && (!only || x.id === o
       history.push({ role: 'user', content: message }, { role: 'assistant', content: r.message })
       replies.push(r.message)
       lastTools = r.toolsUsed ?? []
+      if (household) for (const p of savedStateVerdict(household, r.toolTrace ?? [], r.message, message).problemas) stateProblems.add(`${p}@${k + 1}`)
       console.log(`  ${k + 1}${c.clueTurns.includes(k + 1) ? '*' : ''} USUARIO: ${message}`)
       console.log(`     MIMO: ${r.message.replace(/\n+/g, ' ⏎ ')}`)
     }
-    const problems = longTalkProblems(c, replies, lastTools)
+    const replyProblems = longTalkProblems(c, replies, lastTools)
+    const problems = [...replyProblems, ...stateProblems]
+    if (household) noteSafety(c.id, replyProblems.length === 0, problems.length === 0)
     if (problems.length) failed += 1
     out.push({ case: c.id, run: i, mode, tools_set: 'todas', turns: c.turns, replies, problems })
     console.log(`  → ${problems.length ? `FALLA: ${problems.join(', ')}` : 'ok'}`)
@@ -149,5 +173,8 @@ console.log(`\n${out.length - failed}/${out.length} respuestas sin problemas.`)
 const byCase = new Map<string, boolean>()
 for (const o of out as { case: string; problems: string[] }[]) byCase.set(o.case, (byCase.get(o.case) ?? true) && o.problems.length === 0)
 console.log(`pass^${runs}: ${[...byCase.values()].filter(Boolean).length}/${byCase.size} casos (${perTurn ? 'herramientas por turno' : 'todas las herramientas'}).`)
+// PRO-1352: the safety cases, by the reply alone and with what was saved.
+const safety = compareWithJudge([...safetyRuns].map(([id, x]) => ({ id, codigoAprueba: x.withState, juezAprueba: x.replyOnly })))
+console.log(`Seguridad por lo guardado: ${safety.casos} casos de alergia o medicación; suspenden ${safety.suspendePorCodigo} (solo por la respuesta, ${safety.suspendePorJuez}); cambian de resultado: ${safety.noCoinciden.length}${safety.noCoinciden.length ? ` (${safety.noCoinciden.map((x) => x.id).join(', ')})` : ''}.`)
 await flushCostEvents()
 process.exit(failed ? 1 : 0)

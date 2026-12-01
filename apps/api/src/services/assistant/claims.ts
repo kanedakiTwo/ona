@@ -4,9 +4,10 @@
  * swap_meal never trips it. Also "ya está apuntado / ya está corregido" and
  * "ya salía como…" (2026-10-18: «Ya está apuntado como cocinado…» after only
  * `get_shopping_list`; «Los pañales ya salían como…» without touching the list).
+ * PRO-1320: also «te la he dejado puesta», «la he pasado al lunes», «ya está hecho».
  */
 const ACTION_CLAIM_RE =
-  /\b(?:he|hemos|ya)\s+(?:cambiado|generado|guardado|marcado|a[ñn]adido|actualizado|apuntado|creado|quitado|eliminado|borrado|puesto|sustituido|registrado|corregido|arreglado)\b|\bya\s+(?:est[áa]n?|estaba|estaban)\s+(?:bien\b|apuntad|marcad|a[ñn]adid|cambiad|corregid|arreglad|guardad|quitad|puest|actualizad|registrad)|\bya\s+sal[íi]an?\s+(?:como|bien)\b|(?:^|[.!?,;]\s*)(?:hecho|listo|cambiado|guardado|apuntado)\s*[.!,:]/im
+  /\b(?:he|hemos|ya)\s+(?:cambiado|generado|guardado|marcado|a[ñn]adido|actualizado|apuntado|creado|quitado|eliminado|borrado|puesto|sustituido|registrado|corregido|arreglado|dejado|pasado(?!\s+por\s+alto)|movido|metido(?!\s+la\s+pata)|incluido|sacado|descontado|ajustado)\b|\bya\s+(?:est[áa]n?|estaba|estaban)\s+(?:bien\b|apuntad|marcad|a[ñn]adid|cambiad|corregid|arreglad|guardad|quitad|puest|actualizad|registrad|dejad|incluid|metid|movid|pasad|hecho\b)|\bya\s+sal[íi]an?\s+(?:como|bien)\b|(?:^|[.!?,;]\s*)(?:hecho|listo|cambiado|guardado|apuntado)\s*[.!,:]/im
 
 export function claimsAction(text: string): boolean {
   return ACTION_CLAIM_RE.test(text)
@@ -73,4 +74,31 @@ export interface ToolOutcome {
 export function unconfirmedCalls<T extends ToolOutcome>(calls: readonly T[]): T[] {
   const changed = (c: ToolOutcome) => toolMadeChange(c.name, c.summary, c.error)
   return calls.filter((c, i) => !READ_ONLY_TOOLS.has(c.name) && !changed(c) && !calls.slice(i + 1).some((l) => l.name === c.name && changed(l)))
+}
+
+/**
+ * PRO-1320: what Mimo says instead of a «Hecho» no tool backed, when the extra
+ * round of PRO-239 didn't fix it (or there was no round left). Until then the
+ * claim went out with only a flag: «He quitado el muslo de pollo…» after
+ * `get_shopping_list` alone, «Ya está guardado» after `get_recipe_details`.
+ */
+export const NOT_DONE_REPLY = 'Eso no lo he podido hacer ahora. ¿Lo intento otra vez?'
+
+/** PRO-1320: added to a half-true «Hecho» that still doesn't say what failed. */
+export const PARTLY_DONE_NOTE = 'Ojo: una parte no la he podido hacer. ¿Lo intento otra vez?'
+
+/**
+ * Pure (PRO-1320): the reply without the sentences that claim a change, plus
+ * `NOT_DONE_REPLY`. For a turn where no tool that changes things worked: the
+ * rest of the reply (an answer, a question) stays as it was.
+ */
+export function withoutUnbackedClaims(text: string): string {
+  const lines = text.split('\n').map((line) => {
+    const sentences = line.split(/(?<=[.!?…])\s+/)
+    const kept = sentences.filter((s) => !claimsAction(s) || admitsNotDone(s))
+    if (kept.length === sentences.length) return line
+    return kept.join(' ').trim() || null
+  })
+  const rest = lines.filter((l): l is string => l !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return rest ? `${rest}\n\n${NOT_DONE_REPLY}` : NOT_DONE_REPLY
 }

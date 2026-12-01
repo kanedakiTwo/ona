@@ -91,6 +91,11 @@ import { evaluateAndSaveMenuFit, menuFitSummary } from '../menuFit.js'
 import { weekHolidaySummary } from '../menuHolidays.js'
 import { isHealthMemoryKey } from '@ona/shared'
 import { moreToolsSkill } from './toolGroups.js'
+import { isBaseRecipe } from '@ona/shared'
+import { loadBaseInfo } from '../recipeBases.js'
+import { hasBabyAtHome } from '../undercookedRecipes.js'
+import { loadHouseholdFicha } from '../profile/reader.js'
+import { baseOwnSummary, loadRecipeBasesForMimo, recipeBasesSummary } from './recipeBasesForMimo.js'
 
 /**
  * Text that came from a web page, a photo or another person (an imported
@@ -595,7 +600,7 @@ export function pickRecipeByName<T extends { name: string; authorId?: string | n
 
 const getRecipeDetails: SkillDefinition = {
   name: 'get_recipe_details',
-  description: 'Busca una receta (del catalogo o del usuario) y devuelve sus detalles: ingredientes con cantidades, pasos numerados, raciones, minutos en total y de trabajo, trucos, «Y si tienes más tiempo…» (como mejorarla con más tiempo), el enlace a la receta original (video o web) si lo tiene y la nota y sustituciones que el hogar apunto en ella (las que ve en la app). Usala para explicar como se hace, guiar paso a paso, dar el enlace o contestar que lleva. Si pregunta por un plato del menu ("la receta de hoy", "la cena del jueves", "¿lo de hoy lleva pan?"), pasa day y meal (no el nombre): lee la receta que esta en el menu ese dia, nunca otra que se llame parecido. Por nombre, mira primero las recetas del menu de esta semana. Si el plato esta en el menu, pasa servings con las raciones que da get_todays_menu o get_weekly_menu para esa comida: las cantidades vuelven ya calculadas para esas raciones.',
+  description: 'Busca una receta (del catalogo o del usuario) y devuelve sus detalles: ingredientes con cantidades, pasos numerados, raciones, minutos en total y de trabajo, trucos, «Y si tienes más tiempo…» (como mejorarla con más tiempo), el enlace a la receta original (video o web) si lo tiene y la nota y sustituciones que el hogar apunto en ella (las que ve en la app). Tambien sus bases (salsas, caldos…: recetas aparte enlazadas al plato) con lo que el hogar eligio, «la hago» o «la compro», sus pasos y que mirar en la etiqueta si la compra (sin marcas); con el nombre de una base ("salsa de tomate") lee la base. Para "¿como hago la salsa?" lee el plato del menu y da los pasos de su base. Usala para explicar como se hace, guiar paso a paso, dar el enlace o contestar que lleva. Si pregunta por un plato del menu ("la receta de hoy", "la cena del jueves", "¿lo de hoy lleva pan?"), pasa day y meal (no el nombre): lee la receta que esta en el menu ese dia, nunca otra que se llame parecido. Por nombre, mira primero las recetas del menu de esta semana. Si el plato esta en el menu, pasa servings con las raciones que da get_todays_menu o get_weekly_menu para esa comida: las cantidades vuelven ya calculadas para esas raciones.',
   parameters: {
     type: 'object',
     properties: {
@@ -665,10 +670,21 @@ const getRecipeDetails: SkillDefinition = {
       moreTime: recipe.moreTime ?? null,
     })
     const withNotices = dietNotices.length > 0 ? `${details}\nAviso para este hogar: ${dietNotices.join('. ')}.` : details
+    // PRO-1343 (D-1033): the dish's bases, as this household does them, and a base's own «Si no la haces».
+    const householdId = await getPrimaryHouseholdId(ctx.userId, db).catch(() => null)
+    const bases = await loadRecipeBasesForMimo(recipe.id, { userId: ctx.userId, householdId }, db).catch(() => [])
+    const isBase = isBaseRecipe(recipe)
+    const babyAtHome = bases.length > 0 || isBase ? hasBabyAtHome((await loadHouseholdFicha(ctx.userId, { db }).catch(() => null))?.persons) : false
+    const baseInfo = isBase ? await loadBaseInfo(recipe, { userId: ctx.userId, householdId }, db).catch(() => null) : null
+    const baseText = [
+      recipeBasesSummary(bases, { babyAtHome, ratio }),
+      baseInfo ? baseOwnSummary(recipe.name, baseInfo, { freezable: recipe.freezable ?? null, babyAtHome }) : '',
+    ].filter(Boolean).join('\n')
+    const withBases = baseText ? `${withNotices}\n${baseText}` : withNotices
     // PRO-1071: whose recipe it is (Mimo called Carmen's own puchero «del catálogo»).
     const whose = recipe.authorId ? 'Es una receta del hogar (de sus recetas).' : 'Es una receta del catalogo de Mimoia.'
     // PRO-349: which recipe this is, so «la receta de hoy» is never answered from another one.
-    const summary = menuSlot ? `Es la receta del menu (${menuSlot}). ${whose}\n${withNotices}` : `${whose}\n${withNotices}`
+    const summary = menuSlot ? `Es la receta del menu (${menuSlot}). ${whose}\n${withBases}` : `${whose}\n${withBases}`
 
     return {
       data: {
@@ -687,6 +703,7 @@ const getRecipeDetails: SkillDefinition = {
         ingredients: scaledRows,
         dietNotices,
         householdNote,
+        bases,
       },
       summary,
       uiHint: 'recipe',

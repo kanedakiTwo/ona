@@ -5,6 +5,7 @@ import {
   recipes as recipesTable,
   recipeNotes,
   recipeBases,
+  householdBuyPrefs,
 } from '../db/schema.js'
 import type {
   Aisle,
@@ -14,8 +15,13 @@ import type {
   ShoppingItem,
   Unit,
 } from '@ona/shared'
+<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
 import { isNotBought, isSideRecipe, isTaperDish, leftoverShares, listAisleFor, recipeDishesOf, resolveBuyRule, shoppingGroupOf, slotServingsOverride } from '@ona/shared'
 import { skippedSideDishes, withoutSkippedSides } from './recipeSides.js'
+=======
+import { BASE_SERVING_AMOUNT, baseChoicePrefKey, effectiveBaseChoice, type BaseChoice } from '@ona/shared'
+import { isNotBought, isTaperDish, leftoverShares, listAisleFor, recipeDishesOf, resolveBuyRule, shoppingGroupOf, slotServingsOverride } from '@ona/shared'
+>>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
 
 /**
  * Shopping list aggregator (Task 15).
@@ -194,8 +200,13 @@ interface IngredientBucket {
   notes: Set<string>
   /** Bases whose ingredients are in this product (PRO-373). */
   bases: Set<string>
+<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
   /** PRO-1342: sides whose ingredients are in this product. */
   sides: Set<string>
+=======
+  /** PRO-1341: dishes a base bought made («la compro») is for. */
+  forDishes: Set<string>
+>>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
 }
 
 export interface ScaledRow {
@@ -205,8 +216,13 @@ export interface ScaledRow {
   note?: string | null
   /** PRO-373: name of the base this row comes from («Sofrito»). */
   base?: string | null
+<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
   /** PRO-1342: name of the side this row comes from («Patatas panaderas»). */
   side?: string | null
+=======
+  /** PRO-1341: the product of a base bought made, for these dishes. */
+  forDishes?: string[]
+>>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
 }
 
 /** PRO-373: a dish uses `servingsUsed` servings of a base per batch of the dish (`recipe_bases`). */
@@ -214,6 +230,14 @@ export interface RecipeBaseLink {
   recipeId: string
   baseRecipeId: string
   servingsUsed: number
+  /** PRO-1341: 'buy' = the household buys this base made for this dish («la compro»). Absent = make it. */
+  choice?: BaseChoice
+}
+
+/** PRO-1341: a base bought made, in servings, and the dishes (recipe ids) it is for. */
+export interface BoughtBase {
+  servings: number
+  dishIds: string[]
 }
 
 /** Bases of bases the list follows (a sofrito inside a salsa inside a dish). */
@@ -233,7 +257,23 @@ export function withBaseServings(
   links: readonly RecipeBaseLink[],
   servingsById: ReadonlyMap<string, number>,
 ): Map<string, number> {
+  return splitBaseServings(dinersByRecipe, links, servingsById).diners
+}
+
+/**
+ * Pure (PRO-1341): `withBaseServings`, but a link the household buys made
+ * («la compro», `choice: 'buy'`) doesn't cook the base: its servings go to
+ * `bought` (summed per base, with the dishes it is for) and the base's own
+ * ingredients and bases are not added for it. «La hago» is PRO-373's rule:
+ * the base's ingredients once, for every dish that uses it.
+ */
+export function splitBaseServings(
+  dinersByRecipe: ReadonlyMap<string, number>,
+  links: readonly RecipeBaseLink[],
+  servingsById: ReadonlyMap<string, number>,
+): { diners: Map<string, number>; bought: Map<string, BoughtBase> } {
   const out = new Map(dinersByRecipe)
+  const bought = new Map<string, BoughtBase>()
   let frontier: Map<string, number> = new Map(dinersByRecipe)
   for (let level = 0; level < MAX_BASE_DEPTH && frontier.size > 0; level++) {
     const next = new Map<string, number>()
@@ -241,12 +281,20 @@ export function withBaseServings(
       const diners = frontier.get(l.recipeId)
       const servings = servingsById.get(l.recipeId)
       if (!diners || !(diners > 0) || !servings || !(servings > 0) || !(l.servingsUsed > 0)) continue
-      next.set(l.baseRecipeId, (next.get(l.baseRecipeId) ?? 0) + (l.servingsUsed * diners) / servings)
+      const share = (l.servingsUsed * diners) / servings
+      if (l.choice === 'buy') {
+        const cur = bought.get(l.baseRecipeId) ?? { servings: 0, dishIds: [] }
+        cur.servings += share
+        if (!cur.dishIds.includes(l.recipeId)) cur.dishIds.push(l.recipeId)
+        bought.set(l.baseRecipeId, cur)
+        continue
+      }
+      next.set(l.baseRecipeId, (next.get(l.baseRecipeId) ?? 0) + share)
     }
     for (const [id, n] of next) out.set(id, (out.get(id) ?? 0) + n)
     frontier = next
   }
-  return out
+  return { diners: out, bought }
 }
 
 /**
@@ -501,8 +549,8 @@ export async function generateShoppingList(
   const recipeIds = [...menuRecipeIds]
   let frontier = menuRecipeIds
   for (let level = 0; level < MAX_BASE_DEPTH && frontier.length > 0; level++) {
-    const links: RecipeBaseLink[] = await db
-      .select({ recipeId: recipeBases.recipeId, baseRecipeId: recipeBases.baseRecipeId, servingsUsed: recipeBases.servingsUsed })
+    const links: Array<RecipeBaseLink & { startsWith?: string | null }> = await db
+      .select({ recipeId: recipeBases.recipeId, baseRecipeId: recipeBases.baseRecipeId, servingsUsed: recipeBases.servingsUsed, startsWith: recipeBases.startsWith })
       .from(recipeBases)
       .where(inArray(recipeBases.recipeId, frontier))
     baseLinks.push(...links)
@@ -511,8 +559,26 @@ export async function generateShoppingList(
   }
 
   // 2. Fetch recipe servings + ingredient rows + catalog density/unitWeight/aisle.
+<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
   const recipeRows: { id: string; name: string; servings: number; tags?: string[] | null; internalTags?: string[] | null }[] = recipeIds.length === 0 ? [] : await db
     .select({ id: recipesTable.id, name: recipesTable.name, servings: recipesTable.servings, tags: recipesTable.tags, internalTags: recipesTable.internalTags })
+=======
+  const recipeRows: Array<{
+    id: string
+    name: string
+    servings: number
+    /** PRO-1341: «Si no la haces» and «solo casera», on a base. */
+    baseBought?: { ingredientId: string; label: string | null; unit: 'g' | 'ml' } | null
+    baseHomeMadeOnly?: boolean | null
+  }> = recipeIds.length === 0 ? [] : await db
+    .select({
+      id: recipesTable.id,
+      name: recipesTable.name,
+      servings: recipesTable.servings,
+      baseBought: recipesTable.baseBought,
+      baseHomeMadeOnly: recipesTable.baseHomeMadeOnly,
+    })
+>>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
     .from(recipesTable)
     .where(inArray(recipesTable.id, recipeIds))
 
@@ -520,12 +586,41 @@ export async function generateShoppingList(
   for (const r of recipeRows) servingsById.set(r.id, r.servings)
   const baseIds = new Set(baseLinks.map((l) => l.baseRecipeId))
   const baseNameById = new Map(recipeRows.filter((r) => baseIds.has(r.id)).map((r) => [r.id, r.name]))
+<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
   // PRO-1342: a side (`acompañamiento`) linked to a dish joins the list like a
   // base, unless the household eats that dish «Sin acompañamiento».
   const sideIds = new Set(recipeRows.filter((r) => baseIds.has(r.id) && isSideRecipe(r)).map((r) => r.id))
   const skippedSides = householdId && sideIds.size > 0
     ? await skippedSideDishes(householdId, [...new Set(baseLinks.filter((l) => sideIds.has(l.baseRecipeId)).map((l) => l.recipeId))], db)
     : new Set<string>()
+=======
+  const nameById = new Map(recipeRows.map((r) => [r.id, r.name]))
+
+  // 2a. PRO-1341: «la hago» or «la compro» for each link — the household's
+  // choice for the base, else Cocina's for the link (`effectiveBaseChoice`).
+  const boughtByBase = new Map(
+    recipeRows
+      .filter((r) => baseIds.has(r.id) && r.baseBought?.ingredientId && !r.baseHomeMadeOnly)
+      .map((r) => [r.id, r.baseBought!]),
+  )
+  if (boughtByBase.size > 0) {
+    let prefs = new Map<string, string>()
+    if (householdId) {
+      const prefRows: Array<{ ruleKey: string; choice: string }> = await db
+        .select({ ruleKey: householdBuyPrefs.ruleKey, choice: householdBuyPrefs.choice })
+        .from(householdBuyPrefs)
+        .where(and(eq(householdBuyPrefs.householdId, householdId), inArray(householdBuyPrefs.ruleKey, [...boughtByBase.keys()].map(baseChoicePrefKey))))
+      prefs = new Map(prefRows.map((p) => [p.ruleKey, p.choice]))
+    }
+    for (const l of baseLinks) {
+      l.choice = effectiveBaseChoice({
+        household: prefs.get(baseChoicePrefKey(l.baseRecipeId)) ?? null,
+        startsWith: (l as { startsWith?: string | null }).startsWith ?? null,
+        base: { homeMadeOnly: false, hasProduct: boughtByBase.has(l.baseRecipeId) },
+      })
+    }
+  }
+>>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
 
   const ingredientRows: Array<{
     recipeId: string
@@ -664,7 +759,17 @@ export async function generateShoppingList(
   }
   // PRO-373: each base counts once, with the servings every dish that uses it
   // adds up to (two dishes on 2 servings of sofrito each → one sofrito of 4).
+<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
   if (baseLinks.length > 0) dinersByRecipe = withBaseServings(dinersByRecipe, withoutSkippedSides(baseLinks, sideIds, skippedSides), servingsById)
+=======
+  // PRO-1341: a base bought made is its product instead, summed.
+  let boughtBases = new Map<string, BoughtBase>()
+  if (baseLinks.length > 0) {
+    const split = splitBaseServings(dinersByRecipe, baseLinks, servingsById)
+    dinersByRecipe = split.diners
+    boughtBases = split.bought
+  }
+>>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
 
   // Re-flatten back into the iteration order downstream code expects.
   const effectiveRows: RecipeRow[] = []
@@ -701,6 +806,30 @@ export async function generateShoppingList(
       note: row.note ?? null,
       ...(baseNameById.has(row.recipeId) ? { [sideIds.has(row.recipeId) ? 'side' : 'base']: baseNameById.get(row.recipeId) } : {}),
     })
+  }
+
+  // PRO-1341: «la compro» — one line of the product, the servings of every
+  // dish summed (100 g or ml each), «Para: …» under it.
+  if (boughtBases.size > 0) {
+    const productIds = [...new Set([...boughtBases.keys()].map((id) => boughtByBase.get(id)?.ingredientId).filter((id): id is string => !!id))]
+    const productRows: CatalogRow[] = productIds.length === 0 ? [] : await db
+      .select({ id: ingredients.id, name: ingredients.name, aisle: ingredients.aisle, density: ingredients.density, unitWeight: ingredients.unitWeight })
+      .from(ingredients)
+      .where(inArray(ingredients.id, productIds))
+    const productById = new Map(productRows.map((p) => [p.id, p]))
+    for (const [baseId, b] of boughtBases) {
+      const bought = boughtByBase.get(baseId)
+      const product = bought ? productById.get(bought.ingredientId) : undefined
+      if (!bought || !product || !(b.servings > 0)) continue
+      catalogById.set(product.id, product)
+      scaled.push({
+        ingredientId: product.id,
+        quantity: b.servings * BASE_SERVING_AMOUNT,
+        unit: bought.unit === 'ml' ? 'ml' : 'g',
+        note: null,
+        forDishes: b.dishIds.map((id) => nameById.get(id)).filter((n): n is string => !!n),
+      })
+    }
   }
 
   // Comidas fijas (PRO-218): an item named like a catalogue ingredient joins
@@ -855,7 +984,11 @@ export function aggregateScaledRows(scaled: ScaledRow[], catalogById: Map<string
         parts: [],
         notes: new Set(),
         bases: new Set(),
+<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
         sides: new Set(),
+=======
+        forDishes: new Set(),
+>>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
       }
       buckets.set(group.key, bucket)
     }
@@ -869,7 +1002,11 @@ export function aggregateScaledRows(scaled: ScaledRow[], catalogById: Map<string
     const note = s.note?.trim()
     if (note && !/añadido automáticamente/i.test(note)) bucket.notes.add(note)
     if (s.base) bucket.bases.add(s.base)
+<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
     if (s.side) bucket.sides.add(s.side)
+=======
+    for (const d of s.forDishes ?? []) bucket.forDishes.add(d)
+>>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
   }
 
   // 5. Pick canonical unit per product, fold compatible units into it.
@@ -919,7 +1056,11 @@ export function aggregateScaledRows(scaled: ScaledRow[], catalogById: Map<string
         ...(others.length ? { mergedIngredientIds: others } : {}),
         ...(bucket.notes.size ? { notes: [...bucket.notes] } : {}),
         ...(bucket.bases.size ? { bases: [...bucket.bases] } : {}),
+<<<<<<< 3a6a64ddb5a3ddc313cfd9df1be84f106cd7d5f3
         ...(bucket.sides.size ? { sides: [...bucket.sides] } : {}),
+=======
+        ...(bucket.forDishes.size ? { forDishes: [...bucket.forDishes] } : {}),
+>>>>>>> c245e1d0d1e72baad3f56e0311ede1189b2bb2ba
       })
     }
   }

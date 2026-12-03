@@ -15,7 +15,7 @@ import { dishKey, slotKey, MENU_CHANGED_CODE, fridgeTextOf, FRIDGE_HEALTH_QUESTI
 import type { DayMenu, DayTemplate, Dish, LockedSlots, Meal, MealSlot, MenuFit, RecipeDish, WeekTypeOption } from '@ona/shared'
 import { applyTaper, removeTaper } from '../services/taper.js'
 import { prepareFridgeForMenu } from '../services/fridgeReader.js'
-import { currentWeekStart, fromWeekTypeOf, isChildOfHousehold, loadWeekTypeForUser, poolOfChipType, poolOfDishType, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeMealChange, weekTypeSlotSaving } from '../services/weekType.js'
+import { currentWeekStart, fromWeekTypeOf, isChildOfHousehold, loadWeekTypeForUser, poolForSwap, poolOfChipType, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeMealChange, weekTypeSlotSaving } from '../services/weekType.js'
 import { planWeekType } from '../services/weekTypePlan.js'
 import { currentMenuFit, evaluateAndSaveMenuFit } from '../services/menuFit.js'
 import { findRecipeForSlot, normaliseEquipment, relaxedFind, withWorkCapFallback, type RecipeWithIngredients } from '../services/recipeMatcher.js'
@@ -670,7 +670,8 @@ router.put('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =>
       }
       const type = await weekTypeDishTypeAt(menu.userId, menu.weekStart, dayIndex, meal, i)
       const currentCourse = type ? null : dish.course ?? null
-      const picked = pickForSlot(pick, currentCourse, (p) => poolOfDishType(p, type))
+      // Never the dish it has now (2026-12-03: «Que elija Mimoia» sometimes gave the same one back).
+      const picked = pickForSlot(pick, currentCourse, (p) => poolForSwap(p, type, [dish.recipeId]))
       if (!picked) continue  // keep the old recipe if no candidate
       newDishes[i] = {
         kind: 'recipe',
@@ -1823,7 +1824,7 @@ router.post('/menu/:menuId/day/:day/meal/:meal/dish/:position/regenerate', async
     const typeRegen = chipRegen ? null : await weekTypeDishTypeAt(menu.userId, menu.weekStart, day, meal, position)
     const picked = chipRegen
       ? pickForSlot(pickRegen, null, (p) => poolOfChipType(p, chipRegen, dish.recipeId))
-      : pickForSlot(pickRegen, typeRegen ? null : dish.course ?? null, (p) => poolOfDishType(p, typeRegen))
+      : pickForSlot(pickRegen, typeRegen ? null : dish.course ?? null, (p) => poolForSwap(p, typeRegen, [dish.recipeId]))
     if (!picked && chipRegen) {
       const label = dishTypeInfo(chipRegen)?.label ?? chipRegen
       res.status(409).json({ error: `No hay ninguna receta de «${label}» que encaje con este plato.`, code: 'NO_RECIPE_OF_TYPE' })

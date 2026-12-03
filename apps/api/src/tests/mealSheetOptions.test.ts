@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { displaceTargets, swapLocks, withLock, type MealSlot } from '@ona/shared'
-import { poolOfChipType } from '../services/weekType.js'
+import { poolForSwap, poolOfChipType } from '../services/weekType.js'
 import { mealSheetOptions, mealWhen, regenerateMealBody } from '../../../web/src/lib/mealSheet'
 import { buildQueryString } from '../../../web/src/lib/recipeQuery'
 import { lockIn, moveSlotIn, pickRecipeIn, removeDishIn, removeSlotIn } from '../../../web/src/lib/menuOptimistic'
@@ -142,6 +142,21 @@ describe('PRO-1175 · «Que elija Mimoia» con un chip manda el tipo', () => {
     // Ninguna de ese tipo: vacío (no «cualquier receta», como hace la semana tipo).
     expect(poolOfChipType(pool, 'pizza', null)).toEqual([])
     expect(poolOfChipType(pool, 'cremas-sopas', 'crema')).toEqual([])
+  })
+  it('«Que elija Mimoia» sin chip, «Cambiar» y Mimo: nunca devuelve el plato que ya está (2026-12-03)', () => {
+    const pool = [
+      { id: 'lentejas', dishTypes: ['legumbres', 'guisos'] },
+      { id: 'falafel', dishTypes: ['legumbres'] },
+      { id: 'crema', dishTypes: ['cremas-sopas'] },
+    ]
+    // Sin tipo: cualquiera menos la que está.
+    expect(poolForSwap(pool, null, ['lentejas']).map((r) => r.id)).toEqual(['falafel', 'crema'])
+    // Con el tipo de la semana tipo: otra de ese tipo.
+    expect(poolForSwap(pool, 'legumbres', ['lentejas']).map((r) => r.id)).toEqual(['falafel'])
+    // La única de su tipo: nada (la comida se queda como está, no cambia de tipo).
+    expect(poolForSwap(pool, 'cremas-sopas', ['crema'])).toEqual([])
+    // Una comida de varios platos (Mimo): ninguno de los que tiene.
+    expect(poolForSwap(pool, null, ['lentejas', 'crema']).map((r) => r.id)).toEqual(['falafel'])
   })
   it('la ruta lee el tipo del cuerpo y la lista lo filtra', () => {
     const routes = readFileSync(join(__dirname, '../routes/menus.ts'), 'utf8')

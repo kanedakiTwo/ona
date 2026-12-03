@@ -24,11 +24,13 @@ const VERDICT_LABEL: Record<TasteVerdict, string> = {
   skip: "Si sale, vale / no la conozco",
 }
 
-/** The repertoire's answers, short (the card says «Nunca, pero me apetece»). */
+/** The repertoire's answers, short (the card's full wording is `REPERTOIRE_ANSWER_LABELS`). */
 const REPERTOIRE_LABEL: Record<RepertoireAnswer, string> = {
   often: "A menudo",
   sometimes: "A veces",
-  want: "Me apetece",
+  weekend: "En fin de semana",
+  want: "Me apetece a menudo",
+  wantSometimes: "De vez en cuando",
   notForUs: "No es para nosotros",
 }
 

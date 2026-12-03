@@ -7,7 +7,7 @@
  *    health line under the box), «¿Cómo cocináis entre semana?» covering the
  *    deck's wait («Preparando tus platos…» when it's still not there), the
  *    cards «¿Cocináis algo parecido a esto?» with the named dish first and
- *    «Lo has dicho tú» only on it, four answers, «Deshacer» and «Ya está»;
+ *    «Lo has dicho tú» only on it, six answers in two groups, «Deshacer» and «Ya está»;
  *    then the usual questions;
  *  - «Saltar» goes straight on and closes the /menu card;
  *  - /menu: the one-time card, «Ahora no» removes it for good;
@@ -118,7 +118,7 @@ test('sign-up: what they cook, how they cook on weekdays, the cards (named first
   await expect(shown.getByText('Lo has dicho tú')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Ya está' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Deshacer' })).toHaveCount(0)
-  for (const label of ['A menudo', 'A veces', 'Nunca, pero me apetece', 'No es para nosotros']) {
+  for (const label of ['A menudo', 'A veces', 'Mejor en fin de semana', 'No, pero podría comerlo a menudo', 'No, pero me apetece de vez en cuando', 'No es para nosotros']) {
     await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible()
   }
   await page.getByRole('button', { name: 'A menudo', exact: true }).click()
@@ -134,7 +134,10 @@ test('sign-up: what they cook, how they cook on weekdays, the cards (named first
   await expect(shown.getByRole('heading')).toHaveText('Pollo al horno con patatas')
   await page.getByRole('button', { name: 'A veces', exact: true }).click()
   await expect(counter).toHaveText('3 de 3')
-  await page.getByRole('button', { name: 'Ya está' }).click()
+  // 2026-12-03: the two groups of three, «Mejor en fin de semana» among them.
+  await expect(page.getByRole('group', { name: 'Sí, lo cocinamos' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'No lo cocinamos' })).toBeVisible()
+  await page.getByRole('button', { name: 'Mejor en fin de semana', exact: true }).click()
 
   // Then the usual sign-up: channel choice (when WhatsApp is on) or the first question.
   const web = page.getByRole('button', { name: /prefiero la web/i })
@@ -147,6 +150,7 @@ test('sign-up: what they cook, how they cook on weekdays, the cards (named first
     { recipeId: card(1, true).recipeId, answer: 'often', source: 'alta' },
     { recipeId: card(2, false).recipeId, answer: 'notForUs', source: 'alta' },
     { recipeId: card(2, false).recipeId, answer: 'sometimes', source: 'alta' },
+    { recipeId: card(3, false).recipeId, answer: 'weekend', source: 'alta' },
   ])
   expect(calls.dismissed).toBe(0)
   // How long the open question took and whether the microphone was used.

@@ -140,7 +140,7 @@ describe('withSideTimes', () => {
     const dish = { activeTime: 15, totalTime: 20 }
     const timed = withSideTimes(dish, [{ activeTime: 10, totalTime: 45, skipped: false }])
     expect(timed).toMatchObject({ activeTime: 25, totalTime: 65 })
-    expect(workTimeLabel(timed)).toBe('25 min de trabajo · 1 h 5 min en total')
+    expect(workTimeLabel(timed)).toMatch(/^Preparación 25 min · .*1 h 5 min en total$/)
   })
   it('a side taken off adds nothing', () => {
     const dish = { activeTime: 15, totalTime: 20 }

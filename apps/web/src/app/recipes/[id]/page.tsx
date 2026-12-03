@@ -769,7 +769,7 @@ function RecipeHeader({
     { ...recipe, tags },
     { withTimeAndDifficulty: !isDesktop },
   )
-  // D-1028: «25 min de trabajo · 2 h en total», the cook's time first.
+  // «Preparación 25 min · Cocción 40 min» (2026-12-03; D-1028 put the cook's time first).
   const total = workTimeLabel(recipe)
   const difficulty = recipe.difficulty ? DIFFICULTY_LABELS[recipe.difficulty] : ""
   const kcal = recipe.nutritionIncomplete ? undefined : recipe.nutritionPerServing?.kcal

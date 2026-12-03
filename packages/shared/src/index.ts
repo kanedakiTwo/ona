@@ -78,6 +78,7 @@ export {
   EVERYDAY_WORK_MINUTES,
   fitsEverydayWork,
   workTimeLabel,
+  prepCookShort,
   weekWorkMinutes,
   minutesText,
   advancePrepLabel,
@@ -616,6 +617,8 @@ export type {
 export {
   REPERTOIRE_SOURCES,
   REPERTOIRE_ANSWERS,
+  REPERTOIRE_FREQUENCIES,
+  isRepertoireFrequency,
   REPERTOIRE_ANSWER_LABELS,
   REPERTOIRE_ANSWER_VERDICT,
   COOKING_FORMATS,

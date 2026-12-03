@@ -310,7 +310,9 @@ export async function extractDishesWithClaude(text: string, deps: { create?: Cre
 
 const SIMILAR_SYSTEM = `Ayudas a Mimoia, un planificador de menús semanales para hogares en España. Un hogar nos ha dicho qué platos cocina. Te paso esos platos y una lista numerada de recetas candidatas (ya son todas aptas para el hogar).
 
-Elige las que más se parecen a lo que ya cocinan: misma técnica, mismo tipo de plato o el mismo ingrediente principal con otra combinación (si hacen merluza a la plancha, otro pescado a la plancha o al horno; si hacen lentejas, garbanzos o alubias). Que sean sencillas y de diario. Varía tipos de plato y proteínas; nunca dos casi iguales seguidas.
+Elige las que más se parecen a lo que ya cocinan: misma técnica, mismo tipo de plato o el mismo ingrediente principal con otra combinación (si hacen merluza a la plancha, otro pescado a la plancha o al horno; si hacen pollo al horno, otro pollo o carne al horno). Que sean sencillas y de diario.
+
+Reparte entre TODOS los platos que cocinan, más o menos lo mismo para cada uno: el primero de la lista no pesa más que el último. Nunca más de 3 del mismo tipo (3 legumbres, 3 pescados…) salvo que hayan dicho varios platos de ese tipo. Nunca dos casi iguales.
 
 Devuelve SOLO JSON, sin markdown: {"picks":[número, número, …]} con exactamente los que se piden, del más parecido al menos. Usa solo números de la lista.`
 

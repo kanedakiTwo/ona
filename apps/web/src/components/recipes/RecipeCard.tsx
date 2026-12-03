@@ -32,7 +32,9 @@ export const DISPLAY_UI = "[font-family:var(--font-display)] font-[650] tracking
  * the total on a second line («2 h en total»), so the card never cuts it.
  */
 function TimePill({ label, className = "" }: { label: string; className?: string }) {
-  const [work, total] = label.split(" · ")
+  // «Preparación 25 min» first, «Cocción 40 min» (and a total with waits) under it.
+  const [work, ...more] = label.split(" · ")
+  const total = more.join(" · ")
   return (
     <span
       data-testid="recipe-card-time"
@@ -42,7 +44,7 @@ function TimePill({ label, className = "" }: { label: string; className?: string
       {total && (
         <>
           <span className="sr-only"> · </span>
-          <span className="whitespace-nowrap font-medium text-ink-soft">{total}</span>
+          {more.map((m) => <span key={m} className="whitespace-nowrap font-medium text-ink-soft">{m}</span>)}
         </>
       )}
     </span>

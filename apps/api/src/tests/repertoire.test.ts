@@ -221,8 +221,8 @@ describe('recipes with allergens in doubt, for a household with an allergy or a 
 })
 
 describe('answers → verdicts', () => {
-  it('«A menudo» and «A veces» are love, «Nunca, pero me apetece» like, «No es para nosotros» nope', () => {
-    expect(REPERTOIRE_ANSWER_VERDICT).toEqual({ often: 'love', sometimes: 'love', want: 'like', notForUs: 'nope' })
+  it('«A menudo», «A veces» and «En finde» are love, the two «No, pero…» like, «No es para nosotros» nope', () => {
+    expect(REPERTOIRE_ANSWER_VERDICT).toEqual({ often: 'love', sometimes: 'love', weekend: 'love', want: 'like', wantSometimes: 'like', notForUs: 'nope' })
   })
 
   it('the repertoire is only what was answered on these cards; anyone’s nope wins; an old «Me encanta» is not', () => {

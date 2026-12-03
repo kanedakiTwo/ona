@@ -267,7 +267,7 @@ export interface Recipe {
    * on the recipe). Sent by GET /recipes and GET /recipes/:id like
    * `is_favorite`; absent when it isn't in the repertoire or for anonymous callers.
    */
-  repertoire?: 'often' | 'sometimes'
+  repertoire?: 'often' | 'sometimes' | 'weekend'
   /**
    * Rows the shopping list / shop orders can't use as written (BUY_* lint:
    * "cilantro al gusto", "ternera" with no cut…). Only sent to the author

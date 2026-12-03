@@ -131,7 +131,7 @@ export async function loadTasteCatalogWithRules(userId: string, db: Db = default
   const strict = householdHasDiet(members)
   const season = detectSeason()
   const extra = await db
-    .select({ id: recipes.id, imageUrl: recipes.imageUrl, totalTime: recipes.totalTime, catalogSource: recipes.catalogSource })
+    .select({ id: recipes.id, imageUrl: recipes.imageUrl, totalTime: recipes.totalTime, cookTime: recipes.cookTime, catalogSource: recipes.catalogSource })
     .from(recipes)
     .where(isNull(recipes.authorId))
   const byId = new Map(extra.map((r) => [r.id, r]))
@@ -145,6 +145,7 @@ export async function loadTasteCatalogWithRules(userId: string, db: Db = default
       imageUrl: byId.get(r.id)!.imageUrl ?? null,
       prepTime: r.prepTime ?? null,
       totalTime: byId.get(r.id)!.totalTime ?? null,
+      cookTime: byId.get(r.id)!.cookTime ?? null,
       tags: r.tags ?? [],
       equipment: r.equipment ?? [],
       course: r.course ?? null,
@@ -272,24 +273,35 @@ export async function setHouseholdRepertoireMark(userId: string, recipeId: strin
 }
 
 /** Pure: a recipe's «Lo cocináis» mark in the household's repertoire, or null. */
-export function repertoireMarkOf(sets: Pick<HouseholdRepertoire, 'often' | 'sometimes'>, recipeId: string): RepertoireFrequency | null {
-  return sets.often.has(recipeId) ? 'often' : sets.sometimes.has(recipeId) ? 'sometimes' : null
+export function repertoireMarkOf(sets: Pick<HouseholdRepertoire, 'often' | 'sometimes' | 'weekend'>, recipeId: string): RepertoireFrequency | null {
+  return sets.often.has(recipeId) ? 'often' : sets.sometimes.has(recipeId) ? 'sometimes' : sets.weekend.has(recipeId) ? 'weekend' : null
 }
 
-/** The household's repertoire (D-1037): «A menudo» and «A veces» of any member, minus anyone's «No para mí»; «Nunca, pero me apetece» apart. */
+/**
+ * The household's repertoire (D-1037): «A menudo», «A veces» and «Mejor en fin
+ * de semana» of any member, minus anyone's «No para mí»; the two «No, pero…»
+ * apart (candidates for the new idea).
+ */
 export interface HouseholdRepertoire {
   often: Set<string>
   sometimes: Set<string>
-  /** often ∪ sometimes. */
+  /** «Mejor en fin de semana» (2026-12-03): repertoire on Saturday and Sunday. */
+  weekend: Set<string>
+  /** often ∪ sometimes ∪ weekend. */
   all: Set<string>
+  /** «No, pero podría comerlo a menudo» (and the old «Nunca, pero me apetece»). */
   want: Set<string>
+  /** «No, pero me apetece de vez en cuando»: a new idea, not two weeks running. */
+  wantSometimes: Set<string>
 }
 
 /** Pure: verdict rows → the repertoire. Only rows whose reason is a repertoire answer count. */
 export function repertoireSets(rows: ReadonlyArray<{ recipeId: string; verdict: string; reason: unknown }>): HouseholdRepertoire {
   const often = new Set<string>()
   const sometimes = new Set<string>()
+  const weekend = new Set<string>()
   const want = new Set<string>()
+  const wantSometimes = new Set<string>()
   const nope = new Set<string>()
   for (const r of rows) {
     if (r.verdict === 'nope') {
@@ -300,15 +312,22 @@ export function repertoireSets(rows: ReadonlyArray<{ recipeId: string; verdict: 
     if (reason?.kind !== REPERTOIRE_REASON_KIND) continue
     if (r.verdict === 'love' && reason.answer === 'often') often.add(r.recipeId)
     else if (r.verdict === 'love' && reason.answer === 'sometimes') sometimes.add(r.recipeId)
+    else if (r.verdict === 'love' && reason.answer === 'weekend') weekend.add(r.recipeId)
     else if (r.verdict === 'like' && reason.answer === 'want') want.add(r.recipeId)
+    else if (r.verdict === 'like' && reason.answer === 'wantSometimes') wantSometimes.add(r.recipeId)
   }
   for (const id of nope) {
     often.delete(id)
     sometimes.delete(id)
+    weekend.delete(id)
     want.delete(id)
+    wantSometimes.delete(id)
   }
-  for (const id of often) sometimes.delete(id)
-  return { often, sometimes, all: new Set([...often, ...sometimes]), want }
+  // Two members answered differently: the most often wins (often > sometimes > weekend; want > wantSometimes).
+  for (const id of often) (sometimes.delete(id), weekend.delete(id))
+  for (const id of sometimes) weekend.delete(id)
+  for (const id of want) wantSometimes.delete(id)
+  return { often, sometimes, weekend, all: new Set([...often, ...sometimes, ...weekend]), want, wantSometimes }
 }
 
 export async function loadHouseholdRepertoireSets(userId: string, db: Db = defaultDb): Promise<HouseholdRepertoire> {

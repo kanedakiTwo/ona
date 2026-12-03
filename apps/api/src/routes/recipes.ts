@@ -251,7 +251,7 @@ interface RecipeCard {
   /** The signed-in reader marked it (their own heart); absent for anonymous callers. */
   is_favorite?: boolean
   /** «Lo cocináis»: in the reader's household repertoire; absent when not, or for anonymous callers. */
-  repertoire?: 'often' | 'sometimes'
+  repertoire?: 'often' | 'sometimes' | 'weekend'
 }
 
 /** The recipes among `recipeIds` the user has hearted (their own `user_favorites` rows). */
@@ -267,7 +267,7 @@ async function favoriteIdsOf(userId: string | undefined, recipeIds: string[]): P
  * cocináis» (`repertoire`, like `is_favorite` only for a signed-in reader).
  * A read error of the repertoire leaves it out, never the list.
  */
-async function readerMarksOf(userId: string | undefined, recipeIds: string[]): Promise<(id: string) => { is_favorite?: boolean; repertoire?: 'often' | 'sometimes' }> {
+async function readerMarksOf(userId: string | undefined, recipeIds: string[]): Promise<(id: string) => { is_favorite?: boolean; repertoire?: 'often' | 'sometimes' | 'weekend' }> {
   if (!userId) return () => ({})
   const [favs, sets] = await Promise.all([
     favoriteIdsOf(userId, recipeIds),

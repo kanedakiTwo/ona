@@ -1,8 +1,8 @@
 "use client"
 
 /**
- * «Lo cocinamos en casa» on a catalogue recipe (specs/taste.md): «A menudo»
- * or «A veces» puts it in the household's repertoire (the same verdict as
+ * «Lo cocinamos en casa» on a catalogue recipe (specs/taste.md): «A menudo»,
+ * «A veces» or «En fin de semana» puts it in the household's repertoire (the same verdict as
  * the cards of «Lo que ya cocináis», `POST /taste/repertoire/answer` with
  * `source: 'receta'`); «Quitar» takes it out (`DELETE
  * /taste/repertoire/:recipeId`). The household's mark, whoever set it.
@@ -17,6 +17,7 @@ import { removeRepertoireMark, postRepertoireMark } from "@/hooks/useRepertoire"
 const OPTIONS: Array<{ value: RepertoireFrequency; label: string }> = [
   { value: "often", label: "A menudo" },
   { value: "sometimes", label: "A veces" },
+  { value: "weekend", label: "En fin de semana" },
 ]
 
 const CHIP =

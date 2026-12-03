@@ -30,6 +30,7 @@ import {
   TASTE_BATCH_SIZE,
   TASTE_PROTEIN_GROUPS,
   repertoireAnswerSchema,
+  isRepertoireFrequency,
   repertoireDeckRequestSchema,
   repertoireDismissSchema,
   repertoireFormatsSchema,
@@ -330,7 +331,7 @@ router.post('/taste/repertoire/answer', authMiddleware, validate(repertoireAnswe
       res.status(404).json({ error: 'Recipe not found' })
       return
     }
-    if (source === 'receta' && (answer === 'often' || answer === 'sometimes')) {
+    if (source === 'receta' && isRepertoireFrequency(answer)) {
       // «Lo cocinamos en casa» on the recipe: the household's mark, whoever set it before.
       await setHouseholdRepertoireMark(userId, recipeId, answer)
     } else {

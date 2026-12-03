@@ -130,27 +130,133 @@ export function offerable(r: TasteRecipe): boolean {
   return isMainDish(r) && r.inSeason !== false && !r.exotic && !((r.totalTime ?? 0) > LONG_TOTAL_MINUTES)
 }
 
+// ─── Balance (2026-12-03) ───────────────────────────────────
+//
+// Miguel's deck came out mostly pulses: the first dish he said weighed the
+// whole deck, and pulse recipes carry several dish types at once (legumbres,
+// guisos, cremas, huevos…), so they looked «like» almost everything. Now each
+// recipe has ONE family, the similar cards go round the dishes said one by
+// one, no family takes more than its cap, and a third of the deck is variety.
+
+/** The families the deck balances. */
+export type DeckFamily = 'legumbre' | 'pescado' | 'pasta' | 'arroz' | 'pollo' | 'huevo' | 'carne' | 'crema' | 'ensalada' | 'verdura'
+
+/** Pure: one family per recipe, the most telling first («Fabes con pollo» is legumbre; «Macarrones con chorizo», pasta). */
+export function deckFamily(r: Pick<TasteRecipe, 'name' | 'ingredients' | 'dishTypes'>): DeckFamily {
+  const t = r.dishTypes ?? []
+  const kind = proteinKind(r)
+  if (t.includes('legumbres')) return 'legumbre'
+  if (t.includes('pescado') || kind === 'pescado') return 'pescado'
+  if (t.includes('pasta')) return 'pasta'
+  if (t.includes('arroz')) return 'arroz'
+  if (t.includes('pollo')) return 'pollo'
+  if (t.includes('huevos')) return 'huevo'
+  if (t.includes('carne') || kind === 'carne') return 'carne'
+  if (t.includes('cremas-sopas')) return 'crema'
+  if (t.includes('ensaladas')) return 'ensalada'
+  if (kind === 'legumbre') return 'legumbre'
+  if (kind === 'huevo') return 'huevo'
+  return 'verdura'
+}
+
+/** Pure: the family of a dish said with no recipe («merluza a la plancha» → pescado), or null when the words don't tell. */
+export function familyOfDish(dish: string): DeckFamily | null {
+  const n = normalizeText(dish)
+  if (/\bpollo\b/.test(n)) return 'pollo'
+  const kind = proteinKind({ name: dish, ingredients: [] })
+  if (kind === 'pescado' || kind === 'carne' || kind === 'legumbre' || kind === 'huevo') return kind === 'huevo' ? 'huevo' : kind
+  if (/\b(pasta|macarr|espagu|tallar|fideo|lasa|canelon)/.test(n)) return 'pasta'
+  if (/\b(arroz|paella|risotto)/.test(n)) return 'arroz'
+  if (/\b(crema|sopa|pure|caldo)/.test(n)) return 'crema'
+  if (/\bensalad/.test(n)) return 'ensalada'
+  if (/\b(verdura|menestra|pisto|acelga|espinaca|calabac|berenjen|brocoli|coliflor|judias verdes)/.test(n)) return 'verdura'
+  return null
+}
+
+/** Cards of one family, at most: this many plus the dishes they said of it (never over `FAMILY_CAP_MAX`). */
+const FAMILY_CAP = 3
+const FAMILY_CAP_MAX = 6
+/** The share of the cards after the named ones that goes to variety (families they didn't mention first). */
+const VARIETY_SHARE = 1 / 3
+
+/** A dish said: its recipe when there is one, else only its family. */
+export interface DeckSeed {
+  recipe: TasteRecipe | null
+  family: DeckFamily
+}
+
+/** Pure: how a candidate is like one dish said — same family +4, a dish type in common +2, «de diario» +3, ≤ 30 min of work +2. */
+function likeness(r: TasteRecipe, seed: DeckSeed): number {
+  let score = 0
+  if (deckFamily(r) === seed.family) score += 4
+  const types = seed.recipe?.dishTypes ?? []
+  if ((r.dishTypes ?? []).some((t) => types.includes(t))) score += 2
+  if (isEveryday(r)) score += 3
+  const work = workMinutes(r)
+  if (work != null && work <= SIMPLE_WORK_MINUTES) score += 2
+  return score
+}
+
 /**
- * Pure: the recipes like the named ones, best first — same dish type (+3),
- * «de diario» (+3), ≤ 30 min of work (+2), same protein (+1), more than
- * Only what the deck may offer by itself (`offerable`).
+ * Pure: the recipes like the dishes said, taken round the dishes one by one
+ * (the best for the first, the best for the second…), so the first dish said
+ * never takes the deck. Only what the deck may offer by itself (`offerable`).
  */
-export function similarCandidates(named: readonly TasteRecipe[], pool: readonly TasteRecipe[], exclude: ReadonlySet<string>): TasteRecipe[] {
-  const types = new Set(named.flatMap((r) => r.dishTypes ?? []))
-  const proteins = new Set(named.map((r) => proteinKind(r)))
-  const scored = pool
-    .filter((r) => !exclude.has(r.id) && offerable(r))
-    .map((r, i) => {
-      let score = 0
-      if ((r.dishTypes ?? []).some((t) => types.has(t))) score += 3
-      if (isEveryday(r)) score += 3
-      const work = workMinutes(r)
-      if (work != null && work <= SIMPLE_WORK_MINUTES) score += 2
-      if (proteins.has(proteinKind(r))) score += 1
-      return { r, score, i }
-    })
-  scored.sort((a, b) => b.score - a.score || a.i - b.i)
-  return scored.map((s) => s.r)
+export function similarCandidates(seeds: readonly DeckSeed[], pool: readonly TasteRecipe[], exclude: ReadonlySet<string>): TasteRecipe[] {
+  const offer = pool.filter((r) => !exclude.has(r.id) && offerable(r))
+  if (seeds.length === 0) return []
+  const lists = seeds.map((seed) =>
+    offer
+      .map((r, i) => ({ r, score: likeness(r, seed), i }))
+      .filter((x) => x.score >= 4 || (seed.recipe != null && x.score >= 2))
+      .sort((a, b) => b.score - a.score || a.i - b.i)
+      .map((x) => x.r),
+  )
+  const out: TasteRecipe[] = []
+  const taken = new Set<string>()
+  for (let depth = 0; lists.some((l) => depth < l.length); depth++) {
+    for (const l of lists) {
+      const r = l[depth]
+      if (r && !taken.has(r.id)) {
+        taken.add(r.id)
+        out.push(r)
+      }
+    }
+  }
+  return out
+}
+
+/** Pure: the most cards of each family the deck takes, given the dishes said. */
+export function familyCaps(seeds: readonly DeckSeed[]): (f: DeckFamily) => number {
+  const said = new Map<DeckFamily, number>()
+  for (const s of seeds) said.set(s.family, (said.get(s.family) ?? 0) + 1)
+  return (f) => Math.min(FAMILY_CAP_MAX, FAMILY_CAP + (said.get(f) ?? 0))
+}
+
+/**
+ * Pure: variety for the deck — the family with fewest cards first (none yet
+ * before any), «de diario» and ≤ 30 min of work first within it, under the caps.
+ */
+export function varietyFill(pool: readonly TasteRecipe[], count: Map<DeckFamily, number>, cap: (f: DeckFamily) => number, n: number): TasteRecipe[] {
+  const byFamily = new Map<DeckFamily, TasteRecipe[]>()
+  const rank = (r: TasteRecipe) => (isEveryday(r) ? 0 : 2) + ((workMinutes(r) ?? 99) <= SIMPLE_WORK_MINUTES ? 0 : 1)
+  for (const r of [...pool].map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map((x) => x.r)) {
+    const f = deckFamily(r)
+    byFamily.set(f, [...(byFamily.get(f) ?? []), r])
+  }
+  const out: TasteRecipe[] = []
+  while (out.length < n) {
+    let best: DeckFamily | null = null
+    for (const [f, list] of byFamily) {
+      if (list.length === 0 || (count.get(f) ?? 0) >= cap(f)) continue
+      if (best == null || (count.get(f) ?? 0) < (count.get(best) ?? 0)) best = f
+    }
+    if (best == null) break
+    const r = byFamily.get(best)!.shift()!
+    out.push(r)
+    count.set(best, (count.get(best) ?? 0) + 1)
+  }
+  return out
 }
 
 export interface RepertoireDeckInput {
@@ -191,6 +297,8 @@ interface Matched {
   close: TasteRecipe[]
   recognized: string[]
   unmatched: string[]
+  /** The family of each dish said with no recipe («merluza a la plancha» → pescado): it only steers the similar cards. */
+  looseFamilies: DeckFamily[]
 }
 
 /**
@@ -209,7 +317,7 @@ export function matchDishes(
 ): Matched {
   const byName = new Map<string, TasteRecipe>()
   for (const r of [...allowed].sort((a, b) => a.name.length - b.name.length)) if (!byName.has(nameKey(r.name))) byName.set(nameKey(r.name), r)
-  const out: Matched = { exact: [], close: [], recognized: [], unmatched: [] }
+  const out: Matched = { exact: [], close: [], recognized: [], unmatched: [], looseFamilies: [] }
   const allowedMains = allowed.filter(isMainDish)
   const used = new Set<string>()
   for (const d of dishes.slice(0, REPERTOIRE_MAX_DISHES)) {
@@ -224,6 +332,9 @@ export function matchDishes(
       else out.close.push(recipe)
       continue
     }
+    // No recipe of it here: its family still tells what they cook (a fish they said, a pasta).
+    const family = familyOfDish(d.dish)
+    if (family) out.looseFamilies.push(family)
     // Its recipe has what someone can't eat, or its name does: left out altogether.
     if (!trustUnmatched || recipeForDish(d.dish, catalog) || dishBreaks?.(d.dish)) continue
     out.recognized.push(d.dish)
@@ -286,26 +397,48 @@ export async function buildRepertoireDeck(input: RepertoireDeckInput): Promise<R
   }
 
   const said = [...m.exact.map((n) => n.recipe), ...m.close]
-  const candidates = similarCandidates(said, allowed.filter(fits), used).slice(0, SIMILAR_CANDIDATES)
+  const seeds: DeckSeed[] = [...said.map((r) => ({ recipe: r, family: deckFamily(r) })), ...m.looseFamilies.map((family) => ({ recipe: null, family }))]
+  const cap = familyCaps(seeds)
+  const count = new Map<DeckFamily, number>()
+  const add = (r: TasteRecipe) => {
+    cards.push(asCard(r, null))
+    used.add(r.id)
+    count.set(deckFamily(r), (count.get(deckFamily(r)) ?? 0) + 1)
+  }
+  for (const r of said.slice(0, size)) count.set(deckFamily(r), (count.get(deckFamily(r)) ?? 0) + 1)
+  const fitsCap = (r: TasteRecipe) => (count.get(deckFamily(r)) ?? 0) < cap(deckFamily(r))
+  // Two thirds like what they said, a third of variety.
+  const similarSlots = need() - Math.floor(need() * VARIETY_SHARE)
+  const candidates = similarCandidates(seeds, allowed.filter(fits), used).slice(0, SIMILAR_CANDIDATES)
   let source: RepertoireDeck['source'] = 'variety'
-  if (need() > 0 && candidates.length > 0) {
-    const ids = await input.pick({ dishes: m.recognized, candidates, limit: need() }).catch(() => null)
+  const startSimilar = cards.length
+  const similarLeft = () => similarSlots - (cards.length - startSimilar)
+  if (similarLeft() > 0 && candidates.length > 0) {
+    const ids = await input.pick({ dishes: m.recognized, candidates, limit: similarLeft() }).catch(() => null)
     const candidateIds = new Set(candidates.map((r) => r.id))
     for (const id of ids ?? []) {
-      // Only the list's own, never anything else the model answers.
-      if (need() <= 0 || used.has(id) || !candidateIds.has(id) || !input.allowedIds.has(id)) continue
-      cards.push(asCard(allowedById.get(id)!, null))
-      used.add(id)
+      // Only the list's own, never anything else the model answers; and never over a family's cap.
+      if (similarLeft() <= 0 || used.has(id) || !candidateIds.has(id) || !input.allowedIds.has(id)) continue
+      const r = allowedById.get(id)!
+      if (!fitsCap(r)) continue
+      add(r)
       source = 'ai'
     }
-    // Plan B (and what the model left): the best of the list, varied.
-    const left = candidates.filter((r) => !used.has(r.id))
-    for (const r of varietyOrder(left.slice(0, need() * 2), said)) {
-      if (need() <= 0) break
-      cards.push(asCard(r, null))
-      used.add(r.id)
+    // Plan B (and what the model left): the list's order, round the dishes said.
+    for (const r of candidates) {
+      if (similarLeft() <= 0) break
+      if (!used.has(r.id) && fitsCap(r)) add(r)
     }
   }
+  // Variety: the families with fewest cards first, under the caps; past them, anything that fits.
+  const pool = allowed.filter(fits)
+  for (const r of varietyFill(pool, count, cap, need())) add(r)
+  for (const r of varietyOrder(pool.filter((r) => !used.has(r.id)), said, need())) add(r)
+  // Shown: the dishes they said first, the rest alternating families (never four pulses in a row).
+  const saidCards = Math.min(said.length, size)
+  const named = cards.slice(0, saidCards)
+  const rest = cards.slice(saidCards).map((c) => allowedById.get(c.recipeId)!)
+  cards.splice(0, cards.length, ...named, ...varietyOrder(rest, said).map((r) => asCard(r, null)))
   return { ...base, cards, fallback: false, source }
 }
 

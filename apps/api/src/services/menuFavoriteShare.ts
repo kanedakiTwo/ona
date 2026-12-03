@@ -267,9 +267,17 @@ export async function loadLastWeekRecipes(userId: string, weekStart: string, db:
 /**
  * Pure (D-1037 audit): may this repertoire recipe go on `dayIndex` this week?
  * Not if it was on that very day last week, and an «A veces» not if it was
- * anywhere in last week (every other week at most).
+ * anywhere in last week (every other week at most). A «Mejor en fin de
+ * semana» (2026-12-03) rests Monday to Friday (dayIndex 0–4).
  */
-export function repertoireRestsToday(recipeId: string, dayIndex: number, lastWeek: ReadonlyArray<ReadonlySet<string>>, sometimes: ReadonlySet<string>): boolean {
+export function repertoireRestsToday(
+  recipeId: string,
+  dayIndex: number,
+  lastWeek: ReadonlyArray<ReadonlySet<string>>,
+  sometimes: ReadonlySet<string>,
+  weekend: ReadonlySet<string> = new Set(),
+): boolean {
+  if (weekend.has(recipeId) && dayIndex < 5) return true
   if (lastWeek[dayIndex]?.has(recipeId)) return true
   return sometimes.has(recipeId) && lastWeek.some((d) => d.has(recipeId))
 }

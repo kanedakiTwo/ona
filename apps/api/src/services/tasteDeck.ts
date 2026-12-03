@@ -4,7 +4,7 @@
  * which cards come next (starter deck, then the variety order that also
  * backs up Claude's pick). No DB, no network: unit-tested.
  */
-import { TASTE_BATCH_SIZE, TASTE_STARTER_DECK, type TasteCard, type TasteProteinGroup } from '@ona/shared'
+import { prepCookShort, TASTE_BATCH_SIZE, TASTE_STARTER_DECK, type TasteCard, type TasteProteinGroup } from '@ona/shared'
 import { normalizeText } from './dietaryRestrictions.js'
 
 export interface TasteRecipe {
@@ -13,6 +13,8 @@ export interface TasteRecipe {
   imageUrl: string | null
   prepTime: number | null
   totalTime: number | null
+  /** Time on the heat (the card shows «Prep. 10 min · Cocción 25 min», 2026-12-03). */
+  cookTime?: number | null
   tags: string[]
   equipment: string[]
   course: string | null
@@ -137,9 +139,12 @@ export function formatMinutes(min: number): string {
   return r ? `${h} h ${r} min` : `${h} h`
 }
 
+/** «Cuchara · Prep. 10 min · Cocción 25 min» (2026-12-03: the cook's time and the heat's, as on every recipe); the total when neither is known. */
 export function cardMeta(recipe: TasteRecipe): string {
-  const t = recipe.totalTime && recipe.totalTime > 0 ? recipe.totalTime : recipe.prepTime && recipe.prepTime > 0 ? recipe.prepTime : null
   const label = dishType(recipe)
+  const times = prepCookShort(recipe)
+  if (times) return `${label} · ${times}`
+  const t = recipe.totalTime && recipe.totalTime > 0 ? recipe.totalTime : null
   return t ? `${label} · ${formatMinutes(t)}` : label
 }
 

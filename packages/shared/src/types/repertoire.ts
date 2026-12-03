@@ -21,36 +21,53 @@ import type { TasteCard } from './taste.js'
 export const REPERTOIRE_SOURCES = ['alta', 'menu', 'mas', 'receta', 'perfil'] as const
 export type RepertoireSource = (typeof REPERTOIRE_SOURCES)[number]
 
-/** The four answers of a card, in button order. */
-export const REPERTOIRE_ANSWERS = ['often', 'sometimes', 'want', 'notForUs'] as const
+/**
+ * The six answers of a card, in button order (four until 2026-12-03, when
+ * Miguel added «Mejor en fin de semana» and split «Nunca, pero me apetece»
+ * into «podría comerlo a menudo» / «me apetece de vez en cuando»). `want`
+ * keeps its key: answers saved before mean «podría comerlo a menudo».
+ */
+export const REPERTOIRE_ANSWERS = ['often', 'sometimes', 'weekend', 'want', 'wantSometimes', 'notForUs'] as const
 export type RepertoireAnswer = (typeof REPERTOIRE_ANSWERS)[number]
 
 export const REPERTOIRE_ANSWER_LABELS: Record<RepertoireAnswer, string> = {
   often: 'A menudo',
   sometimes: 'A veces',
-  want: 'Nunca, pero me apetece',
+  weekend: 'Mejor en fin de semana',
+  want: 'No, pero podría comerlo a menudo',
+  wantSometimes: 'No, pero me apetece de vez en cuando',
   notForUs: 'No es para nosotros',
 }
 
 /**
  * How an answer is stored as a verdict (`recipe_verdicts`), so the menu
- * generator reads it with no new values: «A menudo» and «A veces» are the
- * repertoire (love); «Nunca, pero me apetece» is a candidate for the new idea
- * (like); «No es para nosotros» is a no for that recipe (nope).
+ * generator reads it with no new values: «A menudo», «A veces» and «Mejor en
+ * fin de semana» are the repertoire (love; the last one on Saturday and
+ * Sunday); the two «No, pero…» are candidates for the new idea (like; «de
+ * vez en cuando» not two weeks running); «No es para nosotros» is a no for
+ * that recipe (nope).
  */
 export const REPERTOIRE_ANSWER_VERDICT = {
   often: 'love',
   sometimes: 'love',
+  weekend: 'love',
   want: 'like',
+  wantSometimes: 'like',
   notForUs: 'nope',
 } as const satisfies Record<RepertoireAnswer, 'love' | 'like' | 'nope'>
 
-/** The two answers that make a recipe part of the household's repertoire («Lo cocináis»). */
-export type RepertoireFrequency = Extract<RepertoireAnswer, 'often' | 'sometimes'>
+/** The answers that make a recipe part of the household's repertoire («Lo cocináis»). */
+export type RepertoireFrequency = Extract<RepertoireAnswer, 'often' | 'sometimes' | 'weekend'>
+export const REPERTOIRE_FREQUENCIES = ['often', 'sometimes', 'weekend'] as const satisfies readonly RepertoireFrequency[]
+
+/** Pure: is this answer one that puts the recipe in the repertoire? */
+export function isRepertoireFrequency(a: unknown): a is RepertoireFrequency {
+  return (REPERTOIRE_FREQUENCIES as readonly unknown[]).includes(a)
+}
 
 /**
  * The answer is also kept on the verdict (`recipe_verdicts.reason`, audit of
- * 2026-11-30): only «A menudo» and «A veces» given on these cards are the
+ * 2026-11-30): only «A menudo», «A veces» and «Mejor en fin de semana» given on these cards are the
  * household's repertoire (the ~90 % of the week); an old «Me encanta» of
  * «Afina tu menú» is not.
  */
@@ -154,7 +171,7 @@ export interface RepertoireStatus {
 /** POST /taste/repertoire/answer and DELETE /taste/repertoire/:recipeId: the household's mark now. */
 export interface RepertoireMarkResponse {
   ok: true
-  /** «Lo cocináis»: often / sometimes, or null when it isn't in the household's repertoire. */
+  /** «Lo cocináis»: often / sometimes / weekend, or null when it isn't in the household's repertoire. */
   repertoire: RepertoireFrequency | null
 }
 

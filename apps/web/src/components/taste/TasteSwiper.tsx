@@ -15,7 +15,7 @@
  * «Saltar» always visible, then `onDone`.
  *
  * `mode="repertoire"` (D-1037) is the repertoire intake's cards: a deck
- * already given and four buttons (see `RepertoireSwiper` below).
+ * already given and six buttons (see `RepertoireSwiper` below).
  *
  * The session adapts: after 3 «No para mí» to meat (or fish) it stops
  * showing that group and flags it for the profile («¿No coméis carne?»).
@@ -23,7 +23,6 @@
  */
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import {
-  REPERTOIRE_ANSWERS,
   REPERTOIRE_ANSWER_LABELS,
   TASTE_BATCH_SIZE,
   TASTE_PREFETCH_AT,
@@ -164,7 +163,10 @@ interface RepertoireProps {
  * The swipe cards. `mode="page"` / `"onboarding"` are «Afina tu menú»;
  * `mode="repertoire"` is «¿Cocináis algo parecido a esto?» of the
  * repertoire intake (D-1037): the deck comes ready from the API, the dishes
- * they named first, and each card has four buttons (`REPERTOIRE_ANSWER_LABELS`)
+ * they named first, and each card has six buttons in two groups («Sí, lo
+ * cocinamos»: a menudo / a veces / mejor en finde; «No lo cocinamos»: podría
+ * comerlo a menudo / me apetece de vez en cuando / no es para nosotros; the
+ * full wording in `REPERTOIRE_ANSWER_LABELS` is each button's accessible name)
  * instead of the gestures and «Me apetece / No para mí / Me encanta», plus
  * «Deshacer» back to the previous card. «Lo has dicho tú» only on cards the
  * API marks `named` (exact matches of what they said).
@@ -176,9 +178,26 @@ export function TasteSwiper(props: AfinaProps | RepertoireProps) {
 const ANSWER_STYLE: Record<RepertoireAnswer, string> = {
   often: "bg-ink text-cream hover:bg-ink-mid",
   sometimes: "border border-border bg-paper text-ink hover:border-ink",
+  weekend: "border border-border bg-paper text-ink hover:border-ink",
   want: "border border-border bg-paper text-terracotta-deep hover:border-ink",
+  wantSometimes: "border border-border bg-paper text-terracotta-deep hover:border-ink",
   notForUs: "border border-border bg-paper text-ink-mid hover:border-ink",
 }
+
+/** The buttons' short text: the group says «Sí, lo cocinamos» / «No lo cocinamos». */
+const ANSWER_SHORT: Record<RepertoireAnswer, string> = {
+  often: "A menudo",
+  sometimes: "A veces",
+  weekend: "En finde",
+  want: "Pero podría a menudo",
+  wantSometimes: "Pero de vez en cuando",
+  notForUs: "No es para nosotros",
+}
+
+const ANSWER_GROUPS: Array<{ title: string; answers: RepertoireAnswer[] }> = [
+  { title: "Sí, lo cocinamos", answers: ["often", "sometimes", "weekend"] },
+  { title: "No lo cocinamos", answers: ["want", "wantSometimes", "notForUs"] },
+]
 
 /** Pure: the dishes they named first, the rest after, each group in the API's order. */
 export function repertoireOrder<T extends { named: boolean }>(deck: T[]): T[] {
@@ -249,16 +268,25 @@ function RepertoireSwiper({ deck, onAnswer, onDone }: RepertoireProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
-        {REPERTOIRE_ANSWERS.map((a) => (
-          <button
-            key={a}
-            type="button"
-            onClick={() => answer(a)}
-            className={`min-h-[52px] rounded-full px-3 text-[15px] font-medium leading-tight transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${ANSWER_STYLE[a]}`}
-          >
-            {REPERTOIRE_ANSWER_LABELS[a]}
-          </button>
+      <div className="flex flex-col gap-2.5" data-testid="repertoire-answers">
+        {ANSWER_GROUPS.map((g) => (
+          <div key={g.title} role="group" aria-label={g.title} className="flex flex-col gap-1.5">
+            <span className="text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-muted">{g.title}</span>
+            <div className="grid grid-cols-3 gap-2">
+              {g.answers.map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  onClick={() => answer(a)}
+                  aria-label={REPERTOIRE_ANSWER_LABELS[a]}
+                  data-answer={a}
+                  className={`min-h-[52px] rounded-[16px] px-2 text-[14px] font-medium leading-tight transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${ANSWER_STYLE[a]}`}
+                >
+                  {ANSWER_SHORT[a]}
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
       </div>
     </div>

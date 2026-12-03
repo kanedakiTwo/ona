@@ -6,13 +6,13 @@
  */
 import { House } from "lucide-react"
 
-const FREQUENCY = { often: "a menudo", sometimes: "a veces" } as const
+const FREQUENCY = { often: "a menudo", sometimes: "a veces", weekend: "en fin de semana" } as const
 
 export function RepertoireMark({
   repertoire,
   className = "",
 }: {
-  repertoire: "often" | "sometimes" | null | undefined
+  repertoire: keyof typeof FREQUENCY | null | undefined
   className?: string
 }) {
   if (!repertoire) return null

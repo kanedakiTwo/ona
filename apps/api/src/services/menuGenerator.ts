@@ -756,8 +756,9 @@ export async function generateMenu(
   // «A veces» comes every other week at most — in the week type's slots (drawn first) and in the share.
   const lastWeek = withRepertoire ? await loadLastWeekRecipes(userId, weekStart, db) : []
   const sometimes = repertoireAnswers?.sometimes ?? new Set<string>()
+  const weekendOnly = repertoireAnswers?.weekend ?? new Set<string>()
   const weekTypeRepertoire = withRepertoire
-    ? { ids: repertoireIds, rests: (id: string, dayIndex: number) => repertoireRestsToday(id, dayIndex, lastWeek, sometimes) }
+    ? { ids: repertoireIds, rests: (id: string, dayIndex: number) => repertoireRestsToday(id, dayIndex, lastWeek, sometimes, weekendOnly) }
     : undefined
 
   // 6. Iterative optimization
@@ -895,7 +896,7 @@ export async function generateMenu(
   const repertoirePool = drawPool.filter((r) => repertoireIds.has(r.id))
   // 2026-12-01 (M3): never breaking the week's variety, even if the share comes out lower.
   const repertoirePick = (dayIndex: number, meal: string, dish: RecipeDish, days: DayMenu[], used: ReadonlySet<string>) =>
-    pickFrom(repertoirePool.filter((r) => !repertoireRestsToday(r.id, dayIndex, lastWeek, sometimes)), repertoireIds, true, { budgetExempt: repertoireIds, variety: 'strict' })(dayIndex, meal, dish, days, used)
+    pickFrom(repertoirePool.filter((r) => !repertoireRestsToday(r.id, dayIndex, lastWeek, sometimes, weekendOnly)), repertoireIds, true, { budgetExempt: repertoireIds, variety: 'strict' })(dayIndex, meal, dish, days, used)
   const share = onlyFavoriteIds ? 0 : withRepertoire ? REPERTOIRE_SHARE : await loadFavoriteShare(userId, weekStart, chosenIds, db)
   const withFavorites = (days: DayMenu[]) =>
     withRepertoire
@@ -903,7 +904,10 @@ export async function generateMenu(
       : ensureFavoriteShare(days, { share, chosen: chosenIds, locked: lockedSlots, skippedDays, keep: notDrawn, pick: pickFrom(chosenPool, chosenIds) }).days
   // The new idea: «de diario» (or a «Nunca, pero me apetece») they don't cook yet.
   // M4 (2026-12-01): a proper main with protein first, never greens on their own while there is one.
-  const want = repertoireAnswers?.want ?? new Set<string>()
+  // «No, pero me apetece de vez en cuando» (2026-12-03): not two weeks running.
+  const wantOften = repertoireAnswers?.want ?? new Set<string>()
+  const wantNow = [...(repertoireAnswers?.wantSometimes ?? [])].filter((id) => !lastWeek.some((d) => d.has(id)))
+  const want = new Set([...wantOften, ...wantNow])
   const ideaPool = ideaCandidates(drawPool, repertoireIds, want)
   // What stays from outside the repertoire is the household's new idea: never greens on their own.
   const withProperOutsiders = (days: DayMenu[]) =>
@@ -940,7 +944,7 @@ export async function generateMenu(
           notBefore: madridToday(),
           replace: (dayIndex, meal, dish, keepDays, used) =>
             (withRepertoire
-              ? pickFrom(repertoirePool.filter((r) => keepsFor(r.id, keepDays)), repertoireIds, true, { budgetExempt: repertoireIds, variety: 'prefer' })(dayIndex, meal, dish, days, used)
+              ? pickFrom(repertoirePool.filter((r) => keepsFor(r.id, keepDays) && !(weekendOnly.has(r.id) && dayIndex < 5)), repertoireIds, true, { budgetExempt: repertoireIds, variety: 'prefer' })(dayIndex, meal, dish, days, used)
               : null) ?? pickFrom(drawPool.filter((r) => keepsFor(r.id, keepDays)))(dayIndex, meal, dish, days, used),
         })
   // The sign-up's dishes, favourites (a batch can cook them), the batch, favourites again where the batch

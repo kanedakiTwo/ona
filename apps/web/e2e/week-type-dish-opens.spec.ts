@@ -79,7 +79,8 @@ test('un plato puesto por la semana tipo abre su receta en Vista día y en Vista
   await page.getByRole('button', { name: 'Opciones de la semana' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Vista semana', exact: true }).click()
   const row = page.locator(`[data-week-row="${MONDAY}-lunch"]`)
-  await expect(row).toContainText(name, { timeout: 20_000 })
-  await row.getByText(name).first().click()
+  // The row cuts a long name («Lentejas guisadas…»): the recipe it opens says which.
+  await expect(row).toContainText('Lentejas guisadas', { timeout: 20_000 })
+  await row.getByText(/Lentejas guisadas/).first().click()
   await expectRecipe(page, recipeId, name)
 })

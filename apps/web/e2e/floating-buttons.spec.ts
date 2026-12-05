@@ -107,7 +107,8 @@ test('no floating button covers a control at 390×844; both hide with a sheet or
   await ingredient.focus()
   await expectHidden(page, 'typing an ingredient (keyboard up)')
   await ingredient.blur()
-  await expect(page.getByTestId('feedback-button')).toBeVisible()
+  // Back in the page (PRO-1350: on a phone it may stay out of sight if it would cover something).
+  await expect(page.getByTestId('feedback-button')).toHaveCount(1)
   const submit = page.locator('main').getByRole('button', { name: /crear receta/i })
   await expectClear(page, submit, '«Crear receta»')
   await expectNothingCoveredAtEnd(page, '/recipes/new')

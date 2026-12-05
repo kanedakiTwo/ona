@@ -14,6 +14,7 @@ import { validate } from '../middleware/validate.js'
 import { dishKey, slotKey, MENU_CHANGED_CODE, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE, type FridgeHealthQuestion, type WeekPlan, generateMenuSchema, isFixedDish, isTaperDish, lockMealSchema, MEALS, courseSchema, weekTypeSlotAt, isDishType, dishTypeInfo, swapLocks, withLock, weekTypeOptionSchema, pastDayIndexes, isTaperVariant, isValidBatchDate, addDaysIso, BATCH_MAX_DAYS_BEFORE } from '@ona/shared'
 import type { DayMenu, DayTemplate, Dish, LockedSlots, Meal, MealSlot, MenuFit, RecipeDish, WeekTypeOption } from '@ona/shared'
 import { applyTaper, removeTaper } from '../services/taper.js'
+import { linkWrittenWeekTypeDishes } from '../services/weekTypeWrittenDish.js'
 import { prepareFridgeForMenu } from '../services/fridgeReader.js'
 import { currentWeekStart, fromWeekTypeOf, isChildOfHousehold, loadWeekTypeForUser, poolOfChipType, poolOfDishType, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeMealChange, weekTypeSlotSaving } from '../services/weekType.js'
 import { planWeekType } from '../services/weekTypePlan.js'
@@ -125,7 +126,9 @@ function isValidMeal(meal: string): meal is Meal {
  * persisted there would go stale on regenerate-image. Single SELECT for the
  * whole week.
  */
-async function hydrateMenuImages<T extends { days: unknown }>(menu: T): Promise<T> {
+async function hydrateMenuImages<T extends { days: unknown }>(stored: T): Promise<T> {
+  // PRO-1367: a dish the week type wrote by the name of one of the household's recipes goes out as it.
+  const menu = await linkWrittenWeekTypeDishes(stored)
   const days = (menu.days as DayMenu[] | null | undefined) ?? []
   const ids = new Set<string>()
   for (const day of days) {

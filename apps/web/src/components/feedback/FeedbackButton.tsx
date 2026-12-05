@@ -6,15 +6,17 @@
  * bottom-right). It opens a sheet with a text box; what's sent lands in the
  * same box as what people tell Mimo («quiero dejar una sugerencia»), read in
  * Admin → Opiniones and summarised in the morning brief. Hidden in cook mode
- * and during onboarding.
+ * and during onboarding. On a phone it steps aside while the page scrolls and
+ * whenever it would cover text or a control (PRO-1350, `useCoversContent`).
  */
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { usePathname } from "next/navigation"
 import { MessageSquareHeart, X } from "lucide-react"
 import { useMutation } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import { isCookPath, isRecipeDetailPath } from "@/components/mimo/MimoButton"
 import { useFloatingButtonsHidden } from "@/hooks/useFloatingButtonsHidden"
+import { useCoversContent } from "@/hooks/useCoversContent"
 
 export function feedbackButtonHidden(pathname: string | null): boolean {
   return !pathname || isCookPath(pathname) || pathname.startsWith("/onboarding") || pathname.startsWith("/afinar") || pathname.startsWith("/repertorio")
@@ -33,6 +35,8 @@ export function FeedbackButton() {
   const [thanks, setThanks] = useState(false)
   // PRO-122: out of the way while a sheet is open or the keyboard is up.
   const floatingHidden = useFloatingButtonsHidden()
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const covers = useCoversContent(buttonRef, !floatingHidden && !feedbackButtonHidden(pathname))
   const send = useMutation({
     mutationFn: () => api.post("/feedback", { text: text.trim(), page: pathname, channel: "app" }),
     onSuccess: () => {
@@ -56,11 +60,15 @@ export function FeedbackButton() {
     <>
       {!floatingHidden && (
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setOpen(true)}
         data-testid="feedback-button"
+        data-covers={covers ? "true" : undefined}
         aria-label="Danos tu opinión"
-        className={`fixed z-40 ${feedbackButtonPosition(pathname)} inline-flex h-10 items-center gap-1.5 rounded-full border border-border bg-paper/95 px-3.5 text-[13px] font-medium text-ink shadow-[0_6px_18px_-8px_rgba(26,22,18,0.35)] backdrop-blur transition-transform active:scale-95`}
+        aria-hidden={covers || undefined}
+        tabIndex={covers ? -1 : undefined}
+        className={`fixed z-40 ${feedbackButtonPosition(pathname)} ${covers ? "invisible opacity-0" : "visible opacity-100"} inline-flex h-10 items-center gap-1.5 rounded-full border border-border bg-paper/95 px-3.5 text-[13px] font-medium text-ink shadow-[0_6px_18px_-8px_rgba(26,22,18,0.35)] backdrop-blur transition-[opacity,transform] duration-150 active:scale-95`}
       >
         <MessageSquareHeart size={16} strokeWidth={1.9} aria-hidden="true" className="text-terracotta" />
         Opinión

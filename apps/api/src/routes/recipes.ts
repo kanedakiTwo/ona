@@ -103,7 +103,7 @@ import { loadFichaMenuConstraints, withFichaFilters } from '../services/profile/
 import { loadMatchableRecipes } from '../services/matchableRecipes.js'
 import { recipeIdsBreakingRestrictions } from '../services/dietaryRestrictions.js'
 import { isCoeliacHousehold, recipeDietNotices } from '../services/glutenFreeCharcuterie.js'
-import { effectiveAllergens } from '../services/nutrition/allergens.js'
+import { effectiveAllergens, recipeAllergenDoubts } from '../services/nutrition/allergens.js'
 import { canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisibility.js'
 import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
 import { catalogSourceCredit } from '../services/catalogImport.js'
@@ -416,6 +416,8 @@ function toDetailRecipe(
     // Stored union + what the ingredient names say today (PRO-61): fixes
     // stale unions like «Harina de fuerza» without gluten, with no DB write.
     allergens: effectiveAllergens(row.allergens, ings.map((i) => i.ingredientName)),
+    // PRO-1407: what depends on the brand («Revisa la etiqueta» on the ficha).
+    allergenDoubts: recipeAllergenDoubts(row.allergens, ings.map((i) => i.ingredientName)),
     nutritionPerServing: row.nutritionPerServing ?? null,
     nutritionIncomplete: row.nutritionIncomplete === true,
     tags: publicTagsOf(row),

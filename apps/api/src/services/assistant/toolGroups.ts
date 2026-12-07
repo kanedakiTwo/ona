@@ -93,7 +93,7 @@ export const TOOL_GROUPS: Record<ToolGroupId, ToolGroup> = {
   despensa: {
     label: 'la despensa: que hay en casa, lo que se acaba o caduca, que cocinar con lo que hay',
     tools: ['get_pantry_stock', 'mark_in_stock', 'update_pantry', 'cook_with_what_i_have'],
-    words: /\b(despensa|nevera|frigo\w*|congelador|tengo|tenemos|queda|quedan|acab\w*|caduc\w*|en casa|armario|stock|con lo que|que hago|que puedo hacer|que cocino)\b/,
+    words: /\b(despensa|nevera|frigo\w*|congelador|tengo|tenemos|queda|quedan|acab\w*|caduc\w*|en casa|armario|stock|con lo que|que hago|que puedo hacer|que cocino|de cuando (es|son)|desde cuando)\b/,
   },
   recetas: {
     label: 'recetas: crear, editar, importar de un enlace, mis recetas, recetarios, favoritos, notas y valoraciones, escalar, sustituciones, variaciones, foto, receta del dia, modo cocina',

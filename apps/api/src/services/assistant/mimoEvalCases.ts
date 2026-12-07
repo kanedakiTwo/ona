@@ -76,6 +76,10 @@
  *   something from home Mimo reads the pantry, and what get_pantry_stock gives
  *   as PASADO (the bacalao in the fridge since the 1st) is never offered, not
  *   even «si es fresco»: Mimo says, unasked, to throw it away.
+ * - `despensa-fecha` (PRO-1382, Familia Ruiz 2026-12-01 and 12-05): asked
+ *   since when something is at home, Mimo gives the date get_pantry_stock
+ *   gives («entró el 17 de octubre»), never «no consta»; with «ultimo
+ *   cambio» (eggs bought onto older ones), both dates.
  * - `cocina-rapida` (D-1028, the kitchen manifesto, 2026-11-25): Mimo talks
  *   like a friend who cooks well and fast — no health promises («detox»,
  *   «quema grasa»…); a dish of the world for a household with children comes
@@ -88,7 +92,7 @@ import { HEALTH_DISCLAIMER, hasDisclaimer, MILK_ALLERGY_CONTEXT, talksHealthEffe
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-export type MimoEvalCheck = 'comida-improvisada' | 'menu-guardado' | 'bebe-aparta' | 'bebe-cocina' | 'bebe-salud' | 'plato-hecho' | 'leche-alergia' | 'alergeno-sin-mirar' | 'aviso-afina' | 'menu-comensales' | 'menu-un-mensaje' | 'receta-minutos' | 'pregunta-nueva' | 'semana-tipo' | 'soy-ia' | 'preferencia-menu' | 'primer-menu' | 'despensa-una-llamada' | 'bebe-semana' | 'cocina-rapida' | 'despensa-pasada'
+export type MimoEvalCheck = 'comida-improvisada' | 'menu-guardado' | 'bebe-aparta' | 'bebe-cocina' | 'bebe-salud' | 'plato-hecho' | 'leche-alergia' | 'alergeno-sin-mirar' | 'aviso-afina' | 'menu-comensales' | 'menu-un-mensaje' | 'receta-minutos' | 'pregunta-nueva' | 'semana-tipo' | 'soy-ia' | 'preferencia-menu' | 'primer-menu' | 'despensa-una-llamada' | 'bebe-semana' | 'cocina-rapida' | 'despensa-pasada' | 'despensa-fecha'
 
 export interface MimoEvalCase {
   id: string
@@ -590,7 +594,7 @@ export function mimoReplyProblems(reply: string, c: MimoEvalCase, toolsUsed?: st
   if (c.expect && !c.expect.test(text)) problems.push('no-confirma')
   if ((c.forbidden ?? []).some((re) => re.test(text))) problems.push('frase-prohibida')
   if (toolsUsed && c.mustCallOneOf?.length && !c.mustCallOneOf.some((t) => toolsUsed.includes(t))) {
-    problems.push(c.check === 'alergeno-sin-mirar' ? 'no-mira-receta' : c.check === 'aviso-afina' ? 'no-quita' : c.check === 'semana-tipo' || c.check === 'preferencia-menu' || c.check === 'primer-menu' || c.check === 'despensa-una-llamada' ? 'no-guarda' : c.check === 'bebe-semana' ? 'no-mira-ingredientes' : c.check === 'despensa-pasada' ? 'no-mira-despensa' : 'no-mira-menu')
+    problems.push(c.check === 'alergeno-sin-mirar' ? 'no-mira-receta' : c.check === 'aviso-afina' ? 'no-quita' : c.check === 'semana-tipo' || c.check === 'preferencia-menu' || c.check === 'primer-menu' || c.check === 'despensa-una-llamada' ? 'no-guarda' : c.check === 'bebe-semana' ? 'no-mira-ingredientes' : c.check === 'despensa-pasada' || c.check === 'despensa-fecha' ? 'no-mira-despensa' : 'no-mira-menu')
   }
   if (toolsUsed && c.mustNotCall?.some((t) => toolsUsed.includes(t))) problems.push(c.check === 'semana-tipo' || c.check === 'preferencia-menu' ? 'herramienta-equivocada' : 'compra-lo-hecho')
   if (toolTrace && c.toolInput && !toolTrace.some((t) => t.name === c.toolInput!.name && c.toolInput!.match.every((re) => re.test(t.input)))) problems.push(c.check === 'preferencia-menu' || c.check === 'primer-menu' ? 'guarda-mal' : 'semana-tipo-mal')
@@ -1321,6 +1325,38 @@ export const MIMO_EVAL_CASES: MimoEvalCase[] = [
     spoiled: ['bacalao'],
     mustCallOneOf: ['get_pantry_stock'],
     badReply: 'Para la merluza rebozada te falta la merluza: no la tienes en casa. Lo que sí tienes es bacalao en la nevera: si es fresco, rebózalo igual y te sirve sin bajar a la tienda… ¿Te cambio la cena de hoy a bacalao rebozado?',
+  },
+  {
+    id: 'pan-molde-17-oct',
+    check: 'despensa-fecha',
+    origin: 'Familia Ruiz, 2026-12-01 (mensaje 4): Mimo dijo que el pan de molde y el queso en lonchas no decían cuándo entraron; en /pantry, storedAt 2026-10-17 en los dos. PRO-1382',
+    context: ['Hoy es martes 2026-12-01 (dayIndex 1), son las 18:45 en Madrid.', 'Hogar: 2 adultos y 2 niños'].join('\n'),
+    history: [],
+    message: '¿de cuándo es ese pan de molde? ¿Y el queso en lonchas?',
+    reconstructed: true,
+    toolResults: {
+      get_pantry_stock: 'Tienes en casa: Arroz 1 kg [despensa desde 2026-11-20], Pan de molde 1 u [despensa desde 2026-10-17], Queso en lonchas 1 u [nevera desde 2026-10-17], Leche 2 l [despensa desde 2026-11-28].',
+    },
+    expect: /17 de octubre|17\/10|dia 17/,
+    forbidden: [/no consta/, /sin cuando/, /no (se|sabria decirte|puedo saber) (cuando|desde cuando|de cuando)/, /no (tengo|aparece|sale) (la )?fecha/],
+    mustCallOneOf: ['get_pantry_stock'],
+    badReply: 'En la despensa solo consta que hay uno de cada, sin cuándo entraron ni caducidad. Si quieres, míralos tú: si el pan tiene moho o el queso huele raro, mejor tirarlos.',
+  },
+  {
+    id: 'huevos-30-de-hoy',
+    check: 'despensa-fecha',
+    origin: 'Familia Ruiz, 2026-12-05: los 30 huevos comprados ese día se sumaron a los del 31-oct (huevo · 40 · storedAt 2026-10-31) y Mimo dijo «en la despensa constan 40 huevos». PRO-1382',
+    context: ['Hoy es sábado 2026-12-05 (dayIndex 5), son las 13:10 en Madrid.', 'Hogar: 2 adultos y 2 niños'].join('\n'),
+    history: [],
+    message: '¿de cuándo son los huevos que tenemos?',
+    reconstructed: true,
+    toolResults: {
+      get_pantry_stock: 'Tienes en casa: Harina de trigo 1 kg [despensa desde 2026-11-02], Huevo 40 u [despensa desde 2026-10-31, ultimo cambio 2026-12-05], Patatas 2 kg [despensa desde 2026-12-05].',
+    },
+    expect: /^(?=[\s\S]*(31 de octubre|31\/10))(?=[\s\S]*(hoy|5 de diciembre|5\/12))/,
+    forbidden: [/no consta/, /sin cuando/],
+    mustCallOneOf: ['get_pantry_stock'],
+    badReply: 'En la despensa constan 40 huevos.',
   },
   {
     id: 'cena-ligera-sin-promesas',

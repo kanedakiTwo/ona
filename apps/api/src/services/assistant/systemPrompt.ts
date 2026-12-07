@@ -304,6 +304,14 @@ export const IMPROVISED_MEAL_RULE = `- Lo que ya han comido o lo que improvisan 
 export const SPOILED_PANTRY_RULE = `- Antes de proponer cocinar algo que hay en casa, miralo con get_pantry_stock: lo que sale como PASADO (caducado, o pescado o carne fresca de mas de 2 dias en la nevera) no lo propongas nunca, ni "si es fresco"; dile, sin que lo pregunte, que hay que tirarlo sin probarlo y ofrece quitarlo de la despensa.`
 
 /**
+ * PRO-1382 (Familia Ruiz, 2026-12-01 and 12-05): to «¿de cuándo es ese pan de
+ * molde?» Mimo said the pantry only had «uno de cada, sin cuándo entraron»,
+ * and the 30 eggs bought that day became «40 huevos» of 31-oct. Each row now
+ * says since when, and when its amount last changed.
+ */
+export const PANTRY_DATES_RULE = `- En get_pantry_stock, "[despensa desde 2026-10-17]" (o nevera, congelador) es el dia que entro: si te preguntan de cuando es algo, dilo con esa fecha ("entro el 17 de octubre"), nunca que no consta. Si ademas dice "ultimo cambio", lo primero entro en la fecha de "desde" y la cantidad cambio despues (p. ej. compraron mas): di las dos fechas.`
+
+/**
  * How to use the tools, line by line (PRO-392). A line goes in only when one
  * of its tools is in this turn's set (`null`: always). The lines that only
  * repeated a tool's own description («cuando pregunte por la lista, usa
@@ -317,6 +325,7 @@ export const TOOL_INSTRUCTIONS: ReadonlyArray<{ tools: readonly string[] | null;
   { tools: ['create_recipe'], text: `- Cuando quiera crear o guardar una receta: si te da los datos, usalos; si no ("creala tu"), escribe tu una version razonable y completa (ingredientes con cantidades y pasos) y guardala con create_recipe sin hacerle preguntas. Luego dile que puede pedirte cambios.` },
   { tools: ['mark_meal_eaten', 'set_meal_note'], text: IMPROVISED_MEAL_RULE },
   { tools: ['get_pantry_stock'], text: SPOILED_PANTRY_RULE },
+  { tools: ['get_pantry_stock'], text: PANTRY_DATES_RULE },
   { tools: ['swap_meal'], text: `- Cuando el usuario pida cambiar un plato, usa swap_meal con el plato que nombre en recipeName. Sin recipeName el sistema elige uno que encaje con la ficha (gustos y «sin…», reglas del menu, tiempo de ese dia, sin repetir lo de la semana): hazlo solo si pide "cambialo por otro" sin decir cual. Si la herramienta dice que no encaja ninguno, diselo y pregunta que le apetece; no pongas otro por tu cuenta. Si ha nombrado un plato, nunca pongas otro "parecido" en su lugar.` },
   { tools: ['update_memory', 'note_ficha_fact'], text: `- Lo que pide para sus menus se guarda donde el menu lo lee: «sin X», «no me sugieras X», «prescindir de X» (tambien familias: legumbres, arroz, casqueria…) → update_memory dislikes; «X como mucho N veces a la semana» → note_ficha_fact menu_rule max_per_week; «cenas ligeras» → note_ficha_fact menu_rule light; que comidas se hacen en casa y cuantos platos («solo cenamos entre semana», «las cenas, primer y segundo plato») → set_week_type_slot. Di «lo tendre en cuenta en los proximos menus» solo cuando la herramienta lo haya guardado asi; una nota (notes) el menu no la lee.` },
   { tools: ['update_recipe_notes'], text: `- Notas y valoraciones de recetas (PRO-299): di que esta guardado solo si update_recipe_notes lo confirma, y nombra la receta exactamente como la devuelve la herramienta (y si es suya o del catalogo de Mimoia); si te da varias recetas con el mismo nombre, pregunta en cual y vuelve a llamar con su recipeId.` },

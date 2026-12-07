@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "que_es": "Referencia de ingredientes y alérgenos (PRO-399). Cada caso es un nombre de ingrediente y los alérgenos que el detector por nombre (inferAllergenTagsFromName, allergens.ts) debe dar, ni más ni menos. El test allergenReference.test.ts lo comprueba en CI. Cocina lo revisa: sus correcciones son casos nuevos o cambios en «alergenos», y luego se arregla el detector.",
+  "que_es": "Referencia de ingredientes y alérgenos (PRO-399). Cada caso es un nombre de ingrediente y los alérgenos que el detector por nombre (inferAllergenTagsFromName, allergens.ts) debe dar, ni más ni menos, y en «dudas» los que dependen de la marca (brandDependentAllergens, PRO-1407; si no está, ninguno). El test allergenReference.test.ts lo comprueba en CI. Cocina lo revisa: sus correcciones son casos nuevos o cambios en «alergenos», y luego se arregla el detector.",
   "etiquetas": [
     "gluten",
     "lactosa",
@@ -466,7 +466,10 @@
         "lactosa"
       ],
       "grupo": "Lácteos",
-      "por": "PRO-193, PRO-332 y Cocina 2026-11-12 (helados)"
+      "por": "PRO-193, PRO-332 y Cocina 2026-11-12 (helados) y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "huevo"
+      ]
     },
     {
       "ingrediente": "helado de turrón",
@@ -475,8 +478,11 @@
         "lactosa"
       ],
       "grupo": "Lácteos",
-      "por": "PRO-193, PRO-332 y Cocina 2026-11-12 (helados)",
-      "nota": "El turrón lleva almendra; a veces también clara de huevo, que el nombre no da."
+      "por": "PRO-193, PRO-332 y Cocina 2026-11-12 (helados) y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "nota": "El turrón lleva almendra; a veces también clara de huevo, que el nombre no da.",
+      "dudas": [
+        "huevo"
+      ]
     },
     {
       "ingrediente": "té helado",
@@ -487,10 +493,11 @@
     {
       "ingrediente": "chocolate con leche",
       "alergenos": [
-        "lactosa"
+        "lactosa",
+        "soja"
       ],
       "grupo": "Lácteos",
-      "por": "PRO-193, PRO-332 y Cocina 2026-11-12 (helados)"
+      "por": "PRO-193, PRO-332 y Cocina 2026-11-12 (helados) y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)"
     },
     {
       "ingrediente": "crema de calabaza",
@@ -597,7 +604,11 @@
         "gluten"
       ],
       "grupo": "Sin gluten y cereales",
-      "por": "PRO-61, PRO-193 y Cocina 2026-11-12 (freekeh)"
+      "por": "PRO-61, PRO-193 y Cocina 2026-11-12 (freekeh) y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "lactosa",
+        "soja"
+      ]
     },
     {
       "ingrediente": "panes de pita",
@@ -621,7 +632,10 @@
         "gluten"
       ],
       "grupo": "Sin gluten y cereales",
-      "por": "PRO-61, PRO-193 y Cocina 2026-11-12 (freekeh)"
+      "por": "PRO-61, PRO-193 y Cocina 2026-11-12 (freekeh) y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "soja"
+      ]
     },
     {
       "ingrediente": "cerveza",
@@ -738,7 +752,12 @@
       "ingrediente": "pasta de curry",
       "alergenos": [],
       "grupo": "Sin gluten y cereales",
-      "por": "PRO-61, PRO-193 y Cocina 2026-11-12 (freekeh)"
+      "por": "PRO-61, PRO-193 y Cocina 2026-11-12 (freekeh) y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "crustaceos",
+        "marisco",
+        "pescado"
+      ]
     },
     {
       "ingrediente": "pasta de sésamo",
@@ -854,17 +873,27 @@
     },
     {
       "ingrediente": "chocolate negro",
-      "alergenos": [],
+      "alergenos": [
+        "soja"
+      ],
       "grupo": "Soja, salsas asiáticas y trazas",
-      "por": "PRO-61, 2026-10-21 (teriyaki, hoisin, ostras, shaoxing)",
-      "nota": "Trazas: la leche y la soja (lecitina) van según la marca; el nombre no las da, la etiqueta manda."
+      "por": "PRO-61, 2026-10-21 (teriyaki, hoisin, ostras, shaoxing) y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "nota": "Según la marca: va en «dudas» (PRO-1407); la etiqueta manda.",
+      "dudas": [
+        "lactosa"
+      ]
     },
     {
       "ingrediente": "chorizo",
       "alergenos": [],
       "grupo": "Soja, salsas asiáticas y trazas",
-      "por": "PRO-61, 2026-10-21 (teriyaki, hoisin, ostras, shaoxing)",
-      "nota": "Trazas: según la marca lleva leche y sulfitos (Cocina, 2026-11-11); el nombre no los da."
+      "por": "PRO-61, 2026-10-21 (teriyaki, hoisin, ostras, shaoxing) y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "nota": "Según la marca: va en «dudas» (PRO-1407); la etiqueta manda.",
+      "dudas": [
+        "lactosa",
+        "soja",
+        "sulfitos"
+      ]
     },
     {
       "ingrediente": "semillas de sésamo",
@@ -1218,7 +1247,12 @@
         "pescado"
       ],
       "grupo": "Pescado, crustáceos y moluscos",
-      "por": "PRO-193, 2026-10-21 (tandas libros-01 y yaya-01) y Cocina 2026-11-11 (surimi)"
+      "por": "PRO-193, 2026-10-21 (tandas libros-01 y yaya-01) y Cocina 2026-11-11 (surimi) y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "crustaceos",
+        "marisco",
+        "moluscos"
+      ]
     },
     {
       "ingrediente": "surimi",
@@ -1246,7 +1280,10 @@
         "pescado"
       ],
       "grupo": "Pescado, crustáceos y moluscos",
-      "por": "PRO-193, 2026-10-21 (tandas libros-01 y yaya-01) y Cocina 2026-11-11 (surimi)"
+      "por": "PRO-193, 2026-10-21 (tandas libros-01 y yaya-01) y Cocina 2026-11-11 (surimi) y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "sulfitos"
+      ]
     },
     {
       "ingrediente": "langostinos",
@@ -1495,7 +1532,12 @@
         "pescado"
       ],
       "grupo": "Apio y caldos",
-      "por": "PRO-363"
+      "por": "PRO-363 y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "crustaceos",
+        "marisco",
+        "moluscos"
+      ]
     },
     {
       "ingrediente": "caldo de marisco",
@@ -1543,7 +1585,10 @@
         "apio"
       ],
       "grupo": "Apio y caldos",
-      "por": "PRO-363"
+      "por": "PRO-363 y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "lactosa"
+      ]
     },
     {
       "ingrediente": "caldo de verduras sin apio",
@@ -1572,10 +1617,11 @@
     {
       "ingrediente": "mostaza de Dijon",
       "alergenos": [
-        "mostaza"
+        "mostaza",
+        "sulfitos"
       ],
       "grupo": "Mostaza y sulfitos",
-      "por": "PRO-193 y PRO-363"
+      "por": "PRO-193 y PRO-363 y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)"
     },
     {
       "ingrediente": "mostaza en grano",
@@ -1589,8 +1635,12 @@
       "ingrediente": "curry en polvo",
       "alergenos": [],
       "grupo": "Mostaza y sulfitos",
-      "por": "PRO-193 y PRO-363",
-      "nota": "Trazas: suele llevar mostaza según la marca (Cocina, 2026-11-14); el nombre no la da."
+      "por": "PRO-193 y PRO-363 y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "nota": "Según la marca: va en «dudas» (PRO-1407); la etiqueta manda.",
+      "dudas": [
+        "apio",
+        "mostaza"
+      ]
     },
     {
       "ingrediente": "vino blanco",
@@ -1715,7 +1765,10 @@
         "huevo"
       ],
       "grupo": "Huevo",
-      "por": "PRO-61 y PRO-193"
+      "por": "PRO-61 y PRO-193 y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "mostaza"
+      ]
     },
     {
       "ingrediente": "miel",
@@ -1762,7 +1815,10 @@
         "huevo"
       ],
       "grupo": "Salsas compuestas",
-      "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+      "por": "2026-12-01 (el alioli llegó a producción sin huevo) y PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "mostaza"
+      ]
     },
     {
       "ingrediente": "salsa rosa",
@@ -1842,6 +1898,227 @@
       ],
       "grupo": "Salsas compuestas",
       "por": "2026-12-01 (el alioli llegó a producción sin huevo)"
+    },
+    {
+      "ingrediente": "langostinos cocidos",
+      "alergenos": [
+        "crustaceos",
+        "marisco",
+        "sulfitos"
+      ],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)"
+    },
+    {
+      "ingrediente": "gambas cocidas",
+      "alergenos": [
+        "crustaceos",
+        "marisco",
+        "sulfitos"
+      ],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)"
+    },
+    {
+      "ingrediente": "mostaza a la antigua",
+      "alergenos": [
+        "mostaza",
+        "sulfitos"
+      ],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)"
+    },
+    {
+      "ingrediente": "chocolate blanco",
+      "alergenos": [
+        "lactosa",
+        "soja"
+      ],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)"
+    },
+    {
+      "ingrediente": "chorizo fresco",
+      "alergenos": [],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "lactosa",
+        "soja",
+        "sulfitos"
+      ]
+    },
+    {
+      "ingrediente": "chorizo oreado sin lactosa",
+      "alergenos": [],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "soja",
+        "sulfitos"
+      ]
+    },
+    {
+      "ingrediente": "butifarra blanca",
+      "alergenos": [],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "lactosa",
+        "soja"
+      ]
+    },
+    {
+      "ingrediente": "butifarra negra",
+      "alergenos": [],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "lactosa",
+        "soja"
+      ]
+    },
+    {
+      "ingrediente": "salchichas de Frankfurt",
+      "alergenos": [],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "soja"
+      ]
+    },
+    {
+      "ingrediente": "jamón de York",
+      "alergenos": [],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "lactosa",
+        "soja"
+      ]
+    },
+    {
+      "ingrediente": "pavo en lonchas",
+      "alergenos": [],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "soja"
+      ]
+    },
+    {
+      "ingrediente": "pasta de curry amarillo",
+      "alergenos": [],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "crustaceos",
+        "marisco",
+        "pescado"
+      ]
+    },
+    {
+      "ingrediente": "salsa barbacoa",
+      "alergenos": [],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "mostaza",
+        "sulfitos"
+      ]
+    },
+    {
+      "ingrediente": "zamburiñas en salsa de vieira",
+      "alergenos": [
+        "marisco",
+        "moluscos"
+      ],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "gluten",
+        "pescado"
+      ]
+    },
+    {
+      "ingrediente": "pan de hamburguesa",
+      "alergenos": [
+        "gluten"
+      ],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "huevo"
+      ]
+    },
+    {
+      "ingrediente": "galletas tipo María",
+      "alergenos": [
+        "gluten"
+      ],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "soja"
+      ]
+    },
+    {
+      "ingrediente": "helado de tarta de queso",
+      "alergenos": [
+        "lactosa"
+      ],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "huevo"
+      ]
+    },
+    {
+      "ingrediente": "helado de chocolate",
+      "alergenos": [
+        "lactosa",
+        "soja"
+      ],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "huevo"
+      ]
+    },
+    {
+      "ingrediente": "caldo de pollo en polvo",
+      "alergenos": [
+        "apio"
+      ],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "lactosa"
+      ]
+    },
+    {
+      "ingrediente": "extracto de carne",
+      "alergenos": [],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "apio"
+      ]
+    },
+    {
+      "ingrediente": "margarina",
+      "alergenos": [],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "dudas": [
+        "lactosa"
+      ]
+    },
+    {
+      "ingrediente": "cubitos de hielo",
+      "alergenos": [],
+      "grupo": "Comprados hechos: según la marca (PRO-1407)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)"
     }
   ]
 }

@@ -17,7 +17,7 @@
  *
  * Spec: specs/menus.md ("Restrictions & allergies").
  */
-import { ALLERGEN_TAGS, inferAllergenTagsFromName, nameHasTerm, withoutPlantDairy, type AllergenTag } from './nutrition/allergens.js'
+import { ALLERGEN_TAGS, brandDependentAllergens, inferAllergenTagsFromName, nameHasTerm, withoutPlantDairy, type AllergenTag } from './nutrition/allergens.js'
 import type { DietCategory, DietMention } from './stepDietMentions.js'
 import { hasAllergenDoubt } from './allergenDoubt.js'
 
@@ -624,6 +624,8 @@ export function violatesRestrictions(recipe: RestrictableRecipe, rules: Compiled
     if (rules.allergens.size > 0) {
       if ((ing.allergenTags ?? []).some((a) => rules.allergens.has(a as AllergenTag))) return true
       if (inferAllergenTagsFromName(ing.ingredientName).some((a) => rules.allergens.has(a))) return true
+      // PRO-1407: an allergen that depends on the brand («chorizo»: milk, soy) is a doubt, refused like `alergenos:duda`.
+      if (brandDependentAllergens(ing.ingredientName).some((a) => rules.allergens.has(a))) return true
     }
     if (rules.terms.length > 0 || rules.alcohol || rules.halal) {
       const name = normalizeText(ing.ingredientName)

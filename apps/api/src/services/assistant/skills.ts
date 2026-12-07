@@ -97,6 +97,7 @@ import { isBaseRecipe } from '@ona/shared'
 import { loadBaseInfo } from '../recipeBases.js'
 import { hasBabyAtHome } from '../undercookedRecipes.js'
 import { loadHouseholdFicha } from '../profile/reader.js'
+import { aliasMinorNames, minorAliasNote } from '../profile/minorAlias.js'
 import { baseOwnSummary, loadRecipeBasesForMimo, recipeBasesSummary } from './recipeBasesForMimo.js'
 
 /**
@@ -3502,7 +3503,10 @@ const updateMemory: SkillDefinition = {
     }
     const { setMemoryBatch, getMemoryForUser, UnknownMemoryKeyError, MemoryValueValidationError, HealthConsentRequiredError } = await import('../userMemoryStore.js')
     const current = await getMemoryForUser(userId).catch(() => ({}))
-    const { facts: merged, keptManual } = mergeMemoryFacts(current as Record<string, { value: unknown; source?: string }>, params.facts)
+    const { facts: mergedSaid, keptManual } = mergeMemoryFacts(current as Record<string, { value: unknown; source?: string }>, params.facts)
+    // PRO-1381: a minor's name never goes to the memory, only an alias («la mayor»).
+    const minors = aliasMinorNames(mergedSaid.map((f) => f.value), ctx.said)
+    const merged = mergedSaid.map((f, i) => ({ ...f, value: minors.value[i] }))
     if (merged.length === 0) {
       return {
         data: null,
@@ -3553,7 +3557,7 @@ const updateMemory: SkillDefinition = {
     const kept = keptManual.length ? ` No he tocado ${keptManual.join(', ')}: lo puso el usuario a mano.` : ''
     return {
       data: { updated: merged.length },
-      summary: `Apuntado. (${keys})${kept}${allergyNote ? ` ${allergyNote}` : ''}`,
+      summary: `Apuntado. (${keys})${kept}${allergyNote ? ` ${allergyNote}` : ''}${minorAliasNote(minors.swapped)}`,
       uiHint: 'confirmation',
     }
   },

@@ -141,6 +141,7 @@ export async function chat(
     skills: opts.withoutTools?.length ? skills.filter((s) => !opts.withoutTools!.includes(s.name)) : skills,
     ctx: {
       userId, db, channel: mode, surface: opts.surface,
+      said: [...history.filter((h) => h.role === 'user').map((h) => h.content), message].join('\n'),
       ...(opts.requestedAt ? { requestedAt: opts.requestedAt } : {}),
       ...(opts.button ? { button: opts.button } : {}),
     },

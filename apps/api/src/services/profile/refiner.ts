@@ -72,6 +72,7 @@ import { mentionsHealth } from './healthText.js'
 import { collectHouseholdDaySignals, type HouseholdDaySignals, type SignalMember } from './signals.js'
 import { CLAUDE_MODEL } from '../../config/models.js'
 import { aiJobsWithoutUserAllowed, anthropicClient } from '../anthropicClient.js'
+import { aliasMinorNames } from './minorAlias.js'
 
 type Db = typeof defaultDb
 
@@ -598,7 +599,22 @@ export function planRefinement(ctx: RefinerContext, refs: RefinerRefs, output: R
       type: extra.kind === 'portrait' ? null : extra.kind === 'question' ? extra.factType : extra.kind === 'add' ? extra.type : extra.fact.type,
     })
   }
-  return { ops, discarded }
+  return aliasMinorsInPlan({ ops, discarded })
+}
+
+/**
+ * PRO-1381: a minor's name the model wrote («Lucía tiene 9 años») never
+ * reaches a fact, its evidence, a question or the portrait: an alias instead.
+ */
+function aliasMinorsInPlan(plan: RefinerPlan): RefinerPlan {
+  const written = plan.ops.map((op) =>
+    op.kind === 'retire' ? null
+      : op.kind === 'portrait' ? { text: op.text }
+        : op.kind === 'question' ? { question: op.question, reason: op.reason }
+          : { value: op.value, evidence: op.evidence, reason: op.reason })
+  const { value, swapped } = aliasMinorNames(written)
+  if (swapped.size === 0) return plan
+  return { ...plan, ops: plan.ops.map((op, i) => (value[i] ? ({ ...op, ...value[i] } as PlannedOp) : op)) }
 }
 
 /**

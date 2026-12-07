@@ -304,14 +304,14 @@ export const IMPROVISED_MEAL_RULE = `- Lo que ya han comido o lo que improvisan 
 export const SPOILED_PANTRY_RULE = `- Antes de proponer cocinar algo que hay en casa, miralo con get_pantry_stock: lo que sale como PASADO (caducado, o pescado o carne fresca de mas de 2 dias en la nevera) no lo propongas nunca, ni "si es fresco"; dile, sin que lo pregunte, que hay que tirarlo sin probarlo y ofrece quitarlo de la despensa.`
 
 /**
-<<<<<<< 8102f9fa51fca9c6b30196423b0f868a1fb45de1
  * PRO-1382 (Familia Ruiz, 2026-12-01 and 12-05): to «¿de cuándo es ese pan de
  * molde?» Mimo said the pantry only had «uno de cada, sin cuándo entraron»,
  * and the 30 eggs bought that day became «40 huevos» of 31-oct. Each row now
  * says since when, and when its amount last changed.
  */
 export const PANTRY_DATES_RULE = `- En get_pantry_stock, "[despensa desde 2026-10-17]" (o nevera, congelador) es el dia que entro: si te preguntan de cuando es algo, dilo con esa fecha ("entro el 17 de octubre"), nunca que no consta. Si ademas dice "ultimo cambio", lo primero entro en la fecha de "desde" y la cantidad cambio despues (p. ej. compraron mas): di las dos fechas.`
-=======
+
+/**
  * PRO-1381 (specs/privacy.md): a minor is saved with an alias, never with
  * their name. Irene said «Lucía que tiene 9 y Hugo que tiene 6» and Perfil
  * showed «Lucía tiene 9 años y Hugo 6» (2026-12-01). The code swaps a name
@@ -319,7 +319,6 @@ export const PANTRY_DATES_RULE = `- En get_pantry_stock, "[despensa desde 2026-1
  * alias and say why.
  */
 export const MINOR_ALIAS_RULE = `- De un menor de la casa nunca guardes su nombre, ni en la memoria ni en la ficha (update_memory, note_ficha_fact): escribe un apodo («la mayor», «el pequeño», «la peque», «hijo 2»). «Mi hija Lucia, de 9» se guarda como «la peque tiene 9 años»; con dos, «la mayor» y «el pequeño». Al confirmarlo, dile en una frase que la has apuntado con un apodo porque de los menores no guardamos el nombre, por su privacidad, y que en Perfil puede cambiar el apodo. En la conversacion puedes seguir llamandola por su nombre.`
->>>>>>> 14dd3cc736269c7c6ffb21a5ea76046cb23aeff2
 
 /**
  * How to use the tools, line by line (PRO-392). A line goes in only when one

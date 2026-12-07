@@ -77,7 +77,7 @@ test('/privacidad: AiKit only makes the recipe images, with OpenAI models', asyn
   const main = page.getByTestId('reading-column')
   await expect(main).not.toContainText('cuando lo pides')
   await expect(main).not.toContainText('Gemini')
-  await expect(main).toContainText('Última actualización: 26 de noviembre de 2026')
+  await expect(main).toContainText('Última actualización: 1 de diciembre de 2026')
   // D-189: the daily reviewer also reads Mimo's chat in the app.
   await expect(main).toContainText('conversaciones con Mimo, en la web y por WhatsApp, para detectar errores del asistente')
 })
@@ -182,4 +182,19 @@ test('/aviso-legal and /terminos show no phone without NEXT_PUBLIC_SUPPORT_PHONE
     await expect(page.getByTestId('support-phone')).toHaveCount(0)
     await expect(page.getByTestId('reading-column')).not.toContainText('Teléfono:')
   }
+})
+
+test('/privacidad: Telegram is its own controller, not one of our processors (LEG-35)', async ({ page }) => {
+  await page.goto('/privacidad')
+  await expect(page.getByTestId('privacy-telegram-data')).toHaveText(
+    'Si conectas Telegram, también tu identificador de Telegram, tu nombre visible y tu usuario.',
+  )
+  const tg = page.getByTestId('privacy-telegram')
+  await expect(tg).toContainText('no trata los datos por cuenta nuestra, sino como responsable de su propio servicio')
+  await expect(tg).toContainText('no van cifrados de extremo a extremo')
+  await expect(tg).toContainText('Por Telegram no guardamos datos de salud')
+  await expect(page.getByTestId('privacy-telegram-unlink')).toContainText('Si desconectas Telegram, borramos el vínculo')
+  const main = page.getByTestId('reading-column')
+  await expect(main).toContainText('con Mimo en la web, por WhatsApp y por Telegram')
+  await expect(main).toContainText('tu historial de WhatsApp y de Telegram')
 })

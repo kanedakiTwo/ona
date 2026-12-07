@@ -5,7 +5,8 @@
  *
  * One row per kind of alert Mimo sends first: what it is, by where it
  * arrives (WhatsApp, the phone notification, or it doesn't) and a switch.
- * One channel per alert (PRO-234): WhatsApp when it's connected with avisos;
+ * One channel per alert (PRO-234): WhatsApp when it's connected with avisos
+ * (Telegram instead, for whoever has «Avisos por Telegram» on, PRO-313);
  * without it only the prep alerts go by the phone notification. Email only
  * carries the account and the Friday menu. Mimo can read and change the same
  * switches (`get_alerts` / `set_alerts`), in the web chat and on WhatsApp.
@@ -24,6 +25,7 @@ import { NewsletterToggle } from "@/components/profile/NewsletterToggle"
 
 const CHANNEL_LABEL: Record<AlertRow["channel"], string> = {
   whatsapp: "Por WhatsApp",
+  telegram: "Por Telegram",
   push: "Notificación del móvil",
   email: "Por correo",
   app: "En tu menú, en la app",
@@ -32,7 +34,7 @@ const CHANNEL_LABEL: Record<AlertRow["channel"], string> = {
 
 function ChannelIcon({ channel }: { channel: AlertRow["channel"] }) {
   const Icon =
-    channel === "whatsapp" ? MessageCircle : channel === "push" ? Smartphone : channel === "email" ? Mail : channel === "app" ? CalendarCheck : Bell
+    channel === "whatsapp" || channel === "telegram" ? MessageCircle : channel === "push" ? Smartphone : channel === "email" ? Mail : channel === "app" ? CalendarCheck : Bell
   return <Icon size={14} strokeWidth={1.8} aria-hidden="true" className="shrink-0" />
 }
 
@@ -192,6 +194,16 @@ export default function AvisosPage() {
                       : "conectado, con los avisos apagados."
                     : "sin conectar."}
                 </p>
+                {data.telegram?.available && (
+                  <p>
+                    <strong className="font-medium text-ink">Telegram:</strong>{" "}
+                    {data.telegram.linked
+                      ? data.telegram.notify
+                        ? "conectado: los avisos te llegan por Telegram, no por WhatsApp."
+                        : "conectado, sin avisos."
+                      : "sin conectar."}
+                  </p>
+                )}
                 <p>
                   <strong className="font-medium text-ink">Notificaciones del móvil:</strong>{" "}
                   {data.push.subscribed ? "activadas." : "sin activar."}

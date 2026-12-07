@@ -16,11 +16,14 @@ import { ShoppingIssues } from "@/components/recipes/ShoppingIssues"
 import { DietNotices } from "@/components/recipes/DietNotices"
 import { StorageSeals, hasStorageSeals } from "@/components/recipes/StorageSeals"
 import { CookedBadge } from "@/components/recipes/CookedBadge"
+import { RepertoireMark } from "@/components/recipes/RepertoireMark"
+import { RepertoireControl } from "@/components/recipes/RepertoireControl"
 import { RecipeNotesSection } from "@/components/recipes/RecipeNotesSection"
 import { AddToCookbookButton } from "@/components/recipes/AddToCookbookButton"
 import { RecipePhotoGallery } from "@/components/recipes/RecipePhotoGallery"
 import { ServingsScaler } from "@/components/recipes/ServingsScaler"
 import { IngredientsSection } from "@/components/recipes/detail/IngredientsSection"
+import { BaseInfoBlock, RecipeBasesBlock } from "@/components/recipes/detail/RecipeBasesBlock"
 import { useRecipeNotes, useSaveRecipeNotes } from "@/hooks/useRecipeNotes"
 import type { IngredientOverride, Recipe } from "@ona/shared"
 import { StepsSection } from "@/components/recipes/detail/StepsSection"
@@ -59,7 +62,8 @@ import {
   timelineString,
 } from "@/lib/recipeView"
 import { DIFFICULTY_LABELS, SEASON_LABELS } from "@/lib/labels"
-import { BRAND_NAME, advancePrepLabel, normalizeReferralCode, recipeSharePayload, workTimeLabel } from "@ona/shared"
+import { BRAND_NAME, advancePrepLabel, normalizeReferralCode, recipeSharePayload, withSideTimes, workTimeLabel } from "@ona/shared"
+import { RecipeSidesBlock } from "@/components/recipes/detail/RecipeSidesBlock"
 import { ApiError } from "@/lib/api"
 import { loginHrefFor } from "@/lib/routeAccess"
 import { recipeBackTarget } from "@/lib/menuReturn"
@@ -190,15 +194,17 @@ export default function RecipeDetailPage() {
 
   // ─── Derived state (must be declared before any early return so hook order is stable) ───
   const tags = useMemo(() => (recipe ? publicTagsOf(recipe) : []), [recipe])
+  // PRO-1342: the side's minutes add to the dish's time (unless taken off).
+  const timed = useMemo(() => (recipe ? withSideTimes(recipe, recipe.sides) : undefined), [recipe])
   const timeLine = useMemo(() => {
-    if (!recipe) return ""
+    if (!timed) return ""
     return timelineString({
-      prepTime: recipe.prepTime,
-      cookTime: recipe.cookTime,
-      activeTime: recipe.activeTime,
-      totalTime: recipe.totalTime,
+      prepTime: timed.prepTime,
+      cookTime: timed.cookTime,
+      activeTime: timed.activeTime,
+      totalTime: timed.totalTime,
     })
-  }, [recipe])
+  }, [timed])
 
   if (isLoading || !recipe) {
     if (error) {
@@ -326,6 +332,12 @@ export default function RecipeDetailPage() {
           }
           saving={saveNotes.isPending}
         />
+        {/* PRO-1342: «Acompáñalo con…», with «Sin acompañamiento». */}
+        {recipe.sides && recipe.sides.length > 0 && (
+          <RecipeSidesBlock recipeId={recipe.id} sides={recipe.sides} canChoose={!!user} />
+        )}
+        {/* PRO-373 / PRO-1341: the bases it uses — «la hago» o «la compro». */}
+        <RecipeBasesBlock bases={recipe.bases} signedIn={!!user} />
         {/* "Para hacer la compra" — only sent to the author / admins. */}
         <ShoppingIssues issues={recipe.shoppingIssues} editHref={`/recipes/${recipe.id}/edit`} />
       </>
@@ -419,6 +431,9 @@ export default function RecipeDetailPage() {
       recipeName={recipe.name}
     />
   ) : null
+  // «Lo cocinamos en casa»: the household's repertoire (catalogue recipes, like the cards), under the title.
+  const repertoireControl =
+    user && recipe.authorId == null ? <RepertoireControl recipeId={recipe.id} repertoire={recipe.repertoire} /> : null
   const seals = hasStorageSeals(recipe)
   const notesBlock = (
     <div>
@@ -512,7 +527,7 @@ export default function RecipeDetailPage() {
   )
 
   const header = (
-    <RecipeHeader recipe={recipe} tags={tags} isDesktop={isDesktop} />
+    <RecipeHeader recipe={timed ?? recipe} tags={tags} isDesktop={isDesktop} />
   )
 
   // ─── Desktop (lg+): sticky photo left, long-scroll column right ───
@@ -603,6 +618,7 @@ export default function RecipeDetailPage() {
             )}
           </div>
           {addToMenuSheet}
+          {repertoireControl}
 
           <DesktopSection title="Ingredientes" aside={servingsStepper}>
             {ingredientsList}
@@ -697,6 +713,7 @@ export default function RecipeDetailPage() {
         className="relative -mt-7 rounded-t-[24px] bg-[#FAF6EE] px-5 pt-5"
       >
         {header}
+        {repertoireControl}
 
         <div ref={tabsAnchorRef} aria-hidden className="h-0" />
         <RecipeTabs
@@ -752,7 +769,7 @@ function RecipeHeader({
     { ...recipe, tags },
     { withTimeAndDifficulty: !isDesktop },
   )
-  // D-1028: «25 min de trabajo · 2 h en total», the cook's time first.
+  // «Preparación 25 min · Cocción 40 min» (2026-12-03; D-1028 put the cook's time first).
   const total = workTimeLabel(recipe)
   const difficulty = recipe.difficulty ? DIFFICULTY_LABELS[recipe.difficulty] : ""
   const kcal = recipe.nutritionIncomplete ? undefined : recipe.nutritionPerServing?.kcal
@@ -799,21 +816,8 @@ function RecipeHeader({
           )}
         </p>
       )}
-      {recipe.bases && recipe.bases.length > 0 && (
-        // PRO-373: bases cooked another day (sofrito, verduras asadas…).
-        <p className="text-[15px] leading-snug text-[#4A4239]" data-testid="recipe-bases">
-          Usa:{" "}
-          {recipe.bases.map((b, i) => (
-            <span key={b.id}>
-              {i > 0 && ", "}
-              <Link href={`/recipes/${b.id}`} className="underline decoration-[#C65D38] underline-offset-2 hover:text-[#C65D38]">
-                {b.name}
-              </Link>{" "}
-              ({formatBaseServings(b.servings)})
-            </span>
-          ))}
-        </p>
-      )}
+      {/* PRO-1341: a base's ficha — the dishes that use it, a batch, «Si no la haces». */}
+      <BaseInfoBlock info={recipe.baseInfo} freezable={recipe.freezable} />
       {isDesktop && metaParts.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-x-[18px] gap-y-1 text-[15px] text-[#4A4239]">
           {metaParts.map((p) => (
@@ -837,6 +841,7 @@ function RecipeHeader({
             {recipe.sourceType === "youtube" ? " (vídeo)" : ""}
           </a>
         )}
+        <RepertoireMark repertoire={recipe.repertoire} />
         <CookedBadge recipeId={recipe.id} />
       </div>
     </div>
@@ -947,11 +952,6 @@ function DesktopSection({
 
 function EmptyLine({ children }: { children: ReactNode }) {
   return <p className="py-4 text-[14px] italic text-[#7A7066]">{children}</p>
-}
-
-/** «2 raciones», «1 ración», «1,5 raciones» (PRO-373). */
-function formatBaseServings(n: number): string {
-  return `${(Math.round(n * 10) / 10).toLocaleString("es-ES")} ${n === 1 ? "ración" : "raciones"}`
 }
 
 /**

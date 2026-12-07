@@ -1,9 +1,13 @@
 "use client"
 
 /**
- * «Afina tu menú» first (PRO-146): 10 recipe cards with «Saltar» always
- * visible, right after creating the account and before choosing WhatsApp or
- * the web, so everyone does it. Then the questions: household, how they cook,
+ * «Lo que ya cocináis» first (D-1037, 2026-11-30; before, PRO-146's 10 cards
+ * of «Afina tu menú»): right after the allergies and before choosing WhatsApp
+ * or the web, so everyone does it, «¿Qué soléis cocinar en casa?» in their
+ * words or by voice, «¿Cómo cocináis entre semana?» and the cards «¿Cocináis
+ * algo parecido a esto?» (`RepertoireIntake`), with «Saltar» / «Ya está».
+ * It is still stamped once as the «afina» step (`POST /taste/offers
+ * onboarding`), so a reload goes on with the questions. Then the questions: household, how they cook,
  * weekday time and, unless answered before the cards, allergies (the three
  * favourite dishes went away: «Me encanta» replaces them; the weekday time
  * question is PRO-138). Since 2026-11-03 (Miguel: they overlapped) there is no
@@ -60,7 +64,7 @@ import { Accent, OnboardingHeader, OnboardingShell } from "./OnboardingShell"
 import { OnboardingChannelChoice, OnboardingWhatsAppLink } from "./OnboardingWhatsApp"
 import { useWhatsAppLinkCode, useWhatsAppStatus } from "@/hooks/useWhatsApp"
 import { postTasteOffer, useTasteStatus } from "@/hooks/useTaste"
-import { TasteSwiper } from "@/components/taste/TasteSwiper"
+import { RepertoireIntake } from "@/components/taste/RepertoireIntake"
 import { onboardingStepKey, trackUsage, type OnboardingStep } from "@/lib/usageEvents"
 import { RESTRICTIONS_STEP, SHOPPER_INVITE_STEP, SHOPPER_STEP, onboardingOrder, resumeStep } from "@/lib/onboardingSteps"
 import { useFamilyOfferOnce, useFamilyOfferStatus } from "@/components/household/FamilyInviteOffer"
@@ -279,7 +283,7 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
   }, [channel, whatsapp.isLoading, whatsapp.data, draft])
   const canBackToChannel = Boolean(whatsapp.data?.available)
 
-  // «Afina tu menú» step (PRO-146): decided once from the first status, so
+  // The repertoire step (D-1037; it keeps «Afina tu menú»'s stamp, PRO-146): decided once from the first status, so
   // stamping it as shown doesn't hide it halfway through.
   const tasteStatus = useTasteStatus()
   const [tasteStep, setTasteStep] = useState<"pending" | "show" | "done">("pending")
@@ -525,8 +529,8 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
                 Cargando…
               </p>
             ) : (
-              <TasteSwiper
-                mode="onboarding"
+              <RepertoireIntake
+                source="alta"
                 onDone={() => {
                   stepDone("afina")
                   setTasteStep("done")

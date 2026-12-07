@@ -5,7 +5,7 @@
  * whoever comes back after 30 days or more.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { AI_DISCLOSURE_FIRST_PERSON, AI_SIGNATURE, AI_TEMPLATE_FOOTER } from '@ona/shared'
+import { AI_DISCLOSURE_FIRST_PERSON, AI_DISCLOSURE_RETURN, AI_SIGNATURE, AI_TEMPLATE_FOOTER } from '@ona/shared'
 
 const sentProactive: { to: string; text: string }[] = []
 const storedOutbound: { kind: string; body: string | null }[] = []
@@ -120,13 +120,13 @@ describe('back after 30 days without writing (LEG-34 point b)', () => {
 
   it('opens the first message; a picture opens its caption and its fallback', () => {
     expect(withReturnDisclosure([{ type: 'text', text: 'Hola.' }, { type: 'text', text: 'b' }])).toEqual([
-      { type: 'text', text: `${AI_DISCLOSURE_FIRST_PERSON}\n\nHola.` },
+      { type: 'text', text: `${AI_DISCLOSURE_RETURN}\n\nHola.` },
       { type: 'text', text: 'b' },
     ])
     const image: OutboundMessage = { type: 'image', text: 'Tu semana', image: Buffer.from(''), mimeType: 'image/png', alt: 'menú', fallback: [{ type: 'text', text: 'Tu semana' }] }
     const [opened] = withReturnDisclosure([image])
-    expect(opened.text).toBe(`${AI_DISCLOSURE_FIRST_PERSON}\n\nTu semana`)
-    expect(opened.type === 'image' && opened.fallback[0].text).toBe(`${AI_DISCLOSURE_FIRST_PERSON}\n\nTu semana`)
+    expect(opened.text).toBe(`${AI_DISCLOSURE_RETURN}\n\nTu semana`)
+    expect(opened.type === 'image' && opened.fallback[0].text).toBe(`${AI_DISCLOSURE_RETURN}\n\nTu semana`)
   })
 
   function setup(lastInboundAt: Date | null) {
@@ -177,16 +177,35 @@ describe('back after 30 days without writing (LEG-34 point b)', () => {
   it('after 30 days, Mimo’s first message starts with the disclosure', async () => {
     const t = setup(new Date(NOW.getTime() - 31 * DAY))
     await processInbound(t.message as never, t.deps)
-    expect(t.sent[0].text.startsWith(AI_DISCLOSURE_FIRST_PERSON)).toBe(true)
+    expect(t.sent[0].text.startsWith(AI_DISCLOSURE_RETURN)).toBe(true)
     expect(t.sent[0].text).toContain('Hoy toca crema de calabaza.')
-    expect(t.sent.slice(1).every((m) => !m.text.includes(AI_DISCLOSURE_FIRST_PERSON))).toBe(true)
+    expect(t.sent.slice(1).every((m) => !m.text.includes(AI_DISCLOSURE_RETURN))).toBe(true)
+  })
+
+  it('PRO-1329: it says it is an AI, without the health clause (that one goes where the talk is about health)', () => {
+    expect(AI_DISCLOSURE_RETURN).toBe('Soy un asistente de inteligencia artificial (IA): puedo equivocarme.')
+    expect(AI_DISCLOSURE_RETURN).not.toMatch(/sanitari|médic|salud/i)
+  })
+
+  it('PRO-1329: the answer to the dinner rating button does not mention a health professional', async () => {
+    const t = setup(new Date(NOW.getTime() - 31 * DAY))
+    const askedAt = new Date(NOW.getTime() - 2 * 60 * 60 * 1000)
+    t.deps.store.recentOutboundKinds = async () => new Map([['dinner_checkin', askedAt]])
+    t.deps.recordDinnerCheckin = async () => ({ name: 'Crema de calabaza' })
+    const tap = { ...t.message, kind: 'interactive' as const, replyId: 'checkin:up', text: '👍' }
+    await processInbound(tap as never, t.deps)
+    expect(t.deps.chat).not.toHaveBeenCalled()
+    const said = t.sent.map((m) => m.text).join('\n')
+    expect(said).toContain('Apuntada la cena: *Crema de calabaza*, y que os gustó.')
+    expect(said.startsWith(AI_DISCLOSURE_RETURN)).toBe(true)
+    expect(said).not.toMatch(/profesional sanitario|médic|salud/i)
   })
 
   it('a person who wrote recently does not get it again', async () => {
     const t = setup(new Date(NOW.getTime() - 2 * DAY))
     await processInbound(t.message as never, t.deps)
     expect(t.sent.length).toBeGreaterThan(0)
-    expect(t.sent.some((m) => m.text.includes(AI_DISCLOSURE_FIRST_PERSON))).toBe(false)
+    expect(t.sent.some((m) => m.text.includes(AI_DISCLOSURE_RETURN))).toBe(false)
   })
 })
 

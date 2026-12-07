@@ -8,7 +8,7 @@ import type { PageKind } from './pageContext.js'
 import type { AssistantResponse, ChatMessage, SkillContext, SkillDefinition, SkillResult, ToolTrace } from './types.js'
 import { recordSkillActivity } from '../activityEvents.js'
 import { recordSkillUsage } from '../usageEvents.js'
-import { admitsNotDone, claimsAction, toolMadeChange, unconfirmedCalls } from './claims.js'
+import { admitsNotDone, claimsAction, PARTLY_DONE_NOTE, toolMadeChange, unconfirmedCalls, withoutUnbackedClaims } from './claims.js'
 import { ensureHealthDisclaimer, talksHealthEffects } from './healthGuard.js'
 import { withPromisedAppLink } from './promisedLink.js'
 import { maybeAppendInviteOffer, recordInviteOfferAnswer } from '../inviteOffer.js'
@@ -487,6 +487,10 @@ export async function runToolLoop(params: {
           continue
         }
         flags.push(changed ? 'partial_claim' : 'unverified_claim')
+        // PRO-1320: the claim never goes out as it is. With nothing changed,
+        // its sentences go and Mimo says it couldn't; half true, it adds that
+        // a part didn't happen.
+        return buildResponse(changed ? `${text}\n\n${PARTLY_DONE_NOTE}` : withoutUnbackedClaims(text), executed, usage, flags)
       }
       return buildResponse(text, executed, usage, flags)
     }

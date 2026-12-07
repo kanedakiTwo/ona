@@ -319,3 +319,19 @@ export function useUploadRecipeImage(recipeId: string | undefined) {
     },
   })
 }
+
+/**
+ * PRO-1341 (D-1033): the household's «la hago» / «la compro» for a base, for
+ * all its dishes. The ficha and the shopping list read it again.
+ */
+export function useSetBaseChoice() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ baseId, choice }: { baseId: string; choice: "make" | "buy" }) =>
+      api.put<{ choice: "make" | "buy" }>(`/recipes/${baseId}/base-choice`, { choice, from: "ficha" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["recipe"] })
+      queryClient.invalidateQueries({ queryKey: ["shopping-list"] })
+    },
+  })
+}

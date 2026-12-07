@@ -17,8 +17,9 @@
  *
  * Spec: specs/menus.md ("Restrictions & allergies").
  */
-import { ALLERGEN_TAGS, inferAllergenTagsFromName, nameHasTerm, type AllergenTag } from './nutrition/allergens.js'
+import { ALLERGEN_TAGS, inferAllergenTagsFromName, nameHasTerm, withoutPlantDairy, type AllergenTag } from './nutrition/allergens.js'
 import type { DietCategory, DietMention } from './stepDietMentions.js'
+import { hasAllergenDoubt } from './allergenDoubt.js'
 
 export function normalizeText(s: string): string {
   return s
@@ -249,7 +250,36 @@ const NOT_LEGUME = [
   /(^|[^a-z0-9])mongetes? tendres?/g,
 ]
 
-const RICE_TERMS = ['arroz', 'arroces', 'risotto', 'paella', 'sushi', 'onigiri', 'biryani', 'pilaf', 'jambalaya']
+/**
+ * PRO-1285 (Seguridad, bebé): «sin embutidos» only matched an ingredient
+ * called «embutido», so a household whose baby is «sin embutidos» got a
+ * sándwich mixto (jamón de york) and guisantes with jamón serrano. Every
+ * cured, cooked or smoked meat product counts: any «jamón» (york, cocido,
+ * serrano, ibérico), sausages, bacon and cold cuts. Not fresh «lomo» nor
+ * «jamoncitos de pollo» (whole words).
+ */
+export const CURED_MEAT_TERMS = [
+  'embutido', 'fiambre', 'jamon', 'chorizo', 'chistorra', 'salchichon', 'fuet', 'longaniza', 'sobrasada', 'morcilla',
+  'butifarra', 'mortadela', 'salami', 'pepperoni', 'cecina', 'lacon', 'salchicha', 'frankfurt', 'bacon', 'beicon',
+  'panceta', 'pancetta', 'tocino', 'torrezno', 'guanciale', 'prosciutto', 'speck', 'lomo embuchado', 'cabeza de jabali',
+  'pavo en lonchas', 'pavo cocido', 'fiambre de pavo', 'pechuga de pavo en lonchas', 'chopped', 'cabanossi', 'kabanos',
+]
+
+/**
+ * PRO-1285: «sin sal» (a baby's ración, or a doctor's «poca sal») excluded
+ * every recipe that lists salt — nearly all of them — so the review swapped
+ * half a week and every new pick was whatever happened to list none. Salt
+ * added while cooking is left out of that ración (Mimo's «Aparta la ración»
+ * step); what can't be left out are foods that carry it: cured meat,
+ * salted fish, stock cubes, soy sauce, olives and capers.
+ */
+const SALTY_TERMS = [
+  ...CURED_MEAT_TERMS, 'anchoa', 'bacalao salado', 'bacalao en salazon', 'salazon', 'mojama', 'pastilla de caldo',
+  'caldo en pastilla', 'cubito de caldo', 'cubito', 'avecrem', 'salsa de soja', 'tamari', 'aceituna', 'alcaparra',
+]
+const SALT_KEYS = new Set(['sal', 'sal anadida', 'poca sal', 'sodio', 'bajo en sal', 'baja en sal'])
+
+const RICE_TERMS =['arroz', 'arroces', 'risotto', 'paella', 'sushi', 'onigiri', 'biryani', 'pilaf', 'jambalaya']
 const NOT_RICE = [/(^|[^a-z0-9])(vinagre|vino|papel|harina|leche|fideos) de arroz/g]
 
 const POTATO_TERMS = ['patata', 'papa', 'bravas', 'parmentier', 'rosti']
@@ -291,7 +321,10 @@ const FOOD_CATEGORIES: Record<string, Omit<FoodGroup, 'key'>> = (() => {
   const seafood = { terms: SEAFOOD_TERMS }
   const fish = { terms: FISH_TERMS.filter((t) => !SEAFOOD_TERMS.includes(t)) }
   const meat = { terms: MEAT_TERMS, unless: [...NOT_HARAM, ...NOT_RED_MEAT] }
+  const cured = { terms: CURED_MEAT_TERMS }
   return {
+    embutido: cured, embutidos: cured, fiambre: cured, fiambres: cured, 'embutidos y fiambres': cured,
+    'embutido y fiambre': cured, 'carne procesada': cured, 'carnes procesadas': cured, charcuteria: cured,
     legumbre: legume, legumbres: legume, 'legumbres secas': legume, 'legumbre seca': legume, 'platos de legumbre': legume, 'platos de legumbres': legume,
     arroz: rice, arroces: rice, 'platos de arroz': rice,
     patata: potato, patatas: potato, papa: potato, papas: potato,
@@ -434,6 +467,11 @@ export interface CompiledRestrictions {
   dishTerms?: string[]
   /** Categories («legumbres», «casquería»…): every food in them, in the ingredients and the name. */
   groups?: FoodGroup[]
+  /**
+   * D-1037 audit: the rules come from an allergy or a diet (not only taste
+   * vetoes), so a recipe whose allergens the import doubted is refused too.
+   */
+  doubtful?: boolean
 }
 
 /**
@@ -468,6 +506,10 @@ export function compileRestrictions(restrictions: readonly string[], dislikes: r
       tags.forEach((a) => allergens.add(a))
       continue
     }
+    if (SALT_KEYS.has(key)) {
+      if (!groups.some((g) => g.key === 'sal')) groups.push(group('sal', SALTY_TERMS))
+      continue
+    }
     const category = foodCategory(key)
     if (category) {
       if (!groups.some((g) => g.key === category.key)) groups.push(category)
@@ -487,7 +529,8 @@ export function compileRestrictions(restrictions: readonly string[], dislikes: r
     terms.add(key)
     dishTerms.add(key)
   }
-  return { allergens, terms: [...terms], alcohol, halal, dishTerms: [...dishTerms], ...(groups.length ? { groups } : {}) }
+  const doubtful = restrictions.some((r) => !!restrictionKey(r))
+  return { allergens, terms: [...terms], alcohol, halal, dishTerms: [...dishTerms], ...(groups.length ? { groups } : {}), ...(doubtful ? { doubtful } : {}) }
 }
 
 // nameHasTerm lives in nutrition/allergens.ts (PRO-160: the peanut rule
@@ -521,6 +564,8 @@ export interface RestrictableRecipe {
    * Cocina). Until Cocina fixes the recipe, each one counts as an ingredient.
    */
   stepMentions?: ReadonlyArray<Pick<DietMention, 'term' | 'category'>> | null
+  /** Hidden tags: `alergenos:duda` is refused with an allergy or a diet (D-1037 audit). */
+  internalTags?: readonly string[] | null
 }
 
 /** What a step mention's category means for the filter: allergen tags and a word of the name. */
@@ -551,7 +596,9 @@ function stepMentionIngredients(recipe: RestrictableRecipe): RestrictableRecipe[
 
 /** True when the recipe contains something the compiled restrictions exclude. */
 export function violatesRestrictions(recipe: RestrictableRecipe, rules: CompiledRestrictions): boolean {
-  if (rules.allergens.size === 0 && rules.terms.length === 0 && !rules.alcohol && !rules.halal && !rules.dishTerms?.length && !rules.groups?.length) return false
+  if (rules.allergens.size === 0 && rules.terms.length === 0 && !rules.alcohol && !rules.halal && !rules.dishTerms?.length && !rules.groups?.length && !rules.doubtful) return false
+  // D-1037 audit: with an allergy or a diet, never a recipe whose allergens are in doubt (`alergenos:duda`).
+  if (rules.doubtful && hasAllergenDoubt(recipe)) return true
   if (rules.alcohol && recipe.name && nameHasAlcohol(normalizeText(recipe.name))) return true
   // A category («legumbres»): every food in it, in the name («Hummus») and the
   // ingredients («alubias rojas» of a chili sin carne), step mentions included.
@@ -580,7 +627,9 @@ export function violatesRestrictions(recipe: RestrictableRecipe, rules: Compiled
     }
     if (rules.terms.length > 0 || rules.alcohol || rules.halal) {
       const name = normalizeText(ing.ingredientName)
-      if (rules.terms.some((t) => nameHasTerm(name, t))) return true
+      // Plant «milks» are not dairy for a vegan or a milk allergy («leche de coco», 2026-12-01).
+      const termName = withoutPlantDairy(name)
+      if (rules.terms.some((t) => nameHasTerm(termName, t))) return true
       if (rules.alcohol && nameHasAlcohol(name)) return true
       if (rules.halal && nameIsHaram(name)) return true
     }

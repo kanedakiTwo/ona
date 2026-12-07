@@ -34,7 +34,7 @@
  * - `ensureHealthDisclaimer` + `talksHealthEffects`: the engine appends the
  *   §6 sentence when a reply refers to a health professional without it, and
  *   flags `health_talk` for the daily review when a reply talks about body
- *   effects anyway (no forced rewrite, same policy as `unverified_claim`).
+ *   effects anyway (no forced rewrite).
  */
 
 /** PRO-312: the user-context line when someone in the household is allergic to milk (never who). */

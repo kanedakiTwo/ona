@@ -18,6 +18,7 @@ export const PRIVATE_PATHS = [
   "/compra",
   "/cocinar",
   "/afinar",
+  "/repertorio",
   "/advisor",
   "/onboarding",
   "/whatsapp",

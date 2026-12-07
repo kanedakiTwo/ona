@@ -133,6 +133,7 @@ export function describeFact(f: Pick<ReadableFact, 'type' | 'value' | 'validUnti
     case 'menu_rule': text = v.rule === 'max_per_week' && v.target ? `Regla del menú: ${v.target}, como mucho ${v.times} ${Number(v.times) === 1 ? 'vez' : 'veces'} a la semana` : v.rule === 'light' ? `Regla del menú: ${v.meal === 'lunch' ? 'comidas' : 'cenas'} ligeras` : null; break
     case 'cooking_skill': text = `Nivel de cocina: ${({ easy: 'fácil', medium: 'medio', advanced: 'avanzado' } as Record<string, string>)[String(f.value)] ?? String(f.value)}`; break
     case 'weekly_budget_eur': text = `Presupuesto semanal: ${f.value} €`; break
+    case 'caprichos_per_week': text = `Caprichos en el menú: ${Number(f.value) === 0 ? 'ninguno' : Number(f.value) === 1 ? 'uno por semana' : `hasta ${f.value} por semana`}`; break
     case 'household.adults': text = `Adultos en casa: ${f.value}`; break
     case 'household.kids_2_to_10': text = `Niños de 2 a 10 años: ${f.value}`; break
     case 'time_available': case 'meal_times': case 'cuisine_bias': text = `${f.type}: ${JSON.stringify(f.value)}`; break

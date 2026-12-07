@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { RecipeSideUse } from '../recipeSides.js'
 import {
   DIFFICULTIES,
   MEALS,
@@ -113,6 +114,41 @@ export interface RecipeBaseUse {
   id: string
   name: string
   servings: number
+  /**
+   * PRO-1341 «hazla o cómprala»: how this household does it in this dish —
+   * its own choice for the base, else Cocina's for the link, else «la hago»
+   * (`effectiveBaseChoice`). Absent on old answers = `make`.
+   */
+  choice?: 'make' | 'buy'
+  /** The household chose it (not Cocina's start). */
+  chosen?: boolean
+  /** «La compro» is possible: the base has «Si no la haces» and is not «solo casera». */
+  canBuy?: boolean
+  /** «Solo casera» (the sofrito). */
+  homeMadeOnly?: boolean
+  /** Minutes of work making it adds (the base's active time, else its prep time). */
+  makeMinutes?: number | null
+  /** g or ml of base for the dish (servings × 100). */
+  amount?: number
+  unit?: 'g' | 'ml'
+  /** «Si no la haces»: the product to buy and what to look for on its label. */
+  bought?: { name: string; label: string | null } | null
+}
+
+/**
+ * PRO-1341: what the ficha of a base (tagged `base`) shows — the dishes that
+ * use it, what a batch makes, «haz el doble y congela» and «Si no la haces».
+ */
+export interface RecipeBaseInfo {
+  /** Published dishes the reader can open that use it, by name. */
+  usedBy: Array<{ id: string; name: string }>
+  /** What one batch makes: servings × 100, in g or ml. */
+  batchAmount: number
+  unit: 'g' | 'ml'
+  /** Servings of 100 g / ml in a batch. */
+  batchServings: number
+  homeMadeOnly: boolean
+  bought: { name: string; label: string | null } | null
 }
 
 export interface Recipe {
@@ -212,11 +248,26 @@ export interface Recipe {
    * absent when it uses none.
    */
   bases?: RecipeBaseUse[]
+  /**
+   * PRO-1342: the side the dish links («Acompáñalo con: Patatas panaderas»),
+   * from `recipe_bases` to a recipe tagged `acompañamiento`, with whether the
+   * reader's household took it off. Sent by GET /recipes/:id; absent when none.
+   */
+  sides?: RecipeSideUse[]
+  /** PRO-1341: set when the recipe is a base (its ficha's «Base · la usan N platos»). */
+  baseInfo?: RecipeBaseInfo
 
   ingredients: RecipeIngredient[]
   steps: RecipeStep[]
 
   is_favorite?: boolean
+  /**
+   * «Lo cocináis»: the signed-in reader's household said it cooks this recipe
+   * («A menudo» / «A veces» of «Lo que ya cocináis», or «Lo cocinamos en casa»
+   * on the recipe). Sent by GET /recipes and GET /recipes/:id like
+   * `is_favorite`; absent when it isn't in the repertoire or for anonymous callers.
+   */
+  repertoire?: 'often' | 'sometimes' | 'weekend'
   /**
    * Rows the shopping list / shop orders can't use as written (BUY_* lint:
    * "cilantro al gusto", "ternera" with no cut…). Only sent to the author

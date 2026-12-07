@@ -26,7 +26,9 @@ export interface TelegramDeps {
   now: () => Date
   store: {
     getLinkByChat: (chatId: string) => Promise<{ userId: string; history: TelegramHistoryEntry[] } | null>
-    consumeLinkCode: (code: string, chatId: string, now: Date) => Promise<{ userId: string } | null>
+    consumeLinkCode: (code: string, chatId: string, now: Date) => Promise<{ userId: string; notify: boolean } | null>
+    /** «Avisos por Telegram» on / off (BAJA / ALTA). */
+    setNotify: (userId: string, notify: boolean) => Promise<boolean>
     claimUpdate: (chatId: string, updateId: number, now: Date) => Promise<boolean>
     appendHistory: (chatId: string, entries: TelegramHistoryEntry[], now: Date) => Promise<void>
   }
@@ -39,6 +41,8 @@ export interface TelegramDeps {
   isPaused?: (userId: string) => Promise<boolean>
   recordUsage: (userId: string, usage: TokenUsage) => Promise<number | void>
   menuDigest?: (userId: string, menuId: string | null, view: WeekView) => Promise<string | null>
+  /** Usage events of the channel (`telegram_linked`, avisos switched by chat). Never throws. */
+  track?: (userId: string, event: { name: 'linked'; avisos: boolean } | { name: 'avisos'; on: boolean }) => void
   /** «escribiendo…» is renewed this often while a turn runs (ms; 0 = only once). */
   typingEveryMs?: number
 }
@@ -76,7 +80,10 @@ export async function processTelegramUpdate(msg: TelegramInbound, deps: Telegram
   if (msg.kind === 'start' && msg.startPayload) {
     const linked = await store.consumeLinkCode(msg.startPayload, msg.chatId, now)
     if (linked) {
+      deps.track?.(linked.userId, { name: 'linked', avisos: linked.notify })
       await sendText(TELEGRAM_COPY.linked)
+      // Piece 3: with WhatsApp avisos already on, they stay there until the person asks.
+      if (!linked.notify) await sendText(TELEGRAM_COPY.avisosStayOnWhatsApp)
       return
     }
   }
@@ -100,8 +107,19 @@ export async function processTelegramUpdate(msg: TelegramInbound, deps: Telegram
     return
   }
   const text = msg.text.trim()
-  if (controlCommand(text) === 'human') {
+  const command = controlCommand(text)
+  if (command === 'human') {
     await sendText(COPY.human(deps.supportEmail))
+    return
+  }
+  // Piece 3: BAJA / ALTA switch the avisos by Telegram, before any other gate
+  // (a paused or over-budget account can always stop them), never the model.
+  if (command === 'stop' || command === 'start') {
+    const on = command === 'start'
+    await store.setNotify(userId, on)
+    deps.track?.(userId, { name: 'avisos', on })
+    const out = await sendText(on ? TELEGRAM_COPY.avisosOn : TELEGRAM_COPY.avisosOff)
+    await store.appendHistory(msg.chatId, [{ direction: 'in', kind: 'text', body: text, status: 'processed', createdAt: now.toISOString() }, ...out], deps.now())
     return
   }
   if (deps.isPaused && (await deps.isPaused(userId))) {

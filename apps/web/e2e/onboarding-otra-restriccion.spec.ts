@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
 
 test('the sign-up\'s first screen: «Otra» says why it is disabled, and what is written is saved and shows in Perfil', async ({ page }) => {
   test.setTimeout(90_000)
-  // The page after /register would stamp «Afina tu menú» as shown before
+  // The page after /register would stamp the repertoire step as shown before
   // /onboarding loads, and the allergies-first screen goes with it.
   await page.route(/\/taste\/offers$/, (route) =>
     route.request().postDataJSON()?.event === 'onboarding'
@@ -46,7 +46,7 @@ test('the sign-up\'s first screen: «Otra» says why it is disabled, and what is
   await other.fill(IRENE)
   // «Siguiente» without Enter: what is typed counts.
   await allergies.getByRole('button', { name: 'Siguiente' }).click()
-  await expect(page.getByRole('heading', { name: /dime qué te apetece/i })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('heading', { name: /qué soléis cocinar en casa/i })).toBeVisible({ timeout: 20_000 })
 
   const saved = await savedRestrictions(page)
   expect(saved).toContain('higado')

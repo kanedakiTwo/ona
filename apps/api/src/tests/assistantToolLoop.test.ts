@@ -7,7 +7,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { CLAUDE_MODEL } from '../config/models.js'
 import { runToolLoop, MAX_TOOL_ROUNDS, ASSISTANT_MODEL, TRUNCATED_NOTE, UNBACKED_CLAIM_NOTE, claimsAction, partialClaimNote, withLastMessageCached } from '../services/assistant/engine.js'
-import { toolMadeChange, unconfirmedCalls } from '../services/assistant/claims.js'
+import { NOT_DONE_REPLY, PARTLY_DONE_NOTE, toolMadeChange, unconfirmedCalls, withoutUnbackedClaims } from '../services/assistant/claims.js'
 import type { SkillDefinition } from '../services/assistant/types.js'
 
 const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
@@ -233,7 +233,7 @@ describe('claims without a changing tool get one more round (PRO-239)', () => {
     const r = await runToolLoop(base(f.client, []))
     expect(f.calls).toHaveLength(2)
     expect(JSON.stringify(f.calls[1].messages.at(-1))).toContain(UNBACKED_CLAIM_NOTE.slice(0, 40))
-    expect(r.message).toBe('Hecho: cambiada.')
+    expect(r.message).toBe(NOT_DONE_REPLY)
     expect(r.corrections).toEqual(['claim_retry', 'unverified_claim'])
   })
 
@@ -325,6 +325,7 @@ describe('claims without a changing tool get one more round (PRO-239)', () => {
     ])
     const r = await runToolLoop(base(f.client, [mem, edit]))
     expect(r.corrections).toEqual(['claim_retry', 'partial_claim'])
+    expect(r.message).toBe(`Hecho: quitado el cilantro.\n\n${PARTLY_DONE_NOTE}`)
   })
 
   it('a partial answer that already says what failed goes out with no extra round', async () => {
@@ -408,5 +409,88 @@ describe('tool trace', () => {
     const f = fakeClient([text('⟦hecho: swap_meal {} → ok⟧\nHoy cenas hamburguesa.')])
     const r = await runToolLoop(base(f.client, []))
     expect(r.message).toBe('Hoy cenas hamburguesa.')
+  })
+})
+
+// PRO-1320 (hogares de prueba, 2026-11-24 y 2026-12-01): the «Hecho» came
+// back. The extra round of PRO-239 ran, the model said it again, and the
+// claim went out with only a flag. Now it never goes out as it is.
+describe('a «Hecho» no tool backed never reaches the user (PRO-1320)', () => {
+  const read = (name: string) => skill(name, 'text')
+  const twice = (claim: string, again = claim) => [text(claim), text(again)]
+
+  it('Dani y Sara: «He quitado el muslo de pollo…» after only get_shopping_list', async () => {
+    const f = fakeClient([
+      tools({ id: 'l1', name: 'get_shopping_list' }),
+      ...twice('He quitado el muslo de pollo de lo que tenéis en casa. Lo demás de la lista sigue igual.'),
+    ])
+    const r = await runToolLoop(base(f.client, [read('get_shopping_list')]))
+    expect(r.message).not.toMatch(/he quitado/i)
+    expect(r.message).toBe(`Lo demás de la lista sigue igual.\n\n${NOT_DONE_REPLY}`)
+    expect(r.corrections).toEqual(['claim_retry', 'unverified_claim'])
+  })
+
+  it('Laura: «te la he dejado puesta el lunes» with no menu to put it in (only reads)', async () => {
+    const f = fakeClient([
+      tools({ id: 'w1', name: 'get_weekly_menu' }),
+      ...twice('Te la he dejado puesta el lunes en la comida, para 2.'),
+    ])
+    const r = await runToolLoop(base(f.client, [read('get_weekly_menu')]))
+    expect(r.message).toBe(NOT_DONE_REPLY)
+  })
+
+  it('Marta y Jorge: «Ya está guardado» after only get_recipe_details', async () => {
+    const f = fakeClient([
+      tools({ id: 'r1', name: 'get_recipe_details' }),
+      ...twice('En tu ficha no constaba que Leo no come embutido. Ya está guardado.'),
+    ])
+    const r = await runToolLoop(base(f.client, [read('get_recipe_details')]))
+    expect(r.message).toBe(`En tu ficha no constaba que Leo no come embutido.\n\n${NOT_DONE_REPLY}`)
+  })
+
+  it('a changing tool that changed nothing does not back it either (Ruiz: patatas «apuntadas en la despensa»)', async () => {
+    const pantry: SkillDefinition = { ...skill('update_pantry', 'text'), handler: vi.fn(async () => ({ data: null, summary: 'No he encontrado "patatas" en tu despensa.', uiHint: 'text' as const })) }
+    const f = fakeClient([
+      tools({ id: 'p1', name: 'update_pantry' }),
+      ...twice('El kilo de patatas te lo he apuntado en la despensa, así que no te sale en la lista.'),
+    ])
+    const r = await runToolLoop(base(f.client, [pantry]))
+    expect(r.message).toBe(NOT_DONE_REPLY)
+  })
+
+  it('no round left (forced text answer): the claim goes without the extra round', async () => {
+    const f = fakeClient([tools({ id: 'g1', name: 'get_ficha' }), text('Lucía y Hugo ya están apuntados en tu ficha.')])
+    const r = await runToolLoop({ ...base(f.client, [read('get_ficha')]), maxRounds: 1 })
+    expect(f.calls).toHaveLength(2)
+    expect(r.message).toBe(NOT_DONE_REPLY)
+    expect(r.corrections).toEqual(['unverified_claim'])
+  })
+
+  it('a write that worked backs it: the reply goes out as it is', async () => {
+    const pantry = skill('update_pantry', 'confirmation')
+    const f = fakeClient([tools({ id: 'p1', name: 'update_pantry' }), text('Hecho: he quitado el muslo de pollo de lo que tenéis en casa.')])
+    const r = await runToolLoop(base(f.client, [pantry]))
+    expect(r.message).toBe('Hecho: he quitado el muslo de pollo de lo que tenéis en casa.')
+    expect(r.corrections).toEqual([])
+  })
+})
+
+describe('withoutUnbackedClaims (PRO-1320)', () => {
+  it('drops only the sentences that claim a change and says it could not', () => {
+    expect(withoutUnbackedClaims('Hecho: he quitado los higadillos que se habían colado. ¿Te paso la receta del arroz?'))
+      .toBe(`¿Te paso la receta del arroz?\n\n${NOT_DONE_REPLY}`)
+    expect(withoutUnbackedClaims('Perfecto, listo. Cambiado: hoy cenas pollo.')).toBe(NOT_DONE_REPLY)
+  })
+
+  it('keeps lines and honest «no lo he cambiado» sentences', () => {
+    expect(withoutUnbackedClaims('Para hoy:\n- He puesto lentejas.\n- El arroz no lo he cambiado.'))
+      .toBe(`Para hoy:\n- El arroz no lo he cambiado.\n\n${NOT_DONE_REPLY}`)
+  })
+
+  it('new verbs: dejado, pasado, ya está hecho; not «he pasado por alto»', () => {
+    expect(claimsAction('Te la he dejado puesta el lunes.')).toBe(true)
+    expect(claimsAction('La he pasado al lunes.')).toBe(true)
+    expect(claimsAction('Ya está hecho.')).toBe(true)
+    expect(claimsAction('He pasado por alto que Leo no come embutido, perdona.')).toBe(false)
   })
 })

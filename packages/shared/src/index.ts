@@ -7,6 +7,7 @@ export type {
   Recipe,
   RecipeShoppingIssue,
   RecipeBaseUse,
+  RecipeBaseInfo,
   RecipeIngredient,
   RecipeIngredientInput,
   RecipeStep,
@@ -77,6 +78,7 @@ export {
   EVERYDAY_WORK_MINUTES,
   fitsEverydayWork,
   workTimeLabel,
+  prepCookShort,
   weekWorkMinutes,
   minutesText,
   advancePrepLabel,
@@ -298,7 +300,7 @@ export { summarizeWeekType, weekTypeCell, weekTypeDayLine, schoolWeekdays, dayLe
 export type { WeekTypeCell, WeekTypeCellKind, WeekTypeSummary } from './types/weekTypeSummary.js'
 export { TARGET_MACROS, MACRO_RANGES, ACTIVITY_FACTORS, MENU_GENERATION, EMA_WEIGHTS, MINERALS_RDA, VITAMINS_RDA } from './constants/nutrition.js'
 export { ONA_PRINCIPLES } from './constants/philosophy.js'
-export { AI_DISCLOSURE, AI_DISCLOSURE_FIRST_PERSON, AI_DISCLOSURE_SHORT, AI_SIGNATURE, AI_TEMPLATE_FOOTER } from './constants/aiDisclosure.js'
+export { AI_DISCLOSURE, AI_DISCLOSURE_FIRST_PERSON, AI_DISCLOSURE_RETURN, AI_DISCLOSURE_SHORT, AI_SIGNATURE, AI_TEMPLATE_FOOTER } from './constants/aiDisclosure.js'
 export { KITCHEN_APPLIANCES, BASIC_UTENSILS, foldEquipment, classifyEquipment, appliancesIn, unknownEquipmentCounts } from './constants/equipment.js'
 export type { EquipmentKind } from './constants/equipment.js'
 export {
@@ -372,7 +374,7 @@ export type { OrderQty, OrderQtyInput, ResolvedRule } from './buy/convert.js'
 export { CARREFOUR_SEARCH_URL, carrefourSearchUrl, carrefourLinks } from './buy/carrefour.js'
 export type { CarrefourLineInput } from './buy/carrefour.js'
 export { buyableUnitFor, unitAfterQuantity, quantityHintFor, RECIPE_UNIT_LABELS } from './buy/recipeUnits.js'
-export { shoppingGroupOf, isNotBought, catalogAisleFix } from './buy/listGroup.js'
+export { shoppingGroupOf, isNotBought, catalogAisleFix, proteinAisleByName, listAisleFor } from './buy/listGroup.js'
 export type { ShoppingGroup } from './buy/listGroup.js'
 export { basketBaseName, basketLineOrigin, basketMayBeInCart, basketSearch, basketSnapshot, extensionKey, isLiveBasketSend, orderMembers, buildExtensionBasket, sourceItemsForBasketKey } from './buy/extensionBasket.js'
 export type { OrderMember, OrderMemberInput } from './buy/extensionBasket.js'
@@ -381,6 +383,10 @@ export { buildRecipePayload, moreTimePayload } from './recipeFormPayload.js'
 export type { IngredientRowState, RecipeFormState } from './recipeFormPayload.js'
 export { RATING_PROMPT_CHOICES, RATING_PROMPT_COOLDOWN_DAYS, shouldAskRating } from './ratingPrompt.js'
 export { FEATURED_RECIPES, RETIRED_RECIPE_TAG, BASE_RECIPE_TAG, isBaseRecipe, EVERYDAY_RECIPE_TAG, isEverydayRecipe } from './featuredRecipes.js'
+export { SIDE_RECIPE_TAG, SIDE_SKIP_CHOICE, isSideRecipe, sideSkipPrefKey, withSideTimes } from './recipeSides.js'
+export type { RecipeSideUse } from './recipeSides.js'
+export { BASE_CHOICES, BASE_CHOICE_SOURCES, BASE_SERVING_AMOUNT, isBaseChoice, baseChoicePrefKey, baseIdOfPrefKey, canBuyBase, baseChoiceProblem, effectiveBaseChoice, baseSlug, formatBaseAmount } from './recipeBases.js'
+export type { BaseChoice, BaseChoiceSource, BaseBuyability } from './recipeBases.js'
 
 // Units
 export { normalizeTerm } from './units/normalize.js'
@@ -609,6 +615,36 @@ export type {
   TasteStatus,
   TasteVerdictRow,
 } from './types/taste.js'
+export {
+  REPERTOIRE_SOURCES,
+  REPERTOIRE_ANSWERS,
+  REPERTOIRE_FREQUENCIES,
+  isRepertoireFrequency,
+  REPERTOIRE_ANSWER_LABELS,
+  REPERTOIRE_ANSWER_VERDICT,
+  COOKING_FORMATS,
+  COOKING_FORMAT_LABELS,
+  REPERTOIRE_REASON_KIND,
+  repertoireDeckRequestSchema,
+  repertoireAnswerSchema,
+  repertoireFormatsSchema,
+  repertoireDismissSchema,
+  repertoireAnswerOf,
+} from './types/repertoire.js'
+export type {
+  RepertoireSource,
+  RepertoireAnswer,
+  CookingFormat,
+  RepertoireDeckRequest,
+  RepertoireCard,
+  RepertoireDeckResponse,
+  RepertoireAnswerInput,
+  RepertoireFormatsInput,
+  RepertoireStatus,
+  RepertoireVerdictReason,
+  RepertoireFrequency,
+  RepertoireMarkResponse,
+} from './types/repertoire.js'
 export type {
   ProfileFactOrigin,
   ProfileFactStatus,

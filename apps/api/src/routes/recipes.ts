@@ -798,9 +798,10 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
     }
 
     // PRO-196: a coeliac household is told to pick gluten-free cured meats.
+    // PRO-1362: and a stock offered in a line's note («Agua · o caldo de pollo»).
     if (req.userId) {
       const notices = recipeDietNotices(
-        ings.map((i) => i.ingredientName),
+        ings.map((i) => ({ name: i.ingredientName, note: i.note })),
         isCoeliacHousehold((await loadUserRestrictions(req.userId, db)).restrictions),
       )
       if (notices.length > 0) recipe.dietNotices = notices

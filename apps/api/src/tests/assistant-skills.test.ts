@@ -419,6 +419,23 @@ describe('get_recipe_details', () => {
     expect(other.data?.dietNotices).toEqual([])
   })
 
+  // PRO-1362 (Dani y Sara, 2026-11-30): the fideuá's stock came in the water's
+  // note and Mimo said «ninguno lleva gluten (… agua …)».
+  it('names the stock offered in the water of a fideuá to a coeliac household', async () => {
+    const recipe = { id: 'r-4', name: 'Fideuá de pollo con champiñones y tomate seco', prepTime: 40, servings: 2 }
+    const ings = [
+      { ingredientName: 'fideos de garbanzo', quantity: 160, unit: 'g' },
+      { ingredientName: 'Agua', quantity: 500, unit: 'ml', note: 'o caldo de pollo' },
+    ]
+    const coeliac = await skill.handler({ recipeName: 'fideuá' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['Sin gluten'] }])))
+    expect(coeliac.summary).toContain('Agua: 500ml (o caldo de pollo)')
+    expect(coeliac.summary).toContain('Elige caldo de pollo sin gluten')
+    expect(coeliac.data?.dietNotices).toEqual(['Elige caldo de pollo sin gluten'])
+    const other = await skill.handler({ recipeName: 'fideuá' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['vegetariano'] }])))
+    expect(other.summary).toContain('(o caldo de pollo)')
+    expect(other.data?.dietNotices).toEqual([])
+  })
+
   it('says so when a recipe has no saved steps', async () => {
     const db = makeDb(/* menu */ [], [{ id: 'r-2', name: 'Ensalada', prepTime: 10 }], [], [])
     const r = await skill.handler({ recipeName: 'ensalada' }, ctx(db))

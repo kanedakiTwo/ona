@@ -309,7 +309,8 @@ async function reviewMenu(
   let ctx: SlotPickContext | null = null
   const getCtx = async () => (ctx ??= await loadSlotPickContext(pickMenu, requesterId))
   const checked = await loadRecipesForCheck([...recipeIdsOf(days)])
-  const restrictions = (await loadMenuRestrictions(menu)).restrictions
+  // PRO-1378: a household that can't be read is left as it is (the error goes up), never reviewed with fewer rules.
+  const restrictions = (await loadMenuRestrictions(menu, { strict: true })).restrictions
   const rules = compileRestrictions(restrictions)
   const savedRules = before ? compileRestrictions(savedRestrictions(restrictions, before)) : rules
   const handPicked = await loadHandPicked(menu)

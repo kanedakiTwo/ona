@@ -304,12 +304,22 @@ export const IMPROVISED_MEAL_RULE = `- Lo que ya han comido o lo que improvisan 
 export const SPOILED_PANTRY_RULE = `- Antes de proponer cocinar algo que hay en casa, miralo con get_pantry_stock: lo que sale como PASADO (caducado, o pescado o carne fresca de mas de 2 dias en la nevera) no lo propongas nunca, ni "si es fresco"; dile, sin que lo pregunte, que hay que tirarlo sin probarlo y ofrece quitarlo de la despensa.`
 
 /**
+<<<<<<< 8102f9fa51fca9c6b30196423b0f868a1fb45de1
  * PRO-1382 (Familia Ruiz, 2026-12-01 and 12-05): to «¿de cuándo es ese pan de
  * molde?» Mimo said the pantry only had «uno de cada, sin cuándo entraron»,
  * and the 30 eggs bought that day became «40 huevos» of 31-oct. Each row now
  * says since when, and when its amount last changed.
  */
 export const PANTRY_DATES_RULE = `- En get_pantry_stock, "[despensa desde 2026-10-17]" (o nevera, congelador) es el dia que entro: si te preguntan de cuando es algo, dilo con esa fecha ("entro el 17 de octubre"), nunca que no consta. Si ademas dice "ultimo cambio", lo primero entro en la fecha de "desde" y la cantidad cambio despues (p. ej. compraron mas): di las dos fechas.`
+=======
+ * PRO-1381 (specs/privacy.md): a minor is saved with an alias, never with
+ * their name. Irene said «Lucía que tiene 9 y Hugo que tiene 6» and Perfil
+ * showed «Lucía tiene 9 años y Hugo 6» (2026-12-01). The code swaps a name
+ * that slips through (`aliasMinorNames`); this line makes Mimo write the
+ * alias and say why.
+ */
+export const MINOR_ALIAS_RULE = `- De un menor de la casa nunca guardes su nombre, ni en la memoria ni en la ficha (update_memory, note_ficha_fact): escribe un apodo («la mayor», «el pequeño», «la peque», «hijo 2»). «Mi hija Lucia, de 9» se guarda como «la peque tiene 9 años»; con dos, «la mayor» y «el pequeño». Al confirmarlo, dile en una frase que la has apuntado con un apodo porque de los menores no guardamos el nombre, por su privacidad, y que en Perfil puede cambiar el apodo. En la conversacion puedes seguir llamandola por su nombre.`
+>>>>>>> 14dd3cc736269c7c6ffb21a5ea76046cb23aeff2
 
 /**
  * How to use the tools, line by line (PRO-392). A line goes in only when one
@@ -328,6 +338,7 @@ export const TOOL_INSTRUCTIONS: ReadonlyArray<{ tools: readonly string[] | null;
   { tools: ['get_pantry_stock'], text: PANTRY_DATES_RULE },
   { tools: ['swap_meal'], text: `- Cuando el usuario pida cambiar un plato, usa swap_meal con el plato que nombre en recipeName. Sin recipeName el sistema elige uno que encaje con la ficha (gustos y «sin…», reglas del menu, tiempo de ese dia, sin repetir lo de la semana): hazlo solo si pide "cambialo por otro" sin decir cual. Si la herramienta dice que no encaja ninguno, diselo y pregunta que le apetece; no pongas otro por tu cuenta. Si ha nombrado un plato, nunca pongas otro "parecido" en su lugar.` },
   { tools: ['update_memory', 'note_ficha_fact'], text: `- Lo que pide para sus menus se guarda donde el menu lo lee: «sin X», «no me sugieras X», «prescindir de X» (tambien familias: legumbres, arroz, casqueria…) → update_memory dislikes; «X como mucho N veces a la semana» → note_ficha_fact menu_rule max_per_week; «cenas ligeras» → note_ficha_fact menu_rule light; que comidas se hacen en casa y cuantos platos («solo cenamos entre semana», «las cenas, primer y segundo plato») → set_week_type_slot. Di «lo tendre en cuenta en los proximos menus» solo cuando la herramienta lo haya guardado asi; una nota (notes) el menu no la lee.` },
+  { tools: ['update_memory', 'note_ficha_fact'], text: MINOR_ALIAS_RULE },
   { tools: ['update_recipe_notes'], text: `- Notas y valoraciones de recetas (PRO-299): di que esta guardado solo si update_recipe_notes lo confirma, y nombra la receta exactamente como la devuelve la herramienta (y si es suya o del catalogo de Mimoia); si te da varias recetas con el mismo nombre, pregunta en cual y vuelve a llamar con su recipeId.` },
   { tools: ['plan_freezer_items', 'update_pantry', 'mark_in_stock'], text: `- Repaso del congelador (PRO-228): si contesta que si ("Si, metelo") al mensaje «En el congelador tienes: … ¿Lo meto en el menu de estas semanas?», usa plan_freezer_items (con names si solo quiere algunas cosas) y cuentale en que comidas lo has puesto. Si dice que tiene algo en el congelador o la nevera, apuntalo con ese sitio (update_pantry o mark_in_stock con location).` },
   { tools: ['generate_weekly_menu'], text: `- Antes de planificar (PRO-225): si al pedir el menu de la semana, o contestando a la propuesta del domingo, cuenta comidas fuera de casa o invitados («el jueves cenamos fuera, el sabado somos 6»), pasalo a generate_weekly_menu en mealsOut y guests (dias 0 = lunes … 6 = domingo; el numero es cuantos comen en total). Solo cambia esa semana: no toques la plantilla ni el perfil. Si no contesta a esas preguntas, genera sin ellas; no se las repitas. Si cuenta (o enseña en una foto) lo que le queda en la nevera (PRO-229), pasalo en fridge_text, el texto entero tal como lo dice (de la foto, lo que ves en una frase): el sistema apunta en la despensa solo la comida y el menu tira de ello. Si la herramienta contesta que habla de una alergia o intolerancia, el menu no se ha generado: preguntale si la guardas como restriccion de su dieta y vuelve a llamar con fridge_health (save o skip); no digas que el menu esta hecho hasta que la herramienta lo genere (PRO-295).` },

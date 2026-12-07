@@ -673,7 +673,9 @@ router.put('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =>
       }
       const type = await weekTypeDishTypeAt(menu.userId, menu.weekStart, dayIndex, meal, i)
       const currentCourse = type ? null : dish.course ?? null
-      const picked = pickForSlot(pick, currentCourse, (p) => poolOfDishType(p, type))
+      // Never the recipe already there (PRO-1408): drawing it again looked
+      // like nothing happened (as with a chip, `poolOfChipType`).
+      const picked = pickForSlot(pick, currentCourse, (p) => poolOfDishType(p, type).filter((r) => r.id !== dish.recipeId))
       if (!picked) continue  // keep the old recipe if no candidate
       newDishes[i] = {
         kind: 'recipe',

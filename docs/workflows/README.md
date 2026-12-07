@@ -2,4 +2,6 @@
 
 Los agentes de Mimoia HQ no suben nada de `.github/` (lo aparta el filtro de la oficina). Cuando una tarea necesita cambiar un workflow, el cambio va aquí y lo aplica Miguel o la sesión del Mac:
 
-- `ci-e2e-web-compilada.patch` (PRO-398): el job de e2e contra la web compilada (`next build` + el servidor standalone, `apps/web/scripts/boot-built-web.sh`) en vez de `next dev`, con la caché de `.next/cache`. Se aplica desde la raíz del repo con `git apply docs/workflows/ci-e2e-web-compilada.patch`.
+- `menu-probe.yml` (PRO-396): la sonda diaria del menú. Falta que Miguel cree en GitHub los secretos `PROBE_USERNAME` y `PROBE_PASSWORD` de la cuenta de prueba; sin ellos fallaría cada día.
+
+Los otros tres (e2e contra la web compilada, la red de tiendas en el CI y la documentación del CI) se aplicaron el 2026-12-07 (auditoría mensual).

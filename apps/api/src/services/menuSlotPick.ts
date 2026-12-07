@@ -27,7 +27,7 @@ import { db } from '../db/connection.js'
 import { userFavorites, users } from '../db/schema.js'
 import { mergeRestrictions } from './dietaryRestrictions.js'
 import { everydayPolicy, loadIsStarting, slotEveryday } from './everydayMenu.js'
-import { withHouseholdRestrictions } from './householdAllergies.js'
+import { loadHouseholdRestrictions, loadSaidPending, withHouseholdRestrictions } from './householdAllergies.js'
 import { loadHouseholdRatingSets, withHouseholdRatings } from './householdRatings.js'
 import { loadMatchableRecipes } from './matchableRecipes.js'
 import { regionFromMemory, slotTimeBudget } from './menuHolidays.js'
@@ -56,15 +56,21 @@ export interface SlotPickMenu {
 
 export type SlotPickContext = Awaited<ReturnType<typeof loadSlotPickContext>>
 
-/** The owner's memory and the allergies and diet of the whole household (PRO-305), like the weekly menu. */
-export async function loadMenuRestrictions(menu: Pick<SlotPickMenu, 'userId'>) {
+/**
+ * The owner's memory and the allergies and diet of the whole household (PRO-305), like the weekly menu.
+ * PRO-1378: `strict` (a dish changed on its own) throws on a read error instead of a shorter list.
+ */
+export async function loadMenuRestrictions(menu: Pick<SlotPickMenu, 'userId'>, opts: { strict?: boolean } = {}) {
   const [user] = await db
     .select({ restrictions: users.restrictions })
     .from(users)
     .where(eq(users.id, menu.userId))
     .limit(1)
-  const memory = await getMemoryForUser(menu.userId).catch(() => null)
-  const restrictions = await withHouseholdRestrictions(mergeRestrictions(user?.restrictions, memory), menu.userId)
+  const memory = opts.strict ? await getMemoryForUser(menu.userId) : await getMemoryForUser(menu.userId).catch(() => null)
+  const own = mergeRestrictions(user?.restrictions, memory)
+  const restrictions = opts.strict
+    ? await withHouseholdRestrictions(own, menu.userId, db, (id, d) => loadHouseholdRestrictions(id, d, { strict: true }), loadSaidPending, { strict: true })
+    : await withHouseholdRestrictions(own, menu.userId)
   return { memory, restrictions }
 }
 

@@ -190,6 +190,12 @@ export interface Recipe {
   equipment: string[]
   /** Auto-aggregated from ingredients on save */
   allergens: string[]
+  /**
+   * PRO-1407: allergens an ingredient may carry depending on the brand
+   * («chorizo»: lactosa, soja), not already in `allergens`. Sent on
+   * GET /recipes/:id; the ficha shows them with «Revisa la etiqueta».
+   */
+  allergenDoubts?: string[]
 
   notes?: string
   tips?: string

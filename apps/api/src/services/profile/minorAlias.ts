@@ -36,6 +36,10 @@ const NOT_NAMES = new Set([
   'hija', 'hijo', 'hijos', 'hijas', 'niño', 'niña', 'niños', 'niñas', 'peque', 'peques', 'bebé', 'mayor', 'pequeño', 'pequeña', 'mediano', 'mediana',
 ])
 const isName = (w: string) => !NOT_NAMES.has(w.toLowerCase())
+/** Words that open a message with a capital and are not names either (PRO-1379). */
+const NOT_NAMES_AT_START = new Set(['oye', 'vale', 'bueno', 'ojo', 'nada', 'nadie', 'apunta', 'recuerda', 'porfa', 'gracias', 'mejor', 'ya', 'pues', 'casi', 'tampoco', 'nunca', 'ninguno', 'ninguna', 'aqui', 'aquí', 'esta', 'este', 'eso', 'esto'])
+/** Pure: could this capitalised word be a person's name? */
+export const looksLikeName = (w: string) => isName(w) && !NOT_NAMES_AT_START.has(w.toLowerCase())
 
 const genderOf = (kin: string): 'f' | 'm' | null => {
   const k = kin.toLowerCase().replace(/s$/, '')

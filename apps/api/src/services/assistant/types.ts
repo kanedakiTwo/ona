@@ -39,6 +39,8 @@ export interface SkillContext {
    * the ficha (`aliasMinorNames`).
    */
   said?: string
+  /** PRO-1379: this turn's message only (who «no come…» is about). */
+  message?: string
 }
 
 export interface SkillResult {

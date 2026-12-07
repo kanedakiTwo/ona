@@ -34,7 +34,7 @@ import { useWhatsAppStatus } from '@/hooks/useWhatsApp'
 import { useAuth } from '@/lib/auth'
 import { api, type ApiError } from '@/lib/api'
 import { factsCountLabel, portraitOpening, recentlyLearnt, visibleQuestion } from '@/lib/ficha'
-import { cuisinesLine, dislikesOfHouse, listLine, skillLine, timeLine } from '@/lib/profileSummary'
+import { cuisinesLine, dislikesLine, listLine, skillLine, timeLine } from '@/lib/profileSummary'
 
 export default function ProfilePage() {
   const { user, isLoading: authLoading } = useAuth()
@@ -230,8 +230,9 @@ function WhatYouLike() {
   const m = memory.data
   const principles = m?.nutrition_principles?.value
   const principlesCount = Array.isArray(principles) ? principles.length : m ? 0 : null
-  const dislikes =
-    people.data || m ? dislikesOfHouse([...(people.data?.people.map((p) => p.dislikes) ?? []), m?.dislikes?.value as string[] | undefined]) : null
+  // PRO-1379: what a person without an account doesn't eat goes with their alias, not as the house's.
+  const dislikesLoaded = !!(people.data || m)
+  const dislikes = dislikesLine(people.data?.people ?? [], m?.dislikes?.value as string[] | undefined)
 
   return (
     <Section id="profile-likes" title="Lo que os gusta">
@@ -239,7 +240,7 @@ function WhatYouLike() {
       <Row
         href="/profile/quien/me"
         title="No os gusta"
-        status={dislikes == null ? LOADING : listLine(dislikes) ?? 'Nada apuntado'}
+        status={dislikesLoaded ? dislikes ?? 'Nada apuntado' : LOADING}
       />
       <Row
         href="/profile/creencias"

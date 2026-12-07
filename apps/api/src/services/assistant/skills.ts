@@ -98,6 +98,7 @@ import { loadBaseInfo } from '../recipeBases.js'
 import { hasBabyAtHome } from '../undercookedRecipes.js'
 import { loadHouseholdFicha } from '../profile/reader.js'
 import { aliasMinorNames, minorAliasNote } from '../profile/minorAlias.js'
+import { routePersonFacts } from './personTaste.js'
 import { baseOwnSummary, loadRecipeBasesForMimo, recipeBasesSummary } from './recipeBasesForMimo.js'
 
 /**
@@ -3429,7 +3430,7 @@ const addRecipeToMine: SkillDefinition = {
 const updateMemory: SkillDefinition = {
   name: 'update_memory',
   description:
-    'Guarda en la memoria del usuario un dato persistente que mencione en la conversación (disgustos, equipo de cocina, presupuesto, preferencias de cocina, días con poco tiempo, hábitos de preparación, etc.). «Sin X», «no me sugieras X», «prescindir de X», «no comemos X» van SIEMPRE en dislikes (no en notes), también las familias enteras: «legumbres», «arroz», «patata», «casquería», «cerdo», «carne roja», «marisco», «pescado» (el menú las entiende con todo lo que llevan). Una dieta no es un gusto: «vegetariano», «vegano», «sin carne ni pescado», «sin alcohol», «sin cerdo» (por dieta, no porque no les guste), «halal», «sin gluten», «sin lactosa» y las alergias van en restrictions, con esas palabras. Las notes no cambian el menú: lo que es una regla del menú va en dislikes, en note_ficha_fact (menu_rule) o en la semana tipo. Llámalo SIEMPRE que el usuario diga "recuerda que…", "ya no me gusta…", "no me apetece nunca…", "tengo / no tengo (electrodoméstico)", "los lunes no cocino", "el presupuesto semanal es…", "preferimos cocina mediterránea", "siempre congelo el pescado", "pongo las legumbres en remojo la noche antes". Acepta un array de hechos para cubrir varios cambios en un único turno. Usa claves canónicas: dislikes (array), equipment (array), restrictions (array), weekly_budget_eur (number), cuisine_bias (object cuisine->0..100), time_available (object weekday->minutes), cooking_skill ("easy"|"medium"|"advanced"), meal_times (object meal->"HH:MM"), notes (array), nutrition_principles (array), prep_habits (array), physical.age, physical.weight_kg, physical.height_cm, physical.activity_level, household.adults, household.kids_2_to_10, caprichos_per_week (platos de capricho que el menú puede poner a la semana: 0 «vamos justos», 1 lo normal, 3 «nos da igual el precio»), region (comunidad autónoma del hogar, código: AN Andalucía, AR Aragón, AS Asturias, IB Illes Balears, CN Canarias, CB Cantabria, CM Castilla-La Mancha, CL Castilla y León, CT Cataluña, EX Extremadura, GA Galicia, MD Madrid, MC Murcia, NC Navarra, PV País Vasco, RI La Rioja, VC Comunitat Valenciana, CE Ceuta, ML Melilla; sus festivos van como fin de semana en el menú).',
+    'Guarda en la memoria del usuario un dato persistente que mencione en la conversación (disgustos, equipo de cocina, presupuesto, preferencias de cocina, días con poco tiempo, hábitos de preparación, etc.). «Sin X», «no me sugieras X», «prescindir de X», «no comemos X» van SIEMPRE en dislikes (no en notes), también las familias enteras: «legumbres», «arroz», «patata», «casquería», «cerdo», «carne roja», «marisco», «pescado» (el menú las entiende con todo lo que llevan). Una dieta no es un gusto: «vegetariano», «vegano», «sin carne ni pescado», «sin alcohol», «sin cerdo» (por dieta, no porque no les guste), «halal», «sin gluten», «sin lactosa» y las alergias van en restrictions, con esas palabras. Las notes no cambian el menú: lo que es una regla del menú va en dislikes, en note_ficha_fact (menu_rule) o en la semana tipo. Llámalo SIEMPRE que el usuario diga "recuerda que…", "ya no me gusta…", "no me apetece nunca…", "tengo / no tengo (electrodoméstico)", "los lunes no cocino", "el presupuesto semanal es…", "preferimos cocina mediterránea", "siempre congelo el pescado", "pongo las legumbres en remojo la noche antes". Lo que no come otra persona de la casa («Leo no come embutido», «al peque no le gusta el pescado») es de esa persona: pasa person con su apodo y se guarda en ella, nunca en quien escribe. Acepta un array de hechos para cubrir varios cambios en un único turno. Usa claves canónicas: dislikes (array), equipment (array), restrictions (array), weekly_budget_eur (number), cuisine_bias (object cuisine->0..100), time_available (object weekday->minutes), cooking_skill ("easy"|"medium"|"advanced"), meal_times (object meal->"HH:MM"), notes (array), nutrition_principles (array), prep_habits (array), physical.age, physical.weight_kg, physical.height_cm, physical.activity_level, household.adults, household.kids_2_to_10, caprichos_per_week (platos de capricho que el menú puede poner a la semana: 0 «vamos justos», 1 lo normal, 3 «nos da igual el precio»), region (comunidad autónoma del hogar, código: AN Andalucía, AR Aragón, AS Asturias, IB Illes Balears, CN Canarias, CB Cantabria, CM Castilla-La Mancha, CL Castilla y León, CT Cataluña, EX Extremadura, GA Galicia, MD Madrid, MC Murcia, NC Navarra, PV País Vasco, RI La Rioja, VC Comunitat Valenciana, CE Ceuta, ML Melilla; sus festivos van como fin de semana en el menú).',
   parameters: {
     type: 'object',
     properties: {
@@ -3460,14 +3461,26 @@ const updateMemory: SkillDefinition = {
           required: ['key', 'value'],
         },
       },
+      person: {
+        type: 'string',
+        description: 'Opcional. De quién es lo que no come: "me" (quien escribe, por defecto), "household" (toda la casa) o el apodo de una persona de la casa sin cuenta tal como sale en el contexto («el peque», «la abuela»; un niño por su nombre es su apodo). Sus dislikes y restrictions se guardan en esa persona, nunca en quien escribe.',
+      },
     },
     required: ['facts'],
   },
   async handler(
-    params: { facts: MemoryFactInput[] },
+    params: { facts: MemoryFactInput[]; person?: string },
     ctx: SkillContext,
   ): Promise<SkillResult> {
     const { userId } = ctx
+    // PRO-1379: what another person of the house doesn't eat goes to them
+    // («Apuntado para el peque: …»), never to the writer's memory.
+    const routed = await routePersonFacts(params.facts, ctx, params.person)
+    if (routed.summary) {
+      if (routed.facts.length === 0) return { data: null, summary: routed.summary, uiHint: 'confirmation' }
+      const rest = await updateMemory.handler({ facts: routed.facts, person: 'me' }, ctx)
+      return { ...rest, summary: `${routed.summary} ${rest.summary}` }
+    }
     // Over WhatsApp health data is never stored (PRO-24): drop those facts
     // and point to the web profile.
     // PRO-1041: the allergies among them go to the web link, already marked.

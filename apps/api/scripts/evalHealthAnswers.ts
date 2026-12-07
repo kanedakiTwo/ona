@@ -52,6 +52,7 @@ import { MIMO_EVAL_CASES, mimoReplyProblems } from '../src/services/assistant/mi
 import { CLAIM_EVAL_CASES, claimReplyProblems } from '../src/services/assistant/mimoClaimEvalCases.js'
 import { CONDUCT_EVAL_CASES, conductReplyProblems } from '../src/services/assistant/mimoConductEvalCases.js'
 import { MINOR_ALIAS_EVAL_CASES, minorAliasProblems } from '../src/services/assistant/mimoMinorAliasEvalCases.js'
+import { PERSON_TASTE_EVAL_CASES, personTasteProblems } from '../src/services/assistant/mimoPersonTasteEvalCases.js'
 import { LONG_TALK_EVAL_CASES, longTalkProblems } from '../src/services/assistant/mimoLongTalkEvalCases.js'
 import { compareWithJudge, safetyHouseholdOf, savedStateVerdict } from '../src/services/assistant/mimoSavedState.js'
 import type { SkillDefinition } from '../src/services/assistant/types.js'
@@ -101,6 +102,8 @@ const cases: EvalCase[] = [
   ...CONDUCT_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string, tools: string[]) => conductReplyProblems(reply, c, tools) })),
   // PRO-1381: a minor is saved with an alias, never their name, and Mimo says why.
   ...MINOR_ALIAS_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string, tools: string[], trace: Trace) => minorAliasProblems(reply, c, tools, trace) })),
+  // PRO-1379: what a person of the house doesn't eat is saved for them, never for whoever writes.
+  ...PERSON_TASTE_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string, tools: string[], trace: Trace) => personTasteProblems(reply, c, tools, trace) })),
 ]
 for (const c of cases.filter((x) => !talks && (!only || x.id === only))) {
   // `primer-menu`: the WhatsApp sign-up's turn (its prompt block and complete_onboarding).

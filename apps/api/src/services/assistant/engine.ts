@@ -142,6 +142,7 @@ export async function chat(
     ctx: {
       userId, db, channel: mode, surface: opts.surface,
       said: [...history.filter((h) => h.role === 'user').map((h) => h.content), message].join('\n'),
+      message,
       ...(opts.requestedAt ? { requestedAt: opts.requestedAt } : {}),
       ...(opts.button ? { button: opts.button } : {}),
     },

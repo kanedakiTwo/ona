@@ -56,3 +56,25 @@ export function dislikesOfHouse(lists: Array<string[] | null | undefined>): stri
   }
   return [...seen.values()]
 }
+
+/**
+ * «No os gusta» (PRO-1379): what the adults don't like, then each person
+ * without an account on their own («Cilantro · El peque: embutido, jamón
+ * serrano y 4 más»). What «el peque» doesn't eat is never the whole house's.
+ */
+export function dislikesLine(
+  people: ReadonlyArray<{ kind: string; name: string; dislikes: string[] | null }>,
+  own: string[] | null | undefined,
+): string | null {
+  const house = listLine(dislikesOfHouse([...people.filter((p) => p.kind !== "person").map((p) => p.dislikes), own]))
+  const theirs = people
+    .filter((p) => p.kind === "person")
+    .map((p) => {
+      const line = listLine(dislikesOfHouse([p.dislikes]), 2)
+      if (!line) return null
+      const who = p.name.trim()
+      return `${who.charAt(0).toUpperCase()}${who.slice(1)}: ${line.charAt(0).toLocaleLowerCase("es")}${line.slice(1)}`
+    })
+  const parts = [house, ...theirs].filter((x): x is string => !!x)
+  return parts.length > 0 ? parts.join(" · ") : null
+}

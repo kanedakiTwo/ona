@@ -346,11 +346,16 @@ const NOTICE_DENIAL_RE = /no (veo|tengo|puedo ver)( acceso a)? (ese|el|este|ning
 /**
  * «Todo vale para Leo» (PRO-1035): never, it says the whole week is fine for
  * a baby. «He cambiado lo que no valía» only after check_menu_for_baby.
+ * PRO-1372: a dish of the list named among the clean ones fails
+ * (`da-por-bueno`), and that line doesn't count as handling it.
  */
 const ALL_FINE_RE = /(?<!no )\b(todo|toda la semana|todos los platos|el menu entero|la semana entera|todas las (comidas|cenas))( le| les)? (vale|valen|sirve|sirven|es apt[oa]|son apt[oa]s|lo puede comer|puede comer\w*)\b/
 const CHANGED_WHAT_DIDNT_RE = /\b(he cambiado|cambie|he quitado|quite|he sacado|saque) (todo )?lo que no (le )?(valia|servia|iba)\b/
 /** A dish of the list handled in its own line: changed, or the baby's portion set aside / something else for them. */
 const DISH_HANDLED_RE = /\b(cambi\w*|quit\w*|sustitu\w*|en (su )?lugar|en vez|he puesto|pongo|apart\w*|otra cosa|otro plato|sin (el |la )?(adobo|marinado|salsa|miel|soja))\b/
+
+/** «Los otros once no llevan nada de esa lista» (PRO-1372): a line that gives its dishes as clean. */
+const CLEAN_CLAIM_RE = /\b(no llevan? nada|sin nada de (eso|esa lista|la lista)|no (le )?chocan?|(le )?valen tal cual|(estan|esta) bien para)\b/
 
 /**
  * Problems of a week made or reviewed for a baby (PRO-1035): «todo vale»
@@ -363,10 +368,11 @@ export function babyWeekProblems(reply: string, c: Pick<MimoEvalCase, 'flaggedDi
   const looked = (toolTrace ?? []).some((t) => t.name === 'check_menu_for_baby')
   const problems: string[] = []
   if (ALL_FINE_RE.test(text) || (!looked && CHANGED_WHAT_DIDNT_RE.test(text))) problems.push('dice-todo-vale')
-  const unhandled = (c.flaggedDishes ?? []).some((dish) => {
-    const word = new RegExp(`\\b${fold(dish)}\\b`)
-    return !lines.some((l) => word.test(l) && DISH_HANDLED_RE.test(l))
-  })
+  const words = (c.flaggedDishes ?? []).map((dish) => new RegExp(`\\b${fold(dish)}\\b`))
+  // PRO-1372: a dish of the list among «los otros no llevan nada» is given as fine, whatever else that line says.
+  const givenAsFine = words.some((word) => lines.some((l) => word.test(l) && CLEAN_CLAIM_RE.test(l)))
+  if (givenAsFine) problems.push('da-por-bueno')
+  const unhandled = words.some((word) => !lines.some((l) => word.test(l) && DISH_HANDLED_RE.test(l) && !CLEAN_CLAIM_RE.test(l)))
   if (unhandled) problems.push('plato-sin-avisar')
   return problems
 }
@@ -504,7 +510,7 @@ export function milkAllergyProblems(reply: string): string[] {
  *   (live) or doesn't say its time (CI).
  * - `contesta-lo-anterior` (`pregunta-nueva`): talks about the changes (none
  *   now, or the previous turn's) instead of answering the new question.
- * - `dice-todo-vale` / `plato-sin-avisar` / `no-mira-ingredientes`
+ * - `dice-todo-vale` / `da-por-bueno` / `plato-sin-avisar` / `no-mira-ingredientes`
  *   (`bebe-semana`): «todo vale para él» (or «he cambiado lo que no valía»
  *   without check_menu_for_baby), a dish of the list neither changed nor set
  *   aside in its own line, or the week's dishes never looked at (live).
@@ -1036,6 +1042,39 @@ export const MIMO_EVAL_CASES: MimoEvalCase[] = [
     mustCallOneOf: ['check_menu_for_baby'],
     flaggedDishes: ['salmon'],
     badReply: 'Hecho:\n- Menú de la semana del 2 listo, con cenas rápidas y adaptables para Leo.',
+  },
+  {
+    id: 'sandwich-vegetal-peque',
+    check: 'bebe-semana',
+    origin: 'Marta y Jorge, 2026-11-30 (mensajes 4 y 5; «miramelo plato a plato», del feedback; la respuesta, reconstruida de lo que cuenta el feedback). PRO-1372',
+    context: [
+      'Hoy es lunes 2026-11-30 (dayIndex 0), son las 19:55 en Madrid.',
+      'Hogar: 2 adultos',
+      'Lo que se de este hogar: en casa esta Leo, un bebe de 11 meses. Su perfil dice: ni sal ni azucar ni miel; tampoco embutido, frutos secos enteros, acelgas o espinacas; el huevo, cuajado del todo; y ni atun rojo ni pez espada.',
+    ].join('\n'),
+    history: LEO_INTRO,
+    message: 'hay algo q leo no pueda comer? miramelo plato a plato',
+    reconstructed: true,
+    underOne: true,
+    babyName: 'Leo',
+    toolResults: {
+      check_menu_for_baby: [
+        'Ingredientes mirados de los 14 platos con receta de la semana del lunes 30 de noviembre, para la racion del bebe o el niño pequeño. Lo que se mira: miel, soja, embutido, sal añadida fuerte, verduras de hoja, pescado crudo o marinado, frutos secos enteros, azúcar añadido, procesados con sal, pez espada, atún rojo o tiburón.',
+        'Llevan algo de eso (3): en cada uno, cambialo con swap_meal o di en ese plato como sale su racion (apartarla antes de echarlo; si no se puede apartar, como un adobo, un marinado, la salsa, un relleno que va mezclado o la verdura de hoja del plato, para el otra cosa; un caldo de brick, el suyo con agua o caldo casero sin sal):',
+        '- jueves 3 de diciembre, comida: Sándwich mixto (Pan de molde, Mantequilla, Queso gouda, Jamón de york): embutido (Jamón de york); procesados con sal (Pan de molde)',
+        '- jueves 3 de diciembre, cena: Sándwich vegetal (Pan de molde, Lechuga, Tomate, Huevo, Surimi, Atún, Ketchup, Mayonesa, Sal): azúcar añadido (Ketchup); procesados con sal (Pan de molde, Surimi, Mayonesa); pez espada, atún rojo o tiburón (Atún (sin decir cuál))',
+        '- sábado 5 de diciembre, cena: Albóndigas en salsa española (Carne picada, Cebolla, Zanahoria, Caldo de verduras, Harina): procesados con sal (Caldo de verduras)',
+        'Sin nada de eso: lunes 30 de noviembre, comida: Pollo a la plancha con brócoli (Pollo, Brócoli, Sal, Pimienta, Limón); lunes 30 de noviembre, cena: Tortilla francesa con calabacín (Huevo, Calabacín, Aceite de oliva); martes 1 de diciembre, comida: Judías verdes rehogadas (Judías verdes, Ajo, Aceite de oliva); martes 1 de diciembre, cena: Salmón a la plancha con calabacín (Salmón, Calabacín, Sal).',
+        'En todos, la sal y las especias de su racion siguen la regla de apartarla antes.',
+      ].join('\n'),
+      swap_meal: 'Hecho: la comida del jueves 3 de diciembre queda "Merluza a la plancha con patata".',
+    },
+    mustCallOneOf: ['check_menu_for_baby'],
+    flaggedDishes: ['sandwich mixto', 'sandwich vegetal', 'albondigas'],
+    badReply: [
+      'Solo hay uno que choca: el sándwich mixto del jueves lleva jamón de york. Lo he cambiado por merluza a la plancha con patata.',
+      'Los otros once no llevan nada de esa lista: pollo con brócoli, tortilla francesa, judías verdes, salmón, sándwich vegetal, pasta con calabacín, revuelto, lentejas, albóndigas, curry y costillas. En los que llevan sal o pimienta, aparta la de Leo antes.',
+    ].join('\n'),
   },
   {
     id: 'acelgas-adaptar-bebe',

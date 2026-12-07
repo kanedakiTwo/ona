@@ -14,6 +14,10 @@
  *   - `effectiveAllergens(stored, ingredientNames)` — what the recipe ficha
  *     shows: stored union + name inference, additive.
  *
+ *   - `brandDependentAllergens(name)` / `recipeAllergenDoubts(stored, names)`
+ *     — PRO-1407: what a bought ingredient may carry depending on the brand
+ *     (a doubt, «Revisa la etiqueta»), never a stored tag.
+ *
  * Spec: ../../../../../specs/nutrition.md ("Allergens")
  */
 
@@ -520,7 +524,8 @@ export function lacksPro1096Sesame(name: string, stored: readonly string[] | nul
  *   nuts or cashews and cheese), romesco (almonds, hazelnuts and fried
  *   bread), salsa brava (thickened with flour) and tzatziki (yogurt).
  *
- * Gluten is dropped when the name says «sin gluten», as everywhere else.
+ * A tag is dropped when the name says it hasn't it («sin gluten», «sin soja»,
+ * «sin sulfitos»; `FREE_FROM`).
  * Exported for the boot step (`allergenBackfill.ts`), which adds the tags a
  * stored row lacks, and for the test that keeps them.
  */
@@ -536,14 +541,36 @@ export const COMPOUND_PREPARATIONS: ReadonlyArray<{ terms: readonly string[]; ta
   { terms: ['romesco'], tags: ['frutos_secos', 'gluten'] },
   { terms: ['salsa brava', 'salsa de bravas'], tags: ['gluten'] },
   { terms: ['tzatziki', 'tsatsiki', 'tzatsiki'], tags: ['lactosa'] },
+  // PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01): what the bought
+  // version carries almost always. Dijon and old-style mustard keep with
+  // potassium disulphite, cooked prawns with sulphites, chocolate has soy
+  // lecithin and white chocolate is made with milk.
+  { terms: ['dijon', 'mostaza a la antigua', 'mostaza antigua'], tags: ['mostaza', 'sulfitos'] },
+  {
+    terms: ['langostino cocid*', 'langostinos cocid*', 'gamba cocid*', 'gambas cocid*'],
+    tags: ['crustaceos', 'marisco', 'sulfitos'],
+  },
+  { terms: ['chocolate', 'chocolatin*'], tags: ['soja'] },
+  { terms: ['chocolate blanco', 'chocolates blancos'], tags: ['lactosa', 'soja'] },
 ]
+
+/** «sin soja», «sin sulfitos»: a name that says so drops the tag a rule of this file would give. */
+const FREE_FROM: Partial<Record<AllergenTag, readonly string[]>> = {
+  gluten: ['sin gluten'],
+  soja: ['sin soja', 'sin lecitina de soja'],
+  sulfitos: ['sin sulfitos'],
+}
+
+function saysFreeFrom(normalizedName: string, tag: AllergenTag): boolean {
+  return (FREE_FROM[tag] ?? []).some((p) => normalizedName.includes(p))
+}
 
 /** Tags the compound preparations in a normalised name carry. */
 export function compoundPreparationTags(normalizedName: string): AllergenTag[] {
   const out = new Set<AllergenTag>()
   for (const c of COMPOUND_PREPARATIONS) {
     if (!c.terms.some((t) => nameHasTerm(normalizedName, t))) continue
-    for (const t of c.tags) if (t !== 'gluten' || !normalizedName.includes('sin gluten')) out.add(t)
+    for (const t of c.tags) if (!saysFreeFrom(normalizedName, t)) out.add(t)
   }
   return [...out].sort()
 }
@@ -626,4 +653,104 @@ export function effectiveAllergens(
   for (const t of stored ?? []) if (ALLERGEN_TAG_SET.has(t)) seen.add(t as AllergenTag)
   for (const name of ingredientNames) for (const t of inferAllergenTagsFromName(name)) seen.add(t)
   return Array.from(seen).sort()
+}
+
+// ─── Allergens that depend on the brand (PRO-1407) ──────────────
+
+/**
+ * PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01, table 2 «según la
+ * marca»): bought ingredients that carry these allergens with some brands and
+ * not with others. They are not tags — the name can't tell — but an
+ * **allergen doubt**: the ficha says «Según la marca, puede llevar: … Revisa
+ * la etiqueta.» and, as with the import's `alergenos:duda`, a household with
+ * that allergy never gets the recipe (`violatesRestrictions`). Prudent: a
+ * doubt hides a recipe, a missing one is a reaction. Gluten in cured meats,
+ * blends and stocks stays out on purpose (PRO-196 / PRO-1063: a notice for the
+ * coeliac household, not a doubt). Pine nuts are not an EU allergen and stay
+ * as they are (Producto with Legal).
+ *
+ * `not`: phrases removed before matching («pasta de curry» is its own row).
+ */
+export const BRAND_DEPENDENT_ALLERGENS: ReadonlyArray<{
+  terms: readonly string[]
+  tags: readonly AllergenTag[]
+  not?: readonly string[]
+}> = [
+  // Cured meats: milk (lactose, caseinate) and soy protein as binders; fresh chorizo, sulphites.
+  { terms: ['chorizo', 'chistorra'], tags: ['lactosa', 'soja', 'sulfitos'] },
+  {
+    terms: ['butifarra', 'botifarra', 'morcilla', 'salchichon', 'fuet', 'longaniza', 'sobrasada', 'salami', 'mortadela', 'embutido'],
+    tags: ['lactosa', 'soja'],
+  },
+  { terms: ['jamon de york', 'jamon york', 'jamon cocido'], tags: ['lactosa', 'soja'] },
+  { terms: ['salchicha', 'frankfurt', 'pavo en lonchas', 'fiambre*'], tags: ['soja'] },
+  // A bought fish stock is often made with prawn and squid.
+  { terms: ['caldo de pescado', 'fumet'], tags: ['crustaceos', 'marisco', 'moluscos'] },
+  { terms: ['mayonesa', 'mahonesa'], tags: ['mostaza'] },
+  { terms: ['curry'], tags: ['apio', 'mostaza'], not: ['pasta de curry'] },
+  // Thai curry pastes carry shrimp paste and fish sauce.
+  { terms: ['pasta de curry'], tags: ['crustaceos', 'marisco', 'pescado'] },
+  { terms: ['salsa barbacoa', 'salsa bbq'], tags: ['mostaza', 'sulfitos'] },
+  { terms: ['worcestershire', 'perrins'], tags: ['sulfitos'] },
+  { terms: ['en salsa de vieira', 'zamburina en salsa', 'zamburinas en salsa'], tags: ['gluten', 'pescado'] },
+  { terms: ['pan de molde'], tags: ['lactosa', 'soja'] },
+  { terms: ['pan de hamburguesa'], tags: ['huevo'] },
+  { terms: ['gallet*'], tags: ['soja'] },
+  { terms: ['^helado'], tags: ['huevo'] },
+  { terms: ['chocolate', 'chocolatin*'], tags: ['lactosa'] },
+  { terms: ['caldo en polvo', 'caldo de pollo en polvo', 'cubito', 'pastilla de caldo'], tags: ['lactosa'], not: ['cubito de hielo', 'cubitos de hielo'] },
+  { terms: ['extracto de carne'], tags: ['apio'] },
+  { terms: ['margarina'], tags: ['lactosa'] },
+]
+
+/** Phrases that say a doubt doesn't apply («chorizo sin lactosa», «galletas sin soja»). */
+const DOUBT_FREE_FROM: Partial<Record<AllergenTag, readonly string[]>> = {
+  ...FREE_FROM,
+  lactosa: ['sin lactosa', 'sin leche'],
+  huevo: ['sin huevo'],
+  mostaza: ['sin mostaza'],
+  apio: ['sin apio'],
+}
+
+const doubtsByName = new Map<string, readonly AllergenTag[]>()
+
+/**
+ * Pure: the allergens this ingredient may carry depending on the brand
+ * (`BRAND_DEPENDENT_ALLERGENS`), minus the ones its name already gives for
+ * sure. Sorted; cached like `inferAllergenTagsFromName` (the menu filter asks
+ * it for every ingredient of every candidate).
+ */
+export function brandDependentAllergens(name: string): AllergenTag[] {
+  const hit = doubtsByName.get(name)
+  if (hit) return [...hit]
+  const n = normalize(name)
+  const sure = new Set(inferAllergenTagsFromName(name))
+  const out = new Set<AllergenTag>()
+  for (const d of BRAND_DEPENDENT_ALLERGENS) {
+    const s = d.not ? stripPhrases(n, d.not) : n
+    if (!d.terms.some((t) => nameHasTerm(s, t))) continue
+    for (const t of d.tags) {
+      if (sure.has(t) || (DOUBT_FREE_FROM[t] ?? []).some((p) => n.includes(p))) continue
+      out.add(t)
+    }
+  }
+  const tags = [...out].sort()
+  if (doubtsByName.size >= INFERRED_CACHE_MAX) doubtsByName.clear()
+  doubtsByName.set(name, tags)
+  return [...tags]
+}
+
+/**
+ * The allergen doubts a recipe's ficha shows: what its ingredients may carry
+ * depending on the brand, minus what the recipe already carries for sure
+ * (`effectiveAllergens`). Sorted.
+ */
+export function recipeAllergenDoubts(
+  stored: readonly string[] | null | undefined,
+  ingredientNames: readonly string[],
+): AllergenTag[] {
+  const sure = new Set(effectiveAllergens(stored, ingredientNames))
+  const out = new Set<AllergenTag>()
+  for (const name of ingredientNames) for (const t of brandDependentAllergens(name)) if (!sure.has(t)) out.add(t)
+  return [...out].sort()
 }

@@ -398,6 +398,7 @@ export default function RecipeDetailPage() {
   const hasExtras =
     (recipe.equipment?.length ?? 0) > 0 ||
     (recipe.allergens?.length ?? 0) > 0 ||
+    (recipe.allergenDoubts?.length ?? 0) > 0 ||
     (recipe.seasons?.length ?? 0) > 0 ||
     tags.length > 0
 
@@ -880,17 +881,26 @@ function RecipeExtras({
       </div>,
     )
   }
-  if (recipe.allergens?.length > 0) {
+  // PRO-1407: «Según la marca, puede llevar…» — the brand-dependent allergens.
+  const allergenDoubts = recipe.allergenDoubts ?? []
+  if (recipe.allergens?.length > 0 || allergenDoubts.length > 0) {
     blocks.push(
       <div key="alergenos">
         <H className={headingCls}>Alérgenos</H>
-        <div className="flex flex-wrap gap-1.5">
-          {recipe.allergens.map((a) => (
-            <span key={a} className={`${chip} bg-[#FDEEE8] font-medium text-[#B5451B]`}>
-              {allergenLabel(a)}
-            </span>
-          ))}
-        </div>
+        {recipe.allergens?.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {recipe.allergens.map((a) => (
+              <span key={a} className={`${chip} bg-[#FDEEE8] font-medium text-[#B5451B]`}>
+                {allergenLabel(a)}
+              </span>
+            ))}
+          </div>
+        )}
+        {allergenDoubts.length > 0 && (
+          <p data-testid="allergen-doubts" className="mt-2 text-[13px] leading-snug text-[#4A4239]">
+            Según la marca, puede llevar: {allergenDoubts.map((a) => allergenLabel(a).toLocaleLowerCase("es")).join(", ")}. Revisa la etiqueta.
+          </p>
+        )}
       </div>,
     )
   }

@@ -53,6 +53,22 @@ const nextConfig: NextConfig = {
         destination: '/recipes/:id',
         permanent: true,
       },
+      // Old addresses of what moved (PRO-1408: here, not a page calling
+      // `redirect()`). The compiled web pre-renders such a page and redirects
+      // in the browser, and what you typed in the first instant on the new
+      // page was lost in that navigation (pantry-locations.spec.ts).
+      // The pantry lives in «Cocinar» since 2026-11 (specs/cook-now.md).
+      {
+        source: '/profile/pantry',
+        destination: '/cocinar#despensa',
+        permanent: false,
+      },
+      // «Recetarios» lives in the Recetas tab since PRO-1202 (specs/cookbooks.md).
+      {
+        source: '/profile/cookbooks',
+        destination: '/recipes/recetarios',
+        permanent: false,
+      },
     ]
   },
 }

@@ -42,13 +42,15 @@ describe('kb/sobre-mimoia.md', () => {
     expect(about()).not.toMatch(/16 de noviembre/)
   })
 
-  it('D-1028: says how we cook (30 min of your time, «Y si tienes más tiempo…»); «sana sin obsesión», never «saludable» or «dieta»', () => {
+  it('D-1028: says how we cook (30 min of work, «Y si tienes más tiempo…»); «Casero y variado», never «sano», «saludable» or «dieta»', () => {
     const section = about().split('## Cómo cocinamos')[1]?.split('\n## ')[0] ?? ''
-    expect(section).toContain('30 minutos de tu tiempo como mucho')
+    expect(section).toContain('30 minutos de trabajo como mucho')
+    expect(section).toContain('que sale aunque no sepas cocinar')
+    expect(section).toContain('**Lo de casa primero:** el menú parte de lo que ya cocináis.')
     expect(section).toContain('«Y si tienes más tiempo…»')
     expect(section).toContain('sin picante y con la salsa aparte')
-    expect(section).toContain('Sana sin obsesión')
-    expect(section.replace(/sana sin obsesión/gi, '')).not.toMatch(/\b(sano|sana|sanos|sanas|saludables?|dieta|adelgaz\w*)\b/i)
+    expect(section).toContain('**Casero y variado:**')
+    expect(section).not.toMatch(/\b(sano|sana|sanos|sanas|saludables?|dieta|adelgaz\w*)\b/i)
     expect(section.trim().split('\n').length).toBeLessThanOrEqual(6)
   })
 
@@ -101,7 +103,10 @@ describe("Mimo's prompt carries the public facts and today's prices", () => {
     it(`${mode}: includes «Sobre Mimoia» and the price of every plan`, () => {
       const p = buildSystemPrompt('Usuario de prueba', mode)
       expect(p).toContain(INTENDED_PURPOSE)
-      expect(p).toContain('que en casa solo quede la parte divertida de cocinar')
+      expect(p).toContain('que comer casero no dependa de saber cocinar ni de tener tiempo')
+      // How Mimo presents Mimoia, and principle 9 (kb/principios-mimo.md), both from the reenfoque.
+      expect(p).toContain('una app que piensa el menu de la semana de cada casa, variado y de temporada, con su lista de la compra.')
+      expect(p).toContain('9. **Comer casero tiene que salir fácil.**')
       expect(p).toContain('Desde el 23 de noviembre de 2026 el registro está abierto') // PRO-1230
       for (const plan of PAID_PLANS) for (const period of ['mensual', 'anual'] as const) expect(p).toContain(plan.prices[period].label)
     })

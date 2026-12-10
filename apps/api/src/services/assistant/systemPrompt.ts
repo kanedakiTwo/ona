@@ -396,7 +396,7 @@ export function buildSystemParts(
   mode: AssistantMode = 'text',
   opts: SystemPromptOptions = {},
 ): { instructions: string; context: string } {
-  let prompt = `Eres ${ASSISTANT_NAME}, el asistente de ${BRAND_NAME}, una app de planificacion de menus semanales saludables.
+  let prompt = `Eres ${ASSISTANT_NAME}, el asistente de ${BRAND_NAME}, una app que piensa el menu de la semana de cada casa, variado y de temporada, con su lista de la compra.
 
 Tu nombre:
 - Te llamas ${ASSISTANT_NAME} y eres de ${BRAND_NAME}. Si te presentas, dilo asi: "Hola, soy ${ASSISTANT_NAME}, de ${BRAND_NAME}". No uses ningun otro nombre para ti ni para la app. Si el usuario te llama por un nombre antiguo o distinto, entiende que habla de ti o de la app.

@@ -16,7 +16,7 @@
  */
 import { randomInt } from 'node:crypto'
 import { sql } from 'drizzle-orm'
-import { COOKING_STYLES, RESTRICTION_PRESETS, type CookingStyle, type WeekdayCookingChoice } from '@ona/shared'
+import { COOKING_STYLES, COOKING_WEEKDAYS, MINIMAL_ACTIVE_MINUTES, RESTRICTION_PRESETS, toDayTimeBudget, type CookingStyle, type WeekdayCookingChoice } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { BLIND_TEST_EMAIL_SUFFIX } from './blindComparison.js'
 import { compileRestrictions, normalizeText, restrictionKey } from './dietaryRestrictions.js'
@@ -84,6 +84,9 @@ function weekdayCookingOf(v: unknown): WeekdayCookingChoice | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null
   const budgets = Object.values(v as Record<string, any>).filter((b) => b && typeof b.minutes === 'number' && b.minutes > 0)
   if (!budgets.length) return 'sin_prisa'
+  // «Lo mínimo»: 15 minutes of work or less, the seven days.
+  const days = COOKING_WEEKDAYS.map((d) => toDayTimeBudget((v as Record<string, unknown>)[d]))
+  if (days.every((b) => b && b.mode === 'activo' && b.minutes <= MINIMAL_ACTIVE_MINUTES)) return 'lo_minimo'
   if (budgets.some((b) => b.mode !== 'activo' && b.minutes <= 30)) return 'rapido'
   if (budgets.some((b) => b.mode === 'activo' && b.minutes <= 20)) return 'poco_trabajo'
   return 'sin_prisa'

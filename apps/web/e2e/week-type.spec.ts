@@ -34,7 +34,7 @@ test('saving the profile never changes the week type', async ({ page }) => {
   const { headers } = await auth(page)
   expect((await page.request.put(`${API_URL}/households/me/week-type/4/dinner`, { headers, data: { options: [{ kind: 'type', type: 'pizza' }] } })).ok()).toBe(true)
   const before = await (await page.request.get(`${API_URL}/households/me/week-type`, { headers })).json()
-  // Since PRO-1203 the profile's settings blob is saved from «Salud y objetivo», in your row of «Quién come».
+  // Since PRO-1203 the profile's settings blob is saved from «Tus datos de salud», in your row of «Quién come».
   await page.goto('/profile/quien/me')
   const card = page.getByTestId('health-and-goal')
   const consent = card.getByRole('checkbox', { name: /datos de salud/i })

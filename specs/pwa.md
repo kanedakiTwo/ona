@@ -110,7 +110,7 @@ App icons are the cream spoon on terracotta (Mimo's face); maskable ones keep it
 ## Manifest
 
 `public/manifest.webmanifest` includes:
-- `name: "Mimoia — El placer de cocinar sin pensar"`
+- `name: "Mimoia — Tu semana de comidas, ya pensada"`
 - `short_name: "Mimoia"` (home-screen label; renamed from the old project name on 2026-10-08 — Android Chrome applies it on its periodic WebAPK update; iOS keeps the name chosen at install until the user re-adds it)
 - `start_url: "/menu"` (deep-link into the app for installed users; falls through to `/login` if unauthenticated)
 - `scope: "/"`

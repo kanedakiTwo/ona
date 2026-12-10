@@ -60,7 +60,7 @@ It shipped in five phases on one branch (PRO-1105 to PRO-1109): what each ingred
 - **The office writes the marks with its own token** (`x-cocina-token` / `COCINA_WRITE_TOKEN`); until then it only had read tokens (`x-metrics-token`). Without the variable set in production, only an admin JWT can mark, and the rule decides for every line.
 
 - **Marks survive edits**: saving a recipe (`persistRecipe`, edit mode) carries each row's role and substitutes to the new rows, first by row id when the ingredient is the same, then by ingredient id (the same ingredient in two sections keeps each row its own marks). A new ingredient comes unmarked; a row id reused for another ingredient doesn't carry the old marks (`carryIngredientMarks`). The recipe form doesn't send marks, so an edit keeps them; an explicit `role` in the write input (Cocina's batch) wins.
-- **Marks travel with copies**: «Añadir a mis recetas» on the web (`POST /recipes/:id/copy`) and through Mimo copy each row's role and substitutes (`ingredientMarksOf`). From then on the copy is the household's and Cocina never sees it.
+- **Marks travel with copies**: «Hacer mi versión» on the web (`POST /recipes/:id/copy`) and through Mimo copy each row's role and substitutes (`ingredientMarksOf`). From then on the copy is the household's and Cocina never sees it.
 - Columns `recipe_ingredients.role` (text, null = unmarked, checked `essential | secondary`) and `recipe_ingredients.substitute_ingredient_ids` (uuid[], default empty), migration `0107_ingredient_roles` (only adds).
 - Substitute ids aren't foreign keys: a substitute ingredient deleted later just stops matching.
 

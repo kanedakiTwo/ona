@@ -1121,8 +1121,11 @@ function CopyToMineButton({ recipeId }: { recipeId: string }) {
         className="inline-flex min-h-11 items-center gap-2 self-start rounded-full border border-[#DDD6C5] bg-[#F2EDE0] px-5 text-[12px] uppercase tracking-[0.12em] text-[#1A1612] transition-all hover:border-[#1A1612] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <BookmarkPlus size={14} />
-        {copy.isPending ? "Añadiendo…" : "Añadir a mis recetas"}
+        {copy.isPending ? "Haciendo tu versión…" : "Hacer mi versión"}
       </button>
+      <p className="text-[12px] leading-snug text-[#7A7066]">
+        Te haces una copia para retocarla a tu gusto. La original no cambia.
+      </p>
       {error && <p className="text-[12px] italic text-[#C65D38]">{error}</p>}
     </section>
   )

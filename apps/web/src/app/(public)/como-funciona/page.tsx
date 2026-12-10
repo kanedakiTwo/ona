@@ -21,8 +21,8 @@ function priceLine(key: PlanKey): string {
 
 const FAQS = [
   {
-    q: "¿Puedo añadir mis propias recetas?",
-    a: "Sí. Tienes un chat con el asistente de Mimoia donde puedes contarle la receta de tu abuela o esa que descargaste. La extrae paso a paso y la guarda en tu colección.",
+    q: "¿Y si casi no sé cocinar?",
+    a: "No hace falta. Mimoia empieza por lo que ya hacéis en casa, por sencillo que sea: una pechuga a la plancha, un arroz con huevo, una ensalada. Cada plato dice cuánto rato lleva y, si quieres, Mimo te lo va contando paso a paso.",
   },
   {
     q: "¿Cuánto cuesta?",
@@ -35,6 +35,10 @@ const FAQS = [
   {
     q: "¿Y si en casa alguien no come de todo?",
     a: "Se lo dices en el onboarding: si sois vegetarianos, si alguien no toma gluten o lácteos, o qué no os gusta, y el menú lo tiene en cuenta. Lo puedes cambiar cuando quieras. Si hay una alergia, revisa siempre los ingredientes: Mimoia no sustituye a un profesional sanitario.",
+  },
+  {
+    q: "¿Puedo añadir mis propias recetas?",
+    a: "Sí. Tienes un chat con el asistente de Mimoia donde puedes contarle la receta de tu abuela o esa que descargaste. La extrae paso a paso y la guarda en tu colección.",
   },
 ]
 
@@ -87,8 +91,8 @@ function Steps() {
       num: "02",
       eyebrow: "Dos minutos",
       title: "Recibe tu menú.",
-      desc: "Mimoia diseña tu semana. Lunes a domingo, las comidas que tú hayas configurado. Todo de temporada, variado y sin repetir platos. Si algo no te convence, lo cambias hablando.",
-      detail: "El motor evalúa hasta 200 combinaciones para encontrar la que mejor encaja con tu perfil. Mira qué está de temporada, que la semana salga variada y que no se repitan platos. Luego puedes fijar platos para que no se muevan en próximas regeneraciones.",
+      desc: "Mimoia diseña tu semana. Lunes a domingo, las comidas que tú hayas configurado. De temporada, variado y hecho con lo que ya cocináis. Si algo no te convence, lo cambias hablando.",
+      detail: "Mimoia prueba muchas combinaciones hasta dar con una semana variada. Mira qué está de temporada, que la semana salga variada y que no se repitan platos. Luego puedes fijar platos para que no se muevan en próximas regeneraciones.",
       img: STEP2_IMG,
     },
     {

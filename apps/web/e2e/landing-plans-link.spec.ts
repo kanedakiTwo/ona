@@ -23,7 +23,9 @@ test('open: «Ver planes» under the hero goes to the prices in «Cómo funciona
   await expect(link).toHaveText('Ver planes')
   await link.click()
 
-  await expect(page).toHaveURL(/\/como-funciona#precios$/)
+  // The link sits below the fold since the four-line headline (2026-12-10): no
+  // prefetch before the click, so under `next dev` the page can take over 5 s.
+  await expect(page).toHaveURL(/\/como-funciona#precios$/, { timeout: 15_000 })
   const prices = page.getByTestId('como-funciona-precios')
   await expect(prices).toBeInViewport()
   await expect(page.getByTestId('como-funciona-price-plus')).toHaveText('9,99 €/mes · 99,99 €/año')

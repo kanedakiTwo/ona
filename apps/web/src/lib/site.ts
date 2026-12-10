@@ -9,4 +9,4 @@ export const SITE_URL = "https://mimoia.com"
  * headline and subtitle. No health claims: never «sano», «saludable», «ligero».
  */
 export const SITE_DESCRIPTION =
-  "Lo cansado no es cocinar, es decidir. Mimoia piensa vuestra semana: el menú a vuestro gusto y de temporada, con la lista de la compra."
+  "No hace falta saber cocinar para comer bien en casa. Mimoia os piensa la semana con lo que ya cocináis, os hace la lista de la compra y avisa por WhatsApp."

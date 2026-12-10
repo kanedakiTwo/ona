@@ -64,12 +64,12 @@ test.beforeEach(async ({ page }) => {
 test('the landing paints its hero right away, with no splash on top', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
 
-  const hero = page.getByRole('heading', { name: /es decidir/i })
+  const hero = page.getByRole('heading', { name: /para comer bien/i })
   await expect(hero).toBeVisible()
   // The hero's entrance animation runs once React has hydrated (motion
   // server-renders it at opacity 0). The old splash mounted at that same
   // moment and sat on top for ~2.4 s.
-  const lastLine = page.getByText('Es decidir.')
+  const lastLine = page.getByText('en casa.', { exact: true })
   await expect
     .poll(() => lastLine.evaluate((el) => getComputedStyle(el).opacity), { timeout: 20_000 })
     .toBe('1')

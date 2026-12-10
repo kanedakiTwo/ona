@@ -31,14 +31,17 @@ ROUTES=(
   /onboarding
   /repertorio
   /menu
+  /menu/mes
   /cocinar
   /profile/pantry
   /shopping
   /recipes
+  /recipes/mias
   /recipes/new
   "/recipes/${UUID}"
   "/recipes/${UUID}/edit"
   /profile
+  /profile/ajustes
   /profile/casa
   /profile/casa/alergias
   /profile/casa/cole
@@ -61,6 +64,7 @@ ROUTES=(
   "/cookbooks/${UUID}"
   /admin
   /privacidad
+  /precios
   /como-funciona
   /aviso-legal
   /terminos

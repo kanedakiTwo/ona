@@ -26,6 +26,7 @@ import { IngredientsSection } from "@/components/recipes/detail/IngredientsSecti
 import { BaseInfoBlock, RecipeBasesBlock } from "@/components/recipes/detail/RecipeBasesBlock"
 import { useRecipeNotes, useSaveRecipeNotes } from "@/hooks/useRecipeNotes"
 import type { IngredientOverride, Recipe } from "@ona/shared"
+import { applyIngredientOverrides } from "@/lib/ingredientOverrides"
 import { StepsSection } from "@/components/recipes/detail/StepsSection"
 import { NutritionCard, NutritionUnavailable } from "@/components/recipes/detail/NutritionCard"
 import {
@@ -365,7 +366,7 @@ export default function RecipeDetailPage() {
         <StepsSection
           variant="plain"
           steps={recipe.steps}
-          ingredients={recipe.ingredients ?? []}
+          ingredients={applyIngredientOverrides(recipe.ingredients ?? [], overrides)}
         />
       ) : (
         <EmptyLine>Esta receta aún no tiene pasos.</EmptyLine>

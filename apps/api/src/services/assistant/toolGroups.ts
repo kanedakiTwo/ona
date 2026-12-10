@@ -148,8 +148,8 @@ export const PAGE_GROUPS: Partial<Record<PageKind, ToolGroupId[]>> = {
 /** When nothing in the turn points anywhere: the menu, what most turns are about. */
 export const DEFAULT_GROUPS: ToolGroupId[] = ['menu']
 
-/** Questions about Mimoia itself: the «Sobre Mimoia» block (and prices) goes in. */
-const ABOUT_WORDS = /\b(mimoia|precios?|cuesta|cuestan|cuanto vale|planes|plan|gratis|esencial|plus|pagar|pago|pagos|tarjeta|suscrip\w*|cancela\w*|prueba|beta|cobr\w*|factura\w*|recibos?|privacidad|mis datos|datos personales|mi cuenta|la cuenta|contacto|telefono|email|correo|humano|persona|equipo|quien eres|que eres|que puedes|que sabes hacer|como funciona\w*|para que sirve|mision|vision|empresa|lanzamiento|telegram|instala\w*|app|aplicacion|web|iphone|android|stripe|link)\b/
+/** Questions about Mimoia itself: the «Sobre Mimoia» block (and prices) goes in; also «¿dónde está el botón…?» (PRO-1412). */
+const ABOUT_WORDS = /\b(mimoia|precios?|cuesta|cuestan|cuanto vale|planes|plan|gratis|esencial|plus|pagar|pago|pagos|tarjeta|suscrip\w*|cancela\w*|prueba|beta|cobr\w*|factura\w*|recibos?|privacidad|mis datos|datos personales|mi cuenta|la cuenta|contacto|telefono|email|correo|humano|persona|equipo|quien eres|que eres|que puedes|que sabes hacer|como funciona\w*|para que sirve|mision|vision|empresa|lanzamiento|telegram|instala\w*|app|aplicacion|web|iphone|android|stripe|link|boton|botones|pantalla|que toco|donde toco|pulso|pincho)\b/
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 

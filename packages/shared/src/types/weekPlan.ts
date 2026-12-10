@@ -101,6 +101,15 @@ export const weekPlanSchema = z.object({
     .optional(),
 })
 
+/**
+ * 2026-12-09 · «¿Algo distinto esta semana?» on a week already made: the
+ * meals out and the guests, applied in place (`POST /menu/:menuId/week-plan`).
+ * The fridge is not here: using it redoes the week (`POST /menu/generate`).
+ */
+export const weekPlanAdjustSchema = z.object({
+  weekPlan: weekPlanSchema.pick({ mealsOut: true, guests: true }),
+})
+
 /** PRO-295 · the fridge answer as one text (`fridgeText`, else the older `fridge` list joined). */
 export function fridgeTextOf(plan: WeekPlan | null | undefined): string {
   const text = plan?.fridgeText?.trim()

@@ -91,6 +91,7 @@ vi.mock('../services/menuSlotPick.js', async (importOriginal) => ({
 vi.mock('../services/weekType.js', () => ({
   weekTypeDishTypeAt: vi.fn(async () => null),
   poolOfDishType: (pool: unknown[]) => pool,
+  poolForSwap: (pool: Array<{ id: string }>, _type: unknown, current: Iterable<string>) => { const now = new Set(current); return pool.filter((r) => !now.has(r.id)) },
   fromWeekTypeOf: () => ({}),
 }))
 // PRO-1071: the household's notes (their DB read is tested in householdRecipeNotes.smoke.ts) — none unless a test says so.

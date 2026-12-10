@@ -39,6 +39,8 @@ export interface GenerateWeekInput {
   onlyFavorites?: boolean
   /** Already loaded by the caller (the route needs it before). */
   previous?: PreviousWeek
+  /** False: no shadow planner (one Opus call). The week the page fills by itself on opening (2026-12-09). */
+  shadow?: boolean
 }
 
 export async function generateAndSaveMenu(input: GenerateWeekInput) {
@@ -104,7 +106,7 @@ export async function generateAndSaveMenu(input: GenerateWeekInput) {
   // Menú inteligente a la sombra (PRO-255): Mimo piensa la misma semana
   // and stores its proposal in `menu_plans`; the household keeps seeing
   // this one. Not awaited: it never delays or breaks the menu.
-  startShadowPlan({
+  if (input.shadow !== false) startShadowPlan({
     menuId: menu.id,
     userId,
     weekStart,

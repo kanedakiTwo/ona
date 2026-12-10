@@ -486,7 +486,14 @@ const ROUTE_EVENTS: RouteEvent[] = [
     re: /^\/whatsapp\/link-code\/?$/,
     event: (req) => (req.body?.from === 'onboarding' ? { name: 'onboarding_whatsapp_chosen' } : null),
   },
-  { method: 'POST', re: /^\/menu\/generate\/?$/, event: (req) => ({ name: 'menu_generated', props: weekPlanProps(req.body?.weekPlan) }) },
+  // 2026-12-09: `auto: true` = the week filled itself with the semana tipo when it was opened.
+  { method: 'POST', re: /^\/menu\/generate\/?$/, event: (req) => ({ name: 'menu_generated', props: { ...weekPlanProps(req.body?.weekPlan), ...(req.body?.auto === true ? { auto: true } : {}) } }) },
+  // 2026-12-09: «¿Algo distinto esta semana?» over a week already made (meals out, days with guests; only counts).
+  {
+    method: 'POST',
+    re: /^\/menu\/[^/]+\/week-plan\/?$/,
+    event: (req) => ({ name: 'meal_adjusted', props: { what: 'week_plan', mealsOut: countOf(req.body?.weekPlan?.mealsOut), guests: countOf(req.body?.weekPlan?.guests) } }),
+  },
   {
     method: 'PUT',
     re: /^\/menu\/[^/]+\/day\/[^/]+\/meal\/[^/]+\/?$/,

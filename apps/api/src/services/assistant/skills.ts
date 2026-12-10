@@ -1,7 +1,7 @@
 import { trackRepertoireServed } from '../menuFavoriteShare.js'
 import crypto from 'crypto'
 import { refreshRecipeDishTypes } from '../dishTypes.js'
-import { fromWeekTypeOf, poolOfDishType, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeHasMeal } from '../weekType.js'
+import { fromWeekTypeOf, poolForSwap, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeHasMeal } from '../weekType.js'
 import { unmetRulesLine } from '../weekTypePlan.js'
 import { and, eq, desc, or, inArray } from 'drizzle-orm'
 import { recipeNameContains } from '../recipeSearch.js'
@@ -1774,7 +1774,9 @@ const swapMeal: SkillDefinition = {
 
     // «Semana tipo» (D-182): another recipe of the type it asks for there.
     const wtType = await weekTypeDishTypeAt(userId, menu.weekStart, dayIndex, meal, 0, db)
-    const newRecipe = pickForSlot(pick, null, (p) => poolOfDishType(p, wtType))
+    // Never a dish the meal has now: «cámbiame la cena» always brings another.
+    const nowIds = recipeDishesOf(days[dayIndex]?.[meal]?.dishes ?? []).map((d) => d.recipeId)
+    const newRecipe = pickForSlot(pick, null, (p) => poolForSwap(p, wtType, nowIds))
 
     if (!newRecipe) {
       return {

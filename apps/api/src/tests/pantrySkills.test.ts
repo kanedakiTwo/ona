@@ -89,6 +89,23 @@ describe('get_pantry_stock', () => {
     )
     expect((r.data as any).spoiled.map((x: any) => x.name)).toEqual(['Bacalao', 'Yogures'])
   })
+
+  // PRO-1382, Familia Ruiz 2026-12-01: «uno de cada, sin cuándo entraron», with storedAt 2026-10-17 in /pantry.
+  it('the pantry says since when too, and a later change says when (PRO-1382)', async () => {
+    vi.setSystemTime(new Date('2026-12-05T12:00:00Z'))
+    pantry.push(
+      { id: 'p-1', name: 'Pan de molde', quantity: 1, unit: 'u', expiresAt: null, location: 'despensa', storedAt: '2026-10-17T09:00:00.000Z', lastUpdatedAt: '2026-10-17T09:00:00.000Z' },
+      { id: 'p-2', name: 'Queso en lonchas', quantity: 1, unit: 'u', expiresAt: null, location: 'nevera', storedAt: '2026-10-17T09:00:00.000Z' },
+      { id: 'p-3', name: 'Huevo', quantity: 40, unit: 'u', expiresAt: null, location: 'despensa', storedAt: '2026-10-31T10:00:00.000Z', lastUpdatedAt: '2026-12-05T11:00:00.000Z' },
+      // 00:30 of the 17th in Madrid is still the 16th in UTC: the day is Madrid's.
+      { id: 'p-4', name: 'Arroz', quantity: 1, unit: 'kg', expiresAt: null, location: 'despensa', storedAt: '2026-10-16T22:30:00.000Z' },
+    )
+    const r = await get('get_pantry_stock').handler({}, ctx(makeDb([])))
+    expect(r.summary).toBe(
+      'Tienes en casa: Pan de molde 1 u [despensa desde 2026-10-17], Queso en lonchas 1 u [nevera desde 2026-10-17],'
+      + ' Huevo 40 u [despensa desde 2026-10-31, ultimo cambio 2026-12-05], Arroz 1 kg [despensa desde 2026-10-17].',
+    )
+  })
 })
 
 describe('mark_in_stock', () => {

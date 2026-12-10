@@ -36,11 +36,13 @@ import { useAuth } from "@/lib/auth"
 import { menuDiners } from "@/lib/menuDiners"
 import { mealWhen, weekTypeSavedLine, type WeekTypeApplied } from "@/lib/mealSheet"
 import { mealLabel } from "@/lib/labels"
-import { blankWeekCopy, WEEK_TYPE_HREF } from "@/lib/blankWeek"
+import { blankWeekCopy, openWeekAction, WEEK_TYPE_HREF } from "@/lib/blankWeek"
+import { clearWeekAdjustPending, markWeekAdjustPending, weekAdjustPending } from "@/lib/weekAdjustPending"
 import { useWeekType } from "@/hooks/useWeekType"
 import {
   useMenu,
   useGenerateMenu,
+  useAdjustWeek,
   useSaveMealToWeekType,
   useRegenerateMeal,
   useLockMeal,
@@ -80,6 +82,7 @@ import { MenuDesktop } from "@/components/menu/MenuDesktop"
 import { ChangeFailedNotice, showMenuNotice } from "@/components/menu/ChangeFailedNotice"
 import { WeekTypeSkeleton } from "@/components/menu/WeekTypeSkeleton"
 import { WeekPlanQuestions } from "@/components/menu/WeekPlanQuestions"
+import { WeekAdjustCard } from "@/components/menu/WeekAdjustCard"
 import { mealsByDay } from "@/lib/weekPlanForm"
 import { FRIDGE_HEALTH_QUESTION_CODE, type FridgeHealthAnswer, type FridgeHealthQuestion as FridgeQuestion, type WeekPlan } from "@ona/shared"
 import { FridgeHealthQuestion } from "@/components/menu/FridgeHealthQuestion"
@@ -301,14 +304,40 @@ export default function MenuPage() {
     if (shared.success) trackUsage("content_shared", { what: "semana" })
   }
 
-  // PRO-225 · «Antes de planificar»: the blank week's optional answers.
+  // PRO-225 · «Antes de planificar»: the blank week's optional answers (and, since
+  // 2026-12-09, the same answers over a week made with the semana tipo: `WeekAdjustCard`).
   const [weekPlan, setWeekPlan] = useState<WeekPlan | undefined>(undefined)
+  // The plan as it was sent: the fridge question answers that one, whatever the taps say by then.
+  const sentPlan = useRef<WeekPlan | undefined>(undefined)
   function handleGenerate() {
     if (!user) return
     haptic.medium()
     // Only the blank week asks the questions; «Rehacer la semana… → Con mi semana tipo» sends none.
     const plan = !menu || blankWeek ? weekPlan : undefined
+    sentPlan.current = plan
     generateMenu.mutate({ userId: user.id, weekStart, ...(plan ? { weekPlan: plan } : {}) })
+  }
+  // 2026-12-09 · «La semana tipo, aplicada»: the weeks this visit already tried to fill by
+  // itself, and the card over a week it filled («¿Algo distinto esta semana?»).
+  const [autoTried, setAutoTried] = useState<ReadonlySet<string>>(() => new Set())
+  const [, setAdjustTick] = useState(0)
+  const adjustWeek = useAdjustWeek()
+  function closeAdjust(week: string = weekStart) {
+    if (!user) return
+    clearWeekAdjustPending(user.id, week)
+    setAdjustTick((n) => n + 1)
+  }
+  function applyAdjust() {
+    if (!user || !menu || !weekPlan) return
+    haptic.medium()
+    const week = weekStart
+    if (weekPlan.fridgeText) {
+      // The fridge weighs when the dishes are chosen: the week is redone, with everything answered.
+      sentPlan.current = weekPlan
+      generateMenu.mutate({ userId: user.id, weekStart: week, weekPlan }, { onSuccess: () => closeAdjust(week) })
+      return
+    }
+    adjustWeek.mutate({ menuId: menu.id, weekPlan: { mealsOut: weekPlan.mealsOut, guests: weekPlan.guests } }, { onSuccess: () => closeAdjust(week) })
   }
   // PRO-377 · «Rehacer la semana con mis favoritas»: what the favourites
   // don't fill comes from the catalogue, and the page says how many.
@@ -343,26 +372,51 @@ export default function MenuPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [weekPlan?.fridgeText])
   function answerFridge(answer: FridgeHealthAnswer) {
-    if (!user || !weekPlan) return
+    const plan = sentPlan.current ?? weekPlan
+    if (!user || !plan) return
     haptic.medium()
-    generateMenu.mutate({ userId: user.id, weekStart, weekPlan: { ...weekPlan, fridgeAnswer: answer } })
+    const week = weekStart
+    // Over a week already made, the answer closes its card too.
+    generateMenu.mutate({ userId: user.id, weekStart: week, weekPlan: { ...plan, fridgeAnswer: answer } }, { onSuccess: () => closeAdjust(week) })
   }
 
   /**
-   * Auto-materialise an empty menu on a current/future week that has none
-   * (the user gets the template slots to fill), and self-heal legacy rows
-   * persisted as `[{}, {}, …]`. Only a confirmed 404 (`menu === null`)
-   * creates — a failed GET (`undefined`) never writes (menu-load-failure).
+   * A current/future week nobody filled (2026-12-09, `openWeekAction`): with a
+   * semana tipo it is made with it right away («la semana tipo, aplicada»: no
+   * blank week, no button); without one, the empty week with the template's
+   * slots to fill, as before. Also self-heals legacy rows persisted as
+   * `[{}, {}, …]`. Only a confirmed 404 (`menu === null`) or the empty row a
+   * visit left (`neverFilled`) writes — a failed GET (`undefined`) never does
+   * (menu-load-failure).
    */
+  const openAction = openWeekAction({
+    menu: menu ? { neverFilled: menu.neverFilled, hasDishes: weekHasDishes(menu.days as DayMenu[]) } : menu,
+    isPastWeek,
+    weekTypeLoading: weekTypeQuery.isPending,
+    weekType: weekTypeQuery.data,
+    tried: autoTried.has(weekStart),
+  })
   useEffect(() => {
     if (!user || authLoading || menuLoading) return
     if (isPastWeek) return
     if (generateMenu.isPending) return
     if (menu === undefined) return
-    if (menu === null) {
+    if (openAction === "wait") return
+    if (openAction === "fill") {
+      const userId = user.id
+      const week = weekStart
+      setAutoTried((prev) => new Set(prev).add(week))
+      // Marked now, not when it answers: leaving the page meanwhile must not lose the card
+      // (it only shows over a week with dishes, so a failure shows nothing).
+      markWeekAdjustPending(userId, week)
+      generateMenu.mutate({ userId, weekStart: week, auto: true })
+      return
+    }
+    if (openAction === "scaffold") {
       generateMenu.mutate({ userId: user.id, weekStart, empty: true })
       return
     }
+    if (!menu) return
     // A week whose days are all empty because the user skipped them («Saltar
     // día» empties the day) is a real week, not a legacy `[{}, …]` row:
     // healing it brought the removed meals back as empty slots (PRO-115).
@@ -373,7 +427,7 @@ export default function MenuPage() {
       menu.days.every((d) => !d || Object.keys(d).length === 0)
     if (malformed) generateMenu.mutate({ userId: user.id, weekStart, empty: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, menu?.id, menuLoading, isPastWeek, weekStart])
+  }, [user?.id, menu?.id, menuLoading, isPastWeek, weekStart, openAction, generateMenu.isPending])
 
   /**
    * "Vaciar semana" / "Empezar de cero": sends `force` (API 409s otherwise).
@@ -390,6 +444,7 @@ export default function MenuPage() {
   function clearWeek() {
     if (!user) return
     haptic.medium()
+    clearWeekAdjustPending(user.id, weekStart) // an emptied week has nothing to adjust
     generateMenu.mutate({ userId: user.id, weekStart, empty: true, force: true })
   }
 
@@ -703,7 +758,8 @@ export default function MenuPage() {
         {menuLoad.retrying ? "Cargando..." : "Reintentar"}
       </button>
     </div>
-  ) : menuLoading && !generating ? (
+  ) : (menuLoading || openAction === "wait" || openAction === "fill") && !generating ? (
+    // Also while a week nobody filled is about to be made with the semana tipo: never «en blanco» for a blink.
     <div className="mx-4 mt-10 text-center text-eyebrow" role="status">
       Cargando...
     </div>
@@ -796,6 +852,24 @@ export default function MenuPage() {
     skeleton
   )
 
+  // 2026-12-09: over a week this page made with the semana tipo, what the blank week asked before generating.
+  const adjustCard = menu && !blankWeek && !isPastWeek && !loadFailed && weekAdjustPending(user.id, weekStart) && (
+    <WeekAdjustCard
+      key={weekStart}
+      hidden={generating}
+      className="mx-4 mt-4 lg:mx-0 lg:mt-0"
+      meals={mealsByDay(menu.days as Array<Record<string, unknown>>)}
+      defaultDiners={defaultDiners}
+      plan={weekPlan}
+      busy={generateMenu.isPending || adjustWeek.isPending}
+      fridgeQuestion={fridgeQuestion}
+      onChange={setWeekPlan}
+      onApply={applyAdjust}
+      onAnswerFridge={answerFridge}
+      onClose={() => closeAdjust()}
+    />
+  )
+
   const extras = (
     <>
       {menu && !isPastWeek && <MenuFitLine fit={menu.fit} className="mx-5 lg:mx-0" />}
@@ -862,6 +936,7 @@ export default function MenuPage() {
                 <SeanEllisCard />
                 {favoritesNotice}
                 {statusCard}
+                {adjustCard}
               </>
             }
             weekStart={weekStart}
@@ -904,6 +979,7 @@ export default function MenuPage() {
             <WhatsAppNudgeCard />
             <SeanEllisCard />
             {statusCard}
+            {adjustCard}
           </div>
         )}
         {weekSheet}
@@ -956,6 +1032,7 @@ export default function MenuPage() {
 
       {favoritesNotice}
       {statusCard}
+      {adjustCard}
 
       {menu && !loadFailed && !generating && !showWeekGrid && (
         <BatchCookCard items={batchItems} isToday={selectedDay === todayIndex} dayName={weekdayNameOfIso(selectedDate)} />

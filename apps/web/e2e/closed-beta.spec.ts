@@ -46,6 +46,40 @@ test('no invitation → rejected and sent to the waitlist', async ({ page }) => 
   expect(await page.evaluate(() => localStorage.getItem('ona_token'))).toBeNull()
 })
 
+test('an email that has an account: without invitation the same 403, with one in Spanish with a way in (PRO-1351)', async ({ page }) => {
+  test.setTimeout(60_000)
+  // An account that already exists: signed up through the e2e campaign.
+  const taken = freshCreds()
+  const first = await page.request.post(`${API_URL}/register`, {
+    data: { ...taken, ageConfirmed: true, inviteCode: process.env.E2E_CAMPAIGN_CODE },
+  })
+  expect(first.status()).toBe(201)
+
+  // Without invitation: exactly what a new email gets, so nobody learns which emails have an account.
+  const fresh = await page.request.post(`${API_URL}/register`, { data: { ...freshCreds(), ageConfirmed: true } })
+  const repeated = await page.request.post(`${API_URL}/register`, {
+    data: { ...freshCreds(), email: taken.email.toUpperCase(), ageConfirmed: true },
+  })
+  expect(repeated.status()).toBe(fresh.status())
+  expect(repeated.status()).toBe(403)
+  expect(await repeated.json()).toEqual(await fresh.json())
+
+  // With invitation: 409 EMAIL_TAKEN, in Spanish, and the page offers «Entrar» and «¿Has olvidado la contraseña?».
+  const withInvite = await page.request.post(`${API_URL}/register`, {
+    data: { ...freshCreds(), email: taken.email, ageConfirmed: true, inviteCode: process.env.E2E_CAMPAIGN_CODE },
+  })
+  expect(withInvite.status()).toBe(409)
+  expect((await withInvite.json()).code).toBe('EMAIL_TAKEN')
+
+  await page.goto('/register')
+  await submitRegisterForm(page, { ...freshCreds(), email: taken.email })
+  const notice = page.getByTestId('email-taken')
+  await expect(notice).toContainText('Ya hay una cuenta con este email', { timeout: 15_000 })
+  await expect(notice.getByRole('link', { name: 'Entrar' })).toHaveAttribute('href', /^\/login/)
+  await expect(notice.getByRole('link', { name: '¿Has olvidado la contraseña?' })).toHaveAttribute('href', '/recuperar')
+  expect(await page.evaluate(() => localStorage.getItem('ona_token'))).toBeNull()
+})
+
 test('campaign link: /i/<code> → account counted under its campaign', async ({ page }) => {
   test.setTimeout(60_000)
   const name = `camp-${uniqueId()}`

@@ -12,10 +12,18 @@
  *   - recipe changed after it entered the slot (`recipes.updated_at` later
  *     than the menu's creation and the last hand edit that put it there) and
  *     now breaks the allergies or diet of anyone in the household (`diet`)
- * is replaced by the matcher (same course, the household's restrictions, the
- * week's vetoes, not repeating the week) and carries `replaced` so the day
- * card says so. No candidate → a note that says why. The shopping list is
- * rebuilt from the menus on every read, so it follows by itself.
+ * is replaced like «Cambiar» picks (same course, the household's
+ * restrictions, dislikes and ficha, the week's vetoes, not repeating the
+ * week; `menuSlotPick.ts`) and carries `replaced` so the day card says so.
+ * No candidate → a note that says why. The shopping list is rebuilt from
+ * the menus on every read, so it follows by itself.
+ *
+ * PRO-1378 (Seguridad, bebé): the replacement never breaks anyone's
+ * restrictions (`pickReplacement`, the review's gate) and, when the
+ * household's restrictions can't be read, the menu is left as it is (it
+ * fails closed; the next pass retries). Before, a read error picked with the
+ * owner's restrictions only, and the pick ignored what the household doesn't
+ * eat: «Guisantes lágrima» with jamón serrano for «el peque», «sin embutidos».
  *
  * «Changed after it entered» keeps a recipe the household picked by hand
  * knowing it breaks a rule (Mimo asks first, `confirmRestriction`) where it
@@ -36,14 +44,14 @@
  */
 import { and, eq, gte, inArray, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { detectSeason, isTaperVariant, type Course, type DayMenu, type Dish, type DishReplacedReason, type Meal, type MealSlot, type RecipeDish } from '@ona/shared'
+import { isTaperVariant, type Course, type DayMenu, type Dish, type DishReplacedReason, type MealSlot, type RecipeDish } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { ingredients, menuEdits, menus, recipeIngredients, recipeSteps, recipes, users } from '../db/schema.js'
 import { compileRestrictions, mergeRestrictions, violatesRestrictions, type RestrictableRecipe } from './dietaryRestrictions.js'
-import { withHouseholdRestrictions } from './householdAllergies.js'
+import { loadHouseholdRestrictions, loadSaidPending, withHouseholdRestrictions } from './householdAllergies.js'
 import { addDays, madridParts } from './madridTime.js'
-import { loadMatchableRecipes } from './matchableRecipes.js'
-import { findForCourse } from './courseAwareMatcher.js'
+import { loadSlotPickContext, slotPickOptions } from './menuSlotPick.js'
+import { pickReplacement } from './menuRestrictionsReview.js'
 import { unlistedDietMentions } from './stepDietMentions.js'
 import { getMemoryForUser } from './userMemoryStore.js'
 import { clearPendingForMenu, enqueuePrepAlertsForMenu } from './notificationScheduler.js'
@@ -131,6 +139,10 @@ export interface PickContext {
   course: Course | null
   /** Every recipe left in the week (not to repeat). */
   usedRecipeIds: Set<string>
+  /** The recipe being replaced (the first try takes no longer than it). */
+  replacing?: string
+  /** The week as it is, this slot's dish left out (the household's menu rules). */
+  days?: readonly DayMenu[]
 }
 
 export interface DishChange extends StaleDish {
@@ -157,11 +169,11 @@ export function staleNoteText(recipeName: string, reason: DishReplacedReason, co
  * follows it; a cooked dish (táper, leftover of something not replaced)
  * is kept on `diet` and becomes a note on `removed`.
  */
-export function replaceStaleDishes(
+export async function replaceStaleDishes(
   days: DayMenu[],
   stale: readonly StaleDish[],
-  pick: (ctx: PickContext) => PickedRecipe | null,
-): { days: DayMenu[]; changes: DishChange[] } {
+  pick: (ctx: PickContext) => PickedRecipe | null | Promise<PickedRecipe | null>,
+): Promise<{ days: DayMenu[]; changes: DishChange[] }> {
   const next: DayMenu[] = days.map((d) => {
     const copy: DayMenu = {}
     for (const meal of Object.keys(d ?? {})) {
@@ -205,7 +217,8 @@ export function replaceStaleDishes(
     }
     if (!replacement) {
       used.delete(s.recipeId)
-      const picked = pick({ day: s.day, meal: s.meal, course: dish.course ?? null, usedRecipeIds: used })
+      const week = next.map((d, di) => (di === s.day ? { ...d, [s.meal]: { ...slot, dishes: slot.dishes.filter((_, i) => i !== s.position) } } : d))
+      const picked = await pick({ day: s.day, meal: s.meal, course: dish.course ?? null, usedRecipeIds: used, replacing: s.recipeId, days: week })
       if (picked) {
         used.add(picked.id)
         to = picked
@@ -299,11 +312,22 @@ async function loadRecheckRecipes(ids: string[], db: Db): Promise<Map<string, Re
   return out
 }
 
-/** The menu owner's restrictions (profile + Mimo's memory) and every member's. */
+/**
+ * The menu owner's restrictions (profile + Mimo's memory) and every member's,
+ * the people without an account too. PRO-1378: a read error throws (the menu
+ * is skipped), never a shorter list.
+ */
 async function loadMenuRestrictions(userId: string, db: Db): Promise<string[]> {
   const [user] = await db.select({ restrictions: users.restrictions }).from(users).where(eq(users.id, userId)).limit(1)
-  const memory = await getMemoryForUser(userId).catch(() => null)
-  return withHouseholdRestrictions(mergeRestrictions(user?.restrictions, memory), userId, db)
+  const memory = await getMemoryForUser(userId)
+  return withHouseholdRestrictions(
+    mergeRestrictions(user?.restrictions, memory),
+    userId,
+    db,
+    (id, d) => loadHouseholdRestrictions(id, d, { strict: true }),
+    loadSaidPending,
+    { strict: true },
+  )
 }
 
 /** Last hand edit that put each recipe in each slot of the menu. */
@@ -322,19 +346,26 @@ async function loadEnteredAt(menuId: string, db: Db): Promise<Map<string, Date>>
   return out
 }
 
-async function defaultPicker(menu: { userId: string; bannedRecipeIds: string[] | null; weekStart: string }, restrictions: string[]) {
-  const pool = await loadMatchableRecipes(menu.userId)
-  const banned = new Set(menu.bannedRecipeIds ?? [])
-  return (ctx: PickContext): PickedRecipe | null => {
-    const found = findForCourse(pool, ctx.course, {
-      meal: ctx.meal as Meal,
-      season: detectSeason(new Date(`${addDays(menu.weekStart, ctx.day)}T12:00:00Z`)),
-      usedRecipeIds: ctx.usedRecipeIds,
-      restrictions,
-      favoriteRecipeIds: new Set(),
-      bannedRecipeIds: banned,
-      dayIndex: ctx.day,
-    })
+export interface RecheckPickMenu {
+  userId: string
+  householdId: string | null
+  bannedRecipeIds: string[] | null
+  weekStart: string
+  locked?: unknown
+}
+
+/**
+ * PRO-1378: like «Cambiar» and the restrictions review (PRO-1285): the
+ * household's dislikes, ficha and menu rules, and never a recipe that breaks
+ * `restrictions` (the ones just read, whatever the context read).
+ */
+async function defaultPicker(menu: RecheckPickMenu, restrictions: string[]) {
+  const ctx = { ...(await loadSlotPickContext(menu, menu.userId)), restrictions }
+  const rules = compileRestrictions(restrictions)
+  return async (p: PickContext): Promise<PickedRecipe | null> => {
+    const pick = await slotPickOptions(ctx, menu, p.day, p.meal, p.usedRecipeIds, p.days)
+    const replacing = p.replacing ? ctx.recipes.find((r) => r.id === p.replacing) : undefined
+    const found = pickReplacement(pick, p.course, replacing, rules)
     return found ? { id: found.id, name: found.name, course: found.course ?? null } : null
   }
 }
@@ -366,7 +397,7 @@ export async function recheckSavedMenus(opts: RecheckOptions = {}): Promise<Rech
   const conds = [gte(menus.weekStart, addDays(today, -6))]
   if (only) conds.push(or(...[...only].map((id) => sql`${menus.days}::text LIKE ${`%${id}%`}`))!)
   const rows = await db
-    .select({ id: menus.id, userId: menus.userId, weekStart: menus.weekStart, createdAt: menus.createdAt, days: menus.days, bannedRecipeIds: menus.bannedRecipeIds })
+    .select({ id: menus.id, userId: menus.userId, householdId: menus.householdId, weekStart: menus.weekStart, createdAt: menus.createdAt, days: menus.days, bannedRecipeIds: menus.bannedRecipeIds, locked: menus.locked })
     .from(menus)
     .where(and(...conds))
   if (rows.length === 0) return { menus: 0, changes: [] }
@@ -403,8 +434,8 @@ export async function recheckSavedMenus(opts: RecheckOptions = {}): Promise<Rech
       })
       if (stale.length === 0) continue
 
-      const pick = await (opts.picker ?? defaultPicker)(row, restrictions)
-      const { days: nextDays, changes } = replaceStaleDishes(days, stale, pick)
+      const pick = await (opts.picker ?? defaultPicker)({ ...row, weekStart: String(row.weekStart) }, restrictions)
+      const { days: nextDays, changes } = await replaceStaleDishes(days, stale, pick)
       if (changes.length === 0) continue
       // Only if nobody changed the menu meanwhile; the next pass retries.
       const updated = await db

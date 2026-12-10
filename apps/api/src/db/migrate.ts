@@ -10,6 +10,7 @@ import { applyRecipeWaitTimes } from '../services/recipeWaitTime.js'
 import { applyCatalogIngredientAisles } from '../services/catalogIngredientAisles.js'
 import { applyNutritionCompleteness } from '../services/nutritionCompleteness.js'
 import { applyEdibleFractions } from '../services/nutrition/edibleFraction.js'
+import { applyWrongUsdaMatchFixes } from '../services/nutrition/wrongUsdaMatches.js'
 import { applyCompoundIngredientTags } from '../services/compoundIngredients.js'
 import { applyNameAllergenTags } from '../services/nutrition/allergenBackfill.js'
 import { logRecipeAllergenMismatches } from '../services/nutrition/recipeAllergenSync.js'
@@ -87,6 +88,14 @@ async function main() {
     await applyEdibleFractions(db)
   } catch (err) {
     console.error('[edible-fraction] failed:', err)
+  }
+  // Idempotent (PRO-1399): rows that took another food's values from USDA
+  // («pechuga de pollo» = dulce de leche) get the right ones, or none for
+  // Cocina's fill; the recipes that use them are recomputed.
+  try {
+    await applyWrongUsdaMatchFixes(db)
+  } catch (err) {
+    console.error('[wrong-usda-match] failed:', err)
   }
   // Idempotent (PRO-198): the obvious compound ingredients («Sobras del
   // cocido», «Caldo de cocido», generic sausages…) get what they contain,

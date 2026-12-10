@@ -76,7 +76,7 @@ import { withMenuOnlyRestrictions } from '../menuOnlyRestrictions.js'
 import { loadRecentUserTexts, saidRestrictionsForMenu, saidRestrictionsLine, type SaidRestrictions } from '../saidRestrictions.js'
 import { addPending, chatAllergyChannel } from '../chatAllergies.js'
 import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
-import { isCoeliacHousehold, needsGlutenFreeLabel, recipeDietNotices } from '../glutenFreeCharcuterie.js'
+import { isCoeliacHousehold, lineNeedsGlutenFreeLabel, recipeDietNotices } from '../glutenFreeCharcuterie.js'
 import { compileRestrictions, hasMilkAllergy, nameHasTerm, normalizeText, violatesRestrictions, type RestrictableRecipe } from '../dietaryRestrictions.js'
 import { addPantryForUser, deletePantryForUser, listPantryForUser, NoHouseholdError, patchPantryForUser, type AddPantryInput } from '../pantryStore.js'
 import { enqueuePrepAlertsForMenu } from '../notificationScheduler.js'
@@ -97,6 +97,7 @@ import { isBaseRecipe } from '@ona/shared'
 import { loadBaseInfo } from '../recipeBases.js'
 import { hasBabyAtHome } from '../undercookedRecipes.js'
 import { loadHouseholdFicha } from '../profile/reader.js'
+import { aliasMinorNames, minorAliasNote } from '../profile/minorAlias.js'
 import { baseOwnSummary, loadRecipeBasesForMimo, recipeBasesSummary } from './recipeBasesForMimo.js'
 
 /**
@@ -625,6 +626,7 @@ const getRecipeDetails: SkillDefinition = {
         ingredientName: ingredients.name,
         quantity: recipeIngredients.quantity,
         unit: recipeIngredients.unit,
+        note: recipeIngredients.note,
       })
       .from(recipeIngredients)
       .innerJoin(ingredients, eq(recipeIngredients.ingredientId, ingredients.id))
@@ -649,11 +651,16 @@ const getRecipeDetails: SkillDefinition = {
       ...r,
       quantity: ratio === 1 || r.quantity == null ? r.quantity : scaleRound(Number(r.quantity) * ratio, r.unit ?? 'g'),
     }))
-    const ingredientList = scaledRows.map((r: any) => `${r.ingredientName}: ${r.quantity}${r.unit ?? 'g'}`)
+    // PRO-1362: the line's note too («Agua: 500ml (o caldo de pollo)»), or
+    // Mimo reviewed the gluten of a fideuá without its stock.
+    const ingredientList = scaledRows.map((r: any) => {
+      const note = String(r.note ?? '').trim()
+      return `${r.ingredientName}: ${r.quantity}${r.unit ?? 'g'}${note ? ` (${note})` : ''}`
+    })
     // PRO-196, PRO-1063: same notices as the web ficha for a coeliac household.
-    const ingNames = riRows.map((r: any) => String(r.ingredientName))
-    const dietNotices = ingNames.some(needsGlutenFreeLabel)
-      ? recipeDietNotices(ingNames, isCoeliacHousehold((await restrictionsFor(ctx)).restrictions))
+    const noticeLines = riRows.map((r: any) => ({ name: String(r.ingredientName), note: r.note ?? null }))
+    const dietNotices = noticeLines.some(lineNeedsGlutenFreeLabel)
+      ? recipeDietNotices(noticeLines, isCoeliacHousehold((await restrictionsFor(ctx)).restrictions))
       : []
     const householdNote = (await loadHouseholdRecipeNotes(ctx.userId, [recipe.id], db)).get(recipe.id) ?? null
     const details = recipeDetailsSummary({
@@ -2133,7 +2140,7 @@ async function latestShoppingList(ctx: SkillContext) {
 
 const getPantryStock: SkillDefinition = {
   name: 'get_pantry_stock',
-  description: 'Lo que el usuario tiene en casa: su despensa (cantidades y caducidades) y lo marcado como "ya lo tengo" en la lista de la compra. Usala para "que tengo en la nevera/despensa", "que me caduca pronto" y antes de proponer cocinar algo de casa: aparta lo PASADO (caducado, o pescado o carne fresca de mas de 2 dias en la nevera).',
+  description: 'Lo que el usuario tiene en casa: su despensa (cantidades, caducidades y desde cuando esta cada cosa) y lo marcado como "ya lo tengo" en la lista de la compra. Usala para "que tengo en la nevera/despensa", "que me caduca pronto" y antes de proponer cocinar algo de casa: aparta lo PASADO (caducado, o pescado o carne fresca de mas de 2 dias en la nevera).',
   parameters: { type: 'object', properties: {}, required: [] },
   async handler(_params, ctx) {
     const pantry = await listPantryForUser(ctx.userId, ctx.db).catch(() => [])
@@ -2151,9 +2158,16 @@ const getPantryStock: SkillDefinition = {
     }
     // PRO-228: where it is (nevera / congelador; «despensa» is the default and goes unsaid) and since when.
     // PRO-1319: the fridge says since when too, and what is past it goes apart, never as something to cook.
-    const place = (r: { location?: string; storedAt?: string }) =>
-      r.location === 'congelador' || r.location === 'nevera' ? ` [${r.location} desde ${String(r.storedAt ?? '').slice(0, 10)}]` : ''
-    const fmt = (r: { name: string; quantity: number; unit: string; expiresAt: string | null; location?: string; storedAt?: string }) =>
+    // PRO-1382: the pantry says since when as well («¿de cuándo es ese pan de molde?»: «sin cuándo entraron»),
+    // and a later change (30 eggs bought onto those of 31-oct) gives its date too.
+    const place = (r: { location?: string; storedAt?: string; lastUpdatedAt?: string }) => {
+      if (!r.storedAt && r.location !== 'congelador' && r.location !== 'nevera') return ''
+      const day = (iso?: string) => (iso && !Number.isNaN(Date.parse(iso)) ? madridToday(new Date(iso)) : '')
+      const since = day(r.storedAt)
+      const changed = day(r.lastUpdatedAt)
+      return ` [${r.location ?? 'despensa'} desde ${since}${changed > since ? `, ultimo cambio ${changed}` : ''}]`
+    }
+    const fmt = (r: { name: string; quantity: number; unit: string; expiresAt: string | null; location?: string; storedAt?: string; lastUpdatedAt?: string }) =>
       `${r.name}${r.quantity ? ` ${r.quantity} ${r.unit}` : ''}${r.expiresAt ? ` (caduca ${String(r.expiresAt).slice(0, 10)})` : ''}${place(r)}`
     const today = madridToday()
     const spoiled = pantry.flatMap((r) => {
@@ -3504,7 +3518,10 @@ const updateMemory: SkillDefinition = {
     }
     const { setMemoryBatch, getMemoryForUser, UnknownMemoryKeyError, MemoryValueValidationError, HealthConsentRequiredError } = await import('../userMemoryStore.js')
     const current = await getMemoryForUser(userId).catch(() => ({}))
-    const { facts: merged, keptManual } = mergeMemoryFacts(current as Record<string, { value: unknown; source?: string }>, params.facts)
+    const { facts: mergedSaid, keptManual } = mergeMemoryFacts(current as Record<string, { value: unknown; source?: string }>, params.facts)
+    // PRO-1381: a minor's name never goes to the memory, only an alias («la mayor»).
+    const minors = aliasMinorNames(mergedSaid.map((f) => f.value), ctx.said)
+    const merged = mergedSaid.map((f, i) => ({ ...f, value: minors.value[i] }))
     if (merged.length === 0) {
       return {
         data: null,
@@ -3555,7 +3572,7 @@ const updateMemory: SkillDefinition = {
     const kept = keptManual.length ? ` No he tocado ${keptManual.join(', ')}: lo puso el usuario a mano.` : ''
     return {
       data: { updated: merged.length },
-      summary: `Apuntado. (${keys})${kept}${allergyNote ? ` ${allergyNote}` : ''}`,
+      summary: `Apuntado. (${keys})${kept}${allergyNote ? ` ${allergyNote}` : ''}${minorAliasNote(minors.swapped)}`,
       uiHint: 'confirmation',
     }
   },

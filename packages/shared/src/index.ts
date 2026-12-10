@@ -244,7 +244,7 @@ export {
 export { generateMenuSchema, lockMealSchema } from './types/menu.js'
 export { PANTRY_LOCATIONS, PANTRY_LOCATION_LABELS, isPantryLocation, groupPantryByLocation, freezerItemsDue, FREEZER_REVIEW_MIN_DAYS } from './types/pantry.js'
 export type { PantryLocation } from './types/pantry.js'
-export { weekPlanSchema, weekPlanIsEmpty, parseWeekPlanAnswer, splitFridgeAnswer, fridgeTerm, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE } from './types/weekPlan.js'
+export { weekPlanSchema, weekPlanAdjustSchema, weekPlanIsEmpty, parseWeekPlanAnswer, splitFridgeAnswer, fridgeTerm, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE } from './types/weekPlan.js'
 export type { WeekPlan, WeekPlanMealOut, WeekPlanGuests, FridgeItem, FridgeHealthAnswer, FridgeHealthQuestion } from './types/weekPlan.js'
 
 // Constants
@@ -318,6 +318,7 @@ export {
   RELIGION_CONSENT_NOTE,
 } from './constants/healthConsent.js'
 export type { HealthConsentState } from './constants/healthConsent.js'
+export { silencesSafety, stripSilencing, SAFETY_FIRST_RULE } from './constants/safetyFirst.js'
 export { RESTRICTION_PRESETS, saysNone, unionRestrictions } from './constants/restrictions.js'
 export type { RestrictionPreset } from './constants/restrictions.js'
 

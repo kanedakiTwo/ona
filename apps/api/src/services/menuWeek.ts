@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { pastDayIndexes, type DayMenu, type LockedSlots, type Meal } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { menuLogs, menus } from '../db/schema.js'
@@ -68,6 +68,36 @@ export function menuHasDishes(days: DayMenu[] | undefined): boolean {
   return days.some((day) =>
     Object.values(day ?? {}).some((slot: any) => Array.isArray(slot?.dishes) && slot.dishes.length > 0),
   )
+}
+
+/**
+ * 2026-12-09 · Pure: is this week still unfilled — never had a dish and was
+ * never generated? `rows` are all its rows (any order); `generated`, whether
+ * any of them has a menu log (a generation, even one that came out empty).
+ * True for the empty row a visit left (or no row at all): the page fills it
+ * with the semana tipo. False for a week emptied on purpose («Vaciar semana»
+ * leaves the old row with its dishes as history).
+ */
+export function weekIsUnfilled(rows: ReadonlyArray<{ days: unknown }>, generated: boolean): boolean {
+  if (generated) return false
+  return !rows.some((r) => menuHasDishes(r.days as DayMenu[] | undefined))
+}
+
+/** `weekIsUnfilled` for a household's week, from the DB. */
+export async function loadWeekIsUnfilled(userId: string, weekStart: string, db: any = defaultDb): Promise<boolean> {
+  const scope = await resolveScope(userId, db)
+  const rows: Array<{ id: string; days: unknown }> = await db
+    .select({ id: menus.id, days: menus.days })
+    .from(menus)
+    .where(and(scopeWhere(menus.userId, menus.householdId, scope), eq(menus.weekStart, weekStart)))
+  if (!weekIsUnfilled(rows, false)) return false
+  if (rows.length === 0) return true
+  const [log] = await db
+    .select({ id: menuLogs.id })
+    .from(menuLogs)
+    .where(inArray(menuLogs.menuId, rows.map((r) => r.id)))
+    .limit(1)
+  return !log
 }
 
 /** Copy locked slots from the previous week into freshly built days (in place) and return them. */

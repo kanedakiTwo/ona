@@ -56,7 +56,7 @@ The `users` table holds the canonical scalar fields (`sex`, `age`, `weight`, `he
 
 ## Roles and suspension
 
-- `users.role` is `'user' | 'admin'`. Default `'user'`. On every login the server reconciles role against the `ADMIN_EMAILS` env var (lowercased): the account whose stored email is exactly a listed one is upgraded to admin, ex-admins removed from the env are downgraded. An account whose email differs from a listed one only in its capitals never becomes admin (PRO-1271, 2026-11-20).
+- `users.role` is `'user' | 'admin' | 'reviewer'` (the «revisora» of [La mesa de la Yaya](./mesa-yaya.md), from `REVIEWER_EMAILS`, reconciled the same way). Default `'user'`. On every login the server reconciles role against the `ADMIN_EMAILS` env var (lowercased): the account whose stored email is exactly a listed one is upgraded to admin, ex-admins removed from the env are downgraded. An account whose email differs from a listed one only in its capitals never becomes admin (PRO-1271, 2026-11-20).
 - `users.suspended_at` is set by the admin via `/admin/users` (see [User Management](./user-management.md)). Login rejects suspended users with `code: 'SUSPENDED'`. Existing JWTs of a suspended user are invalidated at the per-request `authMiddleware` check.
 - The auth context client-side carries `role` next to `userId` so the navbar can render the admin entry without an extra fetch. The server still re-checks role on every privileged request — the client value is decoration.
 

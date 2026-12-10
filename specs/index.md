@@ -12,6 +12,14 @@ Registration, login, logout, JWT tokens, session management, onboarding flow, pa
 
 ---
 
+## [La mesa de la Yaya](./mesa-yaya.md)
+
+iPad page `/mesa` where «la Yaya» (revisora, role `reviewer`, `REVIEWER_EMAILS`) gives the last human yes to catalogue drafts (D-1045): queue of unjudged drafts without allergen doubt or audit issue, oldest first, 10 at a time; the real recipe page in a phone frame («Así la verá la gente»); classification labels by touch (mealFit, frequency, seasonFit, difficulty, freezable); «Sí, vale» publishes, «No» with one of six reasons (`catalogSource.rejection`), «Deshacer»; audit log; catador opinion (`catalogSource.catador`). Phases 1–4 pending (Arreglar hablando, Tu cocina, añadir por foto/voz/enlace).
+
+**Source**: `apps/api/src/routes/mesa.ts`, `apps/api/src/services/mesa.ts`, `packages/shared/src/types/mesa.ts`, `apps/web/src/app/mesa/page.tsx`, `apps/web/src/components/mesa/MesaProbar.tsx`
+
+---
+
 ## [Version (deployed commit)](./version.md)
 
 Which commit is deployed: a `VERSION_SHA` file the deploy leaves at the top of the tree (gitignored); the API answers it on `/version` (public, no-store), the web on `/version.json` (baked during `next build`); `null` without the file. PRO-365.
@@ -200,7 +208,7 @@ USDA-backed flow that lets users add a missing ingredient without leaving the re
 
 ## [Roles & Authorization](./roles.md)
 
-Two-role system: `user` (default) + `admin`. Admin role is bootstrapped via `ADMIN_EMAILS` env var — on every login the server reconciles role to env. `requireAdmin` middleware extends `requireAuth` and checks both `role === 'admin'` and `suspended_at IS NULL` per request. Suspended users get 403 with `code: 'SUSPENDED'`. JWT payload only carries `userId`; role is fetched from DB to avoid stale tokens. Frontend auth context exposes role for navbar gating; server still enforces. Read-only `x-metrics-token` exception on fifteen aggregate GETs (pinned by `tokenRoutes.test.ts`). Per-email feature switches (interruptor por email): `BASKET_EXTENSION_EMAILS` for «Enviar a <cadena>» (undo never checks it), `RED_TIENDAS_EMAILS` for the Red de tiendas v2 (same rule, `services/emailAllowList.ts`).
+Two-role system: `user` (default) + `admin`, plus `reviewer` (revisora of La mesa de la Yaya, `REVIEWER_EMAILS`, `requireReviewer`). Admin role is bootstrapped via `ADMIN_EMAILS` env var — on every login the server reconciles role to env. `requireAdmin` middleware extends `requireAuth` and checks both `role === 'admin'` and `suspended_at IS NULL` per request. Suspended users get 403 with `code: 'SUSPENDED'`. JWT payload only carries `userId`; role is fetched from DB to avoid stale tokens. Frontend auth context exposes role for navbar gating; server still enforces. Read-only `x-metrics-token` exception on fifteen aggregate GETs (pinned by `tokenRoutes.test.ts`). Per-email feature switches (interruptor por email): `BASKET_EXTENSION_EMAILS` for «Enviar a <cadena>» (undo never checks it), `RED_TIENDAS_EMAILS` for the Red de tiendas v2 (same rule, `services/emailAllowList.ts`).
 
 **Source**: `apps/api/src/db/schema.ts` (`users.role`, `users.suspended_at`), `apps/api/src/middleware/auth.ts` (`requireAuth`, `requireAdmin`), `apps/api/src/middleware/metricsAuth.ts`, `apps/api/src/config/env.ts` (`ADMIN_EMAILS`, `BASKET_EXTENSION_EMAILS`, `RED_TIENDAS_EMAILS`), `apps/api/src/services/basketExtension.ts`, `apps/api/src/services/emailAllowList.ts`, `apps/web/src/lib/auth.tsx`
 

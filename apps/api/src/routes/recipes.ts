@@ -104,7 +104,7 @@ import { loadMatchableRecipes } from '../services/matchableRecipes.js'
 import { recipeIdsBreakingRestrictions } from '../services/dietaryRestrictions.js'
 import { isCoeliacHousehold, recipeDietNotices } from '../services/glutenFreeCharcuterie.js'
 import { effectiveAllergens, recipeAllergenDoubts } from '../services/nutrition/allergens.js'
-import { canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisibility.js'
+import { canOpenDrafts, canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisibility.js'
 import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
 import { catalogSourceCredit } from '../services/catalogImport.js'
 import { isBookRecipe, loadSitemapRecipes } from '../services/recipeSeo.js'
@@ -757,8 +757,9 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
       res.status(404).json({ error: 'Recipe not found' })
       return
     }
-    // A catalogue draft (PRO-154) opens only for an admin (the review sample).
-    if (isHiddenDraft(row, req.user?.role === 'admin')) {
+    // A catalogue draft (PRO-154) opens only for an admin (the review sample)
+    // or the «revisora» of La mesa de la Yaya (D-1045).
+    if (isHiddenDraft(row, canOpenDrafts(req.user?.role))) {
       res.status(404).json({ error: 'Recipe not found' })
       return
     }

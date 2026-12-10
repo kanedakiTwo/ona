@@ -13,7 +13,7 @@ import { getPrimaryHouseholdId } from './scopeResolver.js'
  *
  * Catalogue drafts (PRO-154, `status = 'draft'`, specs/catalog-import.md)
  * are visible to nobody here: not in listings, not to the menu, not to Mimo.
- * Only an admin opens one by id (the review sample), see `isHiddenDraft`.
+ * Only an admin or the «revisora» opens one by id, see `canOpenDrafts`.
  */
 
 type Db = typeof defaultDb
@@ -39,6 +39,15 @@ export function visibleRecipeWhere(authorIds: readonly string[]): SQL {
 
 export const PUBLISHED = 'published'
 export const DRAFT = 'draft'
+
+/**
+ * Who opens a catalogue draft by id: admins (the review sample) and the
+ * «revisora» of La mesa de la Yaya (D-1045), whose page shows the real recipe
+ * page of the draft she is judging.
+ */
+export function canOpenDrafts(role: string | null | undefined): boolean {
+  return role === 'admin' || role === 'reviewer'
+}
 
 /** A catalogue draft (PRO-154) that this viewer can't open: everyone but admins. */
 export function isHiddenDraft(row: { status?: string | null }, isAdmin: boolean): boolean {

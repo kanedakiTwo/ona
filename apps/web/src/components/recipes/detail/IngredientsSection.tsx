@@ -29,7 +29,8 @@ interface Props {
   /**
    * User's household ingredient overrides. When non-empty, each entry is
    * applied on top of the recipe's original ingredients:
-   *   - `remove` → original row rendered struck-through, faded.
+   *   - `remove` → the row is gone from the list; only the editor shows it,
+   *     struck-through and faded, with its undo (PRO-1402).
    *   - `modify` → original quantity rendered struck-through, override
    *     quantity rendered next to it in terracotta.
    *   - `add`    → extra rows appended at the bottom with a subtle highlight.
@@ -79,7 +80,6 @@ export function IngredientsSection({
   columns = 1,
 }: Props) {
   const plain = variant === "plain"
-  const groups = groupIngredientsBySection(ingredients)
   const safeOverrides = overrides ?? []
   const adds = useMemo(
     () => safeOverrides.filter((ov): ov is Extract<IngredientOverride, { kind: "add" }> => ov.kind === "add"),
@@ -89,6 +89,12 @@ export function IngredientsSection({
   const [editing, setEditing] = useState(false)
   const [editingRow, setEditingRow] = useState<string | null>(null)
   const [addingRow, setAddingRow] = useState(false)
+  // PRO-1402: out of the editor a removed ingredient is not in the recipe.
+  const groups = groupIngredientsBySection(
+    editing
+      ? ingredients
+      : ingredients.filter((ing) => findOverrideFor(ing.id, safeOverrides)?.kind !== "remove"),
+  )
 
   function pushOverride(next: IngredientOverride) {
     if (!onOverridesChange) return

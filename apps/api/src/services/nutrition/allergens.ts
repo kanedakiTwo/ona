@@ -415,8 +415,12 @@ const FISH_KEYWORDS = [
   'palitos de cangrejo',
 ]
 
+/** PRO-1432 (E-156, Cocina 2026-12-10): «gambones» had no tag in production. Exported for the boot step. */
+export const PRO1432_CRUSTACEAN_TERMS = ['gambon'] as const
+
 const CRUSTACEAN_KEYWORDS = [
   'gamba',
+  ...PRO1432_CRUSTACEAN_TERMS,
   'langostin*',
   'cigala',
   'langosta',

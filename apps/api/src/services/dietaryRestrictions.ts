@@ -174,7 +174,7 @@ const MEAT_TERMS = [
 const FISH_TERMS = [
   'pescado', 'atun', 'bonito', 'salmon', 'bacalao', 'merluza', 'lubina', 'dorada', 'caballa', 'sardina',
   'boqueron', 'anchoa', 'trucha', 'rape', 'rodaballo', 'emperador', 'pez espada', 'lenguado',
-  'surimi', 'caviar', 'huevas', 'salsa de pescado', 'caldo de pescado', 'fumet', 'gamba', 'langostino',
+  'surimi', 'caviar', 'huevas', 'salsa de pescado', 'caldo de pescado', 'fumet', 'gamba', 'gambon', 'langostino',
   'cigala', 'langosta', 'cangrejo', 'bogavante', 'mejillon', 'almeja', 'berberecho', 'pulpo', 'calamar',
   'sepia', 'chipiron', 'vieira', 'ostra', 'navaja', 'marisco',
   'corvina', 'besugo', 'pescadilla', 'jurel', 'chicharro', 'mero', 'pargo', 'palometa', 'abadejo',
@@ -301,7 +301,7 @@ const RED_MEAT_TERMS = [
 const NOT_RED_MEAT = [/(^|[^a-z0-9])(carne picada|hamburguesas?|albondigas?|chuletas?) de (pollo|pavo|pescado|atun|salmon|merluza|bacalao|garbanzos?|lentejas?|alubias?|tofu|soja|verduras?|quinoa)/g]
 
 const SEAFOOD_TERMS = [
-  'marisco', 'gamba', 'langostino', 'cigala', 'langosta', 'cangrejo', 'bogavante', 'mejillon', 'almeja', 'berberecho',
+  'marisco', 'gamba', 'gambon', 'langostino', 'cigala', 'langosta', 'cangrejo', 'bogavante', 'mejillon', 'almeja', 'berberecho',
   'pulpo', 'calamar', 'sepia', 'chipiron', 'vieira', 'ostra', 'navaja', 'percebe', 'necora', 'centolla', 'carabinero',
   'quisquilla', 'camaron', 'zamburina', 'erizo', 'surimi', 'chopito', 'puntilla',
 ]

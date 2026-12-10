@@ -13,6 +13,7 @@ import { applyEdibleFractions } from '../services/nutrition/edibleFraction.js'
 import { applyWrongUsdaMatchFixes } from '../services/nutrition/wrongUsdaMatches.js'
 import { applyCompoundIngredientTags } from '../services/compoundIngredients.js'
 import { applyNameAllergenTags } from '../services/nutrition/allergenBackfill.js'
+import { applyLibraryAdditions } from '../services/ingredientLibraryAdditions.js'
 import { logRecipeAllergenMismatches } from '../services/nutrition/recipeAllergenSync.js'
 import { applyRecipeDishTypes } from '../services/dishTypes.js'
 import { applyWeekTypeMigration } from '../services/weekType.js'
@@ -105,9 +106,17 @@ async function main() {
   } catch (err) {
     console.error('[compound-tags] failed:', err)
   }
+  // Idempotent, additive (PRO-1432): the ingredients Cocina's fixes need
+  // («tomate seco», dry beans, «pimiento rojo asado»), only while missing.
+  try {
+    await applyLibraryAdditions(db)
+  } catch (err) {
+    console.error('[library-additions] failed:', err)
+  }
   // Idempotent, additive (PRO-332): cheeses called by their name, kéfir,
   // ghee… get the milk tag, in the ingredient and in the recipes that use it;
-  // PRO-363: broths get celery and raisins sulphites, the same way.
+  // PRO-363: broths get celery and raisins sulphites, the same way;
+  // PRO-1432: «gambones» gets crustaceans and shellfish.
   try {
     await applyNameAllergenTags(db)
   } catch (err) {

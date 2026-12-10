@@ -15,12 +15,15 @@
  * PRO-363 (2026-10-24): same step, two more rules — a broth («caldo de ave»,
  * «fondo oscuro de ternera»…, `isCeleryBroth`) gets «apio» and raisins
  * («pasas») get «sulfitos».
+ *
+ * PRO-1432 (E-156, 2026-12-10): «gambones» gets «crustaceos» and «marisco».
  */
 import { eq, inArray } from 'drizzle-orm'
 import { ingredients, recipeIngredients, recipes } from '../../db/schema.js'
 import {
   PRO332_MILK_TERMS,
   PRO363_SULFITE_TERMS,
+  PRO1432_CRUSTACEAN_TERMS,
   compoundPreparationTags,
   inferAllergenTagsFromName,
   isCeleryBroth,
@@ -46,6 +49,8 @@ export function missingNameAllergens(name: string, stored: readonly string[] | n
   if (!have.has('lactosa') && PRO332_MILK_TERMS.some((t) => nameHasTerm(n, t)) && inferred.includes('lactosa'))
     missing.push('lactosa')
   if (!have.has('sulfitos') && PRO363_SULFITE_TERMS.some((t) => nameHasTerm(n, t))) missing.push('sulfitos')
+  if (PRO1432_CRUSTACEAN_TERMS.some((t) => nameHasTerm(n, t)) && inferred.includes('crustaceos'))
+    for (const t of ['crustaceos', 'marisco']) if (!have.has(t) && !missing.includes(t)) missing.push(t)
   // 2026-12-01: compound sauces («alioli» had no egg in production).
   for (const t of compoundPreparationTags(n)) if (!have.has(t) && !missing.includes(t)) missing.push(t)
   return missing.sort()

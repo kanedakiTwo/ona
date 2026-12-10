@@ -97,6 +97,23 @@ export const USAGE_EVENTS = [
   'mimo_code_reply',
   // 2026-11-26: a diet from a nutritionist or doctor sent to Mimo (`props.kind`: pdf · photo; chatAttachment.ts).
   'mimo_diet_document',
+  // D-1037 «Lo que ya cocináis»: the answer read into a deck (`source` alta · menu, `named` dishes said with a
+  // card, `recognized` dishes understood, `fallback`, `ms`), each card answered (`answer`), the ways of cooking
+  // picked (`formats` = how many), the open question on the web (`repertoire_said`) and, per generated week of a
+  // household with a repertoire, the share of it served (`repertoire_menu`: `share` 0-1, `dishes`, `repertoire`).
+  'repertoire_intake',
+  'repertoire_answer',
+  'repertoire_formats',
+  'repertoire_said',
+  'repertoire_menu',
+  // PRO-1341 (D-1033): «la hago» / «la compro» for a base (`props.base` = its slug, `props.choice` make · buy, `props.from` ficha · mimo).
+  'base_choice_set',
+  // PRO-313 (Telegram, pieces 2 and 3): the chat linked from «Iniciar» (`props.avisos` = they come here), unlinked from
+  // Perfil, «Avisos por Telegram» switched (`props.on`, `props.via` perfil · chat) and each aviso sent there (`props.kind`).
+  'telegram_linked',
+  'telegram_unlinked',
+  'telegram_avisos_changed',
+  'telegram_aviso_sent',
 ] as const
 export type UsageEventName = (typeof USAGE_EVENTS)[number]
 
@@ -115,6 +132,12 @@ export const PASSIVE_USAGE_EVENTS: ReadonlySet<string> = new Set<UsageEventName>
   // PRO-381: Mimo made the week, not the household; seeing the card is looking.
   'autoplan_generated',
   'autoplan_viewed',
+  // D-1037: the generator served the week; nobody did anything.
+  'repertoire_menu',
+  // PRO-313: unlinking, a switch and an aviso Mimo sent are not using Mimoia.
+  'telegram_unlinked',
+  'telegram_avisos_changed',
+  'telegram_aviso_sent',
 ])
 
 /**
@@ -280,6 +303,7 @@ export const MEMORY_SET_KEYS = [
   'cooking_skill',
   'cuisine_bias',
   'weekly_budget_eur',
+  'caprichos_per_week',
   'dislikes',
   'notes',
 ] as const
@@ -462,7 +486,14 @@ const ROUTE_EVENTS: RouteEvent[] = [
     re: /^\/whatsapp\/link-code\/?$/,
     event: (req) => (req.body?.from === 'onboarding' ? { name: 'onboarding_whatsapp_chosen' } : null),
   },
-  { method: 'POST', re: /^\/menu\/generate\/?$/, event: (req) => ({ name: 'menu_generated', props: weekPlanProps(req.body?.weekPlan) }) },
+  // 2026-12-09: `auto: true` = the week filled itself with the semana tipo when it was opened.
+  { method: 'POST', re: /^\/menu\/generate\/?$/, event: (req) => ({ name: 'menu_generated', props: { ...weekPlanProps(req.body?.weekPlan), ...(req.body?.auto === true ? { auto: true } : {}) } }) },
+  // 2026-12-09: «¿Algo distinto esta semana?» over a week already made (meals out, days with guests; only counts).
+  {
+    method: 'POST',
+    re: /^\/menu\/[^/]+\/week-plan\/?$/,
+    event: (req) => ({ name: 'meal_adjusted', props: { what: 'week_plan', mealsOut: countOf(req.body?.weekPlan?.mealsOut), guests: countOf(req.body?.weekPlan?.guests) } }),
+  },
   {
     method: 'PUT',
     re: /^\/menu\/[^/]+\/day\/[^/]+\/meal\/[^/]+\/?$/,
@@ -575,6 +606,12 @@ const ROUTE_EVENTS: RouteEvent[] = [
   // PRO-120: an opinion left with the «Opinión» button (Mimo's own calls carry the internal header; see skillUsageEvents).
   { method: 'POST', re: /^\/feedback\/?$/, event: () => ({ name: 'feedback_left', props: { channel: 'boton' } }) },
   { method: 'DELETE', re: /^\/whatsapp\/link\/?$/, event: () => ({ name: 'whatsapp_unlinked' }) },
+  { method: 'DELETE', re: /^\/telegram\/link\/?$/, event: () => ({ name: 'telegram_unlinked' }) },
+  {
+    method: 'PATCH',
+    re: /^\/telegram\/link\/?$/,
+    event: (req) => (typeof req.body?.notify === 'boolean' ? { name: 'telegram_avisos_changed', props: { on: req.body.notify, via: 'perfil' } } : null),
+  },
 ]
 
 /**
@@ -604,6 +641,15 @@ export function routeUsageEvent(
 }
 
 /**
+ * PRO-1340: props a route only knows once it ran (how many caprichos the
+ * generated week has, whether the swapped dish was one), added to its event.
+ */
+export function setRouteUsageProps(res: Response, name: UsageEventName, props: UsageProps): void {
+  const locals = res.locals as { usageProps?: Partial<Record<UsageEventName, UsageProps>> }
+  locals.usageProps = { ...locals.usageProps, [name]: { ...locals.usageProps?.[name], ...props } }
+}
+
+/**
  * App-level middleware (index.ts, before the routers): once a tracked route
  * finishes with 2xx, record the event for the user `authMiddleware` attached.
  */
@@ -614,7 +660,8 @@ export function trackUsageRoutes(req: Request, res: Response, next: NextFunction
       res.on('finish', () => {
         const userId = (req as Request & { userId?: string }).userId
         if (userId && res.statusCode >= 200 && res.statusCode < 300) {
-          for (const ev of evs) trackEvent(ev.name, { userId, channel: ev.channel, props: ev.props })
+          const extra = (res.locals as { usageProps?: Partial<Record<UsageEventName, UsageProps>> } | undefined)?.usageProps
+          for (const ev of evs) trackEvent(ev.name, { userId, channel: ev.channel, props: extra?.[ev.name] ? { ...ev.props, ...extra[ev.name] } : ev.props })
         }
       })
     }
@@ -655,6 +702,11 @@ export function skillUsageEvents(
   return [...actionSkillEvents(skillName, result, channel, input), ...used]
 }
 
+/** Pure (PRO-1340): `caprichos` of a generated week, when the tool's data says it. */
+function caprichosProp(data: any): UsageProps {
+  return typeof data?.caprichos === 'number' ? { caprichos: data.caprichos } : {}
+}
+
 /** Pure: the events of the tools that stand for a product action (menu, list, recipe…). */
 function actionSkillEvents(
   skillName: string,
@@ -663,17 +715,19 @@ function actionSkillEvents(
   input?: any,
 ): Array<{ name: UsageEventName; props?: UsageProps }> {
   switch (skillName) {
+    // PRO-1340: and how many caprichos the week has.
     case 'generate_weekly_menu':
-      return [{ name: 'menu_generated', props: weekPlanProps(input) }]
+      return [{ name: 'menu_generated', props: { ...weekPlanProps(input), ...caprichosProp(result.data) } }]
     // PRO-1024: what Mimo saved, by key; never a health key nor the value.
     case 'update_memory':
       return memorySetEvents(Array.isArray(input?.facts) ? input.facts.map((f: any) => f?.key) : [])
     case 'toggle_favorite':
       return typeof result.data?.favorited === 'boolean' ? [{ name: 'favorite_toggled', props: { on: result.data.favorited } }] : []
     case 'complete_onboarding':
-      return [{ name: 'onboarding_completed' }, { name: 'menu_generated' }]
+      return [{ name: 'onboarding_completed' }, { name: 'menu_generated', ...(typeof result.data?.caprichos === 'number' ? { props: caprichosProp(result.data) } : {}) }]
+    // PRO-1340: `capricho` when the dish it took out was one.
     case 'swap_meal':
-      return [{ name: 'meal_swapped', props: { target: 'meal', how: input?.recipeId || input?.recipeName ? 'picked' : 'auto' } }]
+      return [{ name: 'meal_swapped', props: { target: 'meal', how: input?.recipeId || input?.recipeName ? 'picked' : 'auto', ...(result.data?.capricho === true ? { capricho: true } : {}) } }]
     case 'get_shopping_list':
       return [{ name: 'shopping_list_viewed' }]
     case 'check_shopping_item':
@@ -741,6 +795,8 @@ export const USAGE_SCREENS = [
   'imprimir',
   'recetarios',
   'tiendas',
+  // D-1037: «Lo que ya cocináis» from the card on /menu.
+  'repertorio',
 ] as const
 export const SHARED_CONTENT = ['receta', 'lista', 'semana'] as const
 export const HANDSFREE_WHERE = ['cocina', 'panel'] as const
@@ -762,6 +818,8 @@ export const CLIENT_USAGE_EVENTS = [
   'handsfree_started',
   // PRO-1174: the options of the menu's «···» sheets.
   'menu_sheet_action',
+  // D-1037: the open question «¿Qué soléis cocinar en casa?» (never its text).
+  'repertoire_said',
 ] as const
 export type ClientUsageEvent = (typeof CLIENT_USAGE_EVENTS)[number]
 
@@ -807,6 +865,13 @@ export function clientEventProps(name: unknown, raw: unknown): { name: ClientUsa
     case 'handsfree_started': {
       const where = oneOf(HANDSFREE_WHERE, p.where)
       return where ? { name: ev, props: { where } } : null
+    }
+    case 'repertoire_said': {
+      const source = oneOf(['alta', 'menu'] as const, p.source)
+      const action = oneOf(['siguiente', 'saltar'] as const, p.action)
+      if (!source || !action) return null
+      const seconds = typeof p.seconds === 'number' && Number.isFinite(p.seconds) ? Math.min(3600, Math.max(0, Math.round(p.seconds))) : 0
+      return { name: ev, props: { source, action, seconds, voice: p.voice === true, empty: p.empty === true } }
     }
     case 'menu_sheet_action':
       // An option of that sheet only (MENU_SHEET_ACTIONS): anything else is not stored.

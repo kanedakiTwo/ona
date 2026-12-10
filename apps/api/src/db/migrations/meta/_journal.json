@@ -799,6 +799,20 @@
       "when": 1795630926528,
       "tag": "0118_recipe_more_time",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1796083771003,
+      "tag": "0119_recipe_base_buy",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1796120793137,
+      "tag": "0120_telegram_avisos",
+      "breakpoints": true
     }
   ]
 }

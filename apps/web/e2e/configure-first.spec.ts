@@ -5,8 +5,9 @@
  * Hecho cuando (a 390×844 y a 1440×900):
  *   - la semana en blanco no tiene «Generar mi menú» ni el icono de
  *     destellos: sin semana tipo dice «Hacer mi menú» y «Primero, cuéntame
- *     cómo coméis»; con ella, su resumen, «Editar» y «Llenar con mi semana
- *     tipo», que genera la semana;
+ *     cómo coméis»; con ella (y la semana vaciada a propósito: sin llenar
+ *     se abre ya hecha, 2026-12-09), su resumen, «Editar» y «Llenar con mi
+ *     semana tipo», que genera la semana;
  *   - en «Añadir plato», «Que elija Mimoia» es la última opción;
  *   - «Cambiar algo» del piloto abre `/menu?week=` de esa semana.
  *
@@ -42,12 +43,20 @@ async function blankWeekAndAddDish(page: Page) {
   await expect(page.getByText('Generar mi menú')).toHaveCount(0)
   await expect(blankCard(page).locator('svg.lucide-sparkles')).toHaveCount(0)
 
-  // ── Con semana tipo (los viernes, pizza para cenar): su resumen y «Llenar con mi semana tipo».
+  // ── Con semana tipo (los viernes, pizza para cenar): la semana que nadie había llenado se abre ya
+  // hecha con ella (2026-12-09, week-type-applied.spec.ts). Vaciada a propósito, su resumen y
+  // «Llenar con mi semana tipo».
   const put = await page.request.put(`${API}/households/me/week-type/${FRIDAY}/dinner`, {
     headers,
     data: { options: [{ kind: 'type', type: 'pizza' }] },
   })
   expect(put.ok(), `semana tipo: ${put.status()}`).toBeTruthy()
+  await page.reload()
+  await expect(page.getByTestId('week-adjust-card')).toBeVisible({ timeout: 60_000 })
+  await expect(blankCard(page)).toHaveCount(0)
+  const userId = await page.evaluate(() => JSON.parse(localStorage.getItem('ona_user') ?? '{}').id as string)
+  const emptied = await page.request.post(`${API}/menu/generate`, { headers, data: { userId, weekStart, empty: true, force: true } })
+  expect(emptied.ok(), `vaciar: ${emptied.status()}`).toBeTruthy()
   await page.reload()
   const fill = page.getByRole('button', { name: 'Llenar con mi semana tipo', exact: true })
   await expect(fill).toBeVisible({ timeout: 20_000 })

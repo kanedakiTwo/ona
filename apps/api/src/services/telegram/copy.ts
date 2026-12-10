@@ -13,4 +13,10 @@ export const TELEGRAM_COPY = {
     'Hola, soy Mimo, de Mimoia, una inteligencia artificial. Para hablar conmigo aquí, conecta Telegram desde tu perfil en mimoia.com.',
   /** Voice notes, photos, stickers…: piece 1 reads text only. */
   unsupported: 'Por aquí, de momento, solo leo mensajes de texto. ¿Me lo escribes?',
+  /** After `linked`, only when the avisos keep going by WhatsApp (WhatsApp is the default when both are there). */
+  avisosStayOnWhatsApp: 'Tus avisos siguen llegando por WhatsApp. Si los prefieres aquí, escribe ALTA o cámbialo en tu perfil.',
+  /** BAJA (and the same words as on WhatsApp). */
+  avisosOff: 'Hecho: no te enviaré más avisos por aquí. Si cambias de idea, escribe ALTA o actívalos en tu perfil.',
+  /** ALTA (and the same words as on WhatsApp). */
+  avisosOn: 'Hecho: te enviaré los avisos por aquí, los que tengas activados en tu perfil. Para dejar de recibirlos, escribe BAJA.',
 }

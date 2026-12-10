@@ -104,7 +104,8 @@ export function rulesFromNotes(texts: readonly string[]): NoteRules {
         const meal: LightMeal = /\b(comidas?|comer|almuerzos?)\b/.test(m[0]) && !/\bcen/.test(m[0]) ? 'lunch' : 'dinner'
         if (!out.lightMeals.includes(meal)) out.lightMeals.push(meal)
       }
-      for (const clause of sentence.split(/,|\bpero\b/)) {
+      // «no come el ceviche: se le hace pescado al vapor»: after a colon comes what they do instead (2026-12-10)
+      for (const clause of sentence.split(/,|:|\bpero\b/)) {
         const foods = foodsIn(clause)
         if (foods.length === 0) continue
         const times = clause.match(TIMES_RE)?.[1] ?? clause.match(CAP_NUMBER_RE)?.[1]

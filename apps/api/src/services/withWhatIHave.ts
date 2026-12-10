@@ -213,6 +213,7 @@ export async function findRecipesWithWhatIHave(
     name: row.name,
     authorId: row.authorId,
     allergens: row.allergens ?? [],
+    internalTags: row.internalTags ?? [],
     ingredients: byRecipe.get(row.id) ?? [],
     stepMentions: unlistedDietMentions(stepTexts(row.id), (byRecipe.get(row.id) ?? []).map((i) => i.ingredientName), row.name),
     row,

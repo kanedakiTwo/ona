@@ -13,7 +13,13 @@
  *   3. if it has no catalogue recipes yet, copies them from the source's
  *      public API: every ingredient (`GET /ingredients`) and every published
  *      catalogue recipe (`GET /recipes`, then `GET /recipes/:id` for its
- *      ingredients and steps). Only what any visitor already sees; no users.
+ *      ingredients and steps). Only what any visitor already sees; no users;
+ *   4. after a copy, `db:migrate` again: its backfills tag the copied recipes
+ *      as the API's boot does («de diario», dish types, allergens…). Before
+ *      2026-12-01 the copy had no «de diario» recipe at all (the hidden tag
+ *      isn't in the public API, and the backfill ran before the copy).
+ *
+ * `db:migrate` runs with this same Node and tsx (no `pnpm` on the PATH needed).
  *
  * Prints one JSON line `{ recipes, ingredients, copied }` at the end. Exit 1
  * on any failure (staging down too): the e2e must not pass on an empty copy.
@@ -270,6 +276,43 @@ async function ensureDatabase(adminUrl: string, targetUrl: string): Promise<void
   }
 }
 
+/** `db:migrate` with this Node and tsx (`pnpm` isn't always on the PATH). */
+export function migrateCommand(): { command: string; args: string[] } {
+  return { command: process.execPath, args: ['--import', 'tsx', 'src/db/migrate.ts'] }
+}
+
+function runMigrate(target: string): void {
+  const { command, args } = migrateCommand()
+  const migrated = spawnSync(command, args, {
+    cwd: path.join(__dirname, '..'),
+    env: { ...process.env, DATABASE_URL: target },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  })
+  if (migrated.status !== 0) throw new Error(`db:migrate failed (${migrated.status})`)
+}
+
+export interface PrepareSteps {
+  migrate: () => void | Promise<void>
+  count: () => Promise<{ recipes: number; ingredients: number }>
+  /** Copies the catalogue; resolves with the recipes listed at the source. */
+  copy: () => Promise<number>
+}
+
+/**
+ * Migrate; with no catalogue recipes, copy them and migrate again so the boot
+ * backfills tag the copy (`applyEverydayTags`…). Returns what to print.
+ */
+export async function prepareCatalog(steps: PrepareSteps): Promise<{ recipes: number; ingredients: number; copied: boolean }> {
+  await steps.migrate()
+  const before = await steps.count()
+  if (before.recipes > 0) return { ...before, copied: false }
+  const listed = await steps.copy()
+  await steps.migrate()
+  const after = await steps.count()
+  if (after.recipes !== listed) throw new Error(`copied ${after.recipes} of ${listed} recipes`)
+  return { ...after, copied: true }
+}
+
 async function main(): Promise<void> {
   const target = process.env.DATABASE_URL
   if (!target) throw new Error('DATABASE_URL (the catalogue copy) is required')
@@ -277,13 +320,6 @@ async function main(): Promise<void> {
   const source = (i > 0 ? process.argv[i + 1] : DEFAULT_SOURCE).replace(/\/+$/, '')
 
   if (process.env.CREATE_FROM_DATABASE_URL) await ensureDatabase(process.env.CREATE_FROM_DATABASE_URL, target)
-
-  const migrated = spawnSync('pnpm', ['exec', 'tsx', 'src/db/migrate.ts'], {
-    cwd: path.join(__dirname, '..'),
-    env: { ...process.env, DATABASE_URL: target },
-    stdio: ['ignore', 'ignore', 'inherit'],
-  })
-  if (migrated.status !== 0) throw new Error(`db:migrate failed (${migrated.status})`)
 
   const pool = new pg.Pool({ connectionString: target })
   try {
@@ -293,42 +329,40 @@ async function main(): Promise<void> {
       )
       return { recipes: Number(rows[0].r), ingredients: Number(rows[0].i) }
     }
-    const before = await count()
-    if (before.recipes > 0) {
-      console.log(JSON.stringify({ ...before, copied: false }))
-      return
-    }
-
-    const ingredientList = await fetchAll<ApiIngredient>(source, '/ingredients', 500)
-    const listed = (await fetchAll<ApiRecipeListItem>(source, '/recipes', 100)).filter((r) => r.authorId == null)
-    const details = await mapLimit(listed, 8, async (r) => (await getJson<ApiRecipeDetail>(`${source}/recipes/${r.id}`)).body)
-
-    const client = await pool.connect()
-    try {
-      await client.query('BEGIN')
-      // A database migrated from scratch may already hold ingredients a
-      // backfill created: the source's catalogue wins.
-      await client.query('DELETE FROM ingredients WHERE NOT EXISTS (SELECT 1 FROM recipe_ingredients ri WHERE ri.ingredient_id = ingredients.id)')
-      for (const ing of ingredientList) {
-        await client.query('DELETE FROM ingredients WHERE name = $1', [ing.name])
-        await insert(client, ingredientRow(ing))
-      }
-      for (const [n, d] of details.entries()) {
-        for (const row of recipeRows(d, listed[n].course)) await insert(client, row)
-      }
-      await client.query('COMMIT')
-    } catch (err) {
-      await client.query('ROLLBACK')
-      throw err
-    } finally {
-      client.release()
-    }
-    const after = await count()
-    if (after.recipes !== listed.length) throw new Error(`copied ${after.recipes} of ${listed.length} recipes`)
-    console.log(JSON.stringify({ ...after, copied: true }))
+    const result = await prepareCatalog({ migrate: () => runMigrate(target), count, copy: () => copyCatalog(pool, source) })
+    console.log(JSON.stringify(result))
   } finally {
     await pool.end()
   }
+}
+
+/** Copies every ingredient and published catalogue recipe of `source`; resolves with how many recipes it listed. */
+async function copyCatalog(pool: pg.Pool, source: string): Promise<number> {
+  const ingredientList = await fetchAll<ApiIngredient>(source, '/ingredients', 500)
+  const listed = (await fetchAll<ApiRecipeListItem>(source, '/recipes', 100)).filter((r) => r.authorId == null)
+  const details = await mapLimit(listed, 8, async (r) => (await getJson<ApiRecipeDetail>(`${source}/recipes/${r.id}`)).body)
+
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    // A database migrated from scratch may already hold ingredients a
+    // backfill created: the source's catalogue wins.
+    await client.query('DELETE FROM ingredients WHERE NOT EXISTS (SELECT 1 FROM recipe_ingredients ri WHERE ri.ingredient_id = ingredients.id)')
+    for (const ing of ingredientList) {
+      await client.query('DELETE FROM ingredients WHERE name = $1', [ing.name])
+      await insert(client, ingredientRow(ing))
+    }
+    for (const [n, d] of details.entries()) {
+      for (const row of recipeRows(d, listed[n].course)) await insert(client, row)
+    }
+    await client.query('COMMIT')
+  } catch (err) {
+    await client.query('ROLLBACK')
+    throw err
+  } finally {
+    client.release()
+  }
+  return listed.length
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

@@ -22,13 +22,15 @@ import { setPantryAmountForLine, syncPantryForLine } from '../services/shoppingP
 import { listPantryForUser } from '../services/pantryStore.js'
 import { isCoeliacHousehold, withGlutenFreeCharcuterieNames } from '../services/glutenFreeCharcuterie.js'
 import { loadUserRestrictions } from '../services/withWhatIHave.js'
-import { INTERNAL_CALL_HEADER, trackEvent } from '../services/usageEvents.js'
+import { INTERNAL_CALL_HEADER, setRouteUsageProps, trackEvent } from '../services/usageEvents.js'
+import { skippedLineFromRepertoire } from '../services/shoppingRepertoire.js'
 import { setActivityDetail } from '../services/activityEvents.js'
 import {
   AISLES,
   householdMultiplier,
   householdSizeToCounts,
   resolveBuyRule,
+  proteinAisleByName,
   type Aisle,
   type DayMenu,
   type BuyableUnit,
@@ -664,6 +666,11 @@ router.put('/shopping-list/:listId/item/:itemId/edit', async (req: AuthRequest, 
       .set({ items, itemState })
       .where(eq(shoppingLists.id, list.id))
       .returning()
+    // «No lo compro» (skip alone): whether a dish the household already cooks asks for it (`shopping_line_edited.fromRepertoire`).
+    if (parsed.data.skipped === true && parsed.data.quantity === undefined && parsed.data.unit === undefined) {
+      const fromRepertoire = await skippedLineFromRepertoire(req.userId!, item, { from: list.rangeStartDate ?? null, to: list.rangeEndDate ?? null })
+      setRouteUsageProps(res, 'shopping_line_edited', { fromRepertoire })
+    }
     res.json(updated)
   } catch (err) {
     if (err instanceof NoHouseholdError) {
@@ -898,7 +905,7 @@ function aisleForName(name: string): Aisle {
   if (shop === 'fruteria') return 'produce'
   if (shop === 'carniceria' || shop === 'charcuteria' || shop === 'pescaderia') return 'proteinas'
   if (shop === 'despensa') return 'despensa'
-  return 'otros'
+  return proteinAisleByName(name) ?? 'otros'
 }
 
 // POST /shopping-list/:listId/items — append a manual free-text item.

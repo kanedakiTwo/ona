@@ -31,15 +31,14 @@
  * Spec: specs/menus.md → «Cuando cambian las alergias o la dieta».
  */
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
-import { isTaperVariant, type DayMenu, type Dish, type RecipeDish } from '@ona/shared'
+import { isTaperVariant, type Course, type DayMenu, type Dish, type RecipeDish } from '@ona/shared'
 import { db } from '../db/connection.js'
 import { ingredients, menuEdits, menus, recipeIngredients, recipeSteps, recipes, shoppingLists, users } from '../db/schema.js'
-import { compileRestrictions, violatesRestrictions, type RestrictableRecipe } from './dietaryRestrictions.js'
-import { findForCourse } from './courseAwareMatcher.js'
-import { withWorkCapFallback } from './recipeMatcher.js'
+import { compileRestrictions, violatesRestrictions, type CompiledRestrictions, type RestrictableRecipe } from './dietaryRestrictions.js'
+import type { RecipeWithCourse } from './matchableRecipes.js'
 import { madridParts, madridWeekStart } from './madridTime.js'
 import { recordMenuEdits, slotDiff, type MenuEditChange } from './menuEdits.js'
-import { loadMenuRestrictions, loadSlotPickContext, slotPickOptions, type SlotPickContext } from './menuSlotPick.js'
+import { loadMenuRestrictions, loadSlotPickContext, pickForSlot, slotPickOptions, totalMinutesOf, withinWorkday, type SlotPickContext } from './menuSlotPick.js'
 import { getPrimaryHouseholdId } from './scopeResolver.js'
 import { unlistedDietMentions } from './stepDietMentions.js'
 import { generateShoppingList, mergeStaplesIntoItems, withLeftoverBatches } from './shoppingList.js'
@@ -138,8 +137,18 @@ export interface ReviewDaysInput {
   breaksSaved: (recipeId: string) => boolean
   /** The household put this recipe in this slot by hand (a `menu_edits` row after the menu was made). */
   handPicked: (day: number, meal: string, recipeId: string) => boolean
-  /** Another recipe for the slot, like «Cambiar» (null = none fits). `used`: the week's recipes, this one aside. */
-  pick: (day: number, meal: string, course: RecipeDish['course'], used: Set<string>) => Promise<{ id: string; name: string; course?: RecipeDish['course'] } | null>
+  /**
+   * Another recipe for the slot, like «Cambiar» (null = none fits). `used`:
+   * the week's recipes, this one aside; `week`: the week as it is now and the
+   * recipe being replaced (PRO-1285: the new one shouldn't take longer).
+   */
+  pick: (
+    day: number,
+    meal: string,
+    course: RecipeDish['course'],
+    used: Set<string>,
+    week: { days: DayMenu[]; replacing: string },
+  ) => Promise<{ id: string; name: string; course?: RecipeDish['course'] } | null>
   recipeName?: (recipeId: string) => string | undefined
 }
 
@@ -212,8 +221,8 @@ export async function reviewDays(input: ReviewDaysInput): Promise<ReviewDaysResu
             if (srcReplaced) picked = { ...withoutMarks(dish), recipeId: srcReplaced.recipeId, recipeName: srcReplaced.recipeName, course: srcReplaced.course ?? null, ...(srcReplaced.replaced ? { replaced: srcReplaced.replaced } : {}) }
           } else {
             // Like «Cambiar»: every recipe of the week except this slot's is taken.
-            const used = recipeIdsOf(days.map((d, di) => (di === dayIndex ? { ...d, [meal]: { dishes: next.filter((x) => x !== dish) } } : d)))
-            const found = await input.pick(dayIndex, meal, dish.course ?? null, used)
+            const current = days.map((d, di) => (di === dayIndex ? { ...d, [meal]: { ...slot, dishes: next.filter((x) => x !== dish) } } : d))
+            const found = await input.pick(dayIndex, meal, dish.course ?? null, recipeIdsOf(current), { days: current, replacing: dish.recipeId })
             if (found) {
               picked = {
                 ...withoutMarks(dish),
@@ -240,6 +249,25 @@ export async function reviewDays(input: ReviewDaysInput): Promise<ReviewDaysResu
     }
   }
   return out
+}
+
+/**
+ * Pure (PRO-1285): the recipe the review puts instead, from «Cambiar»'s pool
+ * for the slot (`slotPickOptions` with the week). First one that takes no
+ * longer than the dish it replaces (a Wednesday's merluza became costillas
+ * of 51 min), then any the slot allows; never one that breaks `rules`.
+ */
+export function pickReplacement<T extends RecipeWithCourse>(
+  pick: { pool: T[]; preferred: T[]; options: Parameters<typeof pickForSlot>[0]['options'] },
+  course: Course | null,
+  replacing: { totalTime?: number | null; prepTime?: number | null; cookTime?: number | null } | undefined,
+  rules: CompiledRestrictions,
+): T | null {
+  const fits = (p: T[]) => p.filter((r) => !violatesRestrictions(r, rules))
+  const safe = { ...pick, pool: fits(pick.pool), preferred: fits(pick.preferred) }
+  const cap = replacing ? totalMinutesOf(replacing) : null
+  const shorter = cap ? { ...safe, pool: withinWorkday(safe.pool, cap), preferred: withinWorkday(safe.preferred, cap) } : null
+  return (shorter && pickForSlot(shorter, course)) || pickForSlot(safe, course) || null
 }
 
 /** Pure: the restrictions in `now` that weren't in `before` (as written, case and spaces aside). */
@@ -281,7 +309,8 @@ async function reviewMenu(
   let ctx: SlotPickContext | null = null
   const getCtx = async () => (ctx ??= await loadSlotPickContext(pickMenu, requesterId))
   const checked = await loadRecipesForCheck([...recipeIdsOf(days)])
-  const restrictions = (await loadMenuRestrictions(menu)).restrictions
+  // PRO-1378: a household that can't be read is left as it is (the error goes up), never reviewed with fewer rules.
+  const restrictions = (await loadMenuRestrictions(menu, { strict: true })).restrictions
   const rules = compileRestrictions(restrictions)
   const savedRules = before ? compileRestrictions(savedRestrictions(restrictions, before)) : rules
   const handPicked = await loadHandPicked(menu)
@@ -297,10 +326,11 @@ async function reviewMenu(
     breaks: (id) => check(id, rules),
     breaksSaved: (id) => check(id, savedRules),
     handPicked: (day, meal, id) => handPicked.has(`${day}:${meal}:${id}`),
-    pick: async (day, meal, course, used) => {
-      const { pool, options } = await slotPickOptions(await getCtx(), pickMenu, day, meal, used)
-      const found = withWorkCapFallback(options, (o) => findForCourse(pool, course ?? null, o))
-      return found && !violatesRestrictions(found, rules) ? found : null
+    pick: async (day, meal, course, used, week) => {
+      const ctx = await getCtx()
+      // Like «Cambiar» with the week (PRO-1285): its rules, the working day's time, a main food not repeated.
+      const pick = await slotPickOptions(ctx, pickMenu, day, meal, used, week.days)
+      return pickReplacement(pick, course ?? null, ctx.recipes.find((r) => r.id === week.replacing), rules)
     },
     recipeName: (id) => checked.get(id)?.name,
   })

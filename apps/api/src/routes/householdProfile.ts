@@ -12,8 +12,8 @@
  *   POST   /household/profile/changes/:id/undo      «Deshacer» (what Mimo did)
  *   POST   /household/profile/questions/:id         { answer: 'yes' | 'no' | 'later' }
  *   PUT    /household/profile/learning              { paused } «Aprender de lo que hago»
- *   POST   /household/profile/persons               { alias, ageBand }
- *   PATCH  /household/profile/persons/:id           { alias, ageBand }
+ *   POST   /household/profile/persons               { alias, ageBand, ageMonths? }
+ *   PATCH  /household/profile/persons/:id           { alias, ageBand, ageMonths? }
  *   DELETE /household/profile/persons/:id
  *   GET    /household/profile/export                «Descargar mi ficha»
  *   POST   /household/profile/facts                 { type, value, about, personId?, validUntil? } «Apunta que…» (Mimo, PRO-319)
@@ -74,7 +74,7 @@ const writeFactSchema = z.object({
   personId: z.string().uuid().nullable().optional(),
   validUntil: z.string().datetime({ offset: true }).nullable().optional(),
 })
-const personSchema = z.object({ alias: z.string().trim().min(1).max(40), ageBand: z.string() })
+const personSchema = z.object({ alias: z.string().trim().min(1).max(40), ageBand: z.string(), ageMonths: z.number().int().nullable().optional() })
 
 router.get('/household/profile', authMiddleware, async (req: AuthRequest, res) => {
   try {

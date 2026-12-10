@@ -19,6 +19,8 @@ export interface PersonRow {
   name: string
   role: "owner" | "member" | "child" | null
   ageBand: string | null
+  /** PRO-1089: aged 0 to 2, their age in months when it was said. */
+  ageMonths?: number | null
   group: SizeGroup
   /** null: another member's (theirs to say). */
   restrictions: string[] | null
@@ -56,7 +58,7 @@ export function useHouseholdPeople() {
 export function useAddHouseholdPerson() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { alias: string; ageBand: string }) =>
+    mutationFn: (input: { alias: string; ageBand: string; ageMonths?: number | null }) =>
       api.post<{ id: string; alias: string; ageBand: string }>("/household/profile/persons", input),
     onSuccess: () => invalidatePeople(qc),
   })
@@ -65,10 +67,11 @@ export function useAddHouseholdPerson() {
 export function useUpdateHouseholdPerson() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { id: string; alias: string; ageBand: string }) =>
+    mutationFn: (input: { id: string; alias: string; ageBand: string; ageMonths?: number | null }) =>
       api.patch<{ id: string; alias: string; ageBand: string }>(`/household/profile/persons/${input.id}`, {
         alias: input.alias,
         ageBand: input.ageBand,
+        ageMonths: input.ageMonths,
       }),
     onSuccess: () => invalidatePeople(qc),
   })

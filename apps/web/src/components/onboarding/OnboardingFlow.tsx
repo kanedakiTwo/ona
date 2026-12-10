@@ -70,6 +70,7 @@ import { RESTRICTIONS_STEP, SHOPPER_INVITE_STEP, SHOPPER_STEP, onboardingOrder, 
 import { useFamilyOfferOnce, useFamilyOfferStatus } from "@/components/household/FamilyInviteOffer"
 import { FamilyInviteShare, familyInviteUrl } from "@/components/household/FamilyInviteShare"
 import { DishTypeIcon } from "@/components/weekType/DishTypeIcon"
+import { MAX_AGE_MONTHS } from "@ona/shared"
 
 const PHOTO = "/images/recipes/lentejas-estofadas.jpg"
 
@@ -85,6 +86,15 @@ interface OnboardingData {
   restrictions: string[]
   weekdayCooking: WeekdayCookingChoice | null
   cookingNote: string
+  /** PRO-1089: «Hay un bebé de menos de 2 años» and its months as typed ("" = not said); null = no baby. */
+  babyMonths: string | null
+}
+
+/** PRO-1089: the baby's months as the API takes them (null: not said), or false when not valid. */
+export function babyMonthsValue(months: string): number | null | false {
+  if (months.trim() === "") return null
+  const n = Number(months)
+  return Number.isInteger(n) && n >= 0 && n <= MAX_AGE_MONTHS ? n : false
 }
 
 /** D-182 fase 4: what `POST /user/:id/onboarding` says it put in the week type. */
@@ -234,6 +244,7 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
     restrictions: [],
     weekdayCooking: draft?.weekdayCooking ?? null,
     cookingNote: draft?.cookingNote ?? "",
+    babyMonths: null,
   }))
 
   // RGPD art. 9 (PRO-21): restrictions are health data, only with this box.
@@ -397,6 +408,13 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
         shopper: asksShopper(data.adults) ? (data.shopper ?? undefined) : undefined,
       }
       const { weekTypeUnderstood, ...result } = await api.post<any>(`/user/${user.id}/onboarding`, payload)
+      // PRO-1089: the baby goes to the house before the first menu, so the menu leaves out what doesn't go before 1.
+      if (data.babyMonths !== null) {
+        const ageMonths = babyMonthsValue(data.babyMonths)
+        await api
+          .post("/household/profile/persons", { alias: "el bebé", ageBand: "0-2", ageMonths: ageMonths === false ? null : ageMonths })
+          .catch(() => undefined)
+      }
       // D-182 fase 4: what «tu caso» put in the week type, before the menu is made with it.
       if (weekTypeUnderstood?.rows?.length) {
         setUnderstood({ view: weekTypeUnderstood, result })
@@ -467,7 +485,7 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
   const canAdvance = () => {
     switch (step) {
       case 1:
-        return data.adults >= 1 && data.kidsCount >= 0
+        return data.adults >= 1 && data.kidsCount >= 0 && (data.babyMonths === null || babyMonthsValue(data.babyMonths) !== false)
       case 3:
         return data.cookingStyle !== null
       case 4:
@@ -690,6 +708,42 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
                 <p className="mt-3 text-[13px] italic text-ink-muted">
                   Cada niño cuenta como media ración para la lista de la compra.
                 </p>
+                <label className="mt-5 flex min-h-[44px] cursor-pointer items-center gap-3 text-[15px] text-ink">
+                  <input
+                    type="checkbox"
+                    checked={data.babyMonths !== null}
+                    onChange={(e) => setData({ ...data, babyMonths: e.target.checked ? "" : null })}
+                    data-testid="onboarding-baby"
+                    className="h-5 w-5 accent-ink"
+                  />
+                  Hay un bebé de menos de 2 años
+                </label>
+                {data.babyMonths !== null && (
+                  <div className="mt-2">
+                    <FieldLabel htmlFor="onboarding-baby-months" optional className="block text-[14px] font-semibold text-ink">
+                      Meses que tiene
+                    </FieldLabel>
+                    <input
+                      id="onboarding-baby-months"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={MAX_AGE_MONTHS}
+                      step={1}
+                      value={data.babyMonths}
+                      onChange={(e) => setData({ ...data, babyMonths: e.target.value })}
+                      aria-invalid={babyMonthsValue(data.babyMonths) === false}
+                      aria-describedby="onboarding-baby-note"
+                      data-testid="onboarding-baby-months"
+                      className="mt-2 w-32 rounded-2xl border border-border bg-paper px-4 py-3 text-[15px] text-ink transition-colors focus:border-ink focus:outline-none"
+                    />
+                    <p id="onboarding-baby-note" className="mt-2 text-[13px] text-ink-muted">
+                      {babyMonthsValue(data.babyMonths) === false
+                        ? `De 0 a ${MAX_AGE_MONTHS} meses.`
+                        : "No cuenta para la compra. Si tiene menos de un año, el menú deja fuera lo que no va en su plato."}
+                    </p>
+                  </div>
+                )}
               </section>
             )}
 

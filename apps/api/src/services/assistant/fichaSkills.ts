@@ -15,6 +15,11 @@
 import {
   FICHA_FACTS_PATH,
   FICHA_PATH,
+  MAX_AGE_MONTHS,
+  MINOR_ALIASES,
+  PERSON_AGE_BANDS,
+  isAllowedMinorAlias,
+  mayBeUnderOneYear,
   FICHA_QUESTION_ASK_PATH,
   FICHA_TOPIC_LABELS,
   PROFILE_FACT_TYPES,
@@ -31,6 +36,7 @@ import { noteChatAllergies } from '../chatAllergySave.js'
 import { aliasMinorNames, minorAliasNote } from '../profile/minorAlias.js'
 import { mentionsHealth, stripHealthFromWhatsAppText } from '../profile/healthText.js'
 import { addDays, madridMidnightUtc } from '../madridTime.js'
+import { personAgeWords } from '../profile/reader.js'
 
 const api = (ctx: SkillContext): AppApi =>
   ctx.api ?? appApiFor(ctx.userId, { channel: ctx.channel === 'whatsapp' ? 'whatsapp' : 'web' })
@@ -189,7 +195,7 @@ export const noteFichaFactSkill: SkillDefinition = {
         const person = view.people.find((x) => x.kind === 'person' && x.label.trim().toLowerCase() === wanted)
         if (!person) {
           const known = view.people.filter((x) => x.kind === 'person').map((x) => `«${x.label}»`)
-          return text(`No he guardado nada: no hay nadie sin cuenta llamado «${p.person ?? ''}» en la casa${known.length ? ` (están ${known.join(', ')})` : ''}. Se añade en Perfil → Tu ficha → «+ Persona».`)
+          return text(`No he guardado nada: no hay nadie sin cuenta llamado «${p.person ?? ''}» en la casa${known.length ? ` (están ${known.join(', ')})` : ''}. Añádela antes con save_household_person.`)
         }
         personId = person.key.slice(2)
       }
@@ -216,6 +222,57 @@ export const noteFichaFactSkill: SkillDefinition = {
           : `Apuntado en la ficha (${out.action === 'added' ? 'nuevo' : 'actualizado'}): ${what}. Lo dijo esta persona, así que manda sobre lo que Mimoia deduzca.${type === 'protein_minimum' ? ' Desde el próximo menú, cada plato de la casa lleva su ración de proteína.' : type === 'menu_rule' ? ' El menú y «Cambiar» lo respetan desde el próximo menú que se genere.' : type === 'notes' ? ' Es una nota: el menú no la lee. No digas que lo tendrás en cuenta en los menús.' : ''}${minorAliasNote(minors.swapped)}`,
         uiHint: 'confirmation',
       }
+    } catch (err) {
+      return fichaError(err)
+    }
+  },
+}
+
+/**
+ * PRO-1089 (Marta y Jorge, since 2026-10-11): «somos 2 adultos y un bebé de
+ * 10 meses». Mimo puts someone without an account in the house (or changes
+ * their age) through the same route as «+ Persona», as the user; a minor
+ * only with a generic alias. Under 1 year, the menu and Mimo apply the list
+ * of what doesn't go before the age of 1 (PRO-1035) on their own.
+ */
+export const saveHouseholdPersonSkill: SkillDefinition = {
+  name: 'save_household_person',
+  description:
+    `«Somos dos y un bebé de 10 meses», «vive con nosotros mi madre», «Leo ya tiene 11 meses»: añade a la casa a alguien que no tiene cuenta en Mimoia, o le cambia la edad si ya está (por su apodo). De un menor nunca se guarda el nombre: solo un apodo de estos (${MINOR_ALIASES.map((a) => `«${a}»`).join(', ')}, con un número si hay dos: «hija 2»); si te dicen el nombre de un niño, usa un apodo y díselo. Edad: age_band 0-2, 3-5, 6-12, 13-17 o adulto; de 0 a 2 años, pon también age_months (los meses que tiene) si los dice, o pregúntaselos. Pide permiso antes si no lo ha pedido él ("¿lo apunto en la casa?").`,
+  parameters: {
+    type: 'object',
+    properties: {
+      alias: { type: 'string', description: 'El apodo: «el bebé», «la pequeña», «hija 2», «la abuela».' },
+      age_band: { type: 'string', enum: [...PERSON_AGE_BANDS], description: 'La franja de edad.' },
+      age_months: { type: 'integer', minimum: 0, maximum: MAX_AGE_MONTHS, description: `Solo con age_band 0-2: los meses que tiene (0 a ${MAX_AGE_MONTHS}).` },
+    },
+    required: ['alias', 'age_band'],
+  },
+  async handler(p: { alias?: string; age_band?: string; age_months?: number }, ctx: SkillContext): Promise<SkillResult> {
+    const alias = String(p?.alias ?? '').trim()
+    const ageBand = String(p?.age_band ?? '')
+    if (!alias) return text('No he apuntado a nadie: falta el apodo («el bebé», «la abuela»).')
+    if (!(PERSON_AGE_BANDS as readonly string[]).includes(ageBand)) return text(`No he apuntado a nadie: age_band tiene que ser ${PERSON_AGE_BANDS.join(', ')}.`)
+    if (ageBand !== 'adulto' && !isAllowedMinorAlias(alias)) {
+      return text(`No he apuntado a nadie: de un menor solo se guarda un apodo (${MINOR_ALIASES.slice(0, 6).map((a) => `«${a}»`).join(', ')}…), nunca su nombre. Vuelve a llamar con uno de esos.`)
+    }
+    const months = typeof p?.age_months === 'number' && Number.isInteger(p.age_months) ? p.age_months : undefined
+    if (months !== undefined && (ageBand !== '0-2' || months < 0 || months > MAX_AGE_MONTHS)) {
+      return text(`No he apuntado a nadie: age_months va solo con age_band 0-2 y de 0 a ${MAX_AGE_MONTHS}.`)
+    }
+    try {
+      const view = await api(ctx)<FichaView>('GET', FICHA_PATH)
+      const known = view.people.find((x) => x.kind === 'person' && x.label.trim().toLowerCase() === alias.toLowerCase())
+      const body = { alias, ageBand, ...(months !== undefined ? { ageMonths: months } : {}) }
+      const saved = known
+        ? await api(ctx)<{ id: string; alias: string; ageBand: string; ageMonths: number | null }>('PATCH', `${FICHA_PATH}/persons/${encodeURIComponent(known.key.slice(2))}`, body)
+        : await api(ctx)<{ id: string; alias: string; ageBand: string; ageMonths: number | null }>('POST', `${FICHA_PATH}/persons`, body)
+      const lines = [`${known ? 'Cambiado' : 'Apuntado en la casa'}: «${saved.alias}», ${personAgeWords(saved)}. Sale en Perfil, en «Quién come».`]
+      if (mayBeUnderOneYear(saved)) {
+        lines.push('Con un bebé que puede tener menos de 1 año, el menú ya no pone platos con miel, soja, embutido, sal añadida fuerte, verduras de hoja, pescado crudo o marinado ni frutos secos enteros, y tú repasas cada semana con check_menu_for_baby. El menú que ya está hecho no cambia solo: ofrécele repasarlo.')
+        if (saved.ageMonths == null) lines.push('No sé los meses: pregúntaselos y guárdalos con save_household_person (age_months).')
+      }
+      return { data: saved, summary: lines.join('\n'), uiHint: 'confirmation' }
     } catch (err) {
       return fichaError(err)
     }
@@ -323,6 +380,7 @@ export const fichaSkills: SkillDefinition[] = [
   getFichaSkill,
   explainFichaFactSkill,
   noteFichaFactSkill,
+  saveHouseholdPersonSkill,
   forgetFichaFactSkill,
   setFichaLearningSkill,
   getFichaQuestionSkill,

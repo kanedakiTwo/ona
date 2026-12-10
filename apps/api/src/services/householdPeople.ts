@@ -28,6 +28,7 @@
  */
 import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm'
 import {
+  ageMonthsOf,
   householdSizeToCounts,
   isHealthConsentActive,
   PROFILE_FACT_VALUE_SCHEMAS,
@@ -134,6 +135,8 @@ export interface PersonRow {
   name: string
   role: 'owner' | 'member' | 'child' | null
   ageBand: string | null
+  /** PRO-1089: a person aged 0 to 2, their age in months when it was said. */
+  ageMonths?: number | null
   group: SizeGroup
   /** Allergies and diet; null when the reader may not see them (another member's, art. 9). */
   restrictions: string[] | null
@@ -243,7 +246,7 @@ export async function loadHouseholdPeople(userId: string, opts: { db?: Db; now?:
   }
   for (const p of persons) {
     people.push({
-      id: p.id, kind: 'person', name: p.alias, role: null, ageBand: p.ageBand, group: groupOfAgeBand(p.ageBand),
+      id: p.id, kind: 'person', name: p.alias, role: null, ageBand: p.ageBand, ageMonths: p.ageBand === '0-2' ? ageMonthsOf(p.birthMonth, now) : null, group: groupOfAgeBand(p.ageBand),
       restrictions: adult ? factList(p.id, 'restrictions') : null,
       answered: null,
       dislikes: adult ? factList(p.id, 'dislikes') : null,

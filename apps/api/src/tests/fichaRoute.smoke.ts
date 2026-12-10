@@ -140,6 +140,16 @@ describe.skipIf(!reachable)('«Tu ficha» (PRO-317)', () => {
     expect((await call('PATCH', `/household/profile/persons/${kid.json.id}`, a.token, { alias: 'el mayor', ageBand: '6-12' })).status).toBe(200)
     expect((await call('DELETE', `/household/profile/persons/${kid.json.id}`, a.token)).status).toBe(204)
 
+    // PRO-1089: «un bebé de 10 meses» keeps its months (they go up on their own); only 0 to 2 has them.
+    const baby = await call('POST', '/household/profile/persons', a.token, { alias: 'el bebé', ageBand: '0-2', ageMonths: 10 })
+    expect(baby.status).toBe(201)
+    expect(baby.json).toMatchObject({ alias: 'el bebé', ageBand: '0-2', ageMonths: 10 })
+    expect((await call('GET', '/household/profile', a.token)).json.people.find((p: any) => p.key === `p:${baby.json.id}`)).toMatchObject({ ageBand: '0-2', ageMonths: 10 })
+    expect((await call('PATCH', `/household/profile/persons/${baby.json.id}`, a.token, { alias: 'el bebé', ageBand: '0-2' })).json.ageMonths).toBe(10)
+    expect((await call('PATCH', `/household/profile/persons/${baby.json.id}`, a.token, { alias: 'el bebé', ageBand: '0-2', ageMonths: 11 })).json.ageMonths).toBe(11)
+    expect((await call('POST', '/household/profile/persons', a.token, { alias: 'la pequeña', ageBand: '3-5', ageMonths: 10 })).status).toBe(422)
+    expect((await call('DELETE', `/household/profile/persons/${baby.json.id}`, a.token)).status).toBe(204)
+
     // «Descargar mi ficha»: A's has A's health, B's doesn't.
     const exportA = await call('GET', '/household/profile/export', a.token)
     expect(exportA.status).toBe(200)

@@ -2052,6 +2052,8 @@ export const householdPersons = pgTable('household_persons', {
   alias: text('alias').notNull(),
   /** '0-2' | '3-5' | '6-12' | '13-17' | 'adulto'. */
   ageBand: text('age_band').notNull(),
+  /** PRO-1089: aged 0 to 2, the month they were born (AAAA-MM-01), from «10 meses». Null: not said. */
+  birthMonth: date('birth_month', { mode: 'string' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [

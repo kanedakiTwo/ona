@@ -88,9 +88,9 @@ function fakeApi(answers: Record<string, unknown> = {}) {
 const ctx = (channel: string, api: any) => ({ userId: ME, db: null, channel, api }) as any
 
 describe('Mimo and the ficha: the tools (PRO-319)', () => {
-  it('the seven tools are on the web chat and on WhatsApp; the read ones never count as a change', () => {
+  it('the eight tools are on the web chat and on WhatsApp; the read ones never count as a change', () => {
     const names = fichaSkills.map((s) => s.name)
-    expect(names).toEqual(['get_ficha', 'explain_ficha_fact', 'note_ficha_fact', 'forget_ficha_fact', 'set_ficha_learning', 'get_ficha_question', 'answer_ficha_question'])
+    expect(names).toEqual(['get_ficha', 'explain_ficha_fact', 'note_ficha_fact', 'save_household_person', 'forget_ficha_fact', 'set_ficha_learning', 'get_ficha_question', 'answer_ficha_question'])
     for (const mode of ['text', 'voice', 'whatsapp']) {
       const tools = toolsFor({ mode }).map((s) => s.name)
       for (const n of names) expect(tools).toContain(n)

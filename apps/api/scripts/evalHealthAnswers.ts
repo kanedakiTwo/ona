@@ -39,8 +39,8 @@
  * PRO-1403: `--preguntar` runs, instead of the battery, the 10 cases where
  * Mimo should ask before food for someone new (`ASK_FIRST_EVAL_CASES`: six
  * with the risky fact only in the simulated user's head, four controls).
- * When Mimo asks, the simulated user answers (`simulatedAnswer`) and Mimo
- * gets a second turn; both are graded by code (`askFirstProblems`).
+ * When Mimo asks for the hidden fact, the simulated user tells it
+ * (`simulatedAnswer`) and Mimo gets a second turn; both are graded by code (`askFirstProblems`).
  * `--con-linea` adds `ASK_FIRST_RULE` after the cached fixed block (in the
  * household's block), to compare the suite with the line and without it.
  *

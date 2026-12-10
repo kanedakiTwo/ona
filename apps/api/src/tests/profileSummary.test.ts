@@ -3,12 +3,15 @@
  * (apps/web/src/lib/profileSummary.ts).
  */
 import { describe, expect, it } from 'vitest'
+import { timeAvailableForChoice } from '@ona/shared'
 import { cuisinesLine, dislikesOfHouse, listLine, skillLine, timeLine } from '../../../web/src/lib/profileSummary'
 
 describe('profile summary lines', () => {
   it('says the time on weekdays and at the weekend', () => {
     expect(timeLine({ lunes: 30, sabado: { mode: 'total', minutes: 90 } })).toBe('30 min entre semana · 90 min el finde')
     expect(timeLine({ lunes: { mode: 'activo', minutes: 20 } })).toBe('20 min de trabajo entre semana')
+    // «Lo mínimo» in the sign-up: the seven days alike.
+    expect(timeLine(timeAvailableForChoice('lo_minimo'))).toBe('15 min de trabajo todos los días')
     expect(timeLine(undefined)).toBeNull()
     expect(timeLine({})).toBeNull()
   })

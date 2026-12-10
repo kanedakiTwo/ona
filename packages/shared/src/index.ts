@@ -69,6 +69,8 @@ export {
   timeBudgetsByDay,
   formatDayTimeBudget,
   WEEKDAY_COOKING_CHOICES,
+  WEEKDAY_COOKING_LABELS,
+  MINIMAL_ACTIVE_MINUTES,
   QUICK_TOTAL_MINUTES,
   LITTLE_WORK_ACTIVE_MINUTES,
   timeAvailableForChoice,

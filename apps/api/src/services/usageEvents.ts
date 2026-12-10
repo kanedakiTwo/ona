@@ -24,7 +24,7 @@
 import type { NextFunction, Request, Response } from 'express'
 import { sql } from 'drizzle-orm'
 import { db } from '../db/connection.js'
-import { ALERT_KINDS, carrefourLinks, isHealthMemoryKey, isMenuSheetAction, splitFridgeAnswer, type BasketSendResult, type CarrefourLineInput, type WeekTypeSlot } from '@ona/shared'
+import { ALERT_KINDS, WEEKDAY_COOKING_CHOICES, carrefourLinks, isHealthMemoryKey, isMenuSheetAction, splitFridgeAnswer, type BasketSendResult, type CarrefourLineInput, type WeekTypeSlot } from '@ona/shared'
 import { detectSocialPlatform } from './sources/social.js'
 import { detectSourceType } from './sources/sourceType.js'
 
@@ -469,7 +469,15 @@ function lineEditEvents(body: any): RouteEventOut[] {
 }
 
 const ROUTE_EVENTS: RouteEvent[] = [
-  { method: 'POST', re: /^\/user\/[^/]+\/onboarding\/?$/, event: () => ({ name: 'onboarding_completed' }) },
+  // Reenfoque (2026-12-10): which answer to «Entre semana, ¿cómo te gusta cocinar?» (a fixed choice, never text).
+  {
+    method: 'POST',
+    re: /^\/user\/[^/]+\/onboarding\/?$/,
+    event: (req) => {
+      const choice = req.body?.weekdayCooking
+      return (WEEKDAY_COOKING_CHOICES as readonly unknown[]).includes(choice) ? { name: 'onboarding_completed', props: { weekdayCooking: choice } } : { name: 'onboarding_completed' }
+    },
+  },
   {
     method: 'POST',
     re: /^\/user\/[^/]+\/first-steps\/?$/,

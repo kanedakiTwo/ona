@@ -46,6 +46,8 @@ import {
   FREEZE_QUESTION,
   SHOPPERS,
   SHOPPER_LABELS,
+  WEEKDAY_COOKING_CHOICES,
+  WEEKDAY_COOKING_LABELS,
   asksShopper,
   cookingStyleParts,
   firstMenuWeeks,
@@ -98,12 +100,14 @@ interface WeekTypeUnderstood {
 /** The step with «¿Algo más? Cuéntanos tu caso». */
 const NOTE_STEP = 4
 
-/** PRO-138: «Entre semana, ¿cómo te gusta cocinar?» — the weekend is «sin prisa». */
-const WEEKDAY_COOKING_OPTIONS: Array<{ value: WeekdayCookingChoice; label: string; desc: string }> = [
-  { value: "rapido", label: "Rápido", desc: "En media hora, a la mesa" },
-  { value: "poco_trabajo", label: "Poco rato de trabajo", desc: "Aunque luego se haga solo" },
-  { value: "sin_prisa", label: "Sin prisa", desc: "Me da igual lo que tarde" },
-]
+/**
+ * PRO-138: «Entre semana, ¿cómo te gusta cocinar?» — the weekend is «sin
+ * prisa», except with «Lo mínimo» (the seven days). The answers and their
+ * order come from the schema's own list (`WEEKDAY_COOKING_CHOICES`).
+ */
+const WEEKDAY_COOKING_OPTIONS: Array<{ value: WeekdayCookingChoice; label: string; desc: string }> = WEEKDAY_COOKING_CHOICES.map(
+  (value) => ({ value, ...WEEKDAY_COOKING_LABELS[value] }),
+)
 
 /** Paper answer card; selected = ink border + ink check. */
 function OptionCard({
@@ -790,7 +794,7 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
                 <OnboardingHeader eyebrow={`Primeros pasos · ${position(4)} de ${visibleTotal}`}>
                   Entre semana, ¿cómo te gusta <Accent>cocinar</Accent>?
                 </OnboardingHeader>
-                <Lead>El fin de semana, sin prisa.</Lead>
+                <Lead>{data.weekdayCooking === "lo_minimo" ? "Y el fin de semana, igual de sencillo." : "El fin de semana, sin prisa."}</Lead>
                 <div className="mt-6 space-y-3">
                   {WEEKDAY_COOKING_OPTIONS.map((opt) => (
                     <OptionCard

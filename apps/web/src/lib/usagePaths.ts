@@ -14,6 +14,8 @@ export type ClientUsageEvent =
   | "week_printed"
   | "handsfree_started"
   | "menu_sheet_action"
+  // D-1037: leaving «¿Qué soléis cocinar en casa?» (source, siguiente/saltar, seconds on it, microphone used, box empty).
+  | "repertoire_said"
 export type UsageScreen =
   | "menu"
   | "cocinar"

@@ -10,7 +10,9 @@
  *   - the caller hasn't answered → «Decir mis alergias» → /profile/casa/alergias;
  *   - other members haven't → their names, and that only they can say it.
  *
- * Mounted from `WeekPlanQuestions`, which lives right above the button.
+ * Mounted from `WeekPlanQuestions`, which lives right above the button, and
+ * (2026-12-09, `made`) from `WeekAdjustCard`: a week made with the semana tipo
+ * as it opens has no button to warn above, so the card over it says it.
  */
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
@@ -29,7 +31,7 @@ function names(list: string[]): string {
   return `${list.slice(0, -1).join(", ")} y ${list[list.length - 1]}`
 }
 
-export function HouseholdAllergiesNotice() {
+export function HouseholdAllergiesNotice({ made = false }: { /** Over a week already made (`WeekAdjustCard`, 2026-12-09): saying it reviews that week (PRO-364). */ made?: boolean } = {}) {
   const { user } = useAuth()
   const { data } = useQuery({
     queryKey: ["household-allergies", user?.id],
@@ -53,7 +55,7 @@ export function HouseholdAllergiesNotice() {
               : "No sabemos tus alergias ni tu dieta."}
           </p>
           <p className="mt-1 text-ink-mid">
-            El menú no puede evitar lo que no sabe. Dínoslo antes de generarlo; si no tienes ninguna, dínoslo también.
+            El menú no puede evitar lo que no sabe. {made ? "Dínoslo y repasamos esta semana" : "Dínoslo antes de generarlo"}; si no tienes ninguna, dínoslo también.
             {data.pending.length > 0 && ` Tampoco nos lo ${data.pending.length > 1 ? "han" : "ha"} dicho ${names(data.pending)}.`}
           </p>
           <Link

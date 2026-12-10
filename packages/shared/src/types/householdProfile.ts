@@ -375,6 +375,7 @@ export const HOUSEHOLD_LEVEL_MEMORY_KEYS = [
   'equipment',
   'weekly_budget_eur',
   'region',
+  'caprichos_per_week',
 ] as const
 
 export function memoryKeyIsHouseholdLevel(key: string): boolean {

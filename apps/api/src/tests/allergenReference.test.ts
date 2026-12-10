@@ -5,10 +5,10 @@
  * corrects a case, change the file and then the detector until this passes.
  */
 import { describe, it, expect } from 'vitest'
-import { ALLERGEN_TAGS, inferAllergenTagsFromName } from '../services/nutrition/allergens.js'
+import { ALLERGEN_TAGS, brandDependentAllergens, inferAllergenTagsFromName } from '../services/nutrition/allergens.js'
 import reference from '../services/nutrition/allergenReference.json'
 
-type Case = { ingrediente: string; alergenos: string[]; grupo: string; por: string; nota?: string }
+type Case = { ingrediente: string; alergenos: string[]; dudas?: string[]; grupo: string; por: string; nota?: string }
 const cases = reference.casos as Case[]
 
 describe('allergen reference (PRO-399)', () => {
@@ -21,6 +21,8 @@ describe('allergen reference (PRO-399)', () => {
       seen.add(c.ingrediente.toLowerCase())
       for (const t of c.alergenos) expect(ALLERGEN_TAGS, `${c.ingrediente}: ${t}`).toContain(t)
       expect(c.alergenos, `${c.ingrediente}: sort the tags`).toEqual([...c.alergenos].sort())
+      for (const t of c.dudas ?? []) expect(ALLERGEN_TAGS, `${c.ingrediente}: ${t}`).toContain(t)
+      expect(c.dudas ?? [], `${c.ingrediente}: sort the doubts`).toEqual([...(c.dudas ?? [])].sort())
     }
   })
 
@@ -31,5 +33,10 @@ describe('allergen reference (PRO-399)', () => {
 
   it.each(cases.map((c) => [c.ingrediente, c.alergenos] as const))('%s → %j', (name, expected) => {
     expect(inferAllergenTagsFromName(name)).toEqual(expected)
+  })
+
+  // PRO-1407: what depends on the brand is a doubt, never a tag too.
+  it.each(cases.map((c) => [c.ingrediente, c.dudas ?? []] as const))('%s → dudas %j', (name, expected) => {
+    expect(brandDependentAllergens(name)).toEqual(expected)
   })
 })

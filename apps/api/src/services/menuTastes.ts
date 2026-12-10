@@ -14,7 +14,7 @@
  *   lowest wins, else the highest; the level is the generating member's,
  *   else the household's.
  */
-import type { UserMemory } from '@ona/shared'
+import type { CookingFormat, UserMemory } from '@ona/shared'
 
 export type CookingSkill = 'easy' | 'medium' | 'advanced'
 
@@ -22,6 +22,43 @@ export interface MenuTastes {
   /** Folded slug (no accents, hyphens) → 0..100. */
   cuisineBias?: Record<string, number>
   cookingSkill?: CookingSkill
+  /** D-1037: how the household cooks on weekdays («¿Cómo cocináis entre semana?»). */
+  formats?: readonly CookingFormat[]
+}
+
+/**
+ * D-1037 · A recipe of a way of cooking the household picked weighs ×1.5 in
+ * the draw (like a «Me apetece»); never a filter. By its dish types
+ * (`DISH_TYPES`); «Al horno» has no dish type, so it is a recipe that needs
+ * the oven or says so in its name, and «Cena fría» the salads and sandwiches.
+ */
+export const FORMAT_WEIGHT = 1.5
+export const COOKING_FORMAT_DISH_TYPES: Record<CookingFormat, readonly string[]> = {
+  plancha_verdura: ['plancha-brasa', 'verduras'],
+  horno: [],
+  legumbre: ['legumbres'],
+  pasta_arroz: ['pasta', 'arroz'],
+  huevos: ['huevos'],
+  guiso: ['guisos'],
+  crema_sopa: ['cremas-sopas'],
+  cena_fria: ['ensaladas', 'bocadillos'],
+}
+
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+const OVEN_NAME = /\b(al horno|hornead[oa]s?|gratinad[oa]s?|asad[oa]s?)\b/
+
+/** Pure: whether a recipe is one of these ways of cooking. */
+export function fitsCookingFormats(
+  recipe: { name?: string | null; dishTypes?: readonly string[] | null; equipment?: readonly string[] | null },
+  formats: readonly CookingFormat[] | undefined,
+): boolean {
+  if (!formats?.length) return false
+  const types = recipe.dishTypes ?? []
+  for (const f of formats) {
+    if (COOKING_FORMAT_DISH_TYPES[f]?.some((t) => types.includes(t))) return true
+    if (f === 'horno' && ((recipe.equipment ?? []).some((e) => fold(e) === 'horno') || OVEN_NAME.test(fold(recipe.name ?? '')))) return true
+  }
+  return false
 }
 
 export const CUISINE_LIKED_WEIGHT = 1.5
@@ -102,11 +139,12 @@ export function cuisineScore(cuisine: string, bias: Record<string, number>): num
 
 /** Pure: the draw weight of a recipe for these tastes (1 = as before). */
 export function tasteWeight(
-  recipe: { internalTags?: readonly string[] | null; difficulty?: string | null },
+  recipe: { internalTags?: readonly string[] | null; difficulty?: string | null; name?: string | null; dishTypes?: readonly string[] | null; equipment?: readonly string[] | null },
   tastes: MenuTastes | undefined,
 ): number {
   if (!tastes) return 1
   let w = 1
+  if (tastes.formats?.length && fitsCookingFormats(recipe, tastes.formats)) w *= FORMAT_WEIGHT
   const cuisine = tastes.cuisineBias ? recipeCuisine(recipe.internalTags) : null
   const score = cuisine ? cuisineScore(cuisine, tastes.cuisineBias!) : null
   if (score != null) w *= score >= 80 ? CUISINE_LIKED_WEIGHT : score < 40 ? CUISINE_DISLIKED_WEIGHT : 1

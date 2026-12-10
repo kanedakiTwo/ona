@@ -42,6 +42,8 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null)
   // Closed beta (PRO-27): no invitation → point to the waitlist.
   const [closedBeta, setClosedBeta] = useState(false)
+  // PRO-1351: the email already has an account (only said past the beta gate) → a way in.
+  const [emailTaken, setEmailTaken] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   // Waitlist invitation (PRO-97): /entrar/<token> → ?entrada=<token>. The
   // email is the one on the list, fixed; the token goes with the account.
@@ -79,6 +81,7 @@ export default function RegisterPage() {
     e.preventDefault()
     setError(null)
     setClosedBeta(false)
+    setEmailTaken(null)
     setIsSubmitting(true)
     try {
       const next = nextFromLocation()
@@ -94,6 +97,10 @@ export default function RegisterPage() {
     } catch (err) {
       if (err instanceof ApiError && err.code === "REGISTRATION_INVITE_REQUIRED") {
         setClosedBeta(true)
+        return
+      }
+      if (err instanceof ApiError && err.code === "EMAIL_TAKEN") {
+        setEmailTaken(err.message)
         return
       }
       setError(err instanceof Error ? err.message : "Error al registrarse")
@@ -157,6 +164,30 @@ export default function RegisterPage() {
             >
               Apuntarme a la lista de espera
             </Link>
+          </div>
+        )}
+        {emailTaken && (
+          <div
+            role="alert"
+            data-testid="email-taken"
+            className="rounded-[16px] border border-border-soft bg-cream px-4 py-4 text-[14px] text-ink"
+          >
+            <p className="font-semibold">Ya tienes cuenta con este email</p>
+            <p className="mt-1 leading-relaxed text-ink-mid">{emailTaken}</p>
+            <div className="mt-1 flex flex-wrap gap-x-5">
+              <Link
+                href={`/login${nextSuffix}`}
+                className="inline-flex min-h-[44px] items-center font-semibold text-terracotta-deep underline underline-offset-4"
+              >
+                Entrar
+              </Link>
+              <Link
+                href="/recuperar"
+                className="inline-flex min-h-[44px] items-center font-semibold text-terracotta-deep underline underline-offset-4"
+              >
+                ¿Has olvidado la contraseña?
+              </Link>
+            </div>
           </div>
         )}
         {entry.state === "ok" && (

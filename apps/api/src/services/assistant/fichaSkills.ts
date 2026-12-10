@@ -28,6 +28,7 @@ import type { SkillContext, SkillDefinition, SkillResult } from './types.js'
 import { appApiFor, AppApiError, type AppApi } from './appApi.js'
 import { WHATSAPP_HEALTH_DATA_REPLY, HEALTH_CONSENT_SKILL_REPLY, whatsappHealthReply } from '../healthConsent.js'
 import { noteChatAllergies } from '../chatAllergySave.js'
+import { aliasMinorNames, minorAliasNote } from '../profile/minorAlias.js'
 import { mentionsHealth, stripHealthFromWhatsAppText } from '../profile/healthText.js'
 import { addDays, madridMidnightUtc } from '../madridTime.js'
 
@@ -192,8 +193,10 @@ export const noteFichaFactSkill: SkillDefinition = {
         }
         personId = person.key.slice(2)
       }
+      // PRO-1381: a minor's name never goes to the ficha, only an alias («la mayor»).
+      const minors = aliasMinorNames(p.value, ctx.said)
       const out = await api(ctx)<{ factId: string; action: 'added' | 'updated' | 'unchanged'; sentence: string | null; weekType?: boolean }>('POST', FICHA_FACTS_PATH, {
-        type, value: p.value, about, personId, validUntil: p.valid_until ? endOfMadridDay(p.valid_until) : undefined,
+        type, value: minors.value, about, personId, validUntil: p.valid_until ? endOfMadridDay(p.valid_until) : undefined,
       })
       const what = out.sentence ? `«${out.sentence}»` : 'el dato'
       // «Semana tipo» (D-182): a dish with its day and meal goes there, not to the ficha.
@@ -210,7 +213,7 @@ export const noteFichaFactSkill: SkillDefinition = {
         data: out,
         summary: out.action === 'unchanged'
           ? `Ya lo tenía así en la ficha: ${what}. No he cambiado nada.`
-          : `Apuntado en la ficha (${out.action === 'added' ? 'nuevo' : 'actualizado'}): ${what}. Lo dijo esta persona, así que manda sobre lo que Mimoia deduzca.${type === 'protein_minimum' ? ' Desde el próximo menú, cada plato de la casa lleva su ración de proteína.' : type === 'menu_rule' ? ' El menú y «Cambiar» lo respetan desde el próximo menú que se genere.' : type === 'notes' ? ' Es una nota: el menú no la lee. No digas que lo tendrás en cuenta en los menús.' : ''}`,
+          : `Apuntado en la ficha (${out.action === 'added' ? 'nuevo' : 'actualizado'}): ${what}. Lo dijo esta persona, así que manda sobre lo que Mimoia deduzca.${type === 'protein_minimum' ? ' Desde el próximo menú, cada plato de la casa lleva su ración de proteína.' : type === 'menu_rule' ? ' El menú y «Cambiar» lo respetan desde el próximo menú que se genere.' : type === 'notes' ? ' Es una nota: el menú no la lee. No digas que lo tendrás en cuenta en los menús.' : ''}${minorAliasNote(minors.swapped)}`,
         uiHint: 'confirmation',
       }
     } catch (err) {

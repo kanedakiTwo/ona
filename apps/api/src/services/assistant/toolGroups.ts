@@ -93,7 +93,7 @@ export const TOOL_GROUPS: Record<ToolGroupId, ToolGroup> = {
   despensa: {
     label: 'la despensa: que hay en casa, lo que se acaba o caduca, que cocinar con lo que hay',
     tools: ['get_pantry_stock', 'mark_in_stock', 'update_pantry', 'cook_with_what_i_have'],
-    words: /\b(despensa|nevera|frigo\w*|congelador|tengo|tenemos|queda|quedan|acab\w*|caduc\w*|en casa|armario|stock|con lo que|que hago|que puedo hacer|que cocino)\b/,
+    words: /\b(despensa|nevera|frigo\w*|congelador|tengo|tenemos|queda|quedan|acab\w*|caduc\w*|en casa|armario|stock|con lo que|que hago|que puedo hacer|que cocino|de cuando (es|son)|desde cuando)\b/,
   },
   recetas: {
     label: 'recetas: crear, editar, importar de un enlace, mis recetas, recetarios, favoritos, notas y valoraciones, escalar, sustituciones, variaciones, foto, receta del dia, modo cocina',
@@ -148,8 +148,8 @@ export const PAGE_GROUPS: Partial<Record<PageKind, ToolGroupId[]>> = {
 /** When nothing in the turn points anywhere: the menu, what most turns are about. */
 export const DEFAULT_GROUPS: ToolGroupId[] = ['menu']
 
-/** Questions about Mimoia itself: the «Sobre Mimoia» block (and prices) goes in. */
-const ABOUT_WORDS = /\b(mimoia|precios?|cuesta|cuestan|cuanto vale|planes|plan|gratis|esencial|plus|pagar|pago|pagos|tarjeta|suscrip\w*|cancela\w*|prueba|beta|cobr\w*|factura\w*|recibos?|privacidad|mis datos|datos personales|mi cuenta|la cuenta|contacto|telefono|email|correo|humano|persona|equipo|quien eres|que eres|que puedes|que sabes hacer|como funciona\w*|para que sirve|mision|vision|empresa|lanzamiento|telegram|instala\w*|app|aplicacion|web|iphone|android|stripe|link)\b/
+/** Questions about Mimoia itself: the «Sobre Mimoia» block (and prices) goes in; also «¿dónde está el botón…?» (PRO-1412). */
+const ABOUT_WORDS = /\b(mimoia|precios?|cuesta|cuestan|cuanto vale|planes|plan|gratis|esencial|plus|pagar|pago|pagos|tarjeta|suscrip\w*|cancela\w*|prueba|beta|cobr\w*|factura\w*|recibos?|privacidad|mis datos|datos personales|mi cuenta|la cuenta|contacto|telefono|email|correo|humano|persona|equipo|quien eres|que eres|que puedes|que sabes hacer|como funciona\w*|para que sirve|mision|vision|empresa|lanzamiento|telegram|instala\w*|app|aplicacion|web|iphone|android|stripe|link|boton|botones|pantalla|que toco|donde toco|pulso|pincho)\b/
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 

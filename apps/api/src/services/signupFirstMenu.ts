@@ -76,12 +76,62 @@ export interface DishCandidate {
 export function recipeForDish<R extends DishCandidate>(dish: string, recipes: readonly R[], userId?: string): R | null {
   const words = dishWords(dish).map(singular)
   if (words.length === 0) return null
-  const hits = recipes.filter((r) => {
+  let hits = recipes.filter((r) => {
     const name = normalizeText(r.name)
     return words.every((w) => nameHasTerm(name, w))
   })
+  // 2026-12-01: none as written → the same with simple typos forgiven («tortiya», «orno», «macarrons»).
+  if (hits.length === 0) {
+    const keys = words.map(soundKey)
+    hits = recipes.filter((r) => {
+      const nameKeys = normalizeText(r.name).split(/[^a-z0-9]+/).filter(Boolean).map(soundKey)
+      return keys.every((k) => nameKeys.some((w) => closeKeys(k, w)))
+    })
+  }
   if (hits.length === 0) return null
   return [...hits].sort((a, b) => Number(b.authorId === userId && !!userId) - Number(a.authorId === userId && !!userId) || a.name.length - b.name.length)[0]
+}
+
+/**
+ * Pure: a word as it sounds, for typos (simulación del alta 2026-12-01):
+ * «ll» and «y», «b» and «v», «c»/«z»/«s», «c»/«qu»/«k», a silent «h», and the
+ * plural («macarrons» = «macarrones»). Normalised input.
+ */
+export function soundKey(word: string): string {
+  return word
+    .replace(/qu/g, 'k')
+    .replace(/c([ei])/g, 's$1')
+    .replace(/c/g, 'k')
+    .replace(/z/g, 's')
+    .replace(/v/g, 'b')
+    .replace(/ll/g, 'y')
+    .replace(/h/g, '')
+    .replace(/s$/, '')
+    .replace(/e$/, '')
+}
+
+/** Pure: two sound keys equal, or one letter apart when both are long (7 letters or more). */
+function closeKeys(a: string, b: string): boolean {
+  if (a === b) return true
+  if (a.length < 7 || b.length < 7 || Math.abs(a.length - b.length) > 1) return false
+  let i = 0
+  let j = 0
+  let edits = 0
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++
+      j++
+      continue
+    }
+    if (++edits > 1) return false
+    if (a.length > b.length) i++
+    else if (b.length > a.length) j++
+    else {
+      i++
+      j++
+    }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1
 }
 
 export interface SignupDish {

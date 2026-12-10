@@ -113,5 +113,41 @@ export function blankWeekCopy(days: WeekTypeDays | null | undefined): BlankWeekC
   }
 }
 
+/**
+ * 2026-12-09 · «La semana tipo, aplicada» (Miguel: «no tiene sentido tener
+ * una plantilla y no tenerla aplicada»). Pure: what the page does with a week
+ * of now or later when it opens it.
+ * - `fill`: nobody filled it (no menu at all, or the empty row a visit left:
+ *   `neverFilled`) and the household has a semana tipo → the week is made
+ *   with it, no button.
+ * - `wait`: the same week, but the semana tipo hasn't loaded yet.
+ * - `scaffold`: no menu and no semana tipo → the empty week, as before
+ *   («Hacer mi menú», «Primero, cuéntame cómo coméis»).
+ * - `none`: a week with dishes, or emptied on purpose («Vaciar semana»).
+ * `tried`: the page already tried to fill it in this visit: `none` from then
+ * on (a failure or a week that came out empty is not tried in a loop, and no
+ * empty week is written on top of the one being made).
+ */
+export type OpenWeekAction = "fill" | "wait" | "scaffold" | "none"
+export function openWeekAction(input: {
+  /** `null` = a confirmed «no menu»; `undefined` = not known (loading, or the read failed). */
+  menu: { neverFilled?: boolean; hasDishes: boolean } | null | undefined
+  isPastWeek: boolean
+  weekTypeLoading: boolean
+  weekType: WeekTypeDays | null | undefined
+  tried: boolean
+}): OpenWeekAction {
+  const { menu } = input
+  if (input.isPastWeek || menu === undefined) return "none"
+  const unfilled = menu === null || (menu.neverFilled === true && !menu.hasDishes)
+  if (unfilled) {
+    // Tried and still unfilled (it failed, or came out empty): the blank week and its button, no second write.
+    if (input.tried) return "none"
+    if (input.weekTypeLoading) return "wait"
+    if (weekTypeConfigured(input.weekType)) return "fill"
+  }
+  return menu === null ? "scaffold" : "none"
+}
+
 /** The link to «Tu semana tipo». */
 export const WEEK_TYPE_HREF = "/profile/semana-tipo"

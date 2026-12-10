@@ -22,6 +22,7 @@ const HIDDEN_ON: RegExp[] = [
   /^\/recipes\/[^/]+\/cook(\/|$)/,
   /^\/recipes\/(?!new\/?$)[^/]+\/?$/, // recipe detail has its own sticky action bar
   /^\/afinar(\/|$)/, // «Afina tu menú» is full screen
+  /^\/repertorio(\/|$)/, // «Lo que ya cocináis» (D-1037) is full screen
 ]
 
 /**

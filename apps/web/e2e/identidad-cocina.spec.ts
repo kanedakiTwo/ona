@@ -1,7 +1,8 @@
 /**
  * D-1028 · the kitchen manifesto on screen, at 390×844:
- *   - the ficha says the cook's time first («25 min de trabajo · 2 h en
- *     total») and, written in «Editar receta», shows «Y si tienes más
+ *   - the ficha says the cook's time and the heat's («Preparación 25 min ·
+ *     Cocción 1 h 35 min», 2026-12-03; «25 min de trabajo · 2 h en total»
+ *     until then) and, written in «Editar receta», shows «Y si tienes más
  *     tiempo…» at the end of «Preparación» (form → schema → PUT → ficha);
  *   - /menu sums the week's work: «Esta semana: … de cocina».
  * The 30-minute cap of the draw is `everydayWork.test.ts`.
@@ -26,7 +27,7 @@ async function ingredientId(page: Page, name: string): Promise<string | null> {
   return (found as Array<{ id: string; name: string }>).find((i) => i.name === name)?.id ?? null
 }
 
-test('the ficha: «min de trabajo» first and «Y si tienes más tiempo…» written in the editor', async ({ page }) => {
+test('the ficha: «Preparación · Cocción» and «Y si tienes más tiempo…» written in the editor', async ({ page }) => {
   test.setTimeout(120_000)
   await registerFreshUser(page)
   if (page.url().includes('/onboarding')) await completeOnboarding(page)
@@ -66,8 +67,8 @@ test('the ficha: «min de trabajo» first and «Y si tienes más tiempo…» wri
   expect(put.status()).toBe(200)
   await page.waitForURL(new RegExp(`/recipes/${id}$`), { timeout: 30_000 })
 
-  // The eyebrow: the cook's time first, then the total.
-  await expect(page.getByTestId('recipe-eyebrow')).toContainText(/25 min de trabajo · 2 h en total/i, { timeout: 15_000 })
+  // The eyebrow: the cook's own time, then the time on the heat.
+  await expect(page.getByTestId('recipe-eyebrow')).toContainText(/Preparación 25 min · Cocción 1 h 35 min/i, { timeout: 15_000 })
 
   // «Preparación»: the section at the end, after the steps.
   await page.getByRole('tab', { name: /^pasos/i }).first().click()

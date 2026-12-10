@@ -22,6 +22,7 @@ import { SUB_LIST } from '@/components/profile/SubPage'
 import { WeekTypeHead } from '@/components/weekType/WeekTypeHead'
 import { WhoEatsSection } from '@/components/profile/WhoEatsSection'
 import { CookingStyleCard } from '@/components/profile/CookingStyleCard'
+import { TelegramSection } from '@/components/profile/TelegramSection'
 import { useMimo } from '@/components/mimo/MimoProvider'
 import { useUserMemory } from '@/hooks/useUserMemory'
 import { useStaples } from '@/hooks/useStaples'
@@ -64,6 +65,8 @@ export default function ProfilePage() {
           <WhatYouLike />
           <Shopping />
           <WhatsAppSection />
+          {/* PRO-313: next to WhatsApp, only while the channel is on. */}
+          <TelegramSection />
         </div>
 
         {/* PRO-163: another household, not someone of this one (that's «Invitar» in «Quién come»). */}

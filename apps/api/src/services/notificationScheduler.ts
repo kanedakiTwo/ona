@@ -46,6 +46,7 @@ import {
   type Meal,
 } from '@ona/shared'
 import { deliverAlertOverWhatsApp, prepAlertsMayGo, runProactiveTick, whatsAppAlertState } from './whatsapp/outbound.js'
+import { deliverAlertOverTelegram, telegramAvisoLink } from './telegram/avisos.js'
 import { runDailyReviewIfDue } from './whatsapp/reviewer.js'
 import { runProfileRefinerIfDue } from './profile/refiner.js'
 import { runWeeklyPlannerIfDue } from './menuPlannerWeekly.js'
@@ -612,8 +613,11 @@ async function deliverPrepMoment(userId: string, rows: Array<typeof notification
   // no WhatsApp. PRO-237: switched off in «Avisos» → not sent anywhere.
   let waState: WhatsAppAlertState = 'none'
   let paused = false
+  // PRO-313 (piece 3): «Avisos por Telegram» on → Telegram instead of WhatsApp.
+  let telegram = false
   try {
-    waState = await whatsAppAlertState(userId, 'prep_alerts')
+    telegram = Boolean(await telegramAvisoLink(userId))
+    waState = telegram ? 'none' : await whatsAppAlertState(userId, 'prep_alerts')
     if (!alertKindOn('prep_alerts', await loadUserAlertPrefs(userId))) waState = 'kind_off'
     // PRO-1303: 3 avisos of any kind unanswered on WhatsApp → all of them wait
     // (prep alerts too, on every channel) until the person answers or writes.
@@ -621,7 +625,7 @@ async function deliverPrepMoment(userId: string, rows: Array<typeof notification
   } catch (err) {
     console.warn('[notificationScheduler] whatsapp state failed (trying push):', err)
   }
-  const channels = paused ? [] : channelsFor('prep_alerts', waState)
+  const channels = paused ? [] : channelsFor('prep_alerts', waState, telegram)
   if (channels.length === 0) {
     // Nothing goes out, so nothing is a candidate for the weekly budget.
     for (const row of rows) {
@@ -643,7 +647,7 @@ async function deliverPrepMoment(userId: string, rows: Array<typeof notification
       .where(eq(notificationSchedule.id, c.row.id))
   }
   let delivery: DeliveryResult | null = null
-  let channel: 'push' | 'whatsapp' | null = null
+  let channel: 'push' | 'whatsapp' | 'telegram' | null = null
   if (plan.send.length > 0) {
     // PRO-215: the moment is one merged message; PRO-234: it tries WhatsApp,
     // then push only if WhatsApp failed. Either way it is ONE message and
@@ -651,6 +655,7 @@ async function deliverPrepMoment(userId: string, rows: Array<typeof notification
     const payload = mergeAlertPayloads(plan.send.map((c) => c.row.payload))
     const result = await deliverInOrder(channels, {
       whatsapp: () => deliverAlertOverWhatsApp(userId, payload, now),
+      telegram: () => deliverAlertOverTelegram(userId, payload, now),
       push: () => pushOutcome(userId, payload),
     })
     for (const c of plan.send) {

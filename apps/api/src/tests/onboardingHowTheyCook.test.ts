@@ -81,6 +81,15 @@ describe('saveOnboarding', () => {
     expect(db.sets[0]).not.toHaveProperty('priority')
   })
 
+  it('an empty list of dishes leaves the ones the repertoire deck saved (simulación del alta 2026-12-01, M6)', async () => {
+    const db = captureDb()
+    await saveOnboarding('u1', { adults: 2, kidsCount: 0, cookingStyle: 'batch', favoriteDishes: [] }, db)
+    expect(db.sets[0]).not.toHaveProperty('favoriteDishes')
+    const db2 = captureDb()
+    await saveOnboarding('u1', { adults: 2, kidsCount: 0, favoriteDishes: ['Lentejas guisadas'] }, db2)
+    expect(db2.sets[0]).toMatchObject({ favoriteDishes: ['Lentejas guisadas'] })
+  })
+
   it('an older app\'s answers are stored as sent', async () => {
     const db = captureDb()
     await saveOnboarding('u1', { adults: 1, kidsCount: 0, cookingFreq: 'daily', priority: 'cheap', favoriteDishes: [] }, db)

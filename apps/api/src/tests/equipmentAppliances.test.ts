@@ -15,7 +15,7 @@ import { appliancesIn, classifyEquipment, unknownEquipmentCounts } from '@ona/sh
 import catalog1022 from './fixtures/catalog-2026-10-22.json'
 import { buildRandomMenu, defaultTemplate } from '../services/menuGenerator.js'
 import type { RecipeWithCourse } from '../services/matchableRecipes.js'
-import { matchRecipes, normaliseEquipment, type MatcherOptions } from '../services/recipeMatcher.js'
+import { matchRecipes, needsMissingAppliance, normaliseEquipment, type MatcherOptions } from '../services/recipeMatcher.js'
 
 /** A household with 5 appliances and no oven, written as people write them. */
 const HOUSEHOLD_EQUIPMENT = ['Freidora de aire', 'Microondas', 'Olla exprés', 'Batidora', 'Thermomix']
@@ -92,6 +92,9 @@ describe('equipment vocabulary (@ona/shared)', () => {
   it('tells appliances from utensils, however they are written', () => {
     expect(classifyEquipment('Horno precalentado')).toEqual({ kind: 'appliance', name: 'horno' })
     expect(classifyEquipment('Olla exprés')).toEqual({ kind: 'appliance', name: 'olla express' })
+    // 2026-12-10: a household wrote «olla presión» and lost the fabada, the cocido and the carrilleras («olla rápida»)
+    expect(classifyEquipment('olla presión')).toEqual({ kind: 'appliance', name: 'olla express' })
+    expect(needsMissingAppliance(['olla rápida'], new Set(appliancesIn(['horno', 'olla presión'])))).toBe(false)
     expect(classifyEquipment('Thermomix')).toEqual({ kind: 'appliance', name: 'robot de cocina' })
     expect(classifyEquipment('Air fryer')).toEqual({ kind: 'appliance', name: 'freidora de aire' })
     for (const u of ['sartén', 'Cazuela de barro', 'olla', 'bol', 'Bandeja de horno', 'papel de horno', 'tabla']) {

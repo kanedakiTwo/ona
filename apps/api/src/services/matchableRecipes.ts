@@ -1,5 +1,5 @@
 import { eq, inArray } from 'drizzle-orm'
-import { isBaseRecipe, type Course } from '@ona/shared'
+import { isBaseRecipe, isSideRecipe, type Course } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { recipes, recipeIngredients, recipeSteps, ingredients } from '../db/schema.js'
 import { visibleAuthorIds, visibleRecipeWhere } from './recipeVisibility.js'
@@ -83,13 +83,14 @@ export type RecipeWithCourse = RecipeWithIngredients & { course: Course | null; 
  * the restriction check doesn't depend on a stale recipe-level union.
  * Retired catalogue recipes (PRO-140) are never picked or suggested, nor are
  * bases (PRO-373: sofrito, verduras asadas… are cooked for the dishes that
- * use them, never served as a dish).
+ * use them, never served as a dish) nor sides (PRO-1342: they come linked
+ * to a dish, «Acompáñalo con…»).
  * PRO-1181 (D-1009): with someone aged 0 to 2 in the ficha, no recipe with a
  * runny yolk or pink mince (`undercookedRecipes.ts`).
  */
 export async function loadMatchableRecipes(userId: string, db: any = defaultDb): Promise<RecipeWithCourse[]> {
   const visible = (await db.select().from(recipes).where(visibleRecipeWhere(await visibleAuthorIds(userId, db)))).filter(
-    (r: any) => !isRetiredRecipe(r) && !isBaseRecipe(r),
+    (r: any) => !isRetiredRecipe(r) && !isBaseRecipe(r) && !isSideRecipe(r),
   )
   if (visible.length === 0) return []
 

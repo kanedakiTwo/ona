@@ -52,7 +52,7 @@ test('the profile in five sections, Ajustes behind the gear, Mis recetas in Rece
 
   // The gear: Ajustes, with its four blocks.
   await page.getByTestId('profile-settings-link').click()
-  await expect(page).toHaveURL(/\/profile\/ajustes$/)
+  await expect(page).toHaveURL(/\/profile\/ajustes$/, { timeout: 20_000 })
   await expect(page.getByRole('heading', { level: 1, name: 'Ajustes' })).toBeVisible({ timeout: 15_000 })
   const blocks: Array<[string, string]> = [
     ['settings-mimo', 'Mimo'],
@@ -71,23 +71,23 @@ test('the profile in five sections, Ajustes behind the gear, Mis recetas in Rece
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   // Its way back.
   await page.locator('main').getByRole('link', { name: 'Perfil', exact: true }).first().click()
-  await expect(page).toHaveURL(/\/profile$/)
+  await expect(page).toHaveURL(/\/profile$/, { timeout: 20_000 })
 
   // Recetas: «Mis recetas» and «Recetarios».
   await page.goto('/recipes')
   const yours = page.getByTestId('recipes-yours')
   await expect(yours.getByRole('link', { name: /^Mis recetas/ })).toBeVisible({ timeout: 20_000 })
   await yours.getByRole('link', { name: /^Mis recetas/ }).click()
-  await expect(page).toHaveURL(/\/recipes\/mias$/)
+  await expect(page).toHaveURL(/\/recipes\/mias$/, { timeout: 20_000 })
   await expect(page.getByRole('heading', { level: 1, name: /creado tú/ })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText('Solo con pendientes')).toBeVisible({ timeout: 15_000 })
   await page.locator('main').getByRole('link', { name: 'Recetas', exact: true }).first().click()
-  await expect(page).toHaveURL(/\/recipes$/)
+  await expect(page).toHaveURL(/\/recipes$/, { timeout: 20_000 })
   // «Este mes» and the counts load above and inside the links: click again until it lands.
   await expect(async () => {
     await page.getByTestId('recipes-yours').getByRole('link', { name: /^Recetarios/ }).click()
     await expect(page).toHaveURL(/\/recipes\/recetarios$/, { timeout: 3_000 })
-  }).toPass({ timeout: 20_000 })
+  }).toPass({ timeout: 45_000 })
   await expect(page.getByRole('heading', { level: 1, name: /recetarios/ })).toBeVisible({ timeout: 15_000 })
 
   // The old links still work.

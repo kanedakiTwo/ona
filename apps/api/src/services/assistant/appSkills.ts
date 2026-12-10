@@ -1793,7 +1793,7 @@ const getAlerts: SkillDefinition = {
 const setAlerts: SkillDefinition = {
   name: 'set_alerts',
   description:
-    'Enciende o apaga avisos de Mimo, igual que el interruptor de Perfil → Ajustes → Avisos (en todos los canales). kind: all (todos), daily_brief (menu del dia por la mañana), weekly_nudge (propuesta de menu del domingo), prep_alerts (descongelar, remojo…), cooking_reminder (empezar a cocinar), dinner_checkin ("¿hiciste la cena?"), shopping_reminder (recordatorio de la compra), weekly_autoplan (los jueves Mimo deja lista la semana proxima; "no me hagas la semana tu" lo apaga, y entonces vuelve la pregunta del domingo), freezer_review (repaso del congelador, una vez al mes). El menu del dia esta apagado salvo que lo pida ("mandame el menu cada mañana"); kind=all encendido no lo enciende. Ej: "no me mandes el resumen de la mañana". Con kind=all y WhatsApp conectado tambien cambia "Avisos por WhatsApp".',
+    'Enciende o apaga avisos de Mimo, igual que el interruptor de Perfil → Ajustes → Avisos (en todos los canales). kind: all (todos), daily_brief (menu del dia por la mañana), weekly_nudge (propuesta de menu del domingo), prep_alerts (descongelar, remojo…), cooking_reminder (empezar a cocinar), dinner_checkin ("¿hiciste la cena?"), shopping_reminder (recordatorio de la compra), weekly_autoplan (los jueves Mimo deja lista la semana proxima; "no me hagas la semana tu" lo apaga, y entonces vuelve la pregunta del domingo), freezer_review (repaso del congelador, una vez al mes). El menu del dia esta apagado salvo que lo pida ("mandame el menu cada mañana"); kind=all encendido no lo enciende. Ej: "no me mandes el resumen de la mañana". kind=all no es un interruptor general aparte: enciende o apaga cada tipo uno a uno (con WhatsApp conectado tambien cambia "Avisos por WhatsApp"), y la respuesta lista como queda cada tipo; di ese estado tal cual, sin suponer otro.',
   parameters: {
     type: 'object',
     properties: {
@@ -1812,7 +1812,14 @@ const setAlerts: SkillDefinition = {
     const what = p.kind === 'all' ? 'todos los avisos' : ALERT_LABELS[p.kind as AlertKind].title
     const row = o.kinds.find((k) => k.kind === kinds[0])
     const caveat = enabled && row && row.channel === 'off' && row.note ? ` Ojo: ahora no te llegaria: ${row.note}` : ''
-    return text(`Hecho: ${what} ${enabled ? 'encendido' : 'apagado'}.${caveat} Se ve en Perfil → Ajustes → Avisos.`)
+    if (p.kind !== 'all') return text(`Hecho: ${what} ${enabled ? 'encendido' : 'apagado'}.${caveat} Se ve en Perfil → Ajustes → Avisos.`)
+    // PRO-1385: «todos» flips each kind; say how each one ended up, so Mimo does not guess.
+    const final = o.kinds.map((k) => ({ kind: k.kind, title: k.title, on: k.on }))
+    const lines = final.map((k) => `- ${k.title} (${k.kind}): ${k.on ? 'encendido' : `apagado${enabled && ALERT_OPT_IN_KINDS.has(k.kind) ? ' (solo se enciende si lo pide por su nombre)' : ''}`}`)
+    return text(
+      `Hecho: ${enabled ? 'encendidos' : 'apagados'} los avisos uno a uno. Asi queda cada uno:\n${lines.join('\n')}\nSe ve en Perfil → Ajustes → Avisos.`,
+      { kinds: final },
+    )
   },
 }
 

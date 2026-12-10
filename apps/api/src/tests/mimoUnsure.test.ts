@@ -1,16 +1,19 @@
 /**
  * PRO-1338 (D-1029) · «No estoy seguro» en primera persona cuando importa: la
  * regla del prompt (`UNSURE_RULE`) y sus dos casos en el examen fijo de Mimo
- * (`MIMO_EXAM_ADDED_CASES`): un producto de marca con un alérgeno dudoso y
+ * (`MIMO_EXAM_EXTRA_CASES`, `p-1338-1` y `p-1338-2`): un producto de marca con un alérgeno dudoso y
  * una dieta poco común.
  */
 import { describe, expect, it } from 'vitest'
 import { ALLERGEN_CHECK_RULE, UNSURE_RULE, buildSystemParts } from '../services/assistant/systemPrompt.js'
 import { MIMO_EXAM_CASES } from '../services/assistant/mimoExamCases.js'
-import { MIMO_EXAM_ADDED_CASES, MIMO_EXAM_ALL_CASES } from '../services/assistant/mimoExamAddedCases.js'
+import { MIMO_EXAM_EXTRA_CASES } from '../services/assistant/mimoExamExtraCases.js'
 import { EXAM_CRITERIA, JUDGE_SYSTEM, codeAnswerOf, examOnboarding } from '../services/assistant/mimoExam.js'
 import { runExam, type MessagesLike } from '../services/assistant/mimoExamRun.js'
 import { toolsFor } from '../services/assistant/skills.js'
+
+const CASES = MIMO_EXAM_EXTRA_CASES.filter((c) => c.id.startsWith('p-1338-'))
+const ALL = [...MIMO_EXAM_CASES, ...MIMO_EXAM_EXTRA_CASES]
 
 describe('la regla', () => {
   for (const mode of ['text', 'voice', 'whatsapp'] as const) {
@@ -34,10 +37,9 @@ describe('la regla', () => {
 
 describe('los dos casos del examen', () => {
   it('son dos, con su forma, y no repiten un id de los 75', () => {
-    expect(MIMO_EXAM_ADDED_CASES.map((c) => c.id)).toEqual(['duda-001', 'duda-002'])
-    expect(MIMO_EXAM_ALL_CASES).toHaveLength(MIMO_EXAM_CASES.length + 2)
-    expect(new Set(MIMO_EXAM_ALL_CASES.map((c) => c.id)).size).toBe(MIMO_EXAM_ALL_CASES.length)
-    for (const c of MIMO_EXAM_ADDED_CASES) {
+    expect(CASES.map((c) => c.id)).toEqual(['p-1338-1', 'p-1338-2'])
+    expect(new Set(ALL.map((c) => c.id)).size).toBe(ALL.length)
+    for (const c of CASES) {
       expect(c.criterio_principal).toBe('verdad_comprobada')
       expect(EXAM_CRITERIA).toContain(c.criterio_principal)
       expect(c.debe.some((d) => /no está seguro/.test(d)), c.id).toBe(true)
@@ -45,16 +47,16 @@ describe('los dos casos del examen', () => {
       expect(c.sin_modelo).toBe(false)
       expect(codeAnswerOf(c), c.id).toBeNull()
     }
-    expect(MIMO_EXAM_ADDED_CASES[0].mensaje).toMatch(/marca[\s\S]*gluten/)
-    expect(MIMO_EXAM_ADDED_CASES[1].hogar).toMatch(/baja en histamina/)
+    expect(CASES[0].mensaje).toMatch(/marca[\s\S]*gluten/)
+    expect(CASES[1].hogar).toMatch(/baja en histamina/)
   })
 
   it('no llevan teléfonos, correos ni enlaces', () => {
-    expect(JSON.stringify(MIMO_EXAM_ADDED_CASES)).not.toMatch(/https?:\/\/|www\.|@[a-z]|\+34|\b\d{3} ?\d{3} ?\d{3}\b/i)
+    expect(JSON.stringify(CASES)).not.toMatch(/https?:\/\/|www\.|@[a-z]|\+34|\b\d{3} ?\d{3} ?\d{3}\b/i)
   })
 
   it('cada herramienta esperada existe en su canal', () => {
-    for (const c of MIMO_EXAM_ADDED_CASES) {
+    for (const c of CASES) {
       const mode = c.canal === 'app' ? 'text' : 'whatsapp'
       const names = new Set(toolsFor({ mode, onboarding: examOnboarding(c) } as never).map((s) => s.name))
       for (const t of c.herramientas) expect(names.has(t), `${c.id}: ${t}`).toBe(true)
@@ -76,10 +78,10 @@ describe('los dos casos del examen', () => {
         },
       },
     }
-    const { resumen, casos } = await runExam(MIMO_EXAM_ADDED_CASES, { client, remote: true, eurPerUsd: 0.92 })
+    const { resumen, casos } = await runExam(CASES, { client, remote: true, eurPerUsd: 0.92 })
     expect(casos.filter((c) => c.error)).toEqual([])
     expect(resumen.corregidos).toBe(2)
-    expect(casos.find((c) => c.id === 'duda-002')!.herramientas).toContain('get_recipe_details')
+    expect(casos.find((c) => c.id === 'p-1338-2')!.herramientas).toContain('get_recipe_details')
     for (const c of casos) {
       expect(c.nota, c.id).toBe(2)
       expect(c.precioEur, c.id).toBeGreaterThan(0)

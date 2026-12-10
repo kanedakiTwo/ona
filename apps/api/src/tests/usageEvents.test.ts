@@ -66,6 +66,13 @@ describe('routeUsageEvent (web requests)', () => {
   it('maps the tracked routes to their events, channel web', () => {
     // PRO-1024: with the «antes de planificar» counts (zero without a weekPlan).
     expect(routeUsageEvent(req('POST', '/menu/generate'))).toEqual({ name: 'menu_generated', channel: 'web', props: { mealsOut: 0, guests: 0, fridge: 0 } })
+    // 2026-12-09: the week that filled itself with the semana tipo on opening, and the answers over it.
+    expect(routeUsageEvent(req('POST', '/menu/generate', { auto: true }))?.props).toEqual({ mealsOut: 0, guests: 0, fridge: 0, auto: true })
+    expect(routeUsageEvent(req('POST', '/menu/m1/week-plan', { weekPlan: { mealsOut: [{ day: 3, meal: 'dinner' }], guests: [{ day: 5, diners: 6 }] } }))).toEqual({
+      name: 'meal_adjusted',
+      channel: 'web',
+      props: { what: 'week_plan', mealsOut: 1, guests: 1 },
+    })
     expect(routeUsageEvent(req('POST', '/user/u1/onboarding'))?.name).toBe('onboarding_completed')
     expect(routeUsageEvent(req('GET', '/shopping-list'))?.name).toBe('shopping_list_viewed')
     expect(routeUsageEvent(req('GET', '/shopping-list/m1'))?.name).toBe('shopping_list_viewed')

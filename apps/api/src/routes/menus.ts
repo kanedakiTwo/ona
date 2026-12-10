@@ -5,13 +5,14 @@ import { loadMatchableRecipes } from '../services/matchableRecipes.js'
 import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
 import { mergeRestrictions } from '../services/dietaryRestrictions.js'
 import { withHouseholdRestrictions } from '../services/householdAllergies.js'
-import { keepLockedSlots, loadPreviousWeek, menuHasDishes, unskipDay } from '../services/menuWeek.js'
+import { keepLockedSlots, loadPreviousWeek, loadWeekIsUnfilled, menuHasDishes, unskipDay } from '../services/menuWeek.js'
+import { adjustWeekInPlace } from '../services/weekPlan.js'
 import { eq, and, asc, desc, inArray } from 'drizzle-orm'
 import { db } from '../db/connection.js'
 import { menus, menuEdits, users } from '../db/schema.js'
 import { authMiddleware, type AuthRequest } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
-import { dishKey, slotKey, MENU_CHANGED_CODE, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE, type FridgeHealthQuestion, type WeekPlan, generateMenuSchema, isFixedDish, isTaperDish, lockMealSchema, MEALS, courseSchema, weekTypeSlotAt, isDishType, dishTypeInfo, swapLocks, withLock, weekTypeOptionSchema, pastDayIndexes, isTaperVariant, isValidBatchDate, addDaysIso, BATCH_MAX_DAYS_BEFORE } from '@ona/shared'
+import { dishKey, slotKey, MENU_CHANGED_CODE, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE, type FridgeHealthQuestion, type WeekPlan, generateMenuSchema, weekPlanAdjustSchema, isFixedDish, isTaperDish, lockMealSchema, MEALS, courseSchema, weekTypeSlotAt, isDishType, dishTypeInfo, swapLocks, withLock, weekTypeOptionSchema, pastDayIndexes, isTaperVariant, isValidBatchDate, addDaysIso, BATCH_MAX_DAYS_BEFORE } from '@ona/shared'
 import type { DayMenu, DayTemplate, Dish, LockedSlots, Meal, MealSlot, MenuFit, RecipeDish, WeekTypeOption } from '@ona/shared'
 import { applyTaper, removeTaper } from '../services/taper.js'
 import { linkWrittenWeekTypeDishes } from '../services/weekTypeWrittenDish.js'
@@ -26,7 +27,7 @@ import { addDish, removeDishAt, patchDish, reorderDish, coursesFor, moveSlotInWe
 import { getMemoryForUser } from '../services/userMemoryStore.js'
 import { loadFichaMenuConstraints, withFichaFilters } from '../services/profile/reader.js'
 import { generateAndSaveMenu } from '../services/menuGenerate.js'
-import { autoplanNoticeFor, markAutoplanViewed, noteAutoplanChange } from '../services/weeklyAutoplan.js'
+import { autoplanNoticeFor, markAutoplanViewed, noteAutoplanChange, noteAutoplanChangeForMenu } from '../services/weeklyAutoplan.js'
 import { loadSlotPickContext, pickForSlot, slotPickOptions } from '../services/menuSlotPick.js'
 import { memoryTastes } from '../services/menuTastes.js'
 import {
@@ -232,7 +233,7 @@ async function hydrateMenuImages<T extends { days: unknown }>(stored: T): Promis
 // The Gratis plan (PRO-385, D-158) generates its week too: no plan guard here.
 router.post('/menu/generate', authMiddleware, validate(generateMenuSchema), async (req: AuthRequest, res) => {
   try {
-    const { userId, weekStart, customTemplate, empty, force, weekPlan, fromDate, onlyFavorites } = req.body
+    const { userId, weekStart, customTemplate, empty, force, weekPlan, fromDate, onlyFavorites, auto } = req.body
 
     if (userId !== req.userId) {
       res.status(403).json({ error: 'No puedes generar el menú de otro usuario.' })
@@ -297,6 +298,25 @@ router.post('/menu/generate', authMiddleware, validate(generateMenuSchema), asyn
         .returning()
       const hydrated = await hydrateMenuImages(menu)
       res.status(201).json({ ...hydrated, warnings: [] })
+      return
+    }
+
+    // 2026-12-09 · «La semana tipo, aplicada»: the page opened a week nobody
+    // filled. Generated only while that is still true (another phone, the
+    // Thursday autopilot or a week emptied on purpose → the week as it is),
+    // and with no AI call: nobody asked for it, they only opened the week.
+    if (auto) {
+      if (previous.menuId && !(await loadWeekIsUnfilled(userId, weekStart))) {
+        const [current] = await db.select().from(menus).where(eq(menus.id, previous.menuId)).limit(1)
+        if (current) {
+          res.status(200).json({ ...(await hydrateMenuImages(current)), warnings: [] })
+          return
+        }
+      }
+      const made = await generateAndSaveMenu({ userId, weekStart, previous, shadow: false })
+      if (typeof made.caprichos === 'number') setRouteUsageProps(res, 'menu_generated', { caprichos: made.caprichos })
+      const hydratedAuto = await hydrateMenuImages(made.menu)
+      res.status(201).json({ ...hydratedAuto, warnings: made.warnings })
       return
     }
 
@@ -511,7 +531,11 @@ router.get('/menu/:userId/:weekId', async (req: AuthRequest, res) => {
       return
     }
 
-    res.json(await hydrateMenuImages(menu))
+    // 2026-12-09: a week with no dishes says whether it was ever filled (the
+    // page fills the empty row of a visit with the semana tipo; never a week
+    // emptied on purpose). One more read, only for a week without dishes.
+    const neverFilled = menuHasDishes(menu.days as DayMenu[]) ? undefined : await loadWeekIsUnfilled(req.userId!, weekId)
+    res.json({ ...(await hydrateMenuImages(menu)), ...(neverFilled ? { neverFilled: true } : {}) })
   } catch (err) {
     console.error('Get menu error:', err)
     res.status(500).json({ error: 'Internal server error' })
@@ -1025,6 +1049,35 @@ router.delete('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res)
     res.json(await hydrateMenuImages(updated))
   } catch (err) {
     console.error('Delete meal slot error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// POST /menu/:menuId/week-plan — «¿Algo distinto esta semana?» over a week
+// already made (2026-12-09): the meals out go and the days with guests get
+// their diners, in one write; every other dish stays. Body `{ weekPlan: {
+// mealsOut?, guests? } }` (`weekPlanAdjustSchema`). Not in the change log: a
+// meal out says nothing about its dish. The fridge is not here: using it
+// redoes the week (`POST /menu/generate` with `weekPlan.fridgeText`).
+router.post('/menu/:menuId/week-plan', validate(weekPlanAdjustSchema), async (req: AuthRequest, res) => {
+  try {
+    const menuId = String(req.params.menuId)
+    const [menu] = await db.select().from(menus).where(eq(menus.id, menuId)).limit(1)
+    if (!menu) {
+      res.status(404).json({ error: 'Menu not found' })
+      return
+    }
+    const adjusted = adjustWeekInPlace(menu.days as DayMenu[], menu.locked as LockedSlots, req.body.weekPlan)
+    if (adjusted.removed + adjusted.resized === 0) {
+      res.json(await hydrateMenuImages(menu))
+      return
+    }
+    const [updated] = await db.update(menus).set({ days: adjusted.days, locked: adjusted.locked }).where(eq(menus.id, menuId)).returning()
+    // PRO-381: a change in the week Mimo left done on Thursday.
+    noteAutoplanChangeForMenu(menuId, req.userId, menuEditWho(req).channel)
+    res.json(await hydrateMenuImages(updated))
+  } catch (err) {
+    console.error('Week plan adjust error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

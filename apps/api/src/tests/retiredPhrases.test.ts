@@ -58,9 +58,7 @@ describe('the phrases of the old positioning stay retired', () => {
     expect(offenders(files)).toEqual([])
   })
 
-  // TODO(test): activar al juntar con los textos de la web (the public web still
-  // carries them on this branch; another branch removes them).
-  it.skip('web app and its manifest', () => {
+  it('web app and its manifest', () => {
     const files = [...filesUnder('apps/web/src'), 'apps/web/public/manifest.webmanifest']
     expect(files).toContain('apps/web/src/app/(public)/page.tsx')
     expect(offenders(files)).toEqual([])

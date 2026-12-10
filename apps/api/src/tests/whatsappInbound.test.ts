@@ -177,6 +177,7 @@ describe('processInbound — unlinked numbers', () => {
     // AI Act art. 50: AI, can be wrong, not a health professional.
     expect(m).toMatch(/asistente de inteligencia artificial \(IA\)/)
     expect(m).toMatch(/puedo equivocarme y no sustituyo a un profesional sanitario/)
+    expect(m).toContain('Soy un asistente de inteligencia artificial (IA): puedo equivocarme y no sustituyo a un profesional sanitario, pero puedo pensarte el menú de la semana con lo que ya cocináis en casa y hacerte la lista de la compra. No hace falta saber cocinar.')
     expect(m).toMatch(/Puedes escribirme o mandarme notas de voz/)
     expect(m).toMatch(/solo necesito saber cuatro cosas/)
     expect(m).toMatch(/\*1\.\* ¿Quiénes sois en casa\?/)
@@ -204,12 +205,13 @@ describe('processInbound — unlinked numbers', () => {
     const unknown = setup({ link: null })
     await processInbound(msg({ text: 'hola' }), unknown.deps)
     expect(unknown.sent[0].text).toContain(AI_DISCLOSURE_FIRST_PERSON)
-    expect(unknown.sent[0].text).toMatch(/^Hola, soy Mimo, el asistente de cocina de Mimoia\./)
+    expect(unknown.sent[0].text).toMatch(/^Hola, soy Mimo, el asistente de Mimoia: te pienso el menú de la semana y te hago la lista de la compra\./)
 
     const linking = setup({ link: null, consume: () => ({ userId: 'user-1' }) })
     await processInbound(msg({ text: 'Vincular Mimoia: 4F7K2A' }), linking.deps)
     expect(linking.sent[0].text).toContain(AI_DISCLOSURE_FIRST_PERSON)
     expect(linking.sent[0].text).toContain('conectado con Mimoia')
+    expect(linking.sent[0].text).toContain('Pregúntame qué toca hoy, pídeme la lista de la compra, dime «hoy no llego, algo rápido» o mándame un audio.')
   })
 
   it('every text the bot sends on its own says Mimo / Mimoia, never the old name', () => {
@@ -1089,9 +1091,8 @@ describe('processInbound — WhatsApp-first sign-up (2026-10-10)', () => {
       expect(t.outbound.map((o) => o.kind)).toEqual(['optin', 'first_steps'])
       expect(t.sent[0]).toEqual({ type: 'text', text: COPY.startedFirst })
       expect(t.sent[1]).toEqual({ type: 'text', text: COPY.firstSteps(`${WEB}/menu`) })
-      expect(COPY.firstSteps('x')).toMatch(/foto o un enlace de una receta/)
-      expect(COPY.firstSteps('x')).toMatch(/¿Qué cenamos hoy\?/)
-      expect(COPY.firstSteps('x')).toMatch(/Hazme la lista de la compra/)
+      // Reenfoque: what a busy home asks first, and the recipe photo or link last.
+      expect(COPY.firstSteps('x')).toMatch(/¿Qué cenamos hoy\?[\s\S]*Hazme la lista de la compra[\s\S]*Hoy no llego: cámbiame la cena por algo rápido[\s\S]*foto o un enlace de una receta/)
       // 2026-10-15: the WhatsApp sign-up ends sending them back to the web.
       expect(COPY.firstSteps(`${WEB}/menu`)).toMatch(new RegExp(`vuelve a Mimoia en la web[\\s\\S]*${WEB}/menu$`))
       expect(t.chat).not.toHaveBeenCalled()

@@ -470,7 +470,7 @@ export function firstStepsGuide(url: string): GuideSpec {
     kind: 'first_steps',
     facts: [
       'Acaba de terminar el alta por WhatsApp y de contestar si quiere avisos.',
-      'Ejemplos: mandar una foto o un enlace de una receta (la proceso y la guardo en sus recetas); «¿Qué cenamos hoy?»; «Hazme la lista de la compra».',
+      'Ejemplos, en este orden: «¿Qué cenamos hoy?»; «Hazme la lista de la compra»; «Hoy no llego: cámbiame la cena por algo rápido»; y, al final, mandar una foto o un enlace de una receta (la proceso y la guardo en sus recetas).',
       `En la web tiene su menú de la semana y un recorrido rápido por todo lo demás: ${url}`,
     ],
     required: ['¿Qué cenamos hoy?', 'Hazme la lista de la compra', url],
@@ -516,7 +516,7 @@ export const COPY = {
    * 19-nov).
    */
   linkedOnboarding: (name: string | null) =>
-    `¡Hola${name ? `, ${name}` : ''}! Ya estás conectado: soy Mimo, de Mimoia. Soy un asistente de inteligencia artificial (IA) especializado en cocina: puedo equivocarme y no sustituyo a un profesional sanitario, pero puedo encargarme de las tareas rutinarias para que cocinar vuelva a ser divertido.\n\nPuedes escribirme o mandarme notas de voz, como te sea más cómodo.\n\nPara entrar en calor te propongo preparar tu primer menú en un momento: solo necesito saber ${countWord(WHATSAPP_ONBOARDING_QUESTIONS.length)} cosas.\n\n${WHATSAPP_ONBOARDING_QUESTIONS.map((q, i) => `*${i + 1}.* ${q}`).join('\n')}`,
+    `¡Hola${name ? `, ${name}` : ''}! Ya estás conectado: soy Mimo, de Mimoia. Soy un asistente de inteligencia artificial (IA): puedo equivocarme y no sustituyo a un profesional sanitario, pero puedo pensarte el menú de la semana con lo que ya cocináis en casa y hacerte la lista de la compra. No hace falta saber cocinar.\n\nPuedes escribirme o mandarme notas de voz, como te sea más cómodo.\n\nPara entrar en calor te propongo preparar tu primer menú en un momento: solo necesito saber ${countWord(WHATSAPP_ONBOARDING_QUESTIONS.length)} cosas.\n\n${WHATSAPP_ONBOARDING_QUESTIONS.map((q, i) => `*${i + 1}.* ${q}`).join('\n')}`,
   /**
    * ~10 min after the first menu (signupFollowUps.ts), when no allergy was
    * said in the sign-up (PRO-1305: then the one-time permission question goes instead).
@@ -524,7 +524,7 @@ export const COPY = {
   healthOnWeb: (url: string) =>
     `Si en casa hay alergias, intolerancias o algo que no podáis comer, dímelo por aquí y lo apunto (te pediré permiso una sola vez), o añádelo en tu perfil: ${url}`,
   linked: (name: string | null) =>
-    `¡Listo${name ? `, ${name}` : ''}! Tu WhatsApp ya está conectado con Mimoia. Pregúntame qué toca hoy, pídeme la lista de la compra, mándame un audio o compárteme una receta (enlace o foto) para guardarla.\n\n${AI_DISCLOSURE_FIRST_PERSON}`,
+    `¡Listo${name ? `, ${name}` : ''}! Tu WhatsApp ya está conectado con Mimoia. Pregúntame qué toca hoy, pídeme la lista de la compra, dime «hoy no llego, algo rápido» o mándame un audio.\n\n${AI_DISCLOSURE_FIRST_PERSON}`,
   /** Explicit opt-in for proactive messages: right after linking an account; ~10 min after the WhatsApp sign-up's first menu, after the health link (signupFollowUps.ts). */
   optInPrompt:
     '¿Quieres que también te escriba yo? No escribo mucho, solo lo importante: un aviso antes de cocinar (congelados, tiempos) y la lista de la compra los sábados. Si quieres el menú cada mañana, pídemelo. Puedes cambiarlo cuando quieras simplemente pidiéndomelo.',
@@ -534,7 +534,7 @@ export const COPY = {
    * question is answered (yes or no), three things to try. Sent once.
    */
   firstSteps: (url: string) =>
-    `Te cuento ejemplos de cosas que puedes pedirme ya:\n📸 Mándame una foto o un enlace de una receta, la proceso y la guardo en tus recetas.\n🍽️ «¿Qué cenamos hoy?»\n🛒 «Hazme la lista de la compra»\n\nY cuando quieras, vuelve a Mimoia en la web: allí tienes tu menú de la semana y un recorrido rápido por todo lo demás.\n${url}`,
+    `Te cuento ejemplos de cosas que puedes pedirme ya:\n🍽️ «¿Qué cenamos hoy?»\n🛒 «Hazme la lista de la compra»\n⏱️ «Hoy no llego: cámbiame la cena por algo rápido»\n📸 Mándame una foto o un enlace de una receta, la proceso y la guardo en tus recetas.\n\nY cuando quieras, vuelve a Mimoia en la web: allí tienes tu menú de la semana y un recorrido rápido por todo lo demás.\n${url}`,
   /** A linked number sends a code that is its own account's: nothing to do. */
   alreadyLinked: 'Este WhatsApp ya está conectado a tu cuenta de Mimoia: no hace falta ningún código. ¿Qué te preparo?',
   /** A linked number sends another account's code: it moves to that account. */
@@ -552,7 +552,7 @@ export const COPY = {
     `Soy un asistente con IA. Para hablar con una persona del equipo de Mimoia, ${humanContact(email)}. Si es sobre tu menú, la compra o una receta, cuéntamelo y lo hago.`,
   badCode: 'Ese código no es válido o ha caducado. Genera uno nuevo en Mimoia → Perfil → Mimo en WhatsApp.',
   connect: (url: string) =>
-    `Hola, soy Mimo, el asistente de cocina de Mimoia. ${AI_DISCLOSURE_FIRST_PERSON}\n\nPara hablar conmigo por aquí, conecta tu cuenta:\n${url}\n\nEntra (o crea tu cuenta) y te daré un código para enviarme desde este chat.`,
+    `Hola, soy Mimo, el asistente de Mimoia: te pienso el menú de la semana y te hago la lista de la compra. ${AI_DISCLOSURE_FIRST_PERSON}\n\nPara hablar conmigo por aquí, conecta tu cuenta:\n${url}\n\nEntra (o crea tu cuenta) y te daré un código para enviarme desde este chat.`,
   suspended: (email?: string) =>
     `Tu cuenta de Mimoia está suspendida. Si crees que es un error, ${humanContact(email)}.`,
   notAllowed: 'WhatsApp todavía no está disponible para tu cuenta de Mimoia.',

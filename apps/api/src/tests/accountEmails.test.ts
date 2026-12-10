@@ -37,7 +37,7 @@ describe('welcomeEmail', () => {
     const h = welcomeEmail({ email: 'a@example.com', kind: 'household', publicUrl: WEB })
     expect(g.subject).toBe('Te doy la bienvenida a Mimoia')
     expect(g.text).toContain('Hola:')
-    expect(g.text).toContain('la parte divertida de cocinar')
+    expect(g.text).toContain('nació en mi casa con una idea sencilla: que comer casero no dependa de saber cocinar ni de tener tiempo.')
     expect(h.subject).toBe('Ya tienes cuenta en Mimoia')
     expect(h.text).toContain('Alguien de tu casa te ha invitado')
     expect(h.text).toContain('márcalo en la lista')

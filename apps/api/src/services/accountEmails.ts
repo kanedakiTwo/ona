@@ -80,7 +80,7 @@ export function welcomeEmail(i: WelcomeEmailInput): EmailMessage {
       heading: 'Te doy la *bienvenida*',
       paragraphs: [
         hello(i.firstName),
-        `Gracias por crear tu cuenta. ${BRAND_NAME} nació en mi casa con una idea sencilla: que solo quede la parte divertida de cocinar. Decide contigo el menú de la semana${whatsapp ? ', hace la lista de la compra y te escribe por WhatsApp cuando toca' : ' y hace la lista de la compra'}.`,
+        `Gracias por crear tu cuenta. ${BRAND_NAME} nació en mi casa con una idea sencilla: que comer casero no dependa de saber cocinar ni de tener tiempo. Decide contigo el menú de la semana${whatsapp ? ', hace la lista de la compra y te escribe por WhatsApp cuando toca' : ' y hace la lista de la compra'}.`,
         TELL_ME,
         'Para empezar:',
       ],

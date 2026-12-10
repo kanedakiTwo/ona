@@ -637,9 +637,11 @@ export default function MenuPage() {
 
   // «Primeros pasos» (PRO-07): once the week is on screen, so step 1 has a dish to light up.
   // The «Novedad» screen (PRO-146) covers the menu: the first-steps guide waits until it's answered.
+  // PRO-1364: and it waits for the first menu. Over a blank week its layer covered
+  // «Decir mis alergias» (and the rest of the empty week): the first tap did nothing.
   const tasteIntroOpen = Boolean(tasteStatus.data?.showIntro) && !repertoireOffer.show
   const firstSteps = (
-    <FirstStepsGuide userId={user.id} ready={Boolean(menu) && !menuLoading && !isPastWeek && !tasteStatus.isPending && !repertoireOffer.pending && !tasteIntroOpen} />
+    <FirstStepsGuide userId={user.id} ready={Boolean(menu) && !menuLoading && !isPastWeek && !blankWeek && !generating && !tasteStatus.isPending && !repertoireOffer.pending && !tasteIntroOpen} />
   )
 
   const weekSheet = (

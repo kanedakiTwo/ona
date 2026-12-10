@@ -3,7 +3,7 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test'
-import { listSafeDay, pinnedDay } from './_clock'
+import { listSafeDay, madridMondayIn, pinnedDay } from './_clock'
 
 /**
  * PRO-383: with 2 adults or more (2 is the default) the web sign-up asks
@@ -332,4 +332,23 @@ export async function touchSwipe(
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await cdp.detach()
+}
+
+/**
+ * PRO-1364: «Primeros pasos» waits for the first menu (over a blank week it
+ * covered «Decir mis alergias»). A new account's first /menu is this week or,
+ * at the weekend, the next one: generate both, then open /menu.
+ */
+export async function generateFirstMenu(page: Page): Promise<void> {
+  const apiUrl = process.env.API_URL ?? 'http://localhost:8765'
+  const token = await page.evaluate(() => localStorage.getItem('ona_token'))
+  const user = JSON.parse((await page.evaluate(() => localStorage.getItem('ona_user'))) ?? '{}')
+  for (const weekStart of [madridMondayIn(0), madridMondayIn(1)]) {
+    const res = await page.request.post(`${apiUrl}/menu/generate`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { userId: user.id, weekStart },
+    })
+    expect(res.ok(), `menu/generate ${weekStart}: ${res.status()}`).toBeTruthy()
+  }
+  await page.goto('/menu')
 }

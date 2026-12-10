@@ -311,7 +311,10 @@ export function buildRandomMenu(
         ...everydayTries([typed], everyday, discoveriesLeft),
       ]
       const opts = { meal: meal as Meal, season, usedRecipeIds, restrictions, favoriteRecipeIds, likedRecipeIds, bannedRecipeIds, dayIndex, dislikes, availableEquipment, unavailableEquipment, tastes, timeBudget: timeBudgetByDay?.[dayIndex] ?? null, workCap: workCapOf?.(dayIndex, meal) ?? null, workCapExempt: capExempt, timeBudgetExempt: workCapExemptIds, ...caprichoOptions(dayIndex, meal) }
-      const picked = pickWithin(tries, null, opts, dayIndex, meal)
+      // Asked for by name («los martes, guiso»): when the day's time limits leave none, they give way
+      // as in a free slot (`relaxedFind`), before writing the type with no recipe (2026-12-10: 30 min
+      // in total every day left the household's guisos, pizzas and ceviches always empty).
+      const picked = pickWithin(tries, null, opts, dayIndex, meal) ?? relaxedFind(opts, (o) => firstFound(tries, null, o))
       if (picked) {
         if (onlyFavoriteIds && !onlyFavoriteIds.has(picked.id)) favoritesShort++
         noteCapricho(picked, dayIndex, meal)

@@ -67,8 +67,12 @@ export function useSaveRecipeNotes(recipeId: string | undefined) {
   const qc = useQueryClient()
   return useMutation<RecipeNotes, Error, NotesPatch>({
     mutationFn: (patch) => api.put<RecipeNotes>(`/recipes/${recipeId}/notes`, patch),
-    onSuccess: (data) => {
+    onSuccess: (data, patch) => {
       qc.setQueryData(["recipe-notes", recipeId], data)
+      // PRO-1402: the list is rebuilt with the household's ingredient changes.
+      if (patch.ingredientOverrides !== undefined || patch.minServings !== undefined) {
+        qc.invalidateQueries({ queryKey: ["shopping-list"] })
+      }
     },
   })
 }

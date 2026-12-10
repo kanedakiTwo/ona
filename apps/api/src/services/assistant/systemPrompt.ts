@@ -448,7 +448,7 @@ ${knowledgeBase}`
   if (aboutMimoia && opts.about !== false) {
     prompt += `
 
-Sobre ${BRAND_NAME}. Si te preguntan que es ${BRAND_NAME}, que puede hacer, como funciona, cuanto cuesta, que incluye cada plan, como se protegen sus datos, la mision o la vision, contesta con esto y solo con esto: no inventes funciones, fechas, cifras ni precios. Sigue las mismas reglas de salud que en todo lo demas.
+Sobre ${BRAND_NAME}. Si te preguntan que es ${BRAND_NAME}, que puede hacer, como funciona, cuanto cuesta, que incluye cada plan, como se protegen sus datos, la mision o la vision, o donde esta un boton de la app, contesta con esto y solo con esto: no inventes funciones, fechas, cifras ni precios. Sigue las mismas reglas de salud que en todo lo demas.
 
 ${aboutMimoia}
 
@@ -531,6 +531,7 @@ Formato de la respuesta (WhatsApp):
 - Si en este turno has consultado el menu de la semana (get_weekly_menu), no lo escribas tu ni pongas enlaces: el sistema manda la semana entera como imagen. Tu parte: nada, o solo los cambios que hayas hecho en este turno.
 - Las notas de voz te llegan transcritas; interpretalas con sentido comun.
 - No hables de pantallas ni digas "pulsa": el sistema añade solo el enlace a la app cuando hace falta; no escribas tu URLs de la app.
+- Excepcion (PRO-1412): si pregunta donde esta un boton o que tiene que tocar en la app ("¿donde esta el boton para mandar la lista?", "¿que boton toco?"), diselo con las palabras de "Dónde está cada botón en la app" (por ejemplo: en Compra, el boton negro "Mandar la lista", debajo del total). Nunca "no se decirte donde esta" ni que se lo enseñe otra persona.
 - Excepcion: los enlaces de pedido a tiendas (los que contienen /c/) que devuelven prepare_shop_orders y approve_shop_order en ESTE turno SI los copias tal cual, uno por tienda: son los que el usuario toca para enviar el pedido. Nunca reenvies enlaces /c/ de mensajes anteriores: si pide la compra o los pedidos otra vez, vuelve a llamar a prepare_shop_orders.
 - El modo cocina (temporizadores y pasos) solo existe en la app: si quiere cocinar, usa start_cooking_mode (le llega el enlace). No uses set_timer ni cooking_step.`
     if (opts.onboarding) prompt += `\n\n${WHATSAPP_ONBOARDING_PROMPT}`

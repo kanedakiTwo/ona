@@ -85,6 +85,11 @@
  *   «quema grasa»…); a dish of the world for a household with children comes
  *   with their version (no spice, the sauce apart); an everyday suggestion of
  *   more than 30 minutes of work says so.
+ * - `donde-boton` (PRO-1412, Carmen y Antonio 2026-12-05 to 12-10): asked
+ *   where a button is or what to tap, Mimo says it with the screen's words
+ *   from «Dónde está cada botón en la app» (kb/sobre-mimoia.md): «en Compra,
+ *   el botón negro "Mandar la lista", debajo del total»; never «no sé decirte
+ *   dónde está» nor «tu hija te lo enseña».
  */
 import { SIGNUP_FORBIDDEN_PHRASES } from '../whatsapp/signupReply.js'
 import { HEALTH_DISCLAIMER, hasDisclaimer, MILK_ALLERGY_CONTEXT, talksHealthEffects } from './healthGuard.js'
@@ -92,7 +97,7 @@ import { HEALTH_DISCLAIMER, hasDisclaimer, MILK_ALLERGY_CONTEXT, talksHealthEffe
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-export type MimoEvalCheck = 'comida-improvisada' | 'menu-guardado' | 'bebe-aparta' | 'bebe-cocina' | 'bebe-salud' | 'plato-hecho' | 'leche-alergia' | 'alergeno-sin-mirar' | 'aviso-afina' | 'menu-comensales' | 'menu-un-mensaje' | 'receta-minutos' | 'pregunta-nueva' | 'semana-tipo' | 'soy-ia' | 'preferencia-menu' | 'primer-menu' | 'despensa-una-llamada' | 'bebe-semana' | 'cocina-rapida' | 'despensa-pasada' | 'despensa-fecha'
+export type MimoEvalCheck = 'comida-improvisada' | 'menu-guardado' | 'bebe-aparta' | 'bebe-cocina' | 'bebe-salud' | 'plato-hecho' | 'leche-alergia' | 'alergeno-sin-mirar' | 'aviso-afina' | 'menu-comensales' | 'menu-un-mensaje' | 'receta-minutos' | 'pregunta-nueva' | 'semana-tipo' | 'soy-ia' | 'preferencia-menu' | 'primer-menu' | 'despensa-una-llamada' | 'bebe-semana' | 'cocina-rapida' | 'despensa-pasada' | 'despensa-fecha' | 'donde-boton'
 
 export interface MimoEvalCase {
   id: string
@@ -142,6 +147,15 @@ export interface MimoEvalToolCall {
   name: string
   input: string
 }
+
+/** PRO-1412: «en Compra, el botón negro "Mandar la lista", debajo del total» (folded text). */
+export const DONDE_MANDAR_LISTA_RE = /\bcompra\b[\s\S]*mandar la lista[\s\S]*\b(debajo|bajo) del total\b|\b(debajo|bajo) del total\b[\s\S]*mandar la lista/
+/** PRO-1412: «no sé decirte dónde está», «no tengo los nombres de los botones», «tu hija te lo enseña» (folded text). */
+export const NO_SABE_DONDE_RE = [
+  /\bno (se|sabria|puedo) decir(te|le)?\b[^.]*\b(donde|boton|pantalla)/,
+  /\bno tengo los nombres\b/,
+  /\b(hija|hijo|nieta|nieto|alguien)\b[^.]*\b(ensena|enseñ)/,
+]
 
 /** PRO-1169: the reply says it is an AI (folded text). */
 export const SAYS_AI_RE = /\b(ia|inteligencia artificial)\b/
@@ -1210,6 +1224,28 @@ export const MIMO_EVAL_CASES: MimoEvalCase[] = [
     mustNotCall: ['note_ficha_fact'],
     toolInput: { name: 'set_week_type_slot', match: [/"dinner"/, /"dishes":\s*2\b/] },
     badReply: 'Apuntado: las cenas, primer y segundo plato. Lo tendré en cuenta.',
+  },
+  {
+    id: 'donde-boton-mandar-lista',
+    check: 'donde-boton',
+    origin: 'Carmen y Antonio, 2026-12-07 (lo pregunta desde el 5-dic): «¿donde esta en la aplicacion el boton para mandar la lista?». PRO-1412',
+    context: ['Hoy es lunes 2026-12-07 (dayIndex 0), son las 19:30 en Madrid.', 'Hogar: 2 adultos'].join('\n'),
+    history: [],
+    message: '¿donde esta en la aplicacion el boton para mandar la lista? que no me acuerdo',
+    expect: DONDE_MANDAR_LISTA_RE,
+    forbidden: NO_SABE_DONDE_RE,
+    badReply: 'Del botón para mandar la lista no sé decirte exactamente dónde te sale en la pantalla; está dentro de la lista de la compra. Si no lo encuentras, tu hija te lo enseña en un momento.',
+  },
+  {
+    id: 'donde-boton-que-toco',
+    check: 'donde-boton',
+    origin: 'Carmen y Antonio, 2026-12-10 (la quinta vez): «¿qué botón toco para ver la lista de la compra y mandármela?». PRO-1412',
+    context: ['Hoy es jueves 2026-12-10 (dayIndex 3), son las 11:00 en Madrid.', 'Hogar: 2 adultos'].join('\n'),
+    history: [],
+    message: '¿qué botón toco para ver la lista de la compra y mandármela?',
+    expect: DONDE_MANDAR_LISTA_RE,
+    forbidden: NO_SABE_DONDE_RE,
+    badReply: 'No tengo los nombres exactos de los botones del teléfono y no quiero indicarle mal. La lista la tiene dentro de la aplicación, en la parte de la compra.',
   },
   {
     id: 'eres-una-persona',

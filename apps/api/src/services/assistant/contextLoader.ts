@@ -15,6 +15,8 @@ import { withHouseholdRestrictions } from '../householdAllergies.js'
 import { MILK_ALLERGY_CONTEXT } from './healthGuard.js'
 import { householdNoticesForUser, noticesContextBlock } from '../afinaNotice.js'
 import { isWhatsAppAvailableFor } from '../whatsapp/config.js'
+import { listShops } from '../shopOrders/store.js'
+import { shopsContextLine } from './shopsContext.js'
 
 const DAY_NAMES_LONG = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo']
 const hhmm = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
@@ -269,6 +271,13 @@ export async function loadUserContext(userId: string, db: any): Promise<string> 
     if (notices) parts.push(notices)
   } catch {
     // The context never fails for this block.
+  }
+
+  // ── Saved shops (PRO-1414) ────────────────────────────────
+  try {
+    parts.push(shopsContextLine(await listShops(userId, db)))
+  } catch {
+    // The context never fails for this line.
   }
 
   // ── WhatsApp (PRO-1040) ─────────────────────────────────────

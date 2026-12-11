@@ -437,6 +437,22 @@ describe('get_recipe_details', () => {
     expect(other.data?.dietNotices).toEqual([])
   })
 
+  // PRO-1072 (Laura, 2026-10-28): the parmesano's rennet, said by Mimo only when asked.
+  it('tells a vegetarian household to check the rennet of the parmesano', async () => {
+    const recipe = { id: 'r-5', name: 'Espaguetis con tomate y albahaca', prepTime: 20, servings: 2 }
+    const ings = [
+      { ingredientName: 'Espaguetis', quantity: 160, unit: 'g' },
+      { ingredientName: 'Queso parmesano', quantity: 60, unit: 'g' },
+    ]
+    const notice = 'Mira el sello del queso parmesano: suele llevar cuajo animal'
+    const veg = await skill.handler({ recipeName: 'espaguetis' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['vegetariano'] }])))
+    expect(veg.summary).toContain(`Aviso para este hogar: ${notice}.`)
+    expect(veg.data?.dietNotices).toEqual([notice])
+    const other = await skill.handler({ recipeName: 'espaguetis' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['Sin gluten'] }])))
+    expect(other.summary).not.toContain('cuajo')
+    expect(other.data?.dietNotices).toEqual([])
+  })
+
   it('says so when a recipe has no saved steps', async () => {
     const db = makeDb(/* menu */ [], [{ id: 'r-2', name: 'Ensalada', prepTime: 10 }], [], [])
     const r = await skill.handler({ recipeName: 'ensalada' }, ctx(db))

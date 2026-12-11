@@ -76,7 +76,8 @@ import { withMenuOnlyRestrictions } from '../menuOnlyRestrictions.js'
 import { loadRecentUserTexts, saidRestrictionsForMenu, saidRestrictionsLine, type SaidRestrictions } from '../saidRestrictions.js'
 import { addPending, chatAllergyChannel } from '../chatAllergies.js'
 import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
-import { isCoeliacHousehold, lineNeedsGlutenFreeLabel, recipeDietNotices } from '../glutenFreeCharcuterie.js'
+import { isCoeliacHousehold, lineNeedsGlutenFreeLabel, recipeDietNotices, type DietNoticeLine } from '../glutenFreeCharcuterie.js'
+import { isVegetarianHousehold, lineNeedsRennetNotice, rennetNotices } from '../animalRennetCheese.js'
 import { compileRestrictions, hasMilkAllergy, nameHasTerm, normalizeText, violatesRestrictions, type RestrictableRecipe } from '../dietaryRestrictions.js'
 import { addPantryForUser, deletePantryForUser, listPantryForUser, NoHouseholdError, patchPantryForUser, type AddPantryInput } from '../pantryStore.js'
 import { enqueuePrepAlertsForMenu } from '../notificationScheduler.js'
@@ -659,8 +660,15 @@ const getRecipeDetails: SkillDefinition = {
     })
     // PRO-196, PRO-1063: same notices as the web ficha for a coeliac household.
     const noticeLines = riRows.map((r: any) => ({ name: String(r.ingredientName), note: r.note ?? null }))
-    const dietNotices = noticeLines.some(lineNeedsGlutenFreeLabel)
-      ? recipeDietNotices(noticeLines, isCoeliacHousehold((await restrictionsFor(ctx)).restrictions))
+    // PRO-1072: and the rennet of a parmesano for a vegetarian household.
+    const noticeRestrictions = noticeLines.some((l: DietNoticeLine) => lineNeedsGlutenFreeLabel(l) || lineNeedsRennetNotice(l))
+      ? (await restrictionsFor(ctx)).restrictions
+      : null
+    const dietNotices = noticeRestrictions
+      ? [
+          ...recipeDietNotices(noticeLines, isCoeliacHousehold(noticeRestrictions)),
+          ...rennetNotices(noticeLines, isVegetarianHousehold(noticeRestrictions)),
+        ]
       : []
     const householdNote = (await loadHouseholdRecipeNotes(ctx.userId, [recipe.id], db)).get(recipe.id) ?? null
     const details = recipeDetailsSummary({

@@ -177,6 +177,7 @@ export function toggleChecked(item: ShoppingItem): ShoppingItem {
   const prev = item.mark
   delete item.haveQuantity
   delete item.haveSource
+  delete item.pantryHave
   delete item.mark
   if (item.checked && !item.inStock && item.weeks && prev?.source === 'checked' && prev.weeks) {
     const weeks: Record<string, number> = { ...prev.weeks }
@@ -319,6 +320,12 @@ function stateOfRow(it: ShoppingItem): ItemState {
   // Only while the row still shows that mark: a flag changed by a path that
   // doesn't know about `mark` (an old client, Mimo's «en casa») wins.
   const m = it.mark
+  // What the pantry said (PRO-1417) is not a mark; part bought that it hid is.
+  if (it.haveSource === 'pantry' || (it.pantryHave !== undefined && !it.haveQuantity)) {
+    return m?.source === 'checked' && !it.checked && !it.inStock
+      ? { checked: true, inStock: false, pricePerUnit, quantity: m.quantity, ...(m.weeks ? { weeks: m.weeks } : {}) }
+      : { checked: false, inStock: false, pricePerUnit }
+  }
   const carried =
     m &&
     (it.haveQuantity
@@ -426,6 +433,7 @@ function applyState(
 export function setHaveAtHome(item: ShoppingItem, have: number): ShoppingItem {
   delete item.haveQuantity
   delete item.haveSource
+  delete item.pantryHave
   delete item.mark
   item.checked = false
   if (!(have > 0)) {

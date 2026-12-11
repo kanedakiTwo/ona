@@ -283,7 +283,8 @@ export interface Recipe {
   /**
    * PRO-196: notices for the signed-in household on GET /recipes/:id, e.g.
    * «Elige embutido sin gluten» for a coeliac household when the recipe has a
-   * cured meat whose gluten depends on the brand. Absent when none apply.
+   * cured meat whose gluten depends on the brand, or the rennet of a
+   * parmesano for a vegetarian household (PRO-1072). Absent when none apply.
    */
   dietNotices?: string[]
   createdAt: Date

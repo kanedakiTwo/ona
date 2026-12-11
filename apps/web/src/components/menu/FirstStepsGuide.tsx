@@ -8,6 +8,8 @@
  * finishing or skipping calls POST /user/:id/first-steps, so it never comes
  * back on any device. Only accounts created after the feature see it
  * (`users.first_steps_pending`, set by POST /register; see specs/auth.md).
+ * The page mounts it ready only over a week with dishes (PRO-1364): over a
+ * blank week it covered «Decir mis alergias».
  */
 import { useCallback, useEffect, useLayoutEffect, useState, type CSSProperties } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"

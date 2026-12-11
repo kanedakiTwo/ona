@@ -141,15 +141,21 @@ test("today's first meal is the hero; meal and week actions live in sheets; the 
   await expect(page.getByRole('button', { name: /^(tipo|vetar)$/i })).toHaveCount(0)
   await hero.getByRole('button', { name: /más opciones/i }).click()
   const mealSheet = page.getByRole('dialog')
-  await expect(mealSheet.getByRole('button', { name: /^no la pongas más esta semana$/i })).toBeVisible()
-  await expect(mealSheet.getByRole('button', { name: /^cámbialo por otro$/i })).toBeVisible()
-  await expect(mealSheet.getByRole('button', { name: /^elegir yo$/i })).toBeVisible()
+  // Today's sheet (2026-12-11): «Empezar a cocinar» and «Ya la hemos hecho» on top, then «Cambiar»
+  // and «Cuántos sois» in the sheet itself; no veto nor «Ver receta».
+  await expect(mealSheet.getByRole('link', { name: /^empezar a cocinar$/i })).toBeVisible()
+  await expect(mealSheet.getByRole('button', { name: /^ya la hemos hecho$/i })).toBeVisible()
+  await expect(mealSheet.getByRole('button', { name: /^cambiar$/i })).toBeVisible()
+  await expect(mealSheet.getByRole('button', { name: /más comensales/i })).toBeVisible()
+  await expect(mealSheet.getByText(/no la pongas más esta semana/i)).toHaveCount(0)
 
-  // A sheet action is wired (PRO-1175: in «Más opciones»): «Que no cambie si
-  // rehago la semana» locks the slot and the hero shows the lock.
-  await mealSheet.getByRole('button', { name: /^más opciones$/i }).click()
-  await expect(page.getByRole('dialog').getByRole('button', { name: /más comensales/i })).toBeVisible()
-  await page.getByRole('dialog').getByRole('button', { name: /^que no cambie si rehago la semana$/i }).click()
+  // A sheet action is wired: «Más» → the switch «Que no cambie si rehago la
+  // semana» locks the slot and the hero shows the lock.
+  await mealSheet.getByRole('button', { name: /^más$/i }).click()
+  const keep = page.getByRole('dialog').getByRole('switch', { name: /^que no cambie si rehago la semana$/i })
+  await keep.click()
+  await expect(keep).toHaveAttribute('aria-checked', 'true')
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(hero.getByTestId('meal-kept')).toBeVisible({ timeout: 10_000 })
 
@@ -683,7 +689,7 @@ test('a dish already in the menu can be marked «son sobras de otro día» and b
   const hero = page.getByTestId('menu-hero')
   await expect(hero).toBeVisible({ timeout: 20_000 })
 
-  // PRO-1175: «Más opciones» → «Ya está hecho / táper…» → «Lo tengo hecho».
+  // Today's sheet (2026-12-11): «Más» → «Ya lo tengo en casa» → «Lo tengo hecho».
   await openDoneSheet(page, hero)
   let patched = page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/dish\/0$/.test(r.url()))
   await page.getByRole('dialog').getByRole('button', { name: /^lo tengo hecho/i }).click()
@@ -702,9 +708,9 @@ test('a dish already in the menu can be marked «son sobras de otro día» and b
   await expect(hero.getByText('Sobras de otro día · no suma a la compra')).toHaveCount(0, { timeout: 10_000 })
 })
 
-/** The meal sheet → «Más opciones» → «Ya está hecho / táper…» (PRO-1175). */
+/** Today's meal sheet → «Más» → «Ya lo tengo en casa» (2026-12-11; «Más opciones» → «Ya está hecho / táper…» until then). */
 async function openDoneSheet(page: Page, hero: Locator) {
   await hero.getByRole('button', { name: /más opciones/i }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^más opciones$/i }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^ya está hecho/i }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^más$/i }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^ya lo tengo en casa/i }).click()
 }

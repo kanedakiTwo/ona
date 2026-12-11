@@ -506,16 +506,18 @@ export default function MenuPage() {
             regenerateMeal.mutate({ ...base, recipeId })
           },
           toggleLock: () => lockMeal.mutate({ ...base, locked: !isLockedAt(day, meal) }),
+          // «Deshacer» of a change (2026-12-11): the meal's lock as it was before.
+          setLocked: (locked) => lockMeal.mutate({ ...base, locked }),
           remove: () => {
             haptic.medium()
             deleteMealSlot.mutate(base)
           },
           setServings: (servings) => updateSlotServings.mutate({ ...base, servings }),
-          // PRO-72: vetoing also swaps this slot for another recipe (the
-          // matcher skips vetoed ids), so the vetoed dish leaves the day.
-          ban: (recipeId) => {
-            haptic.medium()
-            banRecipe.mutate({ menuId, recipeId }, { onSuccess: () => regenerateMeal.mutate(base) })
+          // «Que <antiguo> no vuelva esta semana» in the notice after a change (2026-12-11): the
+          // veto alone, the meal already has another dish.
+          vetoWeek: (recipeId) => {
+            haptic.light()
+            banRecipe.mutate({ menuId, recipeId })
           },
           addDish: (payload) => {
             haptic.light()

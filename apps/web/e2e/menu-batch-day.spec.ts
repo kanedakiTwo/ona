@@ -2,7 +2,7 @@
  * PRO-1046 · El lote del domingo sale el domingo, no el lunes (Dani y Sara,
  * 2026-10-25): their Sunday showed «Día marcado sin cocinar» and the bowl ×8
  * sat on Monday as a dish to cook. Now, with a Sunday batch:
- *   - Monday's lunch → «Más opciones» → «Ya está hecho / táper» → «Lo cocino
+ *   - Monday's lunch → «Más» (since 2026-12-11) → «Lo cocino
  *     en el lote del domingo»: Monday shows «Táper del lote del domingo», no
  *     «Empezar a cocinar»; Tuesday to Thursday stay its leftovers;
  *   - the Sunday before (today, pinned), even marked «sin cocinar», shows
@@ -61,8 +61,7 @@ test('a Sunday batch: Sunday says «Cocinas hoy … ×N (para lunes a jueves)» 
   await expect(hero).toBeVisible({ timeout: 20_000 })
   await expect(hero.getByRole('link', { name: /empezar a cocinar/i })).toBeVisible()
   await hero.getByRole('button', { name: /^Más opciones de comida/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^Más opciones$/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^Ya está hecho/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Más$/ }).click()
   await page.getByRole('dialog').getByRole('button', { name: /^Lo cocino en el lote del domingo/ }).click()
 
   await expect(hero.getByTestId('batch-taper')).toHaveText(/táper del lote del domingo/i, { timeout: 10_000 })
@@ -92,8 +91,7 @@ test('a Sunday batch: Sunday says «Cocinas hoy … ×N (para lunes a jueves)» 
   await page.goto(`/menu?week=${nextWeek}`)
   await expect(hero).toBeVisible({ timeout: 20_000 })
   await hero.getByRole('button', { name: /^Más opciones de comida/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^Más opciones$/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^Ya está hecho/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Más$/ }).click()
   await page.getByRole('dialog').getByRole('button', { name: /^Lo cocino su día/ }).click()
   await expect(hero.getByRole('link', { name: /empezar a cocinar/i })).toBeVisible({ timeout: 10_000 })
   await page.goto('/menu')

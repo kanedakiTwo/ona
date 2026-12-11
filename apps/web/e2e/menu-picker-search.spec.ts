@@ -78,7 +78,9 @@ test('«Elegir otra receta» finds a recipe beyond the first 100', async ({ page
   const hero = page.getByTestId('menu-hero')
   await expect(hero).toBeVisible({ timeout: 20_000 })
   await hero.getByRole('button', { name: /más opciones/i }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^elegir yo$/i }).click()
+  // Today (2026-12-11): «Cambiar» → «Elegir otro».
+  await page.getByRole('dialog').getByRole('button', { name: /^cambiar$/i }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^elegir otro$/i }).click()
 
   const picker = page.getByRole('dialog').filter({ hasText: 'Cambiar plato' })
   await expect(picker.locator('ul li').first()).toBeVisible({ timeout: 15_000 })

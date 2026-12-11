@@ -1,42 +1,36 @@
 /**
- * PRO-1175 · La hoja «···» de una comida: qué opciones salen en el primer
- * nivel, cuáles en «Más opciones» y cuáles en «Ya está hecho / táper…»
- * (propuesta de Producto `2026-11-11-producto-hojas-del-menu.md`, §2 y §3,
- * con las respuestas de Miguel del 2026-11-11, D-182).
+ * La hoja «···» de una comida (PRO-1175, propuesta de Producto
+ * `2026-11-11-producto-hojas-del-menu.md`, rehecha el 2026-12-11).
  *
  * Puro, sin React ni alias `@/`: lo prueba la suite de la API
  * (`apps/api/src/tests/mealSheetOptions.test.ts`) por ruta relativa.
  *
- * - Primer nivel: «Cámbialo por otro» (elige Mimoia sin preguntar, como
- *   «Que elija Mimoia» sin chip), «Elegir yo» (el buscador), Ver receta,
- *   Añadir plato, Marcar como cocinada (solo hoy y días pasados), «No la
- *   pongas más esta semana» (vetar), Más opciones y, aparte, Quitar comida.
- * - Más opciones: Comensales, «Ya está hecho / táper…», «Que no cambie si
- *   rehago la semana» y, cuando la conecte la fase 5 de la semana tipo
- *   (PRO-1186), «Guardar en mi semana tipo».
- * - Ya está hecho / táper: «Lo tengo hecho (nevera, congelador…)» o su
- *   contrario, «Sobras de la cena de ayer» o «Quitar táper», y «Lo cocino en
- *   el lote del domingo» o «Lo cocino su día» (PRO-1046).
- *
- * Ya no salen «Cambiar al azar» (pasa a «Que elija Mimoia», dentro del
- * buscador) ni «Tipo de comida» (los chips de tipo del buscador). Fijar ya no
- * deja gris nada: solo dice qué se queda al rehacer la semana.
+ * - Una comida con un plato (`plateSheetOptions`): solo lo que toca ese día.
+ *   Un día que viene: «Elegir otro» y «Que elija Mimo» arriba, «Cuántos sois»
+ *   en la misma hoja, «Ya lo tengo en casa», «Más» y, en rojo, «Hoy no
+ *   comemos en casa». Hoy: «Empezar a cocinar» y «Ya la hemos hecho» arriba,
+ *   luego «Cambiar», «Cuántos sois», «Más» y el rojo. Un día que pasó:
+ *   «¿Qué tal fue?» («La cocinamos» / «Comimos otra cosa») y «Repetirla
+ *   pronto». «Ver receta» (tocar el plato ya la abre) y el veto («No la
+ *   pongas más esta semana») salen de la hoja: el veto vive en el aviso que
+ *   sale tras cambiar el plato.
+ * - Varios platos o una nota (`mealSheetOptions`): Añadir plato, Marcar la
+ *   comida como cocinada (hoy y días pasados), Más opciones y el rojo.
+ * - «Ya lo tengo en casa» (antes «Ya está hecho / táper…»): «Lo tengo hecho
+ *   (nevera, congelador…)» o su contrario y «Sobras de la cena de ayer» o
+ *   «Quitar táper». «Lo cocino en el lote del domingo» (PRO-1046) está ahí
+ *   con varios platos y en «Más» con uno.
  */
 import { dishTypeInfo, isBatchCooked, isTaperDish, type Dish, type MealSlot, type RecipeDish, type WeekTypeOption } from "@ona/shared"
 
 /** Cuándo cae la comida respecto a hoy. */
 export type MealWhen = "past" | "today" | "future"
 
+/** El primer nivel de la hoja de una comida con varios platos o una nota (o vacía). */
 export type MealSheetFirst =
-  /** «Cámbialo por otro»: Mimoia elige otra sin preguntar (un toque). */
-  | "cambiar_otro"
-  | "ver_receta"
-  /** «Elegir yo»: el buscador, con chips de tipo y «Que elija Mimoia». */
-  | "cambiar_plato"
   | "anadir_plato"
   | "cocinada"
   | "desmarcar_cocinada"
-  | "vetar"
   | "mas_opciones"
   | "quitar_comida"
 
@@ -63,14 +57,19 @@ export interface MealSheetOptions {
   done: MealSheetDone[]
 }
 
-export function mealSheetOptions({ slot, when, canTaper, feedsLeftovers = false, canSaveToWeekType = false, canBatch = false }: MealSheetInput): MealSheetOptions {
+/** Una comida de un solo plato, y es una receta: la hoja de un plato (`plateSheetOptions`). */
+export function isSingleRecipeMeal(slot: MealSlot): boolean {
+  const dishes = slot.dishes ?? []
+  return dishes.length === 1 && dishes[0].kind === "recipe"
+}
+
+/** Lo que no se compra: «Ya lo tengo en casa» (y el lote del domingo). */
+function doneOptions({ slot, canTaper, feedsLeftovers = false, canBatch = false }: MealSheetInput): MealSheetDone[] {
   const dishes = slot.dishes ?? []
   const first = dishes.find((d): d is RecipeDish => d.kind === "recipe") ?? null
-  const isSingleRecipe = dishes.length === 1 && dishes[0].kind === "recipe"
+  const isSingleRecipe = isSingleRecipeMeal(slot)
   const isLeftover = first?.variant === "leftover"
   const taperDish = isTaperDish(first)
-  // Un plato dado (sobras de otro día, táper de nevera o congelador, sobras planificadas) no se cambia ni se veta.
-  const canReshape = isSingleRecipe && !isLeftover && !taperDish
   // «Lo tengo hecho»: cualquier plato ya cocinado, salvo la tanda de unas sobras planificadas.
   const canMarkCooked = isSingleRecipe && !isLeftover && (taperDish || !feedsLeftovers)
 
@@ -81,18 +80,21 @@ export function mealSheetOptions({ slot, when, canTaper, feedsLeftovers = false,
   // PRO-1046: el plato que se cocina en el lote del domingo (sus sobras van con él).
   if (isSingleRecipe && isBatchCooked(first)) done.push("lote_no")
   else if (isSingleRecipe && canBatch && !isLeftover && !taperDish && !slot.eaten) done.push("lote_si")
+  return done
+}
 
-  const top: MealSheetFirst[] = []
-  // Cambiar va primero: un toque y Mimoia pone otra; «Elegir yo» abre el buscador.
-  if (canReshape) top.push("cambiar_otro", "cambiar_plato")
-  // Con varios platos, «Ver receta» va en la fila de cada plato (PRO-1176).
-  if (isSingleRecipe) top.push("ver_receta")
-  top.push("anadir_plato")
+/** La hoja de una comida con varios platos, una nota o vacía (la de un plato es `plateSheetOptions`). */
+export function mealSheetOptions(input: MealSheetInput): MealSheetOptions {
+  const { slot, when, canSaveToWeekType = false } = input
+  const dishes = slot.dishes ?? []
+  const first = dishes.find((d): d is RecipeDish => d.kind === "recipe") ?? null
+  const done = doneOptions(input)
+
+  const top: MealSheetFirst[] = ["anadir_plato"]
   if (first) {
     if (slot.eaten) top.push("desmarcar_cocinada")
     else if (when !== "future") top.push("cocinada")
   }
-  if (canReshape) top.push("vetar")
   top.push("mas_opciones", "quitar_comida")
 
   const more: MealSheetMore[] = ["comensales"]
@@ -102,6 +104,129 @@ export function mealSheetOptions({ slot, when, canTaper, feedsLeftovers = false,
   if (canSaveToWeekType) more.push("semana_tipo")
 
   return { first: top, more, done }
+}
+
+// ─── La hoja de un plato, según el día (2026-12-11) ────────────────────────
+
+/** Los botones de arriba. */
+export type PlateTop =
+  /** Un día que viene: el buscador (relleno, tinta). */
+  | "elegir_otro"
+  /** Un día que viene: el cambio al azar (contorno). */
+  | "que_elija_mimo"
+  /** Hoy: el modo cocina (relleno, verde bosque). */
+  | "cocinar"
+  /** «Ya la hemos hecho». */
+  | "cocinada"
+  /** «Ya la hemos hecho» al revés: vuelve a quedar por cocinar. */
+  | "desmarcar_cocinada"
+  /** Un día que pasó: «La cocinamos». */
+  | "cocinamos"
+  /** Un día que pasó: «Comimos otra cosa». */
+  | "otra_cosa"
+
+/** Las filas de debajo. */
+export type PlateRow =
+  /** Hoy: abre la mini elección «Elegir otro» / «Que elija Mimo». */
+  | "cambiar"
+  /** «Cuántos sois», − número +, en la misma hoja. */
+  | "comensales"
+  /** «Ya lo tengo en casa» (la hoja de antes «Ya está hecho / táper»). */
+  | "en_casa"
+  | "mas"
+  /** Un día que pasó: «Repetirla pronto». */
+  | "repetir"
+
+/** Lo que hay en «Más». */
+export type PlateMore = "anadir_plato" | "en_casa" | "fijar" | "semana_tipo" | "lote_si" | "lote_no" | "no_gusta"
+
+export interface PlateSheet {
+  top: PlateTop[]
+  rows: PlateRow[]
+  more: PlateMore[]
+  /** Lo que ofrece «Ya lo tengo en casa» (el lote va en «Más»). */
+  enCasa: MealSheetDone[]
+  /** El rojo «Hoy no comemos en casa» (es el «Quitar comida» de antes). */
+  notHome: boolean
+}
+
+/**
+ * Puro: la hoja de una comida con un plato, según el día. Unas sobras o un
+ * táper no se cambian ni se cocinan (ya están hechos): sin «Elegir otro»,
+ * «Que elija Mimo», «Cambiar», «Empezar a cocinar» ni «No nos gusta».
+ */
+export function plateSheetOptions(input: MealSheetInput): PlateSheet {
+  const { slot, when, canSaveToWeekType = false } = input
+  const dish = (slot.dishes ?? []).find((d): d is RecipeDish => d.kind === "recipe") ?? null
+  const done = doneOptions(input)
+  const enCasa = done.filter((d) => d !== "lote_si" && d !== "lote_no")
+  const lote = done.filter((d): d is "lote_si" | "lote_no" => d === "lote_si" || d === "lote_no")
+  const given = dish?.variant === "leftover" || isTaperDish(dish)
+  const canReshape = dish != null && !given
+
+  if (when === "past") {
+    return { top: ["cocinamos", "otra_cosa"], rows: ["repetir"], more: [], enCasa: [], notHome: false }
+  }
+
+  const more: PlateMore[] = ["anadir_plato"]
+  if (when === "today" && enCasa.length > 0) more.push("en_casa")
+  if (dish) more.push("fijar")
+  if (canSaveToWeekType) more.push("semana_tipo")
+  more.push(...lote)
+  if (canReshape) more.push("no_gusta")
+
+  if (when === "today") {
+    const top: PlateTop[] = []
+    // El lote del domingo ya lo cocinó: aquí es un táper.
+    if (canReshape && !slot.eaten && !isBatchCooked(dish)) top.push("cocinar")
+    top.push(slot.eaten ? "desmarcar_cocinada" : "cocinada")
+    return { top, rows: [...(canReshape ? (["cambiar"] as const) : []), "comensales", "mas"], more, enCasa, notHome: true }
+  }
+
+  const top: PlateTop[] = canReshape ? ["elegir_otro", "que_elija_mimo"] : []
+  if (slot.eaten) top.push("desmarcar_cocinada")
+  const rows: PlateRow[] = ["comensales"]
+  if (enCasa.length > 0) rows.push("en_casa")
+  rows.push("mas")
+  return { top, rows, more, enCasa, notHome: true }
+}
+
+/** El rojo de no comer en casa: «Esta noche no cenamos en casa», «Hoy no comemos en casa». */
+export function notHomeLabel(meal: string): string {
+  if (meal === "dinner") return "Esta noche no cenamos en casa"
+  if (meal === "breakfast") return "Hoy no desayunamos en casa"
+  if (meal === "snack") return "Hoy no merendamos en casa"
+  return "Hoy no comemos en casa"
+}
+
+/** Lo que dice «Más» debajo: «Añadir otro plato · que no cambie · para todos los jueves». */
+export function plateMoreHint(more: readonly PlateMore[], day: number): string {
+  const parts = ["Añadir otro plato"]
+  if (more.includes("en_casa")) parts.push("ya lo tengo en casa")
+  if (more.includes("fijar")) parts.push("que no cambie")
+  if (more.includes("semana_tipo")) parts.push(`para todos ${everyWeekday(day)}`)
+  return parts.join(" · ")
+}
+
+/** «Cambiado: Crema de calabaza en lugar de Lentejas con verduras.» */
+export function swapNoticeLine(now: string, before: string): string {
+  return `Cambiado: ${now} en lugar de ${before}.`
+}
+
+/** «Que Lentejas con verduras no vuelva esta semana» (el veto, desde el aviso). */
+export function vetoNoticeLabel(before: string): string {
+  return `Que ${before} no vuelva esta semana`
+}
+
+/**
+ * Puro: la receta que quedó en la comida tras «Que elija Mimo» (la respuesta
+ * de `PUT …/meal/:meal`), o null sin días (sin conexión) o sin receta.
+ */
+export function swappedRecipe(after: unknown, day: number, meal: string): { recipeId: string; recipeName: string } | null {
+  const days = (after as { days?: Array<Record<string, MealSlot | undefined>> } | null)?.days
+  if (!Array.isArray(days)) return null
+  const dish = (days[day]?.[meal]?.dishes ?? []).find((d): d is RecipeDish => d.kind === "recipe")
+  return dish?.recipeName ? { recipeId: dish.recipeId, recipeName: dish.recipeName } : null
 }
 
 // ─── «Sin plato todavía» (PRO-1177): el hueco vacío y «no hay» ─────────────
@@ -115,8 +240,9 @@ export type NoDishOption = "elegir_receta" | "escribir_plato" | "ya_hecho" | "qu
  * Puro: lo que pinta la hoja «Sin plato todavía», igual en la vista día, la
  * vista semana y el escritorio (propuesta §1.3, §1.4 y §3): «Elegir receta»
  * (el buscador con chips y «Que elija Mimoia»), «Escribir un plato» y «Ya lo
- * tengo hecho» (nevera o congelador); en el hueco vacío, además, «Quitar
- * <comida> de este día»; con la semana tipo, el enlace «¿Todos los <día>?
+ * tengo en casa» (nevera o congelador; «Ya lo tengo hecho» hasta el
+ * 2026-12-11); en el hueco vacío, además, el rojo «Hoy no comemos en casa»
+ * (`notHomeLabel`); con la semana tipo, el enlace «¿Todos los <día>?
  * Ponlo en tu semana tipo». Nunca «Fijar»: en un hueco sin plato no protege nada.
  */
 export function noDishSheetOptions({ where, hasWeekType = false }: { where: NoDishWhere; hasWeekType?: boolean }): NoDishOption[] {
@@ -168,8 +294,8 @@ export type DishSheetOption = "cambiar_otro" | "ver_receta" | "cambiar_plato" | 
 /**
  * Puro: la hoja de un plato. Una receta: «Cámbialo por otro» (un toque),
  * «Elegir yo» (el buscador, solo en ese plato), Ver receta,
- * «Ya está hecho / táper», «No lo pongas más esta semana» y «Quitar este
- * plato». Unas sobras no se cambian, no se vetan ni se dan por hechas; un
+ * «Ya lo tengo en casa» (antes «Ya está hecho / táper»), «No lo pongas más
+ * esta semana» y «Quitar este plato». Unas sobras no se cambian, no se vetan ni se dan por hechas; un
  * táper (nevera, congelador, ya hecho) solo puede volver a la compra. La
  * tanda de unas sobras planificadas no puede ser «ya está hecho». Una nota:
  * editarla y quitarla, nunca «Cambiar».
@@ -202,11 +328,11 @@ export function mealWhen(weeksFromNow: number, day: number, todayIndex: number):
   return day < todayIndex ? "past" : day === todayIndex ? "today" : "future"
 }
 
-/** Lo que dice el buscador cuando «Cámbialo por otro» no encuentra otra receta. */
+/** Lo que dice el buscador cuando «Que elija Mimo» (o el «Cámbialo por otro» de un plato) no encuentra otra receta. */
 export const NO_OTHER_FITS = "No encuentro otro que encaje. Elige tú:"
 
 /**
- * Puro: si «Cámbialo por otro» de una comida puso otra receta. La ruta (`PUT
+ * Puro: si «Que elija Mimo» de una comida puso otra receta. La ruta (`PUT
  * …/meal/:meal` sin cuerpo) deja el plato como estaba cuando nada encaja, así
  * que se compara con lo que había. Sin `days` (sin conexión: queda en cola)
  * se da por cambiado, porque aún no se sabe.

@@ -1,10 +1,12 @@
 /**
- * PRO-1175 · La hoja «···» de una comida: cinco opciones y «Más opciones»
- * (propuesta de Producto 2026-11-11 §2 y §3, respuestas de Miguel, D-182).
+ * La hoja «···» de una comida (PRO-1175; la de un plato, rehecha según el día
+ * el 2026-12-11).
  *
- * - Qué sale en el primer nivel según el hueco: hoy, un día pasado, uno
- *   futuro, unas sobras, un táper y una comida que no cambia al rehacer.
- * - «Cambiar al azar» y «Tipo de comida» ya no salen en la hoja.
+ * - Una comida con un plato (`plateSheetOptions`): qué sale un día que viene,
+ *   hoy y un día que pasó, con unas sobras, un táper, una comida ya comida,
+ *   el lote del domingo y la semana tipo. Nunca «Ver receta» ni el veto.
+ * - Los textos: el rojo de no comer en casa, el aviso tras cambiar el plato
+ *   y lo que dice «Más».
  * - «Que elija Mimoia» con un chip de tipo manda ese tipo a la API.
  * - El bloqueo implícito: elegir a mano deja la comida fijada, y fijar nunca
  *   impide cambiarla (`withLock`, `swapLocks`).
@@ -14,9 +16,22 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { displaceTargets, swapLocks, withLock, type MealSlot } from '@ona/shared'
+import { displaceTargets, isMenuSheetAction, swapLocks, withLock, type MealSlot } from '@ona/shared'
 import { poolForSwap, poolOfChipType } from '../services/weekType.js'
-import { mealSheetOptions, mealSwapFound, mealWhen, NO_OTHER_FITS, regenerateMealBody } from '../../../web/src/lib/mealSheet'
+import {
+  isSingleRecipeMeal,
+  mealSheetOptions,
+  mealSwapFound,
+  mealWhen,
+  NO_OTHER_FITS,
+  notHomeLabel,
+  plateMoreHint,
+  plateSheetOptions,
+  regenerateMealBody,
+  swapNoticeLine,
+  swappedRecipe,
+  vetoNoticeLabel,
+} from '../../../web/src/lib/mealSheet'
 import { buildQueryString } from '../../../web/src/lib/recipeQuery'
 import { lockIn, moveSlotIn, pickRecipeIn, removeDishIn, removeSlotIn } from '../../../web/src/lib/menuOptimistic'
 
@@ -25,59 +40,102 @@ const read = (f: string) => readFileSync(join(WEB, f), 'utf8')
 
 const lentejas = { kind: 'recipe' as const, recipeId: 'r-lentejas', recipeName: 'Lentejas con verduras' }
 const one = (over: Partial<MealSlot> = {}, dish: Record<string, unknown> = {}): MealSlot => ({ dishes: [{ ...lentejas, ...dish }], ...over }) as MealSlot
+const plate = (slot: MealSlot, when: 'past' | 'today' | 'future', extra: Record<string, unknown> = {}) =>
+  plateSheetOptions({ slot, when, canTaper: false, ...extra })
 
-describe('PRO-1175 · primer nivel de la hoja de una comida', () => {
-  it('una cena futura: «Cámbialo por otro» primero, «Elegir yo» después, sin «Marcar como cocinada»', () => {
-    const o = mealSheetOptions({ slot: one(), when: 'future', canTaper: false })
-    expect(o.first).toEqual(['cambiar_otro', 'cambiar_plato', 'ver_receta', 'anadir_plato', 'vetar', 'mas_opciones', 'quitar_comida'])
+describe('la hoja de un plato, un día que viene', () => {
+  it('arriba «Elegir otro» y «Que elija Mimo»; luego Cuántos sois, Ya lo tengo en casa, Más y el rojo', () => {
+    const o = plate(one(), 'future')
+    expect(o.top).toEqual(['elegir_otro', 'que_elija_mimo'])
+    expect(o.rows).toEqual(['comensales', 'en_casa', 'mas'])
+    expect(o.enCasa).toEqual(['sobras_si'])
+    expect(o.notHome).toBe(true)
   })
 
-  it('hoy y un día pasado: «Marcar como cocinada» también', () => {
-    for (const when of ['today', 'past'] as const) {
-      expect(mealSheetOptions({ slot: one(), when, canTaper: false }).first).toEqual([
-        'cambiar_otro', 'cambiar_plato', 'ver_receta', 'anadir_plato', 'cocinada', 'vetar', 'mas_opciones', 'quitar_comida',
-      ])
+  it('«Más»: añadir otro plato, que no cambie y «No nos gusta»; la semana tipo y el lote solo cuando tocan', () => {
+    expect(plate(one(), 'future').more).toEqual(['anadir_plato', 'fijar', 'no_gusta'])
+    expect(plate(one(), 'future', { canSaveToWeekType: true, canBatch: true }).more).toEqual([
+      'anadir_plato', 'fijar', 'semana_tipo', 'lote_si', 'no_gusta',
+    ])
+    // Ya en el lote: «Lo cocino su día», en «Más» (no en «Ya lo tengo en casa»).
+    const enLote = plate(one({}, { batchDate: '2026-12-13' }), 'future', { canBatch: true })
+    expect(enLote.more).toContain('lote_no')
+    expect(enLote.enCasa).not.toContain('lote_no')
+  })
+
+  it('nunca «Ver receta» ni el veto (salen de la hoja)', () => {
+    for (const when of ['past', 'today', 'future'] as const) {
+      const o = plate(one(), when) as unknown as Record<string, string[]>
+      for (const list of [o.top, o.rows, o.more]) {
+        expect(list).not.toContain('ver_receta')
+        expect(list).not.toContain('vetar')
+      }
     }
   })
 
-  it('una comida ya comida dice «Desmarcar», sea el día que sea', () => {
-    expect(mealSheetOptions({ slot: one({ eaten: true }), when: 'future', canTaper: false }).first).toContain('desmarcar_cocinada')
-    expect(mealSheetOptions({ slot: one({ eaten: true }), when: 'today', canTaper: false }).first).not.toContain('cocinada')
+  it('el táper de mañana: «Ya lo tengo en casa» ofrece «Quitar táper»; la tanda de unas sobras no es «Lo tengo hecho»', () => {
+    const taper = plate(one({ taper: 1 }, { variant: 'leftover', leftoverOf: { day: 0, meal: 'dinner' } }), 'future', { canTaper: true })
+    expect(taper.top).toEqual([])
+    expect(taper.enCasa).toEqual(['taper_no'])
+    expect(taper.rows).toContain('en_casa')
+    const tanda = plate(one(), 'future', { feedsLeftovers: true })
+    expect(tanda.enCasa).toEqual([])
+    expect(tanda.rows).toEqual(['comensales', 'mas'])
   })
 
-  it('unas sobras (de otra comida o el táper de mañana): ni cambiar ni vetar', () => {
-    const sobras = one({}, { variant: 'leftover', leftoverOf: { day: 0, meal: 'dinner' } })
-    const o = mealSheetOptions({ slot: sobras, when: 'today', canTaper: false })
-    expect(o.first).toEqual(['ver_receta', 'anadir_plato', 'cocinada', 'mas_opciones', 'quitar_comida'])
-    expect(o.more).not.toContain('ya_hecho')
-    // El táper de mañana: «Quitar táper» en «Ya está hecho / táper…».
-    const taper = mealSheetOptions({ slot: one({ taper: 1 }, { variant: 'leftover', leftoverOf: { day: 0, meal: 'dinner' } }), when: 'future', canTaper: true })
-    expect(taper.first).not.toContain('cambiar_plato')
-    expect(taper.first).not.toContain('cambiar_otro')
-    expect(taper.more).toContain('ya_hecho')
-    expect(taper.done).toEqual(['taper_no'])
-  })
-
-  it('un táper de la nevera o del congelador: ni cambiar ni vetar; «No lo tengo hecho» lo devuelve a la compra', () => {
+  it('un táper de la nevera o del congelador: ni cambiar ni «No nos gusta»; «No lo tengo hecho» lo devuelve a la compra', () => {
     for (const variant of ['fridge', 'freezer', 'cooked']) {
-      const o = mealSheetOptions({ slot: one({}, { variant }), when: 'future', canTaper: false })
-      expect(o.first, variant).toEqual(['ver_receta', 'anadir_plato', 'mas_opciones', 'quitar_comida'])
-      expect(o.done, variant).toEqual(['sobras_no'])
+      const o = plate(one({}, { variant }), 'future')
+      expect(o.top, variant).toEqual([])
+      expect(o.enCasa, variant).toEqual(['sobras_no'])
+      expect(o.more, variant).not.toContain('no_gusta')
     }
   })
+})
 
-  it('una comida que no cambia al rehacer la semana no deja nada gris', () => {
-    // `mealSheetOptions` ni recibe el candado; y la hoja no desactiva nada por él.
-    expect(read('components/menu/MealOptions.tsx')).not.toMatch(/disabled=\{locked|lockedHint|Desfíjala/)
+describe('la hoja de un plato, hoy', () => {
+  it('arriba «Empezar a cocinar» y «Ya la hemos hecho»; luego Cambiar, Cuántos sois, Más (con «Ya lo tengo en casa») y el rojo', () => {
+    const o = plate(one(), 'today')
+    expect(o.top).toEqual(['cocinar', 'cocinada'])
+    expect(o.rows).toEqual(['cambiar', 'comensales', 'mas'])
+    expect(o.more).toEqual(['anadir_plato', 'en_casa', 'fijar', 'no_gusta'])
+    expect(o.notHome).toBe(true)
   })
 
-  it('«Más opciones»: comensales, ya está hecho, que no cambie; «Guardar en mi semana tipo» solo cuando esté conectado', () => {
-    const o = mealSheetOptions({ slot: one(), when: 'future', canTaper: true })
-    expect(o.more).toEqual(['comensales', 'ya_hecho', 'fijar'])
-    expect(o.done).toEqual(['sobras_si', 'taper_si'])
-    expect(mealSheetOptions({ slot: one(), when: 'future', canTaper: false, canSaveToWeekType: true }).more).toContain('semana_tipo')
-    // La tanda de unas sobras planificadas no puede ser «Lo tengo hecho».
-    expect(mealSheetOptions({ slot: one(), when: 'future', canTaper: false, feedsLeftovers: true }).more).toEqual(['comensales', 'fijar'])
+  it('ya comida: «No la hemos hecho» y sin «Empezar a cocinar»', () => {
+    expect(plate(one({ eaten: true }), 'today').top).toEqual(['desmarcar_cocinada'])
+  })
+
+  it('unas sobras, un táper o el del lote del domingo: sin «Empezar a cocinar» ni «Cambiar»', () => {
+    const sobras = plate(one({}, { variant: 'leftover', leftoverOf: { day: 0, meal: 'dinner' } }), 'today')
+    expect(sobras.top).toEqual(['cocinada'])
+    expect(sobras.rows).toEqual(['comensales', 'mas'])
+    expect(plate(one({}, { variant: 'freezer' }), 'today').top).toEqual(['cocinada'])
+    // Del lote: ya lo cocinó el domingo, pero aún se puede cambiar.
+    const lote = plate(one({}, { batchDate: '2026-12-13' }), 'today')
+    expect(lote.top).toEqual(['cocinada'])
+    expect(lote.rows).toContain('cambiar')
+  })
+})
+
+describe('la hoja de un plato, un día que pasó', () => {
+  it('«¿Qué tal fue?»: «La cocinamos» y «Comimos otra cosa»; debajo, «Repetirla pronto»; nada más', () => {
+    for (const slot of [one(), one({ eaten: true })]) {
+      const o = plate(slot, 'past')
+      expect(o.top).toEqual(['cocinamos', 'otra_cosa'])
+      expect(o.rows).toEqual(['repetir'])
+      expect(o.more).toEqual([])
+      expect(o.notHome).toBe(false)
+    }
+  })
+})
+
+describe('qué hoja abre cada comida', () => {
+  it('una receta sola es la hoja de un plato; varios platos, una nota o nada, no', () => {
+    expect(isSingleRecipeMeal(one())).toBe(true)
+    expect(isSingleRecipeMeal({ dishes: [lentejas, { ...lentejas, recipeId: 'r2' }] } as MealSlot)).toBe(false)
+    expect(isSingleRecipeMeal({ dishes: [{ kind: 'note', text: 'Pizza' }] } as MealSlot)).toBe(false)
+    expect(isSingleRecipeMeal({ dishes: [] } as MealSlot)).toBe(false)
   })
 
   it('un hueco vacío (la web le pinta «Sin plato todavía» desde PRO-1177): sin «Fijar»', () => {
@@ -95,17 +153,78 @@ describe('PRO-1175 · primer nivel de la hoja de una comida', () => {
   })
 })
 
-describe('PRO-1175 · lo que sale de la hoja', () => {
+describe('los textos de la hoja de un plato', () => {
+  it('el rojo de no comer en casa, según la comida', () => {
+    expect(notHomeLabel('dinner')).toBe('Esta noche no cenamos en casa')
+    expect(notHomeLabel('lunch')).toBe('Hoy no comemos en casa')
+    expect(notHomeLabel('breakfast')).toBe('Hoy no desayunamos en casa')
+    expect(notHomeLabel('snack')).toBe('Hoy no merendamos en casa')
+  })
+
+  it('«Más» dice lo que tiene dentro', () => {
+    expect(plateMoreHint(['anadir_plato', 'fijar', 'semana_tipo'], 3)).toBe('Añadir otro plato · que no cambie · para todos los jueves')
+    expect(plateMoreHint(['anadir_plato', 'en_casa', 'fijar'], 0)).toBe('Añadir otro plato · ya lo tengo en casa · que no cambie')
+  })
+
+  it('el aviso tras cambiar: «Cambiado: … en lugar de ….» y el veto con el nombre del de antes', () => {
+    expect(swapNoticeLine('Crema de calabaza', 'Lentejas con verduras')).toBe('Cambiado: Crema de calabaza en lugar de Lentejas con verduras.')
+    expect(vetoNoticeLabel('Lentejas con verduras')).toBe('Que Lentejas con verduras no vuelva esta semana')
+  })
+
+  it('swappedRecipe lee la receta nueva de la respuesta; sin días (sin conexión) o sin receta, nada', () => {
+    const week = (slot: MealSlot | undefined) => ({ id: 'm1', days: [{}, { dinner: slot }, {}, {}, {}, {}, {}] })
+    expect(swappedRecipe(week(one({}, { recipeId: 'r-crema', recipeName: 'Crema' })), 1, 'dinner')).toEqual({ recipeId: 'r-crema', recipeName: 'Crema' })
+    expect(swappedRecipe({ offline: true }, 1, 'dinner')).toBeNull()
+    expect(swappedRecipe(week({ dishes: [{ kind: 'note', text: 'Pizza' }] } as MealSlot), 1, 'dinner')).toBeNull()
+  })
+
+  it('las opciones nuevas se cuentan en la hoja `comida` (/admin/usage las suma)', () => {
+    for (const a of ['cambiar', 'cocinar', 'cocinamos', 'otra_cosa', 'repetir', 'no_gusta', 'deshacer', 'veto_aviso']) {
+      expect(isMenuSheetAction('comida', a), a).toBe(true)
+    }
+    // Lo de siempre sigue contando igual.
+    for (const a of ['elegir_receta', 'cambiar_azar', 'ya_hecho', 'mas_opciones', 'quitar_comida', 'cocinada', 'fijar', 'semana_tipo']) {
+      expect(isMenuSheetAction('comida', a), a).toBe(true)
+    }
+  })
+})
+
+describe('la hoja en el código', () => {
   const sheet = read('components/menu/MealOptions.tsx')
 
-  it('«Cambiar al azar» y «Tipo de comida» ya no están en la hoja', () => {
+  it('una comida que no cambia al rehacer la semana no deja nada gris', () => {
+    // Las opciones ni reciben el candado; y la hoja no desactiva nada por él.
+    expect(sheet).not.toMatch(/disabled=\{locked|lockedHint|Desfíjala/)
+  })
+
+  it('«Cambiar al azar», «Tipo de comida», «Ver receta» y el veto de la comida ya no están en la hoja de un plato', () => {
     expect(sheet).not.toMatch(/Cambiar al azar/)
     expect(sheet).not.toMatch(/Tipo de comida/)
     expect(sheet).not.toMatch(/PinTypeSheet|pinnedType/)
-    expect(sheet).toMatch(/"Cámbialo por otro"/)
-    expect(sheet).toMatch(/label="Elegir yo"/)
-    expect(sheet).toMatch(/label="No la pongas más esta semana"/)
-    expect(sheet).toMatch(/label="Más opciones"/)
+    expect(sheet).not.toMatch(/label="No la pongas más esta semana"/)
+    expect(sheet).not.toMatch(/handlers\.ban\(/)
+    expect(sheet).toMatch(/label="Elegir otro"/)
+    expect(sheet).toMatch(/"Que elija Mimo"/)
+    expect(sheet).toMatch(/label="Ya lo tengo en casa"/)
+    expect(sheet).toMatch(/Cuántos sois/)
+    expect(sheet).toMatch(/label="Más"/)
+    expect(sheet).toMatch(/label="Empezar a cocinar"/)
+    expect(sheet).toMatch(/¿Qué tal fue\?/)
+    expect(sheet).toMatch(/label="No nos gusta esta receta"/)
+  })
+
+  it('«No nos gusta» guarda el «No es para nosotros» del hogar; «Repetirla pronto», las 5 estrellas', () => {
+    expect(sheet).toMatch(/postRepertoireAnswer\(first\.recipeId, "notForUs", "menu"\)/)
+    expect(sheet).toMatch(/\/notes`, \{ rating: 5, from: "que_tal" \}/)
+  })
+
+  it('tras cambiar el plato, el aviso con «Deshacer» y el veto de la semana', () => {
+    expect(sheet).toMatch(/showMenuNotice\(swapNoticeLine\(/)
+    expect(sheet).toMatch(/label: "Deshacer"/)
+    expect(sheet).toMatch(/handlers\.vetoWeek\?\.\(before\.recipeId\)/)
+    const page = readFileSync(join(WEB, 'app/menu/page.tsx'), 'utf8')
+    expect(page).toMatch(/vetoWeek: \(recipeId\) =>/)
+    expect(page).toMatch(/setLocked: \(locked\) =>/)
   })
 
   it('«Que elija Mimoia» vive en el buscador, con los chips de tipo', () => {
@@ -117,8 +236,7 @@ describe('PRO-1175 · lo que sale de la hoja', () => {
     expect(sheet).toMatch(/handlers\.regenerate\(dishType\)/)
   })
 })
-
-describe('«Cámbialo por otro»: un toque y Mimoia pone otra', () => {
+describe('«Que elija Mimo» (antes «Cámbialo por otro»): un toque y Mimoia pone otra', () => {
   const week = (slot: MealSlot | undefined) => ({ id: 'm1', days: [{}, { dinner: slot }, {}, {}, {}, {}, {}] })
   it('cambia si la ruta devuelve otra receta en esa comida', () => {
     expect(mealSwapFound(one(), week(one({}, { recipeId: 'r-crema', recipeName: 'Crema' })), 1, 'dinner')).toBe(true)

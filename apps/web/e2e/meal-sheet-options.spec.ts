@@ -1,19 +1,24 @@
 /**
- * PRO-1175 · Hoja de una comida: seis opciones y «Más opciones».
+ * La hoja de un plato de un día que viene (2026-12-11; PRO-1175 hasta entonces).
  *
- * Hecho cuando (a 390×844 y a 1440×900):
- *   - la hoja de una cena futura enseña 6 opciones, «Cámbialo por otro» la
- *     primera y «Elegir yo» la segunda, sin «Marcar como cocinada», sin
- *     «Cambiar al azar» ni «Tipo de comida»;
- *   - un toque en «Cámbialo por otro» cierra la hoja y cambia el nombre del
- *     plato (el PUT va sin cuerpo: elige Mimoia);
- *   - «Elegir yo» → chip «Legumbres» → «Que elija Mimoia» deja en el
- *     hueco una receta de legumbres (el PUT lleva `dishType`);
- *   - «Más opciones» → Comensales 4 deja «Solo hoy: 4».
+ * Hecho cuando (a 390×844 y a 1440×900), en la cena del sábado de la semana que viene:
+ *   - arriba, dos botones: «Elegir otro» y «Que elija Mimo»; debajo «Cuántos
+ *     sois» (− número +, en la misma hoja), «Ya lo tengo en casa», «Más» y,
+ *     en rojo, «Esta noche no cenamos en casa»; ni «Ver receta» ni «No la
+ *     pongas más esta semana»;
+ *   - «Más» abre su hoja: «‹ <plato>» para volver, «Añadir otro plato», el
+ *     interruptor «Que no cambie si rehago la semana», «Que sea así todos los
+ *     sábados» y «No nos gusta esta receta»;
+ *   - «Que elija Mimo» (PUT sin cuerpo) cierra la hoja, cambia el plato y el
+ *     aviso dice «Cambiado: <nuevo> en lugar de <antiguo>.» con «Deshacer» y
+ *     «Que <antiguo> no vuelva esta semana»; «Deshacer» devuelve el de antes;
+ *   - «Elegir otro» → chip «Legumbres» → «Que elija Mimoia» deja una receta de
+ *     legumbres (el PUT lleva `dishType`);
+ *   - «Cuántos sois» a 4 deja «Solo hoy: 4».
  *
- * La cena es la del sábado de la semana que viene: futura a cualquier hora y
- * sin el tope de 30 minutos de lunes a viernes, que dejaría fuera las
- * legumbres del catálogo de prueba (Lentejas guisadas, 60 min; Falafel, 40).
+ * El sábado de la semana que viene es futuro a cualquier hora y sin el tope de
+ * 30 minutos de lunes a viernes, que dejaría fuera las legumbres del catálogo
+ * de prueba (Lentejas guisadas, 60 min; Falafel, 40).
  */
 import { test, expect, type Page } from '@playwright/test'
 import { completeOnboarding, registerFreshUser } from './_helpers'
@@ -53,44 +58,62 @@ async function futureDinner(page: Page) {
   return { legumes, dinnerNow, otherName: other!.name }
 }
 
-async function checkSheet(page: Page, { legumes, dinnerNow, otherName }: Awaited<ReturnType<typeof futureDinner>>) {
-  // ── Seis opciones en el primer nivel, «Cámbialo por otro» la primera, sin «Marcar como cocinada».
-  await page.getByRole('button', { name: /^Más opciones de cena/ }).first().click()
-  const sheet = page.getByRole('dialog')
-  const first = sheet.getByTestId('meal-sheet-first')
-  const options = first.getByRole('button').or(first.getByRole('link'))
-  await expect(options).toHaveCount(6)
-  await expect(options.nth(0)).toHaveAccessibleName('Cámbialo por otro')
-  await expect(options.nth(1)).toHaveAccessibleName('Elegir yo')
-  for (const name of ['Ver receta', 'Añadir plato', 'No la pongas más esta semana', 'Más opciones']) {
-    await expect(first.getByRole(name === 'Ver receta' ? 'link' : 'button', { name, exact: true })).toBeVisible()
-  }
-  await expect(sheet.getByText('Marcar como cocinada')).toHaveCount(0)
-  await expect(sheet.getByText('Cambiar al azar')).toHaveCount(0)
-  await expect(sheet.getByText('Tipo de comida')).toHaveCount(0)
-  await expect(sheet.getByRole('button', { name: 'Quitar cena', exact: true })).toBeVisible()
+const openSheet = (page: Page) => page.getByRole('button', { name: /^Más opciones de cena/ }).first().click()
 
-  // ── Un toque en «Cámbialo por otro»: elige Mimoia (PUT sin cuerpo), la hoja se cierra y el plato cambia.
+async function checkSheet(page: Page, { legumes, dinnerNow, otherName }: Awaited<ReturnType<typeof futureDinner>>) {
+  // ── Lo que sale un día que viene.
+  await openSheet(page)
+  const sheet = page.getByRole('dialog')
+  await expect(sheet).toContainText(/Cena · sábado \d+/)
+  await expect(sheet.getByRole('heading', { name: otherName })).toBeVisible()
+  const top = sheet.getByTestId('meal-sheet-top').getByRole('button')
+  await expect(top).toHaveCount(2)
+  await expect(top.nth(0)).toHaveAccessibleName('Elegir otro')
+  await expect(top.nth(1)).toHaveAccessibleName('Que elija Mimo')
+  await expect(sheet.getByText('Cuántos sois', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('La compra se ajusta sola', { exact: true })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Más comensales' })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Ya lo tengo en casa', exact: true })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Esta noche no cenamos en casa', exact: true })).toBeVisible()
+  for (const gone of ['Ver receta', 'No la pongas más esta semana', 'Cámbialo por otro', 'Elegir yo', 'Cambiar al azar']) {
+    await expect(sheet.getByText(gone, { exact: true })).toHaveCount(0)
+  }
+
+  // ── «Más» → su hoja, y «‹ <plato>» vuelve.
+  await sheet.getByRole('button', { name: 'Más', exact: true }).click()
+  const more = page.getByRole('dialog')
+  await expect(more.getByRole('heading', { name: 'Más', exact: true })).toBeVisible()
+  const list = more.getByTestId('meal-sheet-more')
+  await expect(list.getByRole('button', { name: 'Añadir otro plato', exact: true })).toBeVisible()
+  await expect(list.getByRole('switch', { name: 'Que no cambie si rehago la semana' })).toBeVisible()
+  await expect(list.getByRole('button', { name: 'Que sea así todos los sábados', exact: true })).toBeVisible()
+  await expect(list.getByRole('button', { name: 'No nos gusta esta receta', exact: true })).toBeVisible()
+  await more.getByRole('button', { name: `Volver a ${otherName}` }).click()
+  await expect(page.getByRole('dialog').getByTestId('meal-sheet-top')).toBeVisible()
+
+  // ── «Que elija Mimo»: PUT sin cuerpo, la hoja se cierra, el plato cambia y sale el aviso.
   const swapped = page.waitForRequest((r) => r.method() === 'PUT' && /\/day\/5\/meal\/dinner$/.test(r.url()))
-  await first.getByRole('button', { name: 'Cámbialo por otro', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Que elija Mimo', exact: true }).click()
   expect((await swapped).postData() ?? '').toBe('')
   await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15_000 })
   await expect.poll(async () => (await dinnerNow())?.dishes?.[0]?.recipeName, { timeout: 15_000 }).not.toBe(otherName)
   const newName = (await dinnerNow())?.dishes?.[0]?.recipeName as string
-  await expect(page.getByRole('main').getByText(newName, { exact: true }).first()).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByRole('main').getByText(otherName, { exact: true })).toHaveCount(0)
+  const notice = page.getByTestId('menu-notice')
+  await expect(notice).toContainText(`Cambiado: ${newName} en lugar de ${otherName}.`, { timeout: 15_000 })
+  await expect(notice.getByRole('button', { name: `Que ${otherName} no vuelva esta semana` })).toBeVisible()
+  // «Deshacer» devuelve el de antes.
+  await notice.getByRole('button', { name: 'Deshacer' }).click()
+  await expect.poll(async () => (await dinnerNow())?.dishes?.[0]?.recipeName, { timeout: 15_000 }).toBe(otherName)
 
-  // ── «Elegir yo» → chip «Legumbres» → «Que elija Mimoia».
-  await page.getByRole('button', { name: /^Más opciones de cena/ }).first().click()
-  await page.getByRole('dialog').getByTestId('meal-sheet-first').getByRole('button', { name: 'Elegir yo', exact: true }).click()
+  // ── «Elegir otro» → chip «Legumbres» → «Que elija Mimoia».
+  await openSheet(page)
+  await page.getByRole('dialog').getByRole('button', { name: 'Elegir otro', exact: true }).click()
   const picker = page.getByTestId('recipe-picker')
   await expect(picker).toBeVisible()
   const chip = picker.getByRole('button', { name: 'Legumbres', exact: true })
   await chip.click()
   await expect(chip).toHaveAttribute('aria-pressed', 'true')
-  // La lista solo tiene legumbres.
-  const results = picker.getByTestId('picker-results').getByRole('listitem')
-  await expect(results).toHaveCount(legumes.length, { timeout: 15_000 })
+  await expect(picker.getByTestId('picker-results').getByRole('listitem')).toHaveCount(legumes.length, { timeout: 15_000 })
   const sent = page.waitForRequest((r) => r.method() === 'PUT' && /\/day\/5\/meal\/dinner$/.test(r.url()))
   await picker.getByRole('button', { name: 'Que elija Mimoia' }).click()
   expect((await sent).postDataJSON()).toEqual({ dishType: 'legumbres' })
@@ -102,20 +125,16 @@ async function checkSheet(page: Page, { legumes, dinnerNow, otherName }: Awaited
     }, { timeout: 15_000 })
     .toBe(true)
 
-  // ── «Más opciones» → Comensales 4 → «Solo hoy: 4».
-  await page.getByRole('button', { name: /^Más opciones de cena/ }).first().click()
-  await page.getByRole('dialog').getByTestId('meal-sheet-first').getByRole('button', { name: 'Más opciones', exact: true }).click()
-  const more = page.getByRole('dialog')
-  await expect(more.getByRole('heading', { name: 'Más opciones' })).toBeVisible()
-  await expect(more.getByText('Que no cambie si rehago la semana')).toBeVisible()
-  const label = more.getByTestId('diners-label')
+  // ── «Cuántos sois» a 4, en la misma hoja → «Solo hoy: 4».
+  await openSheet(page)
+  const label = page.getByRole('dialog').getByTestId('diners-label')
   for (let i = 0; i < 24; i++) {
     const n = Number((await label.textContent())?.match(/\d+/)?.[0])
     if (n === 4) break
-    await more.getByRole('button', { name: n < 4 ? 'Más comensales' : 'Menos comensales' }).click()
-    await expect(label).not.toHaveText(`Comensales: ${n}`)
+    await page.getByRole('dialog').getByRole('button', { name: n < 4 ? 'Más comensales' : 'Menos comensales' }).click()
+    await expect(label).not.toHaveText(String(n))
   }
-  await expect(label).toHaveText('Comensales: 4')
+  await expect(label).toHaveText('4')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByText('Solo hoy: 4').first()).toBeVisible()
@@ -125,7 +144,7 @@ async function checkSheet(page: Page, { legumes, dinnerNow, otherName }: Awaited
 test.describe('móvil', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('la hoja de una cena futura: 6 opciones, un toque cambia el plato, «Que elija Mimoia» con «Legumbres» y Comensales 4', async ({ page }) => {
+  test('la hoja de una cena que viene: dos botones arriba, Cuántos sois, Ya lo tengo en casa, Más y el aviso al cambiar', async ({ page }) => {
     test.setTimeout(180_000)
     const setup = await futureDinner(page)
     await page.goto('/menu')
@@ -141,7 +160,7 @@ test.describe('móvil', () => {
 test.describe('escritorio', () => {
   test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
 
-  test('la hoja de una cena futura: 6 opciones, un toque cambia el plato, «Que elija Mimoia» con «Legumbres» y Comensales 4', async ({ page }) => {
+  test('la hoja de una cena que viene: dos botones arriba, Cuántos sois, Ya lo tengo en casa, Más y el aviso al cambiar', async ({ page }) => {
     test.setTimeout(180_000)
     const setup = await futureDinner(page)
     await page.goto('/menu')

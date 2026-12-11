@@ -32,7 +32,7 @@ interface RecipePickerSheetProps {
    */
   onPickAuto?: (dishType: string | null) => Promise<unknown>
   /**
-   * PRO-1177: «Ya lo tengo hecho» — the type chips become «Nevera» /
+   * PRO-1177: «Ya lo tengo en casa» — the type chips become «Nevera» /
    * «Congelador» (one always on, «Nevera» first) and `onPick` gets which.
    */
   taperChips?: boolean
@@ -142,7 +142,7 @@ export function RecipePickerSheet({
       >
         <div className="flex shrink-0 items-start justify-between gap-3 px-5 pt-5">
           <div className="min-w-0">
-            <div className="text-eyebrow text-[#7A7066]">{taperChips ? "Ya lo tengo hecho" : "Cambiar plato"}</div>
+            <div className="text-eyebrow text-[#7A7066]">{taperChips ? "Ya lo tengo en casa" : "Cambiar plato"}</div>
             <h2 className="mt-1 font-display text-[1.5rem] leading-tight text-[#1A1612]">
               {title}
             </h2>

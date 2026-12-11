@@ -291,7 +291,7 @@ export function MealHero({
       {!readOnly && (
         <MealOptionsButton
           ctl={ctl}
-          label={`Más opciones de ${mealLabel(ctx.meal).toLowerCase()}: cambiar plato, vetar, comensales`}
+          label={`Más opciones de ${mealLabel(ctx.meal).toLowerCase()}: cambiar plato, comensales`}
           className="h-[46px] w-[46px] border border-border bg-paper"
         />
       )}
@@ -515,7 +515,7 @@ export interface AbsentMeals {
   onAddAuto: (meal: MealKey, dishType: string | null) => Promise<unknown>
   /** «Escribir un plato» / «Usar "<lo escrito>" como plato»: the meal as a note. */
   onAddNote: (meal: MealKey, text: string) => void
-  /** «Ya lo tengo hecho» → «Nevera» (PRO-240) / «Congelador» (PRO-82). */
+  /** «Ya lo tengo en casa» → «Nevera» (PRO-240) / «Congelador» (PRO-82). */
   onAddFreezer: (meal: MealKey, recipeId: string, variant: TaperVariant) => void
   /** «¿Todos los viernes? Ponlo en tu semana tipo» at the bottom of the sheet. */
   weekTypeLink?: boolean

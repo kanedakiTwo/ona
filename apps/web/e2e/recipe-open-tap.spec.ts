@@ -4,7 +4,8 @@
  * (the menu's dish, «Ver receta», a «Mis recetas» card, a catalogue card)
  * left «Application error» and `TypeError: e is not iterable` in the console
  * while opening the URL directly worked. On the phone, with the recipe photos
- * failing to load, each of the four taps shows the recipe with no page error.
+ * failing to load, each tap shows the recipe with no page error. «Ver receta»
+ * left the meal's «···» sheet on 2026-12-11 (a tap on the dish opens it): three taps now.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { completeOnboarding, menuWithRecipesOn, registerFreshUser } from './_helpers'
@@ -30,7 +31,7 @@ async function expectRecipe(page: Page, name: string) {
   await expect(page.getByText(/Application error/)).toHaveCount(0)
 }
 
-test('tocar un plato del menú, «Ver receta», Mis recetas y el catálogo abre la receta', async ({ page }) => {
+test('tocar un plato del menú, Mis recetas y el catálogo abre la receta', async ({ page }) => {
   test.setTimeout(180_000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -78,20 +79,12 @@ test('tocar un plato del menú, «Ver receta», Mis recetas y el catálogo abre 
   await page.getByRole('link', { name: new RegExp(escape(dish)) }).first().click()
   await expectRecipe(page, dish)
 
-  // 2 · «Ver receta» in the meal's «···» sheet.
-  await page.goto('/menu')
-  await page.getByRole('button', { name: /^Más opciones de comida/ }).first().click()
-  await page.getByRole('link', { name: 'Ver receta' }).click()
-  await expect(page).toHaveURL(/\/recipes\//, { timeout: 20_000 })
-  await expect(page.getByText(/Empezar a cocinar/).first()).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText(/Application error/)).toHaveCount(0)
-
-  // 3 · A card in «Mis recetas».
+  // 2 · A card in «Mis recetas».
   await page.goto('/recipes/mias')
   await page.getByRole('main').getByRole('link', { name: new RegExp(escape(mine)) }).first().click()
   await expectRecipe(page, mine)
 
-  // 4 · A card in the catalogue.
+  // 3 · A card in the catalogue.
   await page.goto('/recipes')
   const card = page
     .getByRole('main')

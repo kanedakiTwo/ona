@@ -4,7 +4,7 @@
  * Hecho cuando (a 390×844 en la vista semana y a 1440×900 en «La semana»):
  *   - el «···» de la cena del martes abre «Cena · martes» con las mismas
  *     opciones que en la vista día (y ya no «Aleatorio», «Bloquear» ni
- *     «Quitar slot»; en «Más opciones», Comensales y la semana tipo), y la
+ *     «Quitar slot»; en «Más», la semana tipo), y la
  *     fila enseña la etiqueta de la semana tipo;
  *   - una fila vacía y una que el día no tiene abren «Sin plato todavía»;
  *   - arrastrar una fila a otra sigue cambiando los dos huecos, y tocar el
@@ -73,16 +73,22 @@ async function checkDinnerSheet(page: Page, dinnerName: string): Promise<string[
   const sheet = page.getByRole('dialog')
   await expect(sheet).toContainText(/Cena · martes \d+/)
   await expect(sheet.getByRole('heading', { name: dinnerName })).toBeVisible()
+  // A day to come (2026-12-11): «Elegir otro» and «Que elija Mimo» on top, «Cuántos sois» in the sheet.
+  const first = sheet.getByTestId('meal-sheet-first')
+  await expect(first.getByRole('button', { name: 'Elegir otro', exact: true })).toBeVisible()
+  await expect(first.getByRole('button', { name: 'Que elija Mimo', exact: true })).toBeVisible()
+  await expect(first.getByTestId('diners-label')).toBeVisible()
   const options = await sheetOptions(page)
-  for (const name of ['Cámbialo por otro', 'Elegir yo', 'Ver receta', 'Añadir plato', 'No la pongas más esta semana', 'Más opciones', 'Quitar cena']) {
+  for (const name of ['Ya lo tengo en casa', 'Más', 'Esta noche no cenamos en casa']) {
     expect(options, name).toContain(name)
   }
-  for (const old of ['Aleatorio', 'Bloquear', 'Desbloquear', 'Quitar slot', 'Vetar receta']) expect(options, old).not.toContain(old)
-  // «Más opciones»: Comensales y la semana tipo, que el menú de la fila no tenía.
-  await sheet.getByTestId('meal-sheet-first').getByRole('button', { name: 'Más opciones', exact: true }).click()
+  for (const old of ['Aleatorio', 'Bloquear', 'Desbloquear', 'Quitar slot', 'Vetar receta', 'Ver receta', 'No la pongas más esta semana']) {
+    expect(options, old).not.toContain(old)
+  }
+  // «Más»: la semana tipo, que el menú de la fila no tenía.
+  await first.getByRole('button', { name: 'Más', exact: true }).click()
   const more = page.getByRole('dialog').getByTestId('meal-sheet-more')
-  await expect(more.getByTestId('diners-label')).toBeVisible()
-  await expect(more.getByRole('button', { name: 'Guardar en mi semana tipo', exact: true })).toBeVisible()
+  await expect(more.getByRole('button', { name: 'Que sea así todos los martes', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   return options
@@ -150,7 +156,7 @@ test.describe('móvil · vista semana', () => {
     let sheet = page.getByRole('dialog')
     await expect(sheet.getByRole('heading', { name: 'Sin plato todavía' })).toBeVisible()
     await expect(sheet).toContainText(/Comida · lunes/)
-    await expect(sheet.getByRole('button', { name: 'Quitar comida de este día', exact: true })).toBeVisible()
+    await expect(sheet.getByRole('button', { name: 'Hoy no comemos en casa', exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.locator(`[data-week-row="${WEDNESDAY}-dinner"]`).click()

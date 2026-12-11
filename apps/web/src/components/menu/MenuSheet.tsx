@@ -40,9 +40,11 @@ interface Props {
   layerClassName?: string
   /** PRO-1174: which menu sheet this is; its `SheetAction`s with an `action` count each tap. */
   sheet?: MenuSheetName
+  /** Something small left of the title: the dish's photo in a meal's sheet (2026-12-11). */
+  media?: ReactNode
 }
 
-export function MenuSheet({ open, onClose, eyebrow, title, children, layerClassName = "z-[70]", sheet }: Props) {
+export function MenuSheet({ open, onClose, eyebrow, title, children, layerClassName = "z-[70]", sheet, media }: Props) {
   const reduce = useReducedMotion()
   const panelRef = useRef<HTMLDivElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
@@ -97,13 +99,16 @@ export function MenuSheet({ open, onClose, eyebrow, title, children, layerClassN
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border lg:hidden" aria-hidden="true" />
             <div className="mb-3 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                {eyebrow && (
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">{eyebrow}</p>
-                )}
-                <h2 id={titleId} className="mt-0.5 font-serif-text font-[650] text-[1.4rem] leading-tight text-ink">
-                  {title}
-                </h2>
+              <div className="flex min-w-0 items-center gap-3">
+                {media}
+                <div className="min-w-0">
+                  {eyebrow && (
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">{eyebrow}</p>
+                  )}
+                  <h2 id={titleId} className="mt-0.5 font-serif-text font-[650] text-[1.4rem] leading-tight text-ink">
+                    {title}
+                  </h2>
+                </div>
               </div>
               <button
                 type="button"

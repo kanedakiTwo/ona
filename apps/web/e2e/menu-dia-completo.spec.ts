@@ -106,7 +106,7 @@ test.describe('desktop', () => {
     // PRO-1177: the same options as an empty meal, without «Quitar».
     await expect(sheet.getByRole('button', { name: /^elegir receta/i })).toBeVisible()
     await expect(sheet.getByRole('button', { name: /^escribir un plato/i })).toBeVisible()
-    await expect(sheet.getByRole('button', { name: /^ya lo tengo hecho/i })).toBeVisible()
+    await expect(sheet.getByRole('button', { name: /^ya lo tengo en casa/i })).toBeVisible()
     await expect(sheet.getByRole('button', { name: /^quitar/i })).toHaveCount(0)
     await page.waitForTimeout(400)
     expect(await scrolled(page)).toBe(before)

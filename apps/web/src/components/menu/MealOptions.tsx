@@ -2,28 +2,39 @@
 
 /**
  * Everything you can do to one meal slot of the menu, behind a single "···"
- * button (2026-10-08 redesign). PRO-1175 (2026-11-11, E-72): the first level
- * keeps five or six things and the rest goes to «Más opciones»; which ones
- * show is `mealSheetOptions` (`lib/mealSheet.ts`, tested from the API suite):
+ * button (2026-10-08 redesign; PRO-1175, 2026-11-11). Which options show is
+ * pure and tested from the API suite (`lib/mealSheet.ts`):
  *
- *   - First level: «Cámbialo por otro» (one tap: Mimoia puts another one, as
- *     «Que elija Mimoia» without a chip; nothing fits → the picker opens with
- *     «No encuentro otro que encaje. Elige tú:»), «Elegir yo» (the picker,
- *     with type chips and «Que elija Mimoia»), Ver receta, Añadir plato, Marcar como cocinada (today and past
- *     days only), «No la pongas más esta semana» (vetar), Más opciones and,
- *     apart, Quitar comida. A leftover or a táper can't be changed or vetoed.
- *   - Más opciones: Comensales, «Ya está hecho / táper…» (its own sheet),
- *     «Que no cambie si rehago la semana» (the lock) and «Guardar en mi semana
- *     tipo» (its own sheet: the meal's dish types, «Siempre esta receta» or
- *     the written dish, and every other type; PRO-1186).
+ *   - One-dish meal (`plateSheetOptions`, 2026-12-11): only what fits the day,
+ *     under «Cena · jueves 17», the dish's name and its small photo.
+ *     A day to come: «Elegir otro» (the picker) and «Que elija Mimo» (one tap:
+ *     Mimoia puts another one; nothing fits → the picker with «No encuentro
+ *     otro que encaje. Elige tú:»), «Cuántos sois» − N + in the sheet itself,
+ *     «Ya lo tengo en casa» (its own sheet), «Más» and, in red, «Esta noche no
+ *     cenamos en casa» / «Hoy no comemos en casa» (removes the meal, asks first).
+ *     Today: «Empezar a cocinar» (cook mode) and «Ya la hemos hecho» on top,
+ *     then «Cambiar» (a small sheet with «Elegir otro» / «Que elija Mimo»),
+ *     «Cuántos sois», «Más» (with «Ya lo tengo en casa») and the red one.
+ *     A day gone by: «¿Qué tal fue?» — «La cocinamos» / «Comimos otra cosa» —
+ *     and «Repetirla pronto» (the 5 stars of «Repetir a menudo»).
+ *     «Más» (its own sheet, «‹ <dish>» goes back): «Añadir otro plato», «Que
+ *     no cambie si rehago la semana» (a switch: the lock), «Que sea así todos
+ *     los <día>» (the week type, PRO-1186), «Lo cocino en el lote del domingo»
+ *     (PRO-1046) and «No nos gusta esta receta» (the household's «No es para
+ *     nosotros», `POST /taste/repertoire/answer`). After «Elegir otro» or «Que
+ *     elija Mimo» the menu's pill says «Cambiado: <new> en lugar de <old>.»
+ *     with «Deshacer» and «Que <old> no vuelva esta semana» (the week's veto).
+ *     «Ver receta» left the sheet (a tap on the dish opens it), and so did «No
+ *     la pongas más esta semana» (it's in that pill now).
  *   - Multi-dish or note slot (PRO-1176): the title is the meal («Comida ·
  *     jueves 13», «2 platos · 3 comensales»); each dish is a row (a tap opens
  *     the recipe, drag ⠿ to reorder) with its own «···», the dish's sheet:
  *     «Cámbialo por otro» and «Elegir yo» (on that dish only), Ver receta,
- *     Ya está hecho / táper, No lo pongas más esta semana and Quitar este
+ *     Ya lo tengo en casa, No lo pongas más esta semana and Quitar este
  *     plato (a note: Editar nota, Quitar nota). Below, what belongs to the
  *     meal: Añadir plato, Marcar la comida como cocinada (all its recipes),
- *     Más opciones and Quitar comida (`dishSheetOptions`, `lib/mealSheet.ts`).
+ *     Más opciones and the red «Hoy no comemos en casa» (`mealSheetOptions`,
+ *     `dishSheetOptions`, `lib/mealSheet.ts`).
  *   - The lock never greys anything out (D-182): it only keeps the meal when
  *     the week is redone, and choosing a dish by hand sets it.
  *
@@ -34,25 +45,35 @@
  * directly: the empty-slot card's main button opens this same sheet
  * (Miguel, 2026-11-05: tapping an empty meal shows the "···" options).
  */
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { useQueryClient } from "@tanstack/react-query"
 import { menuRecipeHref } from "@/lib/menuReturn"
+import { cookHref } from "@/lib/cookHref"
+import { api } from "@/lib/api"
+import { postRepertoireAnswer } from "@/hooks/useRepertoire"
 import {
   Ban,
   BookOpen,
   CalendarDays,
+  Check,
   ChefHat,
+  ChevronLeft,
   GripVertical,
   Lock,
   Pencil,
+  Play,
   Minus,
   MoreHorizontal,
   Plus,
+  Repeat,
   Replace,
   RotateCcw,
   Shuffle,
   History,
+  ThumbsDown,
   Trash2,
   Unlock,
   Users,
@@ -76,19 +97,28 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { type Dish, type MealSlot, type RecipeDish, type WeekTypeOption } from "@ona/shared"
+import { type Dish, type MealSlot, type MenuSheetAction, type RecipeDish, type WeekTypeOption } from "@ona/shared"
 import {
   dishSheetOptions,
   everyWeekday,
   isMultiDishMeal,
+  isSingleRecipeMeal,
   mealCookRecipeIds,
   mealSheetHeading,
   mealSheetOptions,
   mealSwapFound,
   NO_OTHER_FITS,
+  notHomeLabel,
+  plateMoreHint,
+  plateSheetOptions,
+  swapNoticeLine,
+  swappedRecipe,
+  vetoNoticeLabel,
   weekTypeChoices,
   type DishSheetOption,
+  type MealSheetDone,
   type MealWhen,
+  type PlateSheet,
 } from "@/lib/mealSheet"
 import { DishTypeIcon, iconOfOption } from "@/components/weekType/DishTypeIcon"
 import { DishTypeChips } from "@/components/weekType/SlotEditor"
@@ -102,6 +132,7 @@ import { RecipePickerSheet } from "./RecipePickerSheet"
 import { AddDishSheet } from "./AddDishSheet"
 import { DishRow, courseLabel, dishName } from "./DishRow"
 import { NoDishSheets } from "./NoDishSheets"
+import { showMenuNotice } from "./ChangeFailedNotice"
 
 export type DishPayload =
   | { kind: "recipe"; recipeId: string; variant?: "planned" | "freezer" | "fridge" }
@@ -115,9 +146,12 @@ export interface SlotHandlers {
   fill: (dishType?: string | null) => Promise<unknown>
   pickRecipe: (recipeId: string) => void
   toggleLock: () => void
+  /** «Deshacer» a change (2026-12-11): the lock as it was before it. */
+  setLocked?: (locked: boolean) => void
   remove: () => void
   setServings: (servings: number | null) => void
-  ban: (recipeId: string) => void
+  /** «Que <antiguo> no vuelva esta semana» in the pill after a change (2026-12-11): the week's veto alone. */
+  vetoWeek?: (recipeId: string) => void
   addDish: (payload: DishPayload) => void
   addRandomDish: () => void
   removeDish: (position: number) => void
@@ -181,7 +215,8 @@ type OpenSheet =
   | "weekType"
   | "picker"
   | "addDish"
-  | "confirmBan"
+  // 2026-12-11: today's «Cambiar» of a one-dish meal («Elegir otro» / «Que elija Mimo»).
+  | "change"
   | "confirmRemove"
   | "rate"
   // PRO-1177: «Escribir un plato» of «Sin plato todavía».
@@ -242,16 +277,21 @@ export function MealOptionsSheets({
   const router = useRouter()
   const dishes: Dish[] = ctx.slot.dishes ?? []
   const first = dishes.find((d): d is RecipeDish => d.kind === "recipe") ?? null
-  const isSingleRecipe = dishes.length === 1 && dishes[0].kind === "recipe"
-  const opts = mealSheetOptions({
+  const isSingleRecipe = isSingleRecipeMeal(ctx.slot)
+  const sheetInput = {
     slot: ctx.slot,
     when: ctx.when ?? "future",
     canTaper: Boolean(handlers.setTaper && ctx.taperFrom),
     feedsLeftovers: ctx.feedsLeftovers,
     canSaveToWeekType: Boolean(handlers.saveToWeekType),
     canBatch: Boolean(handlers.setBatch) && ctx.day <= 5,
-  })
+  }
+  const opts = mealSheetOptions(sheetInput)
+  // 2026-12-11: a one-dish meal gets the sheet of what fits its day.
+  const plate = isSingleRecipe ? plateSheetOptions(sheetInput) : null
   const has = (o: (typeof opts.first)[number]) => opts.first.includes(o)
+  const doneList: MealSheetDone[] = plate ? plate.enCasa : opts.done
+  const qc = useQueryClient()
   const label = mealLabel(ctx.meal)
   const eyebrow = `${label} · ${ctx.dayLabel}`
   const locked = ctx.isLocked
@@ -268,19 +308,54 @@ export function MealOptionsSheets({
     setDishAt(position)
     setOpen("dish")
   }
-  // «Cámbialo por otro»: busy while Mimoia looks; nothing fits → the picker says so.
+  // «Que elija Mimo» (a dish's «Cámbialo por otro»): busy while Mimoia looks; nothing fits → the picker says so.
   const [swapping, setSwapping] = useState(false)
   const [pickerNotice, setPickerNotice] = useState<string | null>(null)
   const openPicker = (which: "picker" | "dishPicker", notice: string | null = null) => {
     setPickerNotice(notice)
     setOpen(which)
   }
+  /**
+   * After «Elegir otro» / «Que elija Mimo» on a one-dish meal (2026-12-11):
+   * «Cambiado: <new> en lugar de <old>.» with «Deshacer» (the old recipe back,
+   * and the lock as it was: choosing by hand locks) and «Que <old> no vuelva
+   * esta semana» (the veto alone; the meal already has another dish).
+   */
+  const announceSwap = (now: { recipeId: string; recipeName: string } | null) => {
+    const before = isSingleRecipe ? first : null
+    if (!before?.recipeName || !now || now.recipeId === before.recipeId) return
+    const wasLocked = ctx.isLocked
+    const oldName = before.recipeName
+    showMenuNotice(swapNoticeLine(now.recipeName, oldName), [
+      {
+        label: "Deshacer",
+        onClick: () => {
+          trackSheetAction("comida", "deshacer")
+          handlers.pickRecipe(before.recipeId)
+          if (!wasLocked) handlers.setLocked?.(false)
+        },
+      },
+      ...(handlers.vetoWeek
+        ? [
+            {
+              label: vetoNoticeLabel(oldName),
+              onClick: () => {
+                trackSheetAction("comida", "veto_aviso")
+                handlers.vetoWeek?.(before.recipeId)
+              },
+            },
+          ]
+        : []),
+    ])
+  }
   const swapMeal = async () => {
     setSwapping(true)
     try {
       const after = await handlers.regenerate(null)
-      if (mealSwapFound(ctx.slot, after, ctx.day, ctx.meal)) close()
-      else openPicker("picker", NO_OTHER_FITS)
+      if (mealSwapFound(ctx.slot, after, ctx.day, ctx.meal)) {
+        close()
+        announceSwap(swappedRecipe(after, ctx.day, ctx.meal))
+      } else openPicker("picker", NO_OTHER_FITS)
     } catch {
       openPicker("picker", NO_OTHER_FITS)
     } finally {
@@ -299,6 +374,35 @@ export function MealOptionsSheets({
     } finally {
       setSwapping(false)
     }
+  }
+  const dishName0 = first?.recipeName ?? "Esta receta"
+  /** «No nos gusta esta receta»: the household's «No es para nosotros»; the automatic menu never puts it again. */
+  const dislike = async () => {
+    if (!first) return
+    close()
+    try {
+      await postRepertoireAnswer(first.recipeId, "notForUs", "menu")
+      qc.invalidateQueries({ queryKey: ["taste"] })
+      showMenuNotice(`Apuntado: ${dishName0} no volverá a salir en tus menús.`)
+    } catch {
+      showMenuNotice("No se ha podido guardar. Prueba otra vez.")
+    }
+  }
+  /** «Repetirla pronto»: the household's 5 stars («Repetir a menudo»), which weigh like a favourite. */
+  const repeatSoon = async () => {
+    if (!first) return
+    close()
+    try {
+      await api.put(`/recipes/${first.recipeId}/notes`, { rating: 5, from: "que_tal" })
+      qc.invalidateQueries({ queryKey: ["recipe-notes", first.recipeId] })
+      showMenuNotice(`Apuntado: ${dishName0} saldrá más a menudo en tus menús.`)
+    } catch {
+      showMenuNotice("No se ha podido guardar. Prueba otra vez.")
+    }
+  }
+  const askRating = (recipeId: string) => {
+    setRateId(recipeId)
+    setOpen("rate")
   }
 
   // PRO-1177: no dish yet → «Sin plato todavía», the same sheet as «no hay», plus «Quitar».
@@ -325,145 +429,248 @@ export function MealOptionsSheets({
 
   return (
     <>
-      <MenuSheet open={open === "actions"} onClose={close} eyebrow={heading.eyebrow} title={heading.title} sheet={sheet}>
-        {heading.subtitle && (
-          <p data-testid="meal-sheet-subtitle" className="-mt-1 mb-3 text-[13.5px] leading-snug text-ink-muted">
-            {heading.subtitle}
-          </p>
-        )}
-        {/* PRO-259: why Mimo chose it — only menus from the planner carry it. A grey line, not a card (PRO-1175). */}
-        {!multi && first?.why && (
-          <p data-testid="dish-why" className="-mt-1 mb-3 text-[13.5px] leading-snug text-ink-muted">
-            <span className="sr-only">Por qué te lo propongo: </span>
-            {first.why}
-          </p>
-        )}
-
-        {multi && (
-          <DishList
-            dishes={dishes}
-            onOpenRecipe={(id) => router.push(slotRecipeHref(id, ctx))}
-            onOptions={openDish}
-            onReorder={handlers.reorderDish}
+      {plate && first ? (
+        /* 2026-12-11: one dish — only what fits the day (`plateSheetOptions`). */
+        <MenuSheet
+          open={open === "actions"}
+          onClose={close}
+          eyebrow={eyebrow}
+          title={dishName0}
+          sheet="comida"
+          media={first.imageUrl ? <DishThumb src={first.imageUrl} /> : undefined}
+        >
+          {/* PRO-259: why Mimo chose it — only menus from the planner carry it. A grey line, not a card. */}
+          {first.why && (
+            <p data-testid="dish-why" className="-mt-1 mb-3 text-[13.5px] leading-snug text-ink-muted">
+              <span className="sr-only">Por qué te lo propongo: </span>
+              {first.why}
+            </p>
+          )}
+          <PlateSheetBody
+            plate={plate}
+            ctx={ctx}
+            dish={first}
+            busy={Boolean(ctx.isRegenerating) || swapping}
+            swapping={swapping}
+            onPick={() => openPicker("picker")}
+            onSwap={swapMeal}
+            onChange={() => setOpen("change")}
+            onEnCasa={() => setOpen("done")}
+            onMore={() => setOpen("more")}
+            onNotHome={() => setOpen("confirmRemove")}
+            onServings={handlers.setServings}
+            onRepeat={repeatSoon}
+            onAskRating={askRating}
+            onClose={close}
           />
-        )}
+        </MenuSheet>
+      ) : (
+        <MenuSheet open={open === "actions"} onClose={close} eyebrow={heading.eyebrow} title={heading.title} sheet={sheet}>
+          {heading.subtitle && (
+            <p data-testid="meal-sheet-subtitle" className="-mt-1 mb-3 text-[13.5px] leading-snug text-ink-muted">
+              {heading.subtitle}
+            </p>
+          )}
 
-        <div className="flex flex-col gap-0.5" data-testid="meal-sheet-first">
-          {/* One tap and Mimoia puts another one; it counts as `cambiar_azar`, like «Que elija Mimoia». */}
-          {has("cambiar_otro") && (
-            <SheetAction
-              icon={Shuffle}
-              label={swapping ? "Buscando otro…" : "Cámbialo por otro"}
-              action="cambiar_azar"
-              hint="Elige Mimoia, sin preguntarte nada"
-              disabled={ctx.isRegenerating || swapping}
-              onClick={swapMeal}
+          {multi && (
+            <DishList
+              dishes={dishes}
+              onOpenRecipe={(id) => router.push(slotRecipeHref(id, ctx))}
+              onOptions={openDish}
+              onReorder={handlers.reorderDish}
             />
           )}
-          {has("cambiar_plato") && (
+
+          <div className="flex flex-col gap-0.5" data-testid="meal-sheet-first">
             <SheetAction
-              icon={Replace}
-              label="Elegir yo"
+              icon={Plus}
+              label="Añadir plato"
+              action="anadir_plato"
+              hint="Otro plato o una nota en esta comida"
+              onClick={() => setOpen("addDish")}
+            />
+            {first && (has("cocinada") || has("desmarcar_cocinada")) && (
+              <CookedAction
+                recipeIds={mealCookRecipeIds(ctx.slot)}
+                label={`Marcar la ${label.toLowerCase()} como cocinada`}
+                ctx={ctx}
+                onAskRating={askRating}
+                onUnmarked={close}
+              />
+            )}
+            <SheetAction
+              icon={MoreHorizontal}
+              label="Más opciones"
+              action="mas_opciones"
+              hint={moreHint(opts.more)}
+              onClick={() => setOpen("more")}
+            />
+          </div>
+
+          <div className="mt-1 border-t border-border-soft pt-1">
+            <SheetAction
+              icon={Trash2}
+              label={notHomeLabel(ctx.meal)}
+              action="quitar_comida"
+              hint={`Solo este ${ctx.dayLabel}`}
+              destructive
+              onClick={() => setOpen("confirmRemove")}
+            />
+          </div>
+        </MenuSheet>
+      )}
+
+      {/* Today's «Cambiar» of a one-dish meal: the same two ways as a day to come. */}
+      {plate && (
+        <MenuSheet open={open === "change"} onClose={close} eyebrow={eyebrow} title="Cambiar" sheet="comida">
+          <div className="flex gap-2" data-testid="meal-sheet-change">
+            <PlateButton
+              label="Elegir otro"
               action="elegir_receta"
-              hint="Busca o filtra por tipo"
-              disabled={ctx.isRegenerating || swapping}
+              variant="ink"
+              icon={Replace}
+              disabled={Boolean(ctx.isRegenerating) || swapping}
               onClick={() => openPicker("picker")}
             />
-          )}
-          {first && has("ver_receta") && (
-            <SheetAction icon={BookOpen} label="Ver receta" action="ver_receta" href={slotRecipeHref(first.recipeId, ctx)} />
-          )}
-          <SheetAction
-            icon={Plus}
-            label="Añadir plato"
-            action="anadir_plato"
-            hint="Otro plato o una nota en esta comida"
-            onClick={() => setOpen("addDish")}
-          />
-          {first && (has("cocinada") || has("desmarcar_cocinada")) && (
-            <CookedAction
-              recipeIds={multi ? mealCookRecipeIds(ctx.slot) : [first.recipeId]}
-              label={multi ? `Marcar la ${label.toLowerCase()} como cocinada` : "Marcar como cocinada"}
-              ctx={ctx}
-              onAskRating={(recipeId) => {
-                setRateId(recipeId)
-                setOpen("rate")
-              }}
-              onUnmarked={close}
+            <PlateButton
+              label={swapping ? "Buscando…" : "Que elija Mimo"}
+              action="cambiar_azar"
+              variant="outline"
+              icon={Shuffle}
+              disabled={Boolean(ctx.isRegenerating) || swapping}
+              onClick={swapMeal}
             />
-          )}
-          {first && has("vetar") && (
-            <SheetAction
-              icon={Ban}
-              label="No la pongas más esta semana"
-              action="vetar"
-              hint="Pondremos otra en su lugar"
-              onClick={() => setOpen("confirmBan")}
-            />
-          )}
-          <SheetAction
-            icon={MoreHorizontal}
-            label="Más opciones"
-            action="mas_opciones"
-            hint={moreHint(opts.more)}
-            onClick={() => setOpen("more")}
-          />
-        </div>
+          </div>
+        </MenuSheet>
+      )}
 
-        <div className="mt-1 border-t border-border-soft pt-1">
-          <SheetAction
-            icon={Trash2}
-            label={`Quitar ${label.toLowerCase()}`}
-            action="quitar_comida"
-            hint="Solo de este día; tus preferencias no cambian"
-            destructive
-            onClick={() => setOpen("confirmRemove")}
-          />
-        </div>
-      </MenuSheet>
-
-      {/* «Más opciones»: comensales, ya está hecho / táper, que no cambie al rehacer la semana. */}
-      <MenuSheet open={open === "more"} onClose={close} eyebrow={eyebrow} title="Más opciones" sheet={sheet}>
-        <div className="flex flex-col gap-0.5" data-testid="meal-sheet-more">
-          <DinerStepper
-            value={ctx.slot.servings ?? null}
-            fallback={ctx.defaultDiners}
-            onChange={handlers.setServings}
-          />
-          {opts.more.includes("ya_hecho") && (
+      {plate && first ? (
+        /* «Más» of a one-dish meal: «‹ <dish>» goes back. */
+        <MenuSheet open={open === "more"} onClose={close} title="Más" sheet="comida">
+          <button
+            type="button"
+            onClick={() => setOpen("actions")}
+            aria-label={`Volver a ${dishName0}`}
+            className="-mt-2 mb-2 flex min-h-[44px] max-w-full items-center gap-1 rounded-full pr-3 text-[14px] text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-ink"
+          >
+            <ChevronLeft size={18} className="shrink-0" />
+            <span className="truncate">{dishName0}</span>
+          </button>
+          <div className="flex flex-col gap-0.5" data-testid="meal-sheet-more">
             <SheetAction
-              icon={Package}
-              label="Ya está hecho / táper…"
-              action="ya_hecho"
-              hint="No suma a la compra"
-              onClick={() => setOpen("done")}
+              icon={Plus}
+              label="Añadir otro plato"
+              action="anadir_plato"
+              hint="Un segundo plato, un postre o una nota"
+              onClick={() => setOpen("addDish")}
             />
-          )}
-          {opts.more.includes("fijar") && (
-            <SheetAction
-              icon={locked ? Lock : Unlock}
-              label="Que no cambie si rehago la semana"
-              action={locked ? "desfijar" : "fijar"}
-              hint={locked ? "Sí: se queda aunque rehagas la semana · toca para quitarlo" : "Cambiará si rehaces la semana"}
-              pressed={locked}
-              testId="meal-keep"
-              onClick={() => {
-                handlers.toggleLock()
-                close()
-              }}
+            {plate.more.includes("en_casa") && (
+              <SheetAction
+                icon={Package}
+                label="Ya lo tengo en casa"
+                action="ya_hecho"
+                hint="Sobras, táper o congelado: no va a la compra"
+                onClick={() => setOpen("done")}
+              />
+            )}
+            {plate.more.includes("fijar") && (
+              <SheetSwitch
+                icon={locked ? Lock : Unlock}
+                label="Que no cambie si rehago la semana"
+                hint={locked ? "Se queda aunque rehagas la semana" : "Cambiará si rehaces la semana"}
+                on={locked}
+                testId="meal-keep"
+                onToggle={handlers.toggleLock}
+              />
+            )}
+            {plate.more.includes("semana_tipo") && handlers.saveToWeekType && (
+              <SheetAction
+                icon={CalendarDays}
+                label={`Que sea así todos ${everyWeekday(ctx.day)}`}
+                action="semana_tipo"
+                hint="Se guarda en tu semana tipo"
+                onClick={() => setOpen("weekType")}
+              />
+            )}
+            {plate.more.includes("lote_si") && (
+              <SheetAction
+                icon={CookingPot}
+                label="Lo cocino en el lote del domingo"
+                action="lote_si"
+                hint="El domingo sale «Cocinas hoy» y este día, de táper; sigue en la compra"
+                onClick={() => {
+                  handlers.setBatch?.(0, true)
+                  close()
+                }}
+              />
+            )}
+            {plate.more.includes("lote_no") && (
+              <SheetAction
+                icon={CookingPot}
+                label="Lo cocino su día"
+                action="lote_no"
+                hint="Deja de salir en el lote"
+                onClick={() => {
+                  handlers.setBatch?.(0, false)
+                  close()
+                }}
+              />
+            )}
+            {plate.more.includes("no_gusta") && (
+              <SheetAction
+                icon={ThumbsDown}
+                label="No nos gusta esta receta"
+                action="no_gusta"
+                hint="No volverá a salir en tus menús"
+                onClick={dislike}
+              />
+            )}
+          </div>
+        </MenuSheet>
+      ) : (
+        /* «Más opciones» of a multi-dish meal: comensales, ya lo tengo en casa, que no cambie al rehacer la semana. */
+        <MenuSheet open={open === "more"} onClose={close} eyebrow={eyebrow} title="Más opciones" sheet={sheet}>
+          <div className="flex flex-col gap-0.5" data-testid="meal-sheet-more">
+            <DinerStepper
+              value={ctx.slot.servings ?? null}
+              fallback={ctx.defaultDiners}
+              onChange={handlers.setServings}
             />
-          )}
-          {opts.more.includes("semana_tipo") && handlers.saveToWeekType && (
-            <SheetAction
-              icon={CalendarDays}
-              label="Guardar en mi semana tipo"
-              action="semana_tipo"
-              hint={`Lo de esta comida, ${everyWeekday(ctx.day)}`}
-              onClick={() => setOpen("weekType")}
-            />
-          )}
-        </div>
-      </MenuSheet>
+            {opts.more.includes("ya_hecho") && (
+              <SheetAction
+                icon={Package}
+                label="Ya lo tengo en casa"
+                action="ya_hecho"
+                hint="Sobras, táper o congelado: no va a la compra"
+                onClick={() => setOpen("done")}
+              />
+            )}
+            {opts.more.includes("fijar") && (
+              <SheetAction
+                icon={locked ? Lock : Unlock}
+                label="Que no cambie si rehago la semana"
+                action={locked ? "desfijar" : "fijar"}
+                hint={locked ? "Sí: se queda aunque rehagas la semana · toca para quitarlo" : "Cambiará si rehaces la semana"}
+                pressed={locked}
+                testId="meal-keep"
+                onClick={() => {
+                  handlers.toggleLock()
+                  close()
+                }}
+              />
+            )}
+            {opts.more.includes("semana_tipo") && handlers.saveToWeekType && (
+              <SheetAction
+                icon={CalendarDays}
+                label="Guardar en mi semana tipo"
+                action="semana_tipo"
+                hint={`Lo de esta comida, ${everyWeekday(ctx.day)}`}
+                onClick={() => setOpen("weekType")}
+              />
+            )}
+          </div>
+        </MenuSheet>
+      )}
 
       {/* «Guardar en mi semana tipo» (PRO-1186): what this meal is, or another type. */}
       {handlers.saveToWeekType && (
@@ -481,10 +688,10 @@ export function MealOptionsSheets({
         />
       )}
 
-      {/* «Ya está hecho / táper…»: lo que no se compra. */}
-      <MenuSheet open={open === "done"} onClose={close} eyebrow={eyebrow} title="Ya está hecho / táper" sheet={sheet}>
-        <div className="flex flex-col gap-0.5">
-          {opts.done.includes("sobras_si") && (
+      {/* «Ya lo tengo en casa» («Ya está hecho / táper» until 2026-12-11): lo que no se compra. */}
+      <MenuSheet open={open === "done"} onClose={close} eyebrow={eyebrow} title="Ya lo tengo en casa" sheet={sheet}>
+        <div className="flex flex-col gap-0.5" data-testid="meal-sheet-done">
+          {doneList.includes("sobras_si") && (
             <SheetAction
               icon={History}
               label="Lo tengo hecho (nevera, congelador…)"
@@ -496,7 +703,7 @@ export function MealOptionsSheets({
               }}
             />
           )}
-          {opts.done.includes("sobras_no") && (
+          {doneList.includes("sobras_no") && (
             <SheetAction
               icon={History}
               label="No lo tengo hecho"
@@ -508,7 +715,7 @@ export function MealOptionsSheets({
               }}
             />
           )}
-          {opts.done.includes("taper_si") && ctx.taperFrom && (
+          {doneList.includes("taper_si") && ctx.taperFrom && (
             <SheetAction
               icon={Package}
               label="Sobras de la cena de ayer"
@@ -520,7 +727,7 @@ export function MealOptionsSheets({
               }}
             />
           )}
-          {opts.done.includes("taper_no") && (
+          {doneList.includes("taper_no") && (
             <SheetAction
               icon={Package}
               label="Quitar táper"
@@ -532,33 +739,8 @@ export function MealOptionsSheets({
               }}
             />
           )}
-          {opts.done.includes("lote_si") && (
-            <SheetAction
-              icon={CookingPot}
-              label="Lo cocino en el lote del domingo"
-              action="lote_si"
-              hint="El domingo sale «Cocinas hoy» y este día, de táper; sigue en la compra"
-              onClick={() => {
-                handlers.setBatch?.(0, true)
-                close()
-              }}
-            />
-          )}
-          {opts.done.includes("lote_no") && (
-            <SheetAction
-              icon={CookingPot}
-              label="Lo cocino su día"
-              action="lote_no"
-              hint="Deja de salir en el lote"
-              onClick={() => {
-                handlers.setBatch?.(0, false)
-                close()
-              }}
-            />
-          )}
         </div>
       </MenuSheet>
-
       {rateDish && (
         <RatingPromptSheet
           recipeId={open === "rate" ? rateDish.recipeId : null}
@@ -604,24 +786,14 @@ export function MealOptionsSheets({
           confirmLabel="No ponerla"
         />
       )}
-      {first && (
-        <ConfirmSheet
-          open={open === "confirmBan"}
-          onClose={close}
-          onConfirm={() => handlers.ban(first.recipeId)}
-          eyebrow={eyebrow}
-          title={`¿No poner «${first.recipeName ?? "esta receta"}» más esta semana?`}
-          message="Pondremos otra receta en su lugar y no volverá a salir esta semana."
-          confirmLabel="No ponerla"
-        />
-      )}
+      {/* The red «Hoy no comemos en casa»: the meal leaves this day (and the list), as «Quitar comida» did. */}
       <ConfirmSheet
         open={open === "confirmRemove"}
         onClose={close}
         onConfirm={handlers.remove}
         eyebrow={eyebrow}
-        title={`¿Quitar ${label.toLowerCase()} de este día?`}
-        message="Solo de este día; tus preferencias no cambian."
+        title={`¿${notHomeLabel(ctx.meal)}?`}
+        message={`Solo este ${ctx.dayLabel}: sale del menú y de la compra. Tus preferencias no cambian.`}
         confirmLabel="Quitar"
       />
 
@@ -637,16 +809,18 @@ export function MealOptionsSheets({
               onPick={(picked) => {
                 handlers.pickRecipe(picked.id)
                 close()
+                announceSwap({ recipeId: picked.id, recipeName: picked.name })
               }}
               onUseText={(text) => {
                 handlers.replaceWithNote(text)
                 close()
               }}
-              // PRO-1175: the random swap lives here now; it counts as `cambiar_azar`, as it did.
+              // PRO-1175: «Que elija Mimoia» with its type chip; it counts as `cambiar_azar`, as it did.
               onPickAuto={async (dishType) => {
                 trackSheetAction(sheet, "cambiar_azar")
-                await handlers.regenerate(dishType)
+                const after = await handlers.regenerate(dishType)
                 close()
+                announceSwap(swappedRecipe(after, ctx.day, ctx.meal))
               }}
             />
             {/* PRO-1176: «Cambiar este plato» — the same picker, on that dish only. */}
@@ -685,7 +859,7 @@ export function MealOptionsSheets({
 /** The hint of «Más opciones»: what's inside, in a few words. */
 function moreHint(more: readonly string[]): string {
   const parts = ["Comensales"]
-  if (more.includes("ya_hecho")) parts.push("ya está hecho")
+  if (more.includes("ya_hecho")) parts.push("ya lo tengo en casa")
   if (more.includes("fijar")) parts.push("que no cambie")
   if (more.includes("semana_tipo")) parts.push("semana tipo")
   return parts.join(", ")
@@ -748,9 +922,36 @@ function iconFor(type: string) {
 
 /* ── "Marcar como cocinada" — records a cook event with the slot as context
  *    and marks the slot eaten (PRO-185), so the card shows «✓ Comido». An
- *    eaten slot (also when Mimo marked it) offers «Desmarcar» instead. With
- *    several dishes, «Marcar la comida como cocinada» records every recipe of
- *    the meal (PRO-1176); «¿Qué tal?» asks about the first the API asks for. */
+ *    eaten slot (also when Mimo marked it) can be unmarked. With several
+ *    dishes it records every recipe of the meal (PRO-1176); «¿Qué tal?» asks
+ *    about the first the API asks for. Only mounted inside an open sheet, so
+ *    the cook stats are asked for then. */
+function useMarkCooked(ctx: SlotContext, recipeIds: string[], onAskRating: (recipeId: string) => void) {
+  const single = recipeIds.length === 1
+  const { data } = useRecipeCookStats(single ? recipeIds[0] : undefined)
+  const record = useRecordCook()
+  const setEaten = useSetSlotEaten()
+  const [saving, setSaving] = useState(false)
+  const slotKey = { menuId: ctx.menuId, day: ctx.day, meal: ctx.meal }
+  const mark = async () => {
+    setEaten.mutate({ ...slotKey, eaten: true })
+    setSaving(true)
+    try {
+      const results = await Promise.allSettled(
+        recipeIds.map((recipeId) => record.mutateAsync({ recipeId, menuId: ctx.menuId, dayIndex: ctx.day, meal: ctx.meal })),
+      )
+      // «¿Qué tal?» (PRO-110) replaces this sheet when the API asks for it.
+      const ask = results.findIndex((r) => r.status === "fulfilled" && r.value.askRating)
+      if (ask >= 0) onAskRating(recipeIds[ask])
+    } finally {
+      setSaving(false)
+    }
+  }
+  const unmark = (onDone?: () => void) => setEaten.mutate({ ...slotKey, eaten: false }, { onSuccess: onDone })
+  return { count: data?.count ?? 0, saving, unmarking: setEaten.isPending, mark, unmark }
+}
+
+/** «Marcar la comida como cocinada» of a multi-dish meal, or «Desmarcar». */
 function CookedAction({
   recipeIds,
   label,
@@ -764,47 +965,351 @@ function CookedAction({
   onAskRating: (recipeId: string) => void
   onUnmarked: () => void
 }) {
+  const cooked = useMarkCooked(ctx, recipeIds, onAskRating)
   const single = recipeIds.length === 1
-  const { data } = useRecipeCookStats(single ? recipeIds[0] : undefined)
-  const record = useRecordCook()
-  const setEaten = useSetSlotEaten()
-  const [saving, setSaving] = useState(false)
-  const count = data?.count ?? 0
-  const slotKey = { menuId: ctx.menuId, day: ctx.day, meal: ctx.meal }
   if (ctx.slot.eaten) {
     return (
       <SheetAction
         icon={RotateCcw}
-        label={setEaten.isPending ? "Guardando…" : "Desmarcar"}
+        label={cooked.unmarking ? "Guardando…" : "Desmarcar"}
         action="desmarcar_cocinada"
         hint="Comido · vuelve a quedar por cocinar"
-        disabled={setEaten.isPending}
-        onClick={() => setEaten.mutate({ ...slotKey, eaten: false }, { onSuccess: onUnmarked })}
+        disabled={cooked.unmarking}
+        onClick={() => cooked.unmark(onUnmarked)}
       />
     )
   }
   return (
     <SheetAction
       icon={ChefHat}
-      label={saving ? "Guardando…" : label}
+      label={cooked.saving ? "Guardando…" : label}
       action="cocinada"
-      hint={single ? (count > 0 ? `La has cocinado ${count} ${count === 1 ? "vez" : "veces"}` : undefined) : `Apunta sus ${recipeIds.length} recetas`}
-      disabled={saving}
-      onClick={async () => {
-        setEaten.mutate({ ...slotKey, eaten: true })
-        setSaving(true)
-        try {
-          const results = await Promise.allSettled(
-            recipeIds.map((recipeId) => record.mutateAsync({ recipeId, menuId: ctx.menuId, dayIndex: ctx.day, meal: ctx.meal })),
-          )
-          // «¿Qué tal?» (PRO-110) replaces this sheet when the API asks for it.
-          const ask = results.findIndex((r) => r.status === "fulfilled" && r.value.askRating)
-          if (ask >= 0) onAskRating(recipeIds[ask])
-        } finally {
-          setSaving(false)
-        }
-      }}
+      hint={single ? (cooked.count > 0 ? `La has cocinado ${cooked.count} ${cooked.count === 1 ? "vez" : "veces"}` : undefined) : `Apunta sus ${recipeIds.length} recetas`}
+      disabled={cooked.saving}
+      onClick={cooked.mark}
     />
+  )
+}
+
+/* ── The sheet of a one-dish meal (2026-12-11), by day (`plateSheetOptions`):
+ *    big buttons on top, then rows, then the red «Hoy no comemos en casa». */
+function PlateSheetBody({
+  plate,
+  ctx,
+  dish,
+  busy,
+  swapping,
+  onPick,
+  onSwap,
+  onChange,
+  onEnCasa,
+  onMore,
+  onNotHome,
+  onServings,
+  onRepeat,
+  onAskRating,
+  onClose,
+}: {
+  plate: PlateSheet
+  ctx: SlotContext
+  dish: RecipeDish
+  busy: boolean
+  swapping: boolean
+  onPick: () => void
+  onSwap: () => void
+  onChange: () => void
+  onEnCasa: () => void
+  onMore: () => void
+  onNotHome: () => void
+  onServings: (servings: number | null) => void
+  onRepeat: () => void
+  onAskRating: (recipeId: string) => void
+  onClose: () => void
+}) {
+  const cooked = useMarkCooked(ctx, [dish.recipeId], onAskRating)
+  const has = (t: (typeof plate.top)[number]) => plate.top.includes(t)
+  const row = (r: (typeof plate.rows)[number]) => plate.rows.includes(r)
+  const past = has("cocinamos")
+  const eaten = Boolean(ctx.slot.eaten)
+  return (
+    <div data-testid="meal-sheet-first">
+      {past && <p className="mb-2 font-serif-text text-[17px] font-[600] text-ink">¿Qué tal fue?</p>}
+      {plate.top.length > 0 && (
+        <div className="mb-2 flex gap-2" data-testid="meal-sheet-top">
+          {has("elegir_otro") && (
+            <PlateButton label="Elegir otro" action="elegir_receta" variant="ink" icon={Replace} disabled={busy} onClick={onPick} />
+          )}
+          {has("que_elija_mimo") && (
+            <PlateButton
+              label={swapping ? "Buscando…" : "Que elija Mimo"}
+              action="cambiar_azar"
+              variant="outline"
+              icon={Shuffle}
+              disabled={busy}
+              onClick={onSwap}
+            />
+          )}
+          {has("cocinar") && (
+            <PlateButton
+              label="Empezar a cocinar"
+              action="cocinar"
+              variant="forest"
+              icon={Play}
+              href={cookHref(dish.recipeId, slotServings(ctx), { menuId: ctx.menuId, day: ctx.day, meal: ctx.meal })}
+            />
+          )}
+          {has("cocinada") && (
+            <PlateButton
+              label={cooked.saving ? "Guardando…" : "Ya la hemos hecho"}
+              action="cocinada"
+              variant={has("cocinar") ? "outline" : "ink"}
+              icon={Check}
+              disabled={cooked.saving}
+              onClick={cooked.mark}
+            />
+          )}
+          {has("desmarcar_cocinada") && (
+            <PlateButton
+              label={cooked.unmarking ? "Guardando…" : "No la hemos hecho"}
+              action="desmarcar_cocinada"
+              variant="outline"
+              icon={RotateCcw}
+              disabled={cooked.unmarking}
+              onClick={() => cooked.unmark(onClose)}
+            />
+          )}
+          {has("cocinamos") && (
+            <PlateButton
+              label={cooked.saving ? "Guardando…" : "La cocinamos"}
+              action="cocinamos"
+              variant="ink"
+              icon={Check}
+              pressed={eaten}
+              disabled={cooked.saving}
+              // Already marked: nothing to do but close.
+              onClick={eaten ? onClose : cooked.mark}
+            />
+          )}
+          {has("otra_cosa") && (
+            <PlateButton
+              label="Comimos otra cosa"
+              action="otra_cosa"
+              variant="outline"
+              icon={RotateCcw}
+              disabled={cooked.unmarking}
+              // Marked eaten: back to not cooked. Not marked: it stays so.
+              onClick={eaten ? () => cooked.unmark(onClose) : onClose}
+            />
+          )}
+        </div>
+      )}
+      <div className="flex flex-col gap-0.5">
+        {row("cambiar") && (
+          <SheetAction icon={Replace} label="Cambiar" action="cambiar" hint="Elegir otro o que elija Mimo" disabled={busy} onClick={onChange} />
+        )}
+        {row("comensales") && (
+          <DinersInline
+            value={ctx.slot.servings ?? null}
+            fallback={ctx.defaultDiners}
+            hint={ctx.when === "today" ? "Las cantidades de la receta se ajustan" : "La compra se ajusta sola"}
+            onChange={onServings}
+          />
+        )}
+        {row("en_casa") && (
+          <SheetAction icon={Package} label="Ya lo tengo en casa" action="ya_hecho" hint="Sobras, táper o congelado: no va a la compra" onClick={onEnCasa} />
+        )}
+        {row("mas") && <SheetAction icon={MoreHorizontal} label="Más" action="mas_opciones" hint={plateMoreHint(plate.more, ctx.day)} onClick={onMore} />}
+        {row("repetir") && (
+          <SheetAction icon={Repeat} label="Repetirla pronto" action="repetir" hint="Saldrá más a menudo en tus menús" onClick={onRepeat} />
+        )}
+      </div>
+      {plate.notHome && (
+        <div className="mt-1 border-t border-border-soft pt-1">
+          <SheetAction
+            icon={Trash2}
+            label={notHomeLabel(ctx.meal)}
+            action="quitar_comida"
+            hint={`Solo este ${ctx.dayLabel}`}
+            destructive
+            onClick={onNotHome}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** One of the big buttons on top of a one-dish meal's sheet: ink or forest filled, or outlined. */
+function PlateButton({
+  label,
+  action,
+  variant,
+  icon: Icon,
+  onClick,
+  href,
+  disabled,
+  pressed,
+}: {
+  label: string
+  action: MenuSheetAction
+  variant: "ink" | "forest" | "outline"
+  icon: React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>
+  onClick?: () => void
+  href?: string
+  disabled?: boolean
+  pressed?: boolean
+}) {
+  const track = useSheetTracker()
+  const cls = `flex min-h-[52px] min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-4 text-center text-[15px] font-semibold leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50 ${
+    variant === "ink"
+      ? "bg-ink text-cream hover:bg-forest"
+      : variant === "forest"
+        ? "bg-forest text-cream hover:bg-ink"
+        : "border border-ink bg-paper text-ink hover:bg-cream-deep"
+  }`
+  const body = (
+    <>
+      <Icon size={16} strokeWidth={2} className="shrink-0" />
+      <span>{label}</span>
+    </>
+  )
+  if (href) {
+    return (
+      <Link href={href} onClick={() => track(action)} className={cls}>
+        {body}
+      </Link>
+    )
+  }
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-pressed={pressed}
+      onClick={() => {
+        track(action)
+        onClick?.()
+      }}
+      className={cls}
+    >
+      {body}
+    </button>
+  )
+}
+
+/** A switch row: «Que no cambie si rehago la semana» (the lock), on or off; the sheet stays open. */
+function SheetSwitch({
+  icon: Icon,
+  label,
+  hint,
+  on,
+  testId,
+  onToggle,
+}: {
+  icon: React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>
+  label: string
+  hint: string
+  on: boolean
+  testId?: string
+  onToggle: () => void
+}) {
+  const track = useSheetTracker()
+  const labelId = useId()
+  const hintId = useId()
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-labelledby={labelId}
+      aria-describedby={hintId}
+      data-testid={testId}
+      onClick={() => {
+        track(on ? "desfijar" : "fijar")
+        onToggle()
+      }}
+      className="flex min-h-[52px] w-full items-center gap-3.5 rounded-2xl px-3 text-left text-ink transition-colors hover:bg-cream-deep focus-visible:outline-2 focus-visible:outline-ink"
+    >
+      <Icon size={20} strokeWidth={1.7} className="shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span id={labelId} className="block text-[15px] font-medium leading-tight">
+          {label}
+        </span>
+        <span id={hintId} className="mt-0.5 block text-[12.5px] leading-snug text-ink-soft">
+          {hint}
+        </span>
+      </span>
+      <span aria-hidden="true" className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${on ? "bg-forest" : "bg-border"}`}>
+        <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-paper shadow transition-transform ${on ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+      </span>
+    </button>
+  )
+}
+
+/** The dish's small photo next to the sheet's title. */
+function DishThumb({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return null
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="" onError={() => setFailed(true)} className="h-14 w-14 shrink-0 rounded-2xl bg-cream-deep object-cover" />
+}
+
+/* ── «Cuántos sois» in the one-dish sheet (2026-12-11): − N + in the row, no other sheet.
+ *    The meal's own diners (`servings`), like «Comensales» did. */
+function DinersInline({
+  value,
+  fallback,
+  hint,
+  onChange,
+}: {
+  value: number | null
+  fallback: number
+  hint: string
+  onChange: (next: number | null) => void
+}) {
+  const effective = value ?? fallback
+  const clamp = (n: number) => Math.max(1, Math.min(24, n))
+  const track = useSheetTracker()
+  const btn =
+    "flex h-11 w-11 items-center justify-center rounded-full border border-border bg-paper text-ink transition-colors hover:bg-cream-deep disabled:cursor-not-allowed disabled:opacity-40"
+  return (
+    <div className="flex min-h-[56px] items-center justify-between gap-3 rounded-2xl px-3" data-testid="diners-inline">
+      <div className="flex min-w-0 items-center gap-3.5 text-ink">
+        <Users size={20} strokeWidth={1.7} className="shrink-0" />
+        <div className="min-w-0">
+          <p className="text-[15px] font-medium leading-tight">Cuántos sois</p>
+          <p className="text-[12.5px] leading-snug text-ink-soft">{hint}</p>
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          aria-label="Menos comensales"
+          disabled={effective <= 1}
+          onClick={() => {
+            track("comensales_menos")
+            onChange(clamp(effective - 1))
+          }}
+          className={btn}
+        >
+          <Minus size={16} />
+        </button>
+        <span className="w-7 text-center font-serif-text text-[19px] font-[650] text-ink" aria-live="polite" data-testid="diners-label">
+          {effective}
+        </span>
+        <button
+          type="button"
+          aria-label="Más comensales"
+          disabled={effective >= 24}
+          onClick={() => {
+            track("comensales_mas")
+            onChange(clamp(effective + 1))
+          }}
+          className={btn}
+        >
+          <Plus size={16} />
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -891,7 +1396,7 @@ function SortableDish({ id, dish, onOpen, onOptions }: { id: string; dish: Dish;
 }
 
 /* ── The dish's sheet (PRO-1176): what is of that dish only. A recipe:
- *    «Cámbialo por otro», «Elegir yo», Ver receta, Ya está hecho / táper (or back to the list),
+ *    «Cámbialo por otro», «Elegir yo», Ver receta, Ya lo tengo en casa (or back to the list),
  *    No lo pongas más esta semana, Quitar este plato. A note: editar, quitar. */
 function DishSheet({
   open,
@@ -965,9 +1470,9 @@ function DishSheet({
         {has("ya_hecho") && (
           <SheetAction
             icon={Package}
-            label="Ya está hecho / táper"
+            label="Ya lo tengo en casa"
             action="sobras_si"
-            hint="Lo tengo hecho (nevera, congelador…): no suma a la compra"
+            hint="Sobras, táper o congelado: no va a la compra"
             onClick={() => onCooked(true)}
           />
         )}

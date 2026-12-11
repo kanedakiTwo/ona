@@ -37,7 +37,7 @@ async function todayMenu(page: Page) {
 
 test.use({ viewport: { width: 390, height: 844 } })
 
-test('a meal marked eaten shows «✓ Comido», not «Empezar a cocinar»; «Desmarcar» and «Marcar como cocinada» toggle it', async ({ page }) => {
+test('a meal marked eaten shows «✓ Comido», not «Empezar a cocinar»; «No la hemos hecho» and «Ya la hemos hecho» toggle it', async ({ page }) => {
   test.setTimeout(150_000)
   const { headers, userId, weekStart, menu, today, withRecipe } = await todayMenu(page)
   const featured = withRecipe[0]
@@ -54,15 +54,16 @@ test('a meal marked eaten shows «✓ Comido», not «Empezar a cocinar»; «Des
   await expect(hero.getByRole('link', { name: /^ver receta$/i })).toBeVisible()
   await expect(hero.getByRole('link', { name: /empezar a cocinar/i })).toHaveCount(0)
 
-  // «Desmarcar» brings «Empezar a cocinar» back.
+  // «No la hemos hecho» brings «Empezar a cocinar» back.
   await hero.getByRole('button', { name: /más opciones/i }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^desmarcar/i }).click()
+  // Today's one-dish sheet (2026-12-11): «No la hemos hecho» («Desmarcar» until then).
+  await page.getByRole('dialog').getByRole('button', { name: /^no la hemos hecho$/i }).click()
   await expect(hero.getByRole('link', { name: /empezar a cocinar/i })).toBeVisible({ timeout: 10_000 })
   await expect(hero.getByTestId('meal-eaten')).toHaveCount(0)
 
-  // «Marcar como cocinada» on the web marks it eaten too.
+  // «Ya la hemos hecho» («Marcar como cocinada» until 2026-12-11) on the web marks it eaten too.
   await hero.getByRole('button', { name: /más opciones/i }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /marcar como cocinada/i }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^ya la hemos hecho$/i }).click()
   await expect
     .poll(async () => {
       const m = await (await page.request.get(`${API}/menu/${userId}/${weekStart}`, { headers })).json()

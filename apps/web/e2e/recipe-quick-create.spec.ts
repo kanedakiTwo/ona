@@ -104,7 +104,8 @@ test('escritorio (1440×900): la misma pantalla, con «Más opciones» abierto',
 
   // «Importa»: the photo and link cards, together.
   await page.getByRole('button', { name: 'Importa' }).click()
-  await expect(page.getByRole('button', { name: /analizar receta/i })).toBeAttached()
+  await expect(page.getByPlaceholder('https://...')).toBeVisible()
+  await expect(page.locator('input[type="file"]:not([data-testid="new-recipe-photo-input"])')).toBeAttached()
   await expect(page.locator('#recipe-name')).toBeHidden()
 })
 

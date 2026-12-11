@@ -120,6 +120,15 @@ export const env = {
    */
   USER_MONTHLY_SPEND_CAP_EUR: parseFloat(process.env.USER_MONTHLY_SPEND_CAP_EUR || '10'),
   /**
+   * D-1040 — the month's API budget as a pace line, in euros. Anthropic's
+   * monthly credit (200 $, about €184) expires if unused, so while the whole
+   * month's Anthropic spend in the cost ledger is under
+   * `budget × day of the month / days in the month` (Madrid), nobody is held to
+   * a personal cap, Mimo's or the one on all paid AI (services/spendPace.ts).
+   * 0 turns the rule off: the caps always apply. Default €184.
+   */
+  API_MONTHLY_BUDGET_EUR: parseFloat(process.env.API_MONTHLY_BUDGET_EUR || '184'),
+  /**
    * Per-person caps (Miguel, 2026-11-23): `<userId>:<euros>` pairs separated by
    * commas, e.g. `0f5c…:20`. For those users the number replaces BOTH monthly
    * caps above (Mimo's and all paid AI). Malformed pairs are ignored. Empty by default.

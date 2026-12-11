@@ -116,6 +116,9 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/onatest
       JWT_SECRET: ci-smoke-only-not-used-anywhere-else
+      # D-1040: the month's pace rule off (services/spendPace.ts), so a spend
+      # cap is a cap for the API of this job; spendPace.smoke turns it on in-process.
+      API_MONTHLY_BUDGET_EUR: '0'
       # Closed beta (PRO-27): smoke registers users freely.
       REGISTRATION_MODE: open
       # Smoke files register throwaway users from localhost; keep them clear
@@ -266,6 +269,9 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/onatest
       JWT_SECRET: ci-e2e-only-not-used-anywhere-else
+      # D-1040: the month's pace rule off (services/spendPace.ts), so a spend
+      # cap is a cap for the API of this job; spendPace.smoke turns it on in-process.
+      API_MONTHLY_BUDGET_EUR: '0'
       # Closed beta stays ON here (PRO-27): Playwright's globalSetup registers
       # this admin (always allowed) and creates the "e2e" campaign link every
       # spec signs up with; closed-beta.spec.ts checks the rejection.

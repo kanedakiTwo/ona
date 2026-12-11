@@ -96,13 +96,8 @@ test('pegar 5 ingredientes y 4 pasos en /recipes/new los guarda; el editor sin t
   await expect(page.getByTestId('step-line')).toHaveCount(4)
   await expect(page.getByTestId('step-line').nth(1)).toContainText('sofríelos en el aceite a fuego medio.')
 
-  // Save; lint warnings (if any) are advisory: «Guardar igualmente».
-  const anyway = page.getByRole('button', { name: /Guardar igualmente/ })
+  // Save: a finding never stops it (PRO-1116), it stays on the ficha.
   await page.getByRole('button', { name: /^guardar receta$/i }).click()
-  await Promise.race([
-    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\?creada=1/, { timeout: 30_000 }),
-    anyway.waitFor({ timeout: 30_000 }).then(() => anyway.click()),
-  ])
   await page.waitForURL(/\/recipes\/[0-9a-f-]{36}\?creada=1/, { timeout: 30_000 })
   const id = page.url().match(/\/recipes\/([0-9a-f-]{36})/)![1]
 

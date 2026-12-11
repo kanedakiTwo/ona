@@ -68,6 +68,7 @@ import { useOnboardingGate } from "@/hooks/useOnboardingGate"
 import { haptic } from "@/lib/pwa/haptics"
 import { DAY_PARAM, dayFromSearch, menuRecipeHref } from "@/lib/menuReturn"
 import { recordMenuVisit } from "@/lib/pwa/installPrompt"
+import { saveLastMenuWeek } from "@/lib/lastMenuWeek"
 import { share } from "@/lib/pwa/share"
 import { trackSheetAction, trackUsage } from "@/lib/usageEvents"
 import { absentMeals, batchServings, dateOfDay, dayHeading, feedsLeftovers, missingMeals, orderedSlots, splitDay, taperSourceOf, weekHasDishes, weekRangeLabel, weekdayName, type MealKey } from "@/lib/menuDay"
@@ -190,6 +191,9 @@ export default function MenuPage() {
     url.searchParams.delete(DAY_PARAM) // a new week opens on its own default day
     window.history.replaceState(null, "", url.toString())
   }, [])
+
+  // PRO-1143: «Menú» in the navigation comes back to this week during the session.
+  useEffect(() => saveLastMenuWeek(weekStart), [weekStart])
 
   const delta = useMemo(() => weeksFromNow(weekStart), [weekStart])
   const isPastWeek = delta < 0

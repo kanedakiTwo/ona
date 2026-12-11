@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation"
 import { useAuth } from "@/lib/auth"
 import { haptic } from "@/lib/pwa/haptics"
 import { TransitionLink } from "@/components/pwa/TransitionLink"
+import { useLastMenuHref } from "@/lib/lastMenuWeek"
 import { CalendarDays, ChefHat, ShoppingCart, BookOpen, User, Database, Users, Ticket, ScrollText, Mic, MailPlus, MessageSquareHeart, MessageCircleQuestion, MailQuestion, ClipboardCheck, BarChart3, LogOut, Newspaper } from "lucide-react"
 import { ADMIN_MENU, adminAreaFromPath, type AdminArea } from "@/lib/adminNav"
 import { MimoiaLogo } from "@/components/brand/Mimoia"
@@ -39,6 +40,7 @@ const itemClass = (isActive: boolean) =>
 export default function DesktopSidebar() {
   const { user, logout } = useAuth()
   const pathname = usePathname()
+  const menuHref = useLastMenuHref()
 
   if (!user) return null
   if (pathname?.includes("/cook")) return null
@@ -62,7 +64,7 @@ export default function DesktopSidebar() {
           return (
             <TransitionLink
               key={item.href}
-              href={item.href}
+              href={item.href === "/menu" ? menuHref : item.href}
               data-first-steps={item.href === "/shopping" ? "shopping" : undefined}
               onClick={() => { if (!isActive) haptic.light() }}
               className={itemClass(isActive)}

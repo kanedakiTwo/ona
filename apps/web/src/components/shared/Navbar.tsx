@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation"
 import { useAuth } from "@/lib/auth"
 import { haptic } from "@/lib/pwa/haptics"
 import { TransitionLink } from "@/components/pwa/TransitionLink"
+import { useLastMenuHref } from "@/lib/lastMenuWeek"
 import { CalendarDays, ChefHat, ShoppingCart, BookOpen, User } from "lucide-react"
 
 const NAV_ITEMS: { href: string; label: string; icon: typeof CalendarDays; also?: string[] }[] = [
@@ -34,6 +35,7 @@ const HIDDEN_ON: RegExp[] = [
 export default function Navbar() {
   const { user } = useAuth()
   const pathname = usePathname()
+  const menuHref = useLastMenuHref()
 
   if (!user) return null
   if (HIDDEN_ON.some((re) => re.test(pathname ?? ""))) return null
@@ -51,7 +53,7 @@ export default function Navbar() {
           return (
             <li key={item.href} className="flex">
               <TransitionLink
-                href={item.href}
+                href={item.href === "/menu" ? menuHref : item.href}
               data-first-steps={item.href === "/shopping" ? "shopping" : undefined}
                 onClick={() => {
                   if (!isActive) haptic.light()

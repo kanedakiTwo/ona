@@ -8,8 +8,8 @@
  *
  *   - First level: Ver receta, Cambiar plato (the picker, with type chips and
  *     «Que elija Mimoia»), Añadir plato, Marcar como cocinada (today and past
- *     days only), «Mover a otro día…» (PRO-1031, the page's `MoveMealSheet`),
- *     «No la pongas más esta semana» (vetar), Más opciones and, apart,
+ *     days only), «No la pongas más esta semana» (vetar), Más opciones and,
+ *     apart, «Mover a otro día…» (PRO-1031, the page's `MoveMealSheet`) and
  *     Quitar comida. A leftover or a táper can't be changed or vetoed.
  *   - Más opciones: Comensales, «Ya está hecho / táper…» (its own sheet),
  *     «Que no cambie si rehago la semana» (the lock) and «Guardar en mi semana
@@ -336,18 +336,6 @@ export function MealOptionsSheets({
             hint="Otro plato o una nota en esta comida"
             onClick={() => setOpen("addDish")}
           />
-          {handlers.moveToDay && (
-            <SheetAction
-              icon={ArrowLeftRight}
-              label="Mover a otro día…"
-              action="mover"
-              hint="O cambiarla por otra comida de la semana"
-              onClick={() => {
-                close()
-                handlers.moveToDay?.()
-              }}
-            />
-          )}
           {first && (has("cocinada") || has("desmarcar_cocinada")) && (
             <CookedAction
               recipeIds={multi ? mealCookRecipeIds(ctx.slot) : [first.recipeId]}
@@ -377,6 +365,22 @@ export function MealOptionsSheets({
             onClick={() => setOpen("more")}
           />
         </div>
+
+        {/* PRO-1031: moving is about the week, not the dish: its own group, above «Quitar». */}
+        {handlers.moveToDay && (
+          <div className="mt-1 border-t border-border-soft pt-1" data-testid="meal-sheet-move">
+            <SheetAction
+              icon={ArrowLeftRight}
+              label="Mover a otro día…"
+              action="mover"
+              hint="O cambiarla por otra comida de la semana"
+              onClick={() => {
+                close()
+                handlers.moveToDay?.()
+              }}
+            />
+          </div>
+        )}
 
         <div className="mt-1 border-t border-border-soft pt-1">
           <SheetAction

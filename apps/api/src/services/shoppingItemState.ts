@@ -217,7 +217,8 @@ export function applyEdit(it: ShoppingItem, edit: LineEdit | undefined, rangeTo:
  * without `quantity` goes back to the menu's amount. The edit stays under
  * the menu's key; bought / «en casa» stay on the row and follow its unit on
  * the next rebuild. Throws `UnitChangeError` when the ingredient can't be
- * converted to that unit.
+ * converted to that unit. A new amount never ticks nor unticks the line
+ * (PRO-1418).
  */
 export function editMenuLine(
   item: ShoppingItem,
@@ -292,6 +293,11 @@ export function editMenuLine(
     // The amount changed: the partial «ya tienes» no longer adds up.
     delete item.haveQuantity
     delete item.haveSource
+    // Nor the mark behind it: carried to the next rebuild, it covered the new
+    // amount and ticked a line nobody ticked (PRO-1418, Familia Ruiz
+    // 2026-12-09: ajo «ya tienes 7» set to 7 → «comprado»). A ticked line
+    // keeps its mark and stays ticked.
+    if (!item.checked && !item.inStock) delete item.mark
   }
   const has = edit.skipped || edit.quantity != null
   const { edit: _old, ...rest } = prev

@@ -1,0 +1,144 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index a5ea5d1c..45a3d322 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -86,6 +86,9 @@ jobs:
+           # without the repo secret those tests skip.
+           USDA_FDC_API_KEY: ${{ secrets.USDA_FDC_API_KEY }}
+ 
++      - name: E2E shard planner tests
++        run: node --test apps/web/e2e/shards.test.mjs apps/web/scripts/e2e-durations.test.mjs
++
+   # ─── Route smoke tests against a real Postgres + booted API ───────
+   # Boots Postgres as a service container, applies the real migrations
+   # (same `db:migrate` production runs on deploy), seeds the catalog,
+@@ -95,7 +98,7 @@ jobs:
+   smoke:
+     name: Route smoke (Postgres + API)
+     runs-on: ubuntu-latest
+-    needs: test
++    # No `needs: test` (E-161): it starts at once, in parallel with the type-check.
+     timeout-minutes: 12
+ 
+     services:
+@@ -234,22 +237,26 @@ jobs:
+           fi
+ 
+   # ─── End-to-end browser flows (Playwright + booted API + booted Web) ──
+-  # Split in 6 shards on 6 runners, each with its own Postgres, API and web
++  # Split in 8 shards on 8 runners, each with its own Postgres, API and web
+   # (2026-10-15: serial on one runner it took 16 of the CI's ~20 minutes;
+   # 2026-10-22: with 4, shard 2 — menu-redesign.spec.ts and friends — passed
+   # 20 minutes and master's CI was cancelled twice, so 6 shards and 30 minutes).
++  # E-161 (2026-12-11): the shards are cut by measured time per spec file
++  # (E2E_SHARD → apps/web/e2e/shards.mjs + durations.json), not by Playwright's
++  # --shard, which counts tests: with 6, one shard took 27 min and the others
++  # 14–18. They no longer wait for `test` either, and the routes compile while
++  # Chromium installs. Goal: the whole CI in ≤ 20 min.
+   # Pinned to 24.04: since 2026-11-03 ubuntu-latest is 26.04 and Playwright
+   # 1.59 can't install Chromium there ("does not support chromium on
+   # ubuntu26.04-x64"), so every CI went red.
+   e2e-shard:
+-    name: E2E (Playwright) ${{ matrix.shard }}/6
++    name: E2E (Playwright) ${{ matrix.shard }}/8
+     runs-on: ubuntu-24.04
+-    needs: test
+     timeout-minutes: 30
+     strategy:
+       fail-fast: false
+       matrix:
+-        shard: [1, 2, 3, 4, 5, 6]
++        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+ 
+     services:
+       postgres:
+@@ -294,6 +301,8 @@ jobs:
+       API_URL: http://localhost:8765
+       WEB_URL: http://localhost:3001
+       NEXT_PUBLIC_API_URL: http://localhost:8765
++      # This shard's spec files (playwright.config.ts → e2e/shards.mjs).
++      E2E_SHARD: ${{ matrix.shard }}/8
+ 
+     steps:
+       - uses: actions/checkout@v4
+@@ -320,15 +329,6 @@ jobs:
+         # those specs into silent skips.
+         run: pnpm --filter @ona/api db:seed
+ 
+-      - name: Cache Playwright browsers
+-        uses: actions/cache@v4
+-        with:
+-          path: ~/.cache/ms-playwright
+-          key: ${{ runner.os }}-playwright-${{ hashFiles('apps/web/package.json') }}
+-
+-      - name: Install Playwright Chromium
+-        run: pnpm --filter @ona/web exec playwright install --with-deps chromium
+-
+       - name: Boot API
+         run: |
+           pnpm --filter @ona/api exec tsx src/index.ts > /tmp/api.log 2>&1 &
+@@ -352,13 +352,30 @@ jobs:
+           done
+           tail -80 /tmp/web.log; exit 1
+ 
+-      - name: Pre-compile routes
++      - name: Pre-compile routes (in the background)
+         # `next dev` compiles each route on first hit; doing it here keeps
+-        # that (cold-runner) cost out of the specs' 30 s timeouts.
+-        run: bash apps/web/scripts/warm-routes.sh "$WEB_URL"
++        # that (cold-runner) cost out of the specs' 30 s timeouts. It takes
++        # 3–4 min, so it runs while Chromium installs (E-161).
++        run: |
++          nohup bash apps/web/scripts/warm-routes.sh "$WEB_URL" > /tmp/warm.log 2>&1 &
++          echo $! > /tmp/warm.pid
+ 
+-      - name: Run Playwright (shard ${{ matrix.shard }}/6)
+-        run: pnpm --filter @ona/web exec playwright test --shard=${{ matrix.shard }}/6
++      - name: Cache Playwright browsers
++        uses: actions/cache@v4
++        with:
++          path: ~/.cache/ms-playwright
++          key: ${{ runner.os }}-playwright-${{ hashFiles('apps/web/package.json') }}
++
++      - name: Install Playwright Chromium
++        run: pnpm --filter @ona/web exec playwright install --with-deps chromium
++
++      - name: Wait for the pre-compiled routes
++        run: |
++          while kill -0 "$(cat /tmp/warm.pid)" 2>/dev/null; do sleep 2; done
++          tail -5 /tmp/warm.log
++
++      - name: Run Playwright (shard ${{ matrix.shard }}/8)
++        run: pnpm --filter @ona/web exec playwright test
+ 
+       - name: Tail logs on failure
+         if: failure()
+@@ -383,13 +400,27 @@ jobs:
+             [ -f "$f" ] && kill "$(cat $f)" 2>/dev/null || true
+           done
+ 
+-  # One check named like before, green only when every shard passed.
++  # One check named like before, green only when every shard passed. It also
++  # prints the minutes of each shard (job summary) and every spec's time as
++  # `E2E durations` notices; `apps/web/scripts/e2e-durations.mjs update <run>`
++  # turns those into apps/web/e2e/durations.json (E-161).
+   e2e:
+     name: E2E (Playwright)
+     runs-on: ubuntu-latest
+     needs: e2e-shard
+     if: always()
+     steps:
++      - uses: actions/checkout@v4
++        with:
++          sparse-checkout: apps/web/scripts
++      - uses: actions/download-artifact@v4
++        continue-on-error: true
++        with:
++          pattern: playwright-report-*
++          path: /tmp/reports
++      - name: Minutes per shard
++        continue-on-error: true
++        run: node apps/web/scripts/e2e-durations.mjs merge /tmp/reports
+       - name: All shards passed
+         run: |
+           echo "shards: ${{ needs.e2e-shard.result }}"

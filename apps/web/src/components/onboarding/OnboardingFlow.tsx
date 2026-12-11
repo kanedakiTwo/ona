@@ -236,7 +236,8 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
     freezesMeatFish: draft?.freezesMeatFish ?? null,
     shopper: draft?.shopper ?? null,
     restrictions: [],
-    weekdayCooking: draft?.weekdayCooking ?? null,
+    // Reenfoque (2026-12-11): «Lo mínimo» comes marked; a draft's own answer wins.
+    weekdayCooking: draft?.weekdayCooking ?? "lo_minimo",
     cookingNote: draft?.cookingNote ?? "",
   }))
 

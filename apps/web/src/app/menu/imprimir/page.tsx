@@ -118,7 +118,7 @@ export default function PrintWeekPage() {
                           {cell.names.map((n, k) => (
                             <div key={k} className="font-medium">{n}</div>
                           ))}
-                          {cell.minutes != null && <div className="text-[11px] text-[#7A7066]">{cell.minutes} min</div>}
+                          {cell.time && <div className="text-[11px] text-[#7A7066]">{cell.time}</div>}
                         </td>
                       )
                     })}

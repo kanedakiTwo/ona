@@ -17,7 +17,7 @@ import {
   mealEyebrow,
   missingMeals,
   orderedSlots,
-  slotMinutes,
+  slotTimeLabel,
   splitDay,
   weekColumnLabel,
   weekHasDishes,
@@ -182,21 +182,28 @@ describe('weekMealRows', () => {
   })
 })
 
-describe('slotMinutes + mealEyebrow', () => {
-  it('uses total time, falls back to prep time', () => {
-    expect(slotMinutes({ dishes: [recipe('a', { totalTime: 28, prepTime: 10 })] })).toBe(28)
-    expect(slotMinutes({ dishes: [recipe('a', { prepTime: 10 })] })).toBe(10)
-    expect(slotMinutes({ dishes: [recipe('a')] })).toBeNull()
+describe('slotTimeLabel + mealEyebrow', () => {
+  it('the work first; the total only when it waits more than 5 minutes on top', () => {
+    // Salmón al horno: 5 minutes of work, 45 in the oven.
+    expect(slotTimeLabel({ dishes: [recipe('a', { activeTime: 5, prepTime: 5, totalTime: 45 })] })).toBe('5 min tuyos · 45 en total')
+    expect(slotTimeLabel({ dishes: [recipe('a', { activeTime: 12, totalTime: 15 })] })).toBe('12 min')
+    expect(slotTimeLabel({ dishes: [recipe('a', { prepTime: 10 })] })).toBe('10 min')
+    // Without the work (no activeTime nor prepTime): the total, as before.
+    expect(slotTimeLabel({ dishes: [recipe('a', { totalTime: 28 })] })).toBe('28 min')
+    expect(slotTimeLabel({ dishes: [recipe('a')] })).toBeNull()
   })
-  it('two dishes: the longest one (PRO-1078: «Cena · 34 min» with 43-min buñuelos)', () => {
+  it('two dishes: the longest work and the longest total (PRO-1078: «Cena · 34 min» with 43-min buñuelos)', () => {
     const crema = recipe('Crema de zanahoria', { totalTime: 34 })
     const bunuelos = recipe('Buñuelos de bacalao', { totalTime: 43 })
-    expect(slotMinutes({ dishes: [crema, bunuelos] })).toBe(43)
-    expect(slotMinutes({ dishes: [{ kind: 'note', text: 'Pan' } as any, crema] })).toBe(34)
+    expect(slotTimeLabel({ dishes: [crema, bunuelos] })).toBe('43 min')
+    expect(slotTimeLabel({ dishes: [{ kind: 'note', text: 'Pan' } as any, crema] })).toBe('34 min')
+    const salmon = recipe('Salmón al horno', { activeTime: 5, totalTime: 45 })
+    const ensalada = recipe('Ensalada', { activeTime: 10, totalTime: 10 })
+    expect(slotTimeLabel({ dishes: [salmon, ensalada] })).toBe('10 min tuyos · 45 en total')
   })
   it('"Comida · 28 min · 3 raciones", skipping unknowns', () => {
-    expect(mealEyebrow('Comida', 28, 3)).toBe('Comida · 28 min · 3 raciones')
-    expect(mealEyebrow('Cena', 25)).toBe('Cena · 25 min')
+    expect(mealEyebrow('Comida', '28 min', 3)).toBe('Comida · 28 min · 3 raciones')
+    expect(mealEyebrow('Cena', '5 min tuyos · 45 en total')).toBe('Cena · 5 min tuyos · 45 en total')
     expect(mealEyebrow('Cena', null, 1)).toBe('Cena · 1 ración')
   })
 })

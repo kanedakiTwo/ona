@@ -68,6 +68,7 @@ import { RecipeSidesBlock } from "@/components/recipes/detail/RecipeSidesBlock"
 import { ApiError } from "@/lib/api"
 import { loginHrefFor } from "@/lib/routeAccess"
 import { recipeBackTarget } from "@/lib/menuReturn"
+import { cookHref as cookModeHref, menuContextFromSearch, type CookMenuContext } from "@/lib/cookHref"
 import { RecipeWaitlistCta } from "@/components/recipes/RecipeWaitlistCta"
 import { useReferralLink } from "@/components/referrals/InviteHouseholdButton"
 import { rememberSignupAttribution } from "@/lib/signupAttribution"
@@ -109,6 +110,10 @@ export default function RecipeDetailPage() {
   // (`?desde=menu`, Miguel 2026-11-05); read after mount, like `?servings=`.
   const [back, setBack] = useState(() => recipeBackTarget(""))
   useEffect(() => setBack(recipeBackTarget(window.location.search)), [])
+  // The menu meal this recipe was opened from (`&menu=&day=&meal=`, PRO-1429):
+  // «Empezar a cocinar» passes it on, so «Terminar» marks that meal eaten.
+  const [menuSlot, setMenuSlot] = useState<CookMenuContext | null>(null)
+  useEffect(() => setMenuSlot(menuContextFromSearch(window.location.search)), [])
   // Signed out this page wears the public chrome (RootShell): a fixed
   // PublicNavbar on top, so the photo, sticky tabs and sticky hero start
   // below it, and a waitlist block closes the page (specs/recipes.md).
@@ -261,7 +266,7 @@ export default function RecipeDetailPage() {
 
   // The live scaler value when seeded, falling back to the recipe's own value.
   const displayServings = servings ?? recipe.servings
-  const cookHref = `/recipes/${recipe.id}/cook?servings=${displayServings}`
+  const cookHref = cookModeHref(recipe.id, displayServings, menuSlot)
   const onServingsChange = (n: number) => {
     scalerTouchedRef.current = true
     setServings(n)

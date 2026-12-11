@@ -132,3 +132,49 @@ test('cooking from the menu: «Terminar» logs it with its menuId, leaves «✓ 
     .toBe(true)
   await expect(page.getByTestId('menu-hero').getByTestId('meal-eaten')).toBeVisible({ timeout: 20_000 })
 })
+
+test('cooking a recipe opened from the menu: «Terminar» + «Repetir a menudo» leaves «✓ Comido» (PRO-1429)', async ({ page }) => {
+  test.setTimeout(150_000)
+  const { headers, userId, weekStart, menu, today } = await todayMenu(page)
+
+  await page.goto('/menu')
+  const hero = page.getByTestId('menu-hero')
+  await expect(hero).toBeVisible({ timeout: 20_000 })
+
+  // Dani y Sara's way: the dish's name opens its recipe, which knows its meal.
+  const open = hero.getByRole('heading').getByRole('link')
+  const recipeUrl = new URL((await open.getAttribute('href'))!, 'http://x')
+  expect(recipeUrl.searchParams.get('menu')).toBe(menu.id)
+  expect(recipeUrl.searchParams.get('day')).toBe(String(today))
+  const meal = recipeUrl.searchParams.get('meal')!
+  expect(MEAL_ORDER).toContain(meal)
+  await open.click()
+  await page.waitForURL((u) => /^\/recipes\/[^/]+$/.test(u.pathname), { timeout: 15_000 })
+
+  const start = page.getByTestId('recipe-action-bar').getByRole('link', { name: /^empezar a cocinar$/i })
+  await expect(start).toHaveAttribute('href', new RegExp(`menu=${menu.id}&day=${today}&meal=${meal}`), { timeout: 15_000 })
+  await start.click()
+  await page.waitForURL((u) => u.pathname.endsWith('/cook'), { timeout: 15_000 })
+
+  const next = page.getByRole('button', { name: 'Paso siguiente' })
+  const finish = page.getByRole('button', { name: /^terminar$/i })
+  await expect(next.or(finish)).toBeVisible({ timeout: 15_000 })
+  for (let i = 0; i < 40 && !(await finish.isVisible()); i++) await next.click()
+
+  const cooked = page.waitForRequest((r) => r.url().endsWith('/cook-logs') && r.method() === 'POST')
+  await finish.click()
+  expect((await cooked).postDataJSON()).toMatchObject({ menuId: menu.id, dayIndex: today, meal })
+  // A fresh household is asked «¿Qué tal?» the first time.
+  const prompt = page.getByTestId('rating-prompt')
+  await expect(prompt).toBeVisible({ timeout: 15_000 })
+  await prompt.getByRole('button', { name: 'Repetir a menudo' }).click()
+  await page.waitForURL((u) => u.pathname === '/menu', { timeout: 15_000 })
+
+  await expect
+    .poll(async () => {
+      const m = await (await page.request.get(`${API}/menu/${userId}/${weekStart}`, { headers })).json()
+      return m.days[today]?.[meal]?.eaten ?? false
+    }, { timeout: 10_000 })
+    .toBe(true)
+  await expect(page.getByTestId('menu-hero').getByTestId('meal-eaten')).toBeVisible({ timeout: 20_000 })
+})

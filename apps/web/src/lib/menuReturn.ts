@@ -10,15 +10,26 @@
  *     link was opened cold (a new tab).
  */
 
+import type { CookMenuContext } from "./cookHref"
+
 export const FROM_PARAM = "desde"
 export const FROM_MENU = "menu"
 export const DAY_PARAM = "day"
 
-/** Recipe detail link from the menu; `servings` is the batch the menu cooks (PRO-75). */
-export function menuRecipeHref(recipeId: string, servings?: number | null): string {
+/**
+ * Recipe detail link from the menu; `servings` is the batch the menu cooks (PRO-75).
+ * With `slot`, the meal it belongs to (`&menu=&day=&meal=`): the recipe's
+ * «Empezar a cocinar» then cooks that meal and «Terminar» marks it eaten (PRO-1429).
+ */
+export function menuRecipeHref(recipeId: string, servings?: number | null, slot?: CookMenuContext | null): string {
   const q = new URLSearchParams()
   if (servings != null && Number.isFinite(servings)) q.set("servings", String(servings))
   q.set(FROM_PARAM, FROM_MENU)
+  if (slot) {
+    q.set("menu", slot.menuId)
+    q.set("day", String(slot.day))
+    q.set("meal", slot.meal)
+  }
   return `/recipes/${recipeId}?${q.toString()}`
 }
 

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { dayFromSearch, menuRecipeHref, recipeBackTarget } from '../../../web/src/lib/menuReturn'
+import { menuContextFromSearch } from '../../../web/src/lib/cookHref'
 
 describe('menuRecipeHref', () => {
   it('opens the recipe at the menu servings and marks it as opened from the menu', () => {
@@ -13,6 +14,12 @@ describe('menuRecipeHref', () => {
   it('without servings only carries the origin', () => {
     expect(menuRecipeHref('r1')).toBe('/recipes/r1?desde=menu')
     expect(menuRecipeHref('r1', null)).toBe('/recipes/r1?desde=menu')
+  })
+  it('with its meal, carries the slot cook mode marks eaten (PRO-1429)', () => {
+    const href = menuRecipeHref('r1', 2, { menuId: 'm1', day: 3, meal: 'dinner' })
+    expect(href).toBe('/recipes/r1?servings=2&desde=menu&menu=m1&day=3&meal=dinner')
+    expect(menuContextFromSearch(href.slice(href.indexOf('?')))).toEqual({ menuId: 'm1', day: 3, meal: 'dinner' })
+    expect(recipeBackTarget(href.slice(href.indexOf('?'))).fromMenu).toBe(true)
   })
 })
 

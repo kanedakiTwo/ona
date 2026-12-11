@@ -168,9 +168,12 @@ export function slotServings(ctx: SlotContext): number {
   return ctx.batchServings ?? ctx.slot.servings ?? ctx.defaultDiners
 }
 
-/** Recipe detail link for a menu dish, at the batch's servings (PRO-75); its back button returns here. */
+/**
+ * Recipe detail link for a menu dish, at the batch's servings (PRO-75); its back
+ * button returns here, and its «Empezar a cocinar» cooks this meal (PRO-1429).
+ */
 export function slotRecipeHref(recipeId: string, ctx: SlotContext): string {
-  return menuRecipeHref(recipeId, slotServings(ctx))
+  return menuRecipeHref(recipeId, slotServings(ctx), { menuId: ctx.menuId, day: ctx.day, meal: ctx.meal })
 }
 
 type OpenSheet =

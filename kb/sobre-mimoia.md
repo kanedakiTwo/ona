@@ -108,6 +108,6 @@ Ninguna marca ni supermercado paga por aparecer en un menú o en una receta. Si 
 
 Para lo que Mimo no sepa contestar: hola@mimoia.com (o HUMANO por WhatsApp). Hay un teléfono de atención en el aviso legal (mimoia.com/aviso-legal).
 
-Para contarle al equipo una sugerencia, algo que no funciona o lo que le sobra o le falta: el botón «Opinión» de la app, o decírselo a Mimo («quiero dejar una sugerencia»), que lo guarda tal cual. El equipo lo lee todo.
+Para contarle al equipo una sugerencia, algo que no funciona o lo que le sobra o le falta: «Danos tu opinión» (abajo en el menú de la izquierda en el ordenador; al final de Perfil en el móvil), que abre a Mimo para que se lo cuenten, o decírselo a Mimo directamente («quiero dejar una sugerencia»), que lo guarda tal cual. El equipo lo lee todo.
 
 Mimoia en redes: Instagram @conmimoia y Facebook (página «Mimoia»).

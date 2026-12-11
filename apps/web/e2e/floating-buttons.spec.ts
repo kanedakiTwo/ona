@@ -1,5 +1,5 @@
 /**
- * PRO-122: Mimo's floating button (right) and «Opinión» (left) covered the
+ * PRO-122: Mimo's floating button (and, until 2026-12-11, «Opinión») covered the
  * edge of controls at 390 px: the box of a new ingredient, the shopping
  * list's quantities, «Añadir comida», the account deletion card, «Guardar
  * cambios» (hogares de prueba, 2026-10-18/19). Now the page reserves their
@@ -18,7 +18,7 @@ const intersects = (a: Box, b: Box) =>
 /** Boxes of the floating buttons on screen right now. */
 async function floatingBoxes(page: Page): Promise<Box[]> {
   const out: Box[] = []
-  for (const id of ['mimo-button', 'feedback-button']) {
+  for (const id of ['mimo-button']) {
     const el = page.getByTestId(id)
     if ((await el.count()) && (await el.isVisible())) out.push((await el.boundingBox())!)
   }
@@ -56,10 +56,9 @@ async function expectClear(page: Page, locator: ReturnType<Page['locator']>, lab
 
 async function expectHidden(page: Page, label: string) {
   await expect(page.getByTestId('mimo-button'), label).toHaveCount(0)
-  await expect(page.getByTestId('feedback-button'), label).toHaveCount(0)
 }
 
-test('no floating button covers a control at 390×844; both hide with a sheet or the keyboard', async ({ page }) => {
+test('the Mimo button covers no control at 390×844; it hides with a sheet or the keyboard', async ({ page }) => {
   test.setTimeout(150_000)
   await registerFreshUser(page)
   await completeOnboarding(page)
@@ -107,8 +106,7 @@ test('no floating button covers a control at 390×844; both hide with a sheet or
   await ingredient.focus()
   await expectHidden(page, 'typing an ingredient (keyboard up)')
   await ingredient.blur()
-  // Back in the page (PRO-1350: on a phone it may stay out of sight if it would cover something).
-  await expect(page.getByTestId('feedback-button')).toHaveCount(1)
+  await expect(page.getByTestId('mimo-button')).toBeVisible()
   const submit = page.locator('main').getByRole('button', { name: /crear receta/i })
   await expectClear(page, submit, '«Crear receta»')
   await expectNothingCoveredAtEnd(page, '/recipes/new')

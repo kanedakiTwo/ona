@@ -14,7 +14,6 @@ import InstallSheet from "@/components/pwa/InstallSheet"
 import { PageTransition } from "@/components/pwa/PageTransition"
 import { SwipeNavigator } from "@/components/pwa/SwipeNavigator"
 import MimoProvider from "@/components/mimo/MimoProvider"
-import { FeedbackButton } from "@/components/feedback/FeedbackButton"
 import { rememberPath } from "@/lib/navHistory"
 import { stashMarkedFromLocation } from "@/lib/markedRestrictions"
 import { isRecipeSegment } from "@/lib/recipeShell"
@@ -115,7 +114,6 @@ export function RootShell({ pathname, children }: { pathname: string; children: 
         </SwipeNavigator>
       </main>
       <Navbar />
-      <FeedbackButton />
       <InstallSheet />
       <HealthConsentGate />
     </MimoProvider>

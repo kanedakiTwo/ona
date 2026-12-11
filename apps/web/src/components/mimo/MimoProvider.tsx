@@ -85,7 +85,7 @@ export interface MimoDraft {
 interface MimoContextValue {
   isOpen: boolean
   /** `draft`: start the message for the person («Recuerda que en casa …», «Tu ficha»); they finish it and send. `attach`: and pick a file. */
-  open: (opts?: { listen?: boolean; handsFree?: boolean; draft?: string; attach?: boolean }) => void
+  open: (opts?: { listen?: boolean; handsFree?: boolean; draft?: string; attach?: boolean; say?: string }) => void
   /** The draft the panel should put in its box, until it takes it (`clearDraft`). */
   draft: MimoDraft | null
   clearDraft: () => void
@@ -433,8 +433,17 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
 
   // ── Open / close ──
   const open = useCallback(
-    (opts: { listen?: boolean; handsFree?: boolean; draft?: string; attach?: boolean } = {}) => {
+    (opts: { listen?: boolean; handsFree?: boolean; draft?: string; attach?: boolean; say?: string } = {}) => {
       setIsOpen(true)
+      // `say`: Mimo speaks first (the «Danos tu opinión» invitation); not twice in a row.
+      if (opts.say) {
+        const said = opts.say
+        setMessages((prev) =>
+          prev.at(-1)?.role === 'assistant' && prev.at(-1)?.content === said
+            ? prev
+            : [...prev, { id: `a-${Date.now()}-${prev.length}`, role: 'assistant' as const, content: said }].slice(-MAX_KEPT),
+        )
+      }
       if (opts.draft) setDraft((prev) => ({ text: opts.draft!, n: (prev?.n ?? 0) + 1, ...(opts.attach ? { attach: true } : {}) }))
       if (opts.handsFree) setHandsFree(true)
       if (opts.listen) pendingListen.schedule(() => listenRef.current(), 150)

@@ -7,6 +7,8 @@ import { TransitionLink } from "@/components/pwa/TransitionLink"
 import { CalendarDays, ShoppingCart, BookOpen, User, Database, Users, Ticket, ScrollText, Mic, MailPlus, MessageSquareHeart, MessageCircleQuestion, MailQuestion, ClipboardCheck, BarChart3, LogOut, Newspaper } from "lucide-react"
 import { ADMIN_MENU, adminAreaFromPath, type AdminArea } from "@/lib/adminNav"
 import { MimoiaLogo } from "@/components/brand/Mimoia"
+import { useOptionalMimo } from "@/components/mimo/MimoProvider"
+import { FEEDBACK_INVITE, FEEDBACK_LABEL } from "@/lib/feedbackInvite"
 
 const NAV_ITEMS = [
   { href: "/menu", label: "Menú", icon: CalendarDays },
@@ -39,6 +41,7 @@ const itemClass = (isActive: boolean) =>
 export default function DesktopSidebar() {
   const { user, logout } = useAuth()
   const pathname = usePathname()
+  const mimo = useOptionalMimo()
 
   if (!user) return null
   if (pathname?.includes("/cook")) return null
@@ -96,7 +99,14 @@ export default function DesktopSidebar() {
         </nav>
       )}
       {/* «Salir» at hand, bottom left (Miguel 2026-10-21: no hidden in Perfil). Perfil keeps its own for mobile. */}
-      <div className="mt-auto border-t border-[#DDD6C5] pt-4">
+      <div className="mt-auto flex flex-col gap-1 border-t border-[#DDD6C5] pt-4">
+        {/* 2026-12-11: the floating «Opinión» pill became this item; Mimo opens and asks (specs/feedback.md). */}
+        {mimo && (
+          <button type="button" onClick={() => mimo.open({ say: FEEDBACK_INVITE })} className={`${itemClass(false)} w-full`} data-testid="sidebar-feedback">
+            <MessageSquareHeart size={16} strokeWidth={1.6} aria-hidden="true" className="text-[#C65D38]" />
+            <span>{FEEDBACK_LABEL}</span>
+          </button>
+        )}
         <button type="button" onClick={logout} className={`${itemClass(false)} w-full`} data-testid="sidebar-logout">
           <LogOut size={16} strokeWidth={1.6} aria-hidden="true" />
           <span>Salir</span>

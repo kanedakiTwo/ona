@@ -10,6 +10,7 @@
 import Link from "next/link"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
+import { useMenuNoticeTurn } from "@/components/menu/MenuNoticeSlot"
 
 type Notice = { show: false } | { show: true; text: string }
 
@@ -26,7 +27,10 @@ export function AfinaNoticeCard() {
     onSuccess: () => qc.setQueryData<Notice>(["notices", "afina"], { show: false }),
   })
   const data = notice.data
-  if (!data?.show || dismiss.isPending || dismiss.isSuccess) return null
+  // One notice at a time on /menu (`lib/menuNotices.ts`).
+  // While it loads it keeps its place (safety): no notice below it shows and then gives way.
+  const turn = useMenuNoticeTurn("afina", notice.isLoading || (Boolean(data?.show) && !dismiss.isPending && !dismiss.isSuccess))
+  if (!data?.show || dismiss.isPending || dismiss.isSuccess || !turn) return null
   return (
     <section
       data-testid="afina-notice"

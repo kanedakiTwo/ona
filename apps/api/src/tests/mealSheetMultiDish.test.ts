@@ -76,10 +76,11 @@ describe('PRO-1176 · la hoja de una comida con 2 recetas y 1 nota', () => {
 
   it('las opciones de cada fila: las recetas, todas; la nota, editar y quitar (sin «Cambiar»)', () => {
     const rows = twoAndNote.dishes.map((d) => dishSheetOptions(d))
-    expect(rows[0]).toEqual(['ver_receta', 'cambiar_plato', 'ya_hecho', 'vetar', 'quitar_plato'])
+    expect(rows[0]).toEqual(['cambiar_otro', 'cambiar_plato', 'ver_receta', 'ya_hecho', 'vetar', 'quitar_plato'])
     expect(rows[1]).toEqual(rows[0])
     expect(rows[2]).toEqual(['editar_nota', 'quitar_plato'])
     expect(rows[2]).not.toContain('cambiar_plato')
+    expect(rows[2]).not.toContain('cambiar_otro')
   })
 
   it('unas sobras no se cambian ni se vetan; un táper solo vuelve a la compra; la tanda de unas sobras no es «ya está hecho»', () => {
@@ -87,7 +88,7 @@ describe('PRO-1176 · la hoja de una comida con 2 recetas y 1 nota', () => {
     for (const variant of ['fridge', 'freezer', 'cooked'] as const) {
       expect(dishSheetOptions({ ...merluza, variant }), variant).toEqual(['ver_receta', 'no_hecho', 'quitar_plato'])
     }
-    expect(dishSheetOptions(merluza, { feedsLeftovers: true })).toEqual(['ver_receta', 'cambiar_plato', 'vetar', 'quitar_plato'])
+    expect(dishSheetOptions(merluza, { feedsLeftovers: true })).toEqual(['cambiar_otro', 'cambiar_plato', 'ver_receta', 'vetar', 'quitar_plato'])
   })
 
   it('«Marcar la comida como cocinada» apunta cada receta una vez; la nota, no', () => {
@@ -112,7 +113,7 @@ describe('PRO-1176 · en el código', () => {
 
   it('la hoja del plato: sus cinco opciones y la hoja de la comida, las suyas', () => {
     const sheet = read('components/menu/MealOptions.tsx')
-    for (const label of ['Cambiar este plato', 'Ya está hecho / táper', 'No lo pongas más esta semana', 'Quitar este plato', 'Editar nota', 'Quitar nota']) {
+    for (const label of ['Cámbialo por otro', 'Elegir yo', 'Ya está hecho / táper', 'No lo pongas más esta semana', 'Quitar este plato', 'Editar nota', 'Quitar nota']) {
       expect(sheet, label).toContain(label)
     }
     expect(sheet).toMatch(/como cocinada/)

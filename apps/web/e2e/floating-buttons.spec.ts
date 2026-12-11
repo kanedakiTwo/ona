@@ -82,7 +82,7 @@ test('no floating button covers a control at 390×844; both hide with a sheet or
 
   // The shopping list, quantities included.
   await page.goto('/shopping')
-  await expect(page.getByTestId('shopping-total')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('send-list')).toBeVisible({ timeout: 20_000 })
   await expectNothingCoveredAtEnd(page, '/shopping')
 
   // Deleting the account: the card at the end of the profile.

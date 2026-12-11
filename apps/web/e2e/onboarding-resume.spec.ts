@@ -13,10 +13,8 @@ import { answerShopper, registerFreshUser, submitLoginForm } from './_helpers'
 test.use({ viewport: { width: 390, height: 844 } })
 
 async function startWebQuestions(page: Page) {
-  const web = page.getByRole('button', { name: /prefiero la web/i })
   const household = page.getByRole('heading', { name: /para cuántos cocinas/i })
-  await expect(web.or(household)).toBeVisible({ timeout: 15_000 })
-  if (await web.isVisible()) await web.click()
+  await expect(household).toBeVisible({ timeout: 15_000 })
   await expect(household).toBeVisible()
 }
 

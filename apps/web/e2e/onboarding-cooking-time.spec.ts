@@ -13,11 +13,8 @@ test('weekday cooking question + «tu caso» field → time limits in the memory
   test.setTimeout(90_000)
   await registerFreshUser(page)
   await page.goto('/onboarding')
-  // If WhatsApp is available the first screen offers the channel: stay on the web.
-  const web = page.getByRole('button', { name: /prefiero la web/i })
   const household = page.getByRole('heading', { name: /para cuántos cocinas/i })
-  await expect(web.or(household)).toBeVisible({ timeout: 15_000 })
-  if (await web.isVisible()) await web.click()
+  await expect(household).toBeVisible({ timeout: 15_000 })
 
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()
@@ -73,10 +70,8 @@ test('«Lo mínimo» comes marked → 20 min of work every day, weekend included
   test.setTimeout(90_000)
   await registerFreshUser(page)
   await page.goto('/onboarding')
-  const web = page.getByRole('button', { name: /prefiero la web/i })
   const household = page.getByRole('heading', { name: /para cuántos cocinas/i })
-  await expect(web.or(household)).toBeVisible({ timeout: 15_000 })
-  if (await web.isVisible()) await web.click()
+  await expect(household).toBeVisible({ timeout: 15_000 })
 
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()

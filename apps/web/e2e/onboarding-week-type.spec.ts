@@ -63,10 +63,8 @@ test('«tu caso» → «Así lo he entendido» → Corregir → Está bien → m
   })
 
   await page.goto('/onboarding')
-  const web = page.getByRole('button', { name: /prefiero la web/i })
   const household = page.getByRole('heading', { name: /para cuántos cocinas/i })
-  await expect(web.or(household)).toBeVisible({ timeout: 15_000 })
-  if (await web.isVisible()) await web.click()
+  await expect(household).toBeVisible({ timeout: 15_000 })
 
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()

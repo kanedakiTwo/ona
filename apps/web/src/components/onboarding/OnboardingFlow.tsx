@@ -2,8 +2,7 @@
 
 /**
  * «Lo que ya cocináis» first (D-1037, 2026-11-30; before, PRO-146's 10 cards
- * of «Afina tu menú»): right after the allergies and before choosing WhatsApp
- * or the web, so everyone does it, «¿Qué soléis cocinar en casa?» in their
+ * of «Afina tu menú»): right after the allergies and before the web questions, «¿Qué soléis cocinar en casa?» in their
  * words or by voice, «¿Cómo cocináis entre semana?» and the cards «¿Cocináis
  * algo parecido a esto?» (`RepertoireIntake`), with «Saltar» / «Ya está».
  * It is still stamped once as the «afina» step (`POST /taste/offers
@@ -63,8 +62,6 @@ import { FieldLabel } from "@/components/FieldLabel"
 import { withTyped } from "@/lib/restrictionText"
 import { readFreeRestrictions } from "@/lib/readFreeRestrictions"
 import { Accent, OnboardingHeader, OnboardingShell } from "./OnboardingShell"
-import { OnboardingChannelChoice, OnboardingWhatsAppLink } from "./OnboardingWhatsApp"
-import { useWhatsAppLinkCode, useWhatsAppStatus } from "@/hooks/useWhatsApp"
 import { postTasteOffer, useTasteStatus } from "@/hooks/useTaste"
 import { RepertoireIntake } from "@/components/taste/RepertoireIntake"
 import { onboardingStepKey, trackUsage, type OnboardingStep } from "@/lib/usageEvents"
@@ -247,8 +244,8 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
   // Allergies first (a beta tester, 2026-10-22: «estaría bien marcar las intolerancias
   // antes incluso que la sugerencia de recetas»): when «Dime qué te apetece» is coming,
   // «¿Hay algo que no comáis?» goes before it and is saved at once (with the consent),
-  // so those 10 dishes already leave out what they don't eat. Then the web questions
-  // skip it and the WhatsApp sign-up doesn't ask it again.
+  // so those 10 dishes already leave out what they don't eat. Then the questions
+  // skip it.
   const [allergiesFirst, setAllergiesFirst] = useState<"ask" | "done">("ask")
   const [allergiesAnswered, setAllergiesAnswered] = useState(false)
   const [savingAllergies, setSavingAllergies] = useState(false)
@@ -275,18 +272,10 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
   const visibleTotal = order.length
   const isLastStep = order.indexOf(step) === order.length - 1
 
-  // WhatsApp-first (2026-10-10): when the channel is available, the first
-  // screen offers to do the first steps with Mimo in WhatsApp. Already linked
-  // (e.g. from /whatsapp/conectar) → straight to "Mimo te está escribiendo".
-  const whatsapp = useWhatsAppStatus()
-  const linkCode = useWhatsAppLinkCode()
-  const [channel, setChannel] = useState<"choose" | "whatsapp" | "web" | null>(null)
-  useEffect(() => {
-    if (channel !== null || whatsapp.isLoading) return
-    // A web sign-up left halfway (PRO-178) goes back to its questions.
-    setChannel(whatsapp.data?.available ? (whatsapp.data.linked ? "whatsapp" : draft ? "web" : "choose") : "web")
-  }, [channel, whatsapp.isLoading, whatsapp.data, draft])
-  const canBackToChannel = Boolean(whatsapp.data?.available)
+  // Sign-up only on the web (Miguel, 2026-12-11, prueba de cero point 15): the
+  // first screen no longer offers doing it with Mimo in WhatsApp. Whoever writes
+  // to Mimo first gets the web sign-up link with their number already linked;
+  // WhatsApp is connected after the first menu (Perfil → WhatsApp).
 
   // The repertoire step (D-1037; it keeps «Afina tu menú»'s stamp, PRO-146): decided once from the first status, so
   // stamping it as shown doesn't hide it halfway through.
@@ -305,16 +294,16 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
   }, [tasteStep, tasteStatus.data, tasteStatus.isError])
 
   // The invitation screen on screen = the sign-up's offer shown (never again).
-  useFamilyOfferOnce("alta", channel === "web" && tasteStep === "done" && step === SHOPPER_INVITE_STEP)
+  useFamilyOfferOnce("alta", tasteStep === "done" && step === SHOPPER_INVITE_STEP)
 
   // PRO-120: each step seen and passed, for the sign-up funnel (the API keeps one per person, step and day).
   const shownStep: OnboardingStep | null =
-    tasteStep === "show" ? (allergiesFirst === "ask" ? "dieta" : "afina") : tasteStep !== "done" ? null : channel === "choose" ? "canal" : channel === "web" ? onboardingStepKey(step) : null
+    tasteStep === "show" ? (allergiesFirst === "ask" ? "dieta" : "afina") : tasteStep !== "done" ? null : onboardingStepKey(step)
   useEffect(() => {
     if (shownStep) trackUsage("onboarding_step", { step: shownStep, action: "visto" })
   }, [shownStep])
-  const stepDone = (key: OnboardingStep | null, via?: "web" | "whatsapp") => {
-    if (key) trackUsage("onboarding_step", { step: key, action: "hecho", ...(via ? { via } : {}) })
+  const stepDone = (key: OnboardingStep | null) => {
+    if (key) trackUsage("onboarding_step", { step: key, action: "hecho" })
   }
 
   /** Leaving the allergies step: what is typed and not added yet goes in (2026-10-22). */
@@ -340,7 +329,6 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
     keepTyped()
     const i = order.indexOf(step)
     if (i > 0) setStep(order[i - 1])
-    else if (canBackToChannel) setChannel("choose")
   }
 
   async function answerAllergiesFirst() {
@@ -596,38 +584,6 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
     )
   }
 
-  if (channel !== "web") {
-    return (
-      <div className="min-h-[100dvh] bg-cream lg:py-8">
-        <OnboardingShell photo={PHOTO}>
-          <div className="flex min-h-[100dvh] flex-col px-4 pt-[calc(var(--safe-top)+12px)] lg:min-h-[calc(100dvh-4rem)] lg:px-0 lg:pt-0">
-            <div className="flex-1 pb-8 pt-6 lg:pt-10">
-              {channel === null ? (
-                <p role="status" className="text-[14px] text-ink-muted">
-                  Cargando…
-                </p>
-              ) : channel === "choose" ? (
-                <OnboardingChannelChoice
-                  onWhatsApp={() => {
-                    stepDone("canal", "whatsapp")
-                    linkCode.mutate({ from: "onboarding" })
-                    setChannel("whatsapp")
-                  }}
-                  onWeb={() => {
-                    stepDone("canal", "web")
-                    setChannel("web")
-                  }}
-                />
-              ) : (
-                <OnboardingWhatsAppLink linkCode={linkCode} onWeb={() => setChannel("web")} allergiesAsked={allergiesAnswered} />
-              )}
-            </div>
-          </div>
-        </OnboardingShell>
-      </div>
-    )
-  }
-
   return (
     <div className="min-h-[100dvh] bg-cream lg:py-8">
       <OnboardingShell photo={PHOTO}>
@@ -637,7 +593,7 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
             <button
               type="button"
               onClick={prev}
-              disabled={step === 1 && !canBackToChannel}
+              disabled={step === 1}
               aria-label="Atrás"
               className="-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink transition-colors hover:bg-cream-deep disabled:invisible focus-visible:outline-2 focus-visible:outline-ink"
             >

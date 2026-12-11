@@ -22,9 +22,8 @@ export default function OnboardingPage() {
     refetchOnWindowFocus: false,
   })
   // Onboarded already when this page first saw the user? Only then does the
-  // page redirect: when the flow itself finishes, OnboardingFlow /
-  // OnboardingWhatsApp navigate (OnboardingFlow may open next week's menu,
-  // PRO-65, and a second push("/menu") here would race it).
+  // page redirect: when the flow itself finishes, OnboardingFlow navigates (it
+  // may open next week's menu, PRO-65, and a second push("/menu") here would race it).
   const onboardedOnArrival = useRef<boolean | null>(null)
 
   useEffect(() => {

@@ -314,7 +314,7 @@ function Steps() {
       num: "01",
       eyebrow: "Una vez",
       title: "Cuéntale cómo sois en casa.",
-      desc: "Cuántos sois, cómo cocináis, cuánto tiempo tenéis entre semana y quién no come qué. Por la app o por WhatsApp, como te sea más cómodo.",
+      desc: "Cuántos sois, cómo cocináis, cuánto tiempo tenéis entre semana y quién no come qué. Te lo pregunta Mimoia al darte de alta, en dos minutos.",
       img: STEP1_IMG,
     },
     {

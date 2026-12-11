@@ -1,13 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Mimo">
   <title>Mimo</title>
-  <defs><clipPath id="mimo-c"><circle cx="50" cy="50" r="50"/></clipPath></defs>
-  <circle cx="50" cy="50" r="50" fill="#2D6A4F"/>
-  <g clip-path="url(#mimo-c)">
-    <path d="M41 54 Q46 60 45.6 68 L44 104 L56 104 L54.4 68 Q54 60 59 54 Z" fill="#FAF6EE"/>
-    <ellipse cx="50" cy="38" rx="21" ry="24" fill="#FAF6EE"/>
+  <style>
+    .blink{transform-box:fill-box;transform-origin:center;animation:blink 5.5s infinite}
+    @keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+    .breathe{transform-box:fill-box;transform-origin:50% 80%;animation:breathe 4.5s ease-in-out infinite}
+    @keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.035)}}
+    .sway{transform-box:fill-box;transform-origin:0% 100%;animation:sway 4.5s ease-in-out infinite}
+    @keyframes sway{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(8deg)}}
+    .blush{animation:blush 4.5s ease-in-out infinite}
+    @keyframes blush{0%,100%{opacity:.45}50%{opacity:.8}}
+    .bloom{transform-box:fill-box;transform-origin:center;animation:bloom 6s ease-in-out infinite}
+    @keyframes bloom{0%,100%{transform:scale(.92) rotate(0)}50%{transform:scale(1.06) rotate(12deg)}}
+    @media (prefers-reduced-motion: reduce){.blink,.breathe,.sway,.blush,.bloom{animation:none}}
+  </style>
+  <circle cx="50" cy="50" r="50" fill="#C65D38"/>
+  <g fill="#B5432A" opacity=".45"><circle cx="16" cy="40" r="1"/><circle cx="12" cy="56" r="1"/><circle cx="20" cy="72" r="1"/><circle cx="84" cy="42" r="1"/><circle cx="88" cy="58" r="1"/><circle cx="80" cy="74" r="1"/><circle cx="34" cy="90" r="1"/><circle cx="66" cy="90" r="1"/><circle cx="24" cy="24" r="1"/><circle cx="76" cy="22" r="1"/></g>
+  <g class="breathe">
+    <circle cx="50" cy="56" r="29" fill="#FAF6EE"/>
+    <path class="blink" d="M38.5 52 Q42 48 45.5 52" fill="none" stroke="#1A1612" stroke-width="3.2" stroke-linecap="round"/>
+    <path class="blink" d="M54.5 52 Q58 48 61.5 52" fill="none" stroke="#1A1612" stroke-width="3.2" stroke-linecap="round"/>
+    <ellipse class="blush" cx="35" cy="61" rx="4.6" ry="3.2" fill="#E9A184"/>
+    <ellipse class="blush" cx="65" cy="61" rx="4.6" ry="3.2" fill="#E9A184"/>
+    <path d="M44.5 62 Q50 67.5 55.5 62" fill="none" stroke="#1A1612" stroke-width="3.2" stroke-linecap="round"/>
   </g>
-  <circle cx="42.5" cy="34" r="2.6" fill="#2D6A4F"/>
-  <circle cx="57.5" cy="34" r="2.6" fill="#2D6A4F"/>
-  <path d="M44.5 42.5 Q50 47.5 55.5 42.5" fill="none" stroke="#2D6A4F" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M62.5 46.2 C59.6 44.2 58.6 42 60.2 40.6 C61.2 39.8 62.2 40.3 62.5 41.2 C62.8 40.3 63.8 39.8 64.8 40.6 C66.4 42 65.4 44.2 62.5 46.2 Z" fill="#2D6A4F"/>
+  <path d="M46 27 L50 24 L54 27 L52.5 29 L47.5 29 Z" fill="#1B4332"/>
+  <g class="sway"><path d="M51 25 C51 17 57 11 66 11 C65 19 59 24 51 25Z" fill="#2D6A4F"/><path d="M52 24 C56 19 60 16 64 13" fill="none" stroke="#1B4332" stroke-width=".9" stroke-linecap="round"/></g>
+  <g transform="translate(37 19)"><g class="bloom"><g fill="#FFFEFA"><ellipse cx="0" cy="-3.4" rx="1.9" ry="3.1"/><ellipse cx="3.2" cy="-1" rx="1.9" ry="3.1" transform="rotate(72 3.2 -1)"/><ellipse cx="2" cy="2.8" rx="1.9" ry="3.1" transform="rotate(144 2 2.8)"/><ellipse cx="-2" cy="2.8" rx="1.9" ry="3.1" transform="rotate(216 -2 2.8)"/><ellipse cx="-3.2" cy="-1" rx="1.9" ry="3.1" transform="rotate(288 -3.2 -1)"/></g><circle r="1.5" fill="#E3B04B"/></g></g>
 </svg>

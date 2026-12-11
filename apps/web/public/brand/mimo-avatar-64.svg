@@ -1,13 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Mimo">
   <title>Mimo</title>
-  <defs><clipPath id="mimo-c64"><circle cx="50" cy="50" r="50"/></clipPath></defs>
-  <circle cx="50" cy="50" r="50" fill="#2D6A4F"/>
-  <g clip-path="url(#mimo-c64)">
-    <path d="M39 60 Q45 66 44.6 74 L43 104 L57 104 L55.4 74 Q55 66 61 60 Z" fill="#FAF6EE"/>
-    <ellipse cx="50" cy="41" rx="27" ry="28" fill="#FAF6EE"/>
-  </g>
-  <circle cx="40.5" cy="36" r="4" fill="#2D6A4F"/>
-  <circle cx="59.5" cy="36" r="4" fill="#2D6A4F"/>
-  <path d="M42.5 47 Q50 54 57.5 47" fill="none" stroke="#2D6A4F" stroke-width="4" stroke-linecap="round"/>
-  <path d="M67 53 C62.4 50 61 46.4 63.4 44.3 C65 43 66.5 43.7 67 45.2 C67.5 43.7 69 43 70.6 44.3 C73 46.4 71.6 50 67 53 Z" fill="#2D6A4F"/>
+  <style>
+    .blink{transform-box:fill-box;transform-origin:center;animation:blink 5.5s infinite}
+    @keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+    .sway{transform-box:fill-box;transform-origin:0% 100%;animation:sway 4.5s ease-in-out infinite}
+    @keyframes sway{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(8deg)}}
+    @media (prefers-reduced-motion: reduce){.blink,.sway{animation:none}}
+  </style>
+  <circle cx="50" cy="50" r="50" fill="#C65D38"/>
+  <circle cx="50" cy="57" r="32" fill="#FAF6EE"/>
+  <path class="blink" d="M37 53 Q41.5 48 46 53" fill="none" stroke="#1A1612" stroke-width="4.8" stroke-linecap="round"/>
+  <path class="blink" d="M54 53 Q58.5 48 63 53" fill="none" stroke="#1A1612" stroke-width="4.8" stroke-linecap="round"/>
+  <ellipse cx="34" cy="62" rx="5" ry="3.4" fill="#E9A184" opacity=".7"/>
+  <ellipse cx="66" cy="62" rx="5" ry="3.4" fill="#E9A184" opacity=".7"/>
+  <path d="M43 64 Q50 71 57 64" fill="none" stroke="#1A1612" stroke-width="4.8" stroke-linecap="round"/>
+  <g class="sway"><path d="M51 25 C51 17 57 10 67 10 C66 18 60 24 51 25Z" fill="#2D6A4F"/></g>
+  <g transform="translate(36 18) scale(1.35)"><g fill="#FFFEFA"><circle cx="0" cy="-2.6" r="2.2"/><circle cx="2.5" cy="-.8" r="2.2"/><circle cx="1.6" cy="2.2" r="2.2"/><circle cx="-1.6" cy="2.2" r="2.2"/><circle cx="-2.5" cy="-.8" r="2.2"/></g><circle r="1.3" fill="#E3B04B"/></g>
 </svg>

@@ -860,6 +860,7 @@ export type { RecipeOfTheDayPhotoFormat, RecipeOfTheDayView } from './types/reci
 export { leftoverShares, slotServingsOverride, batchServingsOf } from './utils/leftoverBatch.js'
 export { BATCH_MAX_DAYS_BEFORE, addDaysIso, weekdayOfIso, weekdayNameOfIso, isValidBatchDate, isBatchCooked, batchCookingOn, batchForLabel, batchCookLine } from './utils/batchDay.js'
 export type { BatchCookItem } from './utils/batchDay.js'
-export { moveSlotInWeek, dishKey, slotKey, MENU_CHANGED_CODE, withLock, swapLocks } from './utils/menuSlots.js'
+export { moveSlotInWeek, dishKey, slotKey, MENU_CHANGED_CODE, withLock, swapLocks, isFixedMealSlot, moveClosedReason, MOVE_CLOSED_CODE, MOVE_CLOSED_TEXT } from './utils/menuSlots.js'
+export type { MoveClosedReason } from './utils/menuSlots.js'
 export type { MenuSheetName, MenuSheetAction } from './constants/menuSheets.js'
 export { MENU_SHEETS, MENU_SHEET_ACTIONS, isMenuSheetAction } from './constants/menuSheets.js'

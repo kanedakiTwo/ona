@@ -505,8 +505,8 @@ const result = (id: WeekRuleId, applies: boolean, score: number, detail: string,
 /** «Como mucho N»: 1 up to the cap, then down by 1/N per extra one. */
 const capScore = (n: number, max: number) => (n <= max ? 1 : Math.max(0, 1 - (n - max) / max))
 
-/** Days with time for long recipes (Cocina, regla 11; PRO-138 time per weekday). */
-function dayHasTime(dayIndex: number, budgets: ScoreWeekOptions['timeBudgetByDay']): boolean {
+/** Days with time for long recipes (Cocina, regla 11; PRO-138 time per weekday). Also the move check (PRO-1031). */
+export function dayHasTime(dayIndex: number, budgets: ScoreWeekOptions['timeBudgetByDay']): boolean {
   const cfg = WEEK_RULES_CONFIG
   const known = budgets && Object.values(budgets).some((b) => b != null)
   if (!known) return cfg.defaultDaysWithTime.includes(dayIndex % 7)

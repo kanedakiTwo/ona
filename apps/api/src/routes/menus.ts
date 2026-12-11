@@ -12,9 +12,10 @@ import { db } from '../db/connection.js'
 import { menus, menuEdits, users } from '../db/schema.js'
 import { authMiddleware, type AuthRequest } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
-import { dishKey, slotKey, MENU_CHANGED_CODE, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE, type FridgeHealthQuestion, type WeekPlan, generateMenuSchema, weekPlanAdjustSchema, isFixedDish, isTaperDish, lockMealSchema, MEALS, courseSchema, weekTypeSlotAt, isDishType, dishTypeInfo, swapLocks, withLock, weekTypeOptionSchema, pastDayIndexes, isTaperVariant, isValidBatchDate, addDaysIso, BATCH_MAX_DAYS_BEFORE } from '@ona/shared'
+import { dishKey, slotKey, MENU_CHANGED_CODE, MOVE_CLOSED_CODE, MOVE_CLOSED_TEXT, moveClosedReason, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE, type FridgeHealthQuestion, type WeekPlan, generateMenuSchema, weekPlanAdjustSchema, isFixedDish, isTaperDish, lockMealSchema, MEALS, courseSchema, weekTypeSlotAt, isDishType, dishTypeInfo, swapLocks, withLock, weekTypeOptionSchema, pastDayIndexes, isTaperVariant, isValidBatchDate, addDaysIso, BATCH_MAX_DAYS_BEFORE } from '@ona/shared'
 import type { DayMenu, DayTemplate, Dish, LockedSlots, Meal, MealSlot, MenuFit, RecipeDish, WeekTypeOption } from '@ona/shared'
 import { applyTaper, removeTaper } from '../services/taper.js'
+import { loadMoveContext, loadMoveRecipes, moveWarnings } from '../services/menuMoveCheck.js'
 import { linkWrittenWeekTypeDishes } from '../services/weekTypeWrittenDish.js'
 import { prepareFridgeForMenu } from '../services/fridgeReader.js'
 import { currentWeekStart, fromWeekTypeOf, isChildOfHousehold, loadWeekTypeForUser, poolForSwap, poolOfChipType, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeMealChange, weekTypeSlotSaving } from '../services/weekType.js'
@@ -1092,7 +1093,9 @@ router.post('/menu/:menuId/week-plan', validate(weekPlanAdjustSchema), async (re
 // If the target slot is empty the source is moved there (source becomes empty).
 // If the target slot is occupied the two slots swap. A locked slot moves too
 // and takes its lock with it (PRO-1175: the lock only keeps a meal when the
-// week is redone).
+// week is redone). A day marked «sin cocinar» or a «comida fija» doesn't take
+// it: 409 `MOVE_SLOT_CLOSED` (PRO-1031; before, the skipped day came back).
+// «Deshacer» is the same move the other way round.
 router.post('/menu/:menuId/move-slot', async (req: AuthRequest, res) => {
   try {
     const menuId = String(req.params.menuId)
@@ -1140,6 +1143,12 @@ router.post('/menu/:menuId/move-slot', async (req: AuthRequest, res) => {
     const targetSlot = days[toDay]?.[toMeal]
     if (expectationFails(res, expectedOf(req, 'expectFrom'), slotKey(sourceSlot))) return
     if (expectationFails(res, expectedOf(req, 'expectTo'), slotKey(targetSlot))) return
+    // PRO-1031: a skipped day and a «comida fija» don't take the dish.
+    const closed = moveClosedReason(days, menu.skippedDays, { day: fromDay, meal: fromMeal }, { day: toDay, meal: toMeal })
+    if (closed) {
+      res.status(409).json({ error: MOVE_CLOSED_TEXT[closed], code: MOVE_CLOSED_CODE, reason: closed })
+      return
+    }
 
     const moved = moveChanges(
       { day: fromDay, meal: fromMeal, slot: sourceSlot },
@@ -1154,7 +1163,6 @@ router.post('/menu/:menuId/move-slot', async (req: AuthRequest, res) => {
       .set({
         days: movedDays,
         locked: swapLocks(menu.locked as LockedSlots, { day: fromDay, meal: fromMeal }, { day: toDay, meal: toMeal }),
-        skippedDays: unskipDay(menu.skippedDays, toDay),
       })
       .where(eq(menus.id, menuId))
       .returning()
@@ -1162,6 +1170,46 @@ router.post('/menu/:menuId/move-slot', async (req: AuthRequest, res) => {
     res.json(await hydrateMenuImages(updated))
   } catch (err) {
     console.error('Move meal slot error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// GET /menu/:menuId/move-slot/check?fromDay&fromMeal&toDay&toMeal — what
+// moving that meal would bring up, without moving it (PRO-1031): the week's
+// warnings, most important first, and `confirm` (an allergy or diet of the
+// household: the web asks one tap before moving; Mimo asks too). `closed`:
+// the move isn't possible (a skipped day, a «comida fija»).
+router.get('/menu/:menuId/move-slot/check', async (req: AuthRequest, res) => {
+  try {
+    const fromDay = Number(req.query.fromDay)
+    const toDay = Number(req.query.toDay)
+    const fromMeal = String(req.query.fromMeal ?? '')
+    const toMeal = String(req.query.toMeal ?? '')
+    if (!Number.isInteger(fromDay) || !Number.isInteger(toDay) || fromDay < 0 || fromDay > 6 || toDay < 0 || toDay > 6) {
+      res.status(400).json({ error: 'fromDay/toDay must be 0…6' })
+      return
+    }
+    if (!isValidMeal(fromMeal) || !isValidMeal(toMeal)) {
+      res.status(400).json({ error: 'Invalid meal type' })
+      return
+    }
+    const [menu] = await db.select().from(menus).where(eq(menus.id, String(req.params.menuId))).limit(1)
+    if (!menu) {
+      res.status(404).json({ error: 'Menu not found' })
+      return
+    }
+    const days = menu.days as DayMenu[]
+    const from = { day: fromDay, meal: fromMeal }
+    const to = { day: toDay, meal: toMeal }
+    const closed = moveClosedReason(days, menu.skippedDays, from, to)
+    if (closed) {
+      res.json({ warnings: [], confirm: null, closed: { reason: closed, text: MOVE_CLOSED_TEXT[closed] } })
+      return
+    }
+    const [recipesById, opts] = await Promise.all([loadMoveRecipes(days), loadMoveContext(menu.userId)])
+    res.json({ ...moveWarnings(days, from, to, recipesById, opts), closed: null })
+  } catch (err) {
+    console.error('Move check error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

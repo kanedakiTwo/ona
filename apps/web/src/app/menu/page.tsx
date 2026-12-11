@@ -8,9 +8,11 @@
  * "···" for the week), day strip, the day's featured meal as a full-bleed
  * photo with "Empezar a cocinar", the other meals as rows. Every per-meal
  * action sits behind its own "···" (MealOptions); every week action behind
- * the header "···" (WeekActionsSheet). Vista semana (mobile) is the
- * draggable WeekGridView, whose rows open the same meal sheet with the same
- * `slotPropsFor` (PRO-1178). Desktop (lg+) renders MenuDesktop: hero row +
+ * the header "···" (WeekActionsSheet). «Día | Semana» under the header
+ * (PRO-1031) switches to Vista semana (mobile): the draggable WeekGridView,
+ * whose rows open the same meal sheet with the same `slotPropsFor`
+ * (PRO-1178). Moving a meal (drag or «Mover a otro día…») goes through
+ * `requestMove`: the week's check, the allergy's tap, «Deshacer». Desktop (lg+) renders MenuDesktop: hero row +
  * "La semana" columns with drag & drop.
  */
 import { NoHealthDataNotice } from "@/components/menu/NoHealthDataNotice"
@@ -31,7 +33,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { CalendarRange, ChevronLeft, ChevronRight, MoreHorizontal, Share2 } from "lucide-react"
 import type { DayMenu, MealSlot } from "@ona/shared"
-import { addDaysIso, batchCookingOn, menuShareText, weekdayNameOfIso, weekTypeOptionLabel } from "@ona/shared"
+import { addDaysIso, batchCookingOn, menuShareText, moveClosedReason, MOVE_CLOSED_TEXT, weekdayNameOfIso, weekTypeOptionLabel } from "@ona/shared"
 import { useAuth } from "@/lib/auth"
 import { menuDiners } from "@/lib/menuDiners"
 import { mealWhen, weekTypeSavedLine, type WeekTypeApplied } from "@/lib/mealSheet"
@@ -86,7 +88,8 @@ import { WeekAdjustCard } from "@/components/menu/WeekAdjustCard"
 import { mealsByDay } from "@/lib/weekPlanForm"
 import { FRIDGE_HEALTH_QUESTION_CODE, type FridgeHealthAnswer, type FridgeHealthQuestion as FridgeQuestion, type WeekPlan } from "@ona/shared"
 import { FridgeHealthQuestion } from "@/components/menu/FridgeHealthQuestion"
-import { ApiError } from "@/lib/api"
+import { api, ApiError } from "@/lib/api"
+import { MoveMealSheet, type SlotAt } from "@/components/menu/MoveMealSheet"
 import { BatchCookCard, DayFooter, DayMeals, SkippedDay, type AbsentMeals, type SlotPropsFn } from "@/components/menu/DayMeals"
 import { WeekTypeDayLine } from "@/components/menu/WeekTypeDayLine"
 import { firstDishLine, nextDishAfterToday, TODAY_EMPTY_LEAD, type NextDish } from "@/lib/firstDish"
@@ -565,6 +568,8 @@ export default function MenuPage() {
             haptic.medium()
             replaceWithNote.mutate({ ...base, text })
           },
+          // PRO-1031: «Mover a otro día…» (not on a past week, as the drag).
+          moveToDay: delta < 0 ? undefined : () => setMoveFrom({ day, meal }),
           // PRO-1186: «Guardar en mi semana tipo» — every week, and this one if the meal isn't locked, eaten or a táper.
           saveToWeekType: (option) => {
             haptic.light()
@@ -604,14 +609,61 @@ export default function MenuPage() {
     [menu, weekStart, delta, todayIndex, defaultDiners, isLockedAt, regenerateMeal.isPending],
   )
 
-  const onMoveSlot = useCallback(
-    (p: { fromDay: number; fromMeal: MealKey; toDay: number; toMeal: MealKey }) => {
+  /**
+   * PRO-1031 · Moving a meal (drag, «Mover a otro día…», every view): a skipped
+   * day or a «comida fija» doesn't take it; the week is checked first
+   * (`GET …/move-slot/check`) and an allergy or diet of the household asks
+   * one tap («Moverlo igualmente»); then it moves at once and the pill says
+   * where, the first thing that doesn't fit, and «Deshacer» (the same move
+   * the other way round). A check that fails never stops the move.
+   */
+  const [moveFrom, setMoveFrom] = useState<SlotAt | null>(null)
+  const [allergyAsk, setAllergyAsk] = useState<{ from: SlotAt; to: SlotAt; text: string; warning: string | null } | null>(null)
+  const doMove = useCallback(
+    (from: SlotAt, to: SlotAt, warning: string | null) => {
       if (!menu) return
       haptic.medium()
-      moveMealSlot.mutate({ menuId: menu.id, ...p })
+      const menuId = menu.id
+      const swap = (((menu.days ?? []) as DayMenu[])[to.day]?.[to.meal]?.dishes ?? []).length > 0
+      const where = `la ${mealLabel(to.meal).toLowerCase()} del ${weekdayName(to.day)}`
+      moveMealSlot.mutate({ menuId, fromDay: from.day, fromMeal: from.meal, toDay: to.day, toMeal: to.meal })
+      showMenuNotice(`${swap ? `Cambiado por ${where}` : `Movido a ${where}`}.${warning ? ` ${warning}` : ""}`, {
+        label: "Deshacer",
+        onClick: () => {
+          haptic.light()
+          moveMealSlot.mutate({ menuId, fromDay: to.day, fromMeal: to.meal, toDay: from.day, toMeal: from.meal })
+        },
+      })
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [menu],
+  )
+  const requestMove = useCallback(
+    async (from: SlotAt, to: SlotAt) => {
+      if (!menu || (from.day === to.day && from.meal === to.meal)) return
+      const closed = moveClosedReason((menu.days ?? []) as DayMenu[], menu.skippedDays, from, to)
+      if (closed) {
+        showMenuNotice(MOVE_CLOSED_TEXT[closed])
+        return
+      }
+      const q = new URLSearchParams({ fromDay: String(from.day), fromMeal: from.meal, toDay: String(to.day), toMeal: to.meal })
+      const check = await api
+        .get<{ warnings?: { kind: string; text: string }[]; confirm?: { text: string } | null }>(`/menu/${menu.id}/move-slot/check?${q}`)
+        .catch(() => null)
+      const warning = check?.warnings?.find((w) => w.kind !== "alergia")?.text ?? null
+      if (check?.confirm) {
+        setAllergyAsk({ from, to, text: check.confirm.text, warning })
+        return
+      }
+      doMove(from, to, warning)
+    },
+    [menu, doMove],
+  )
+  const onMoveSlot = useCallback(
+    (p: { fromDay: number; fromMeal: MealKey; toDay: number; toMeal: MealKey }) => {
+      void requestMove({ day: p.fromDay, meal: p.fromMeal }, { day: p.toDay, meal: p.toMeal })
+    },
+    [requestMove],
   )
 
   if (authLoading || !user || onboardingGate !== "ok") {
@@ -671,6 +723,35 @@ export default function MenuPage() {
 
   const weekSheet = (
     <>
+    {menu && (
+      <MoveMealSheet
+        open={moveFrom != null}
+        onClose={() => setMoveFrom(null)}
+        from={moveFrom}
+        days={days}
+        skippedDays={skippedDays}
+        dayDate={(d) => dateOfDay(weekStart, d).getDate()}
+        onPick={(to) => {
+          const from = moveFrom
+          setMoveFrom(null)
+          if (from) void requestMove(from, to)
+        }}
+      />
+    )}
+    {/* PRO-1031: an allergy or diet of the household asks one tap before moving (Miguel, 2026-12-11). */}
+    <ConfirmSheet
+      open={allergyAsk != null}
+      onClose={() => setAllergyAsk(null)}
+      onConfirm={() => {
+        const ask = allergyAsk
+        setAllergyAsk(null)
+        if (ask) doMove(ask.from, ask.to, ask.warning)
+      }}
+      eyebrow="Antes de moverlo"
+      title="Ojo con lo de casa"
+      message={allergyAsk?.text}
+      confirmLabel="Moverlo igualmente"
+    />
     <ConfirmSheet
       open={confirmClearOpen}
       onClose={() => setConfirmClearOpen(false)}
@@ -1033,6 +1114,34 @@ export default function MenuPage() {
         </div>
         {moreButton}
       </header>
+
+      {/* PRO-1031: «Día | Semana», always at hand (before, «Vista semana» hid in the "···"). */}
+      <div
+        role="radiogroup"
+        aria-label="Ver el menú"
+        data-testid="menu-view-switch"
+        className="mx-5 mt-3 flex w-fit rounded-full border border-border bg-paper p-1"
+      >
+        {(["day", "week"] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={viewMode === v}
+            onClick={() => {
+              if (viewMode === v) return
+              haptic.light()
+              trackSheetAction("semana", v === "week" ? "vista_semana" : "vista_dia")
+              setViewMode(v)
+            }}
+            className={`min-h-[36px] rounded-full px-5 text-[14px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
+              viewMode === v ? "bg-ink text-cream" : "text-ink-mid hover:text-ink"
+            }`}
+          >
+            {v === "day" ? "Día" : "Semana"}
+          </button>
+        ))}
+      </div>
 
       {autoplanCard}
       <AccountAccessNotice />

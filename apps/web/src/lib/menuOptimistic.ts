@@ -142,8 +142,8 @@ export function moveSlotIn<M extends OptimisticMenu>(
 ): M {
   if (!menu.days?.[from.day]?.[from.meal]) return menu
   const days = moveSlotInWeek(menu.days, from, to)
-  // A locked meal moves with its lock (PRO-1175).
-  return { ...menu, days, locked: swapLocks(menu.locked, from, to), skippedDays: (menu.skippedDays ?? []).filter((d) => d !== to.day) }
+  // A locked meal moves with its lock (PRO-1175). A skipped day never takes it (PRO-1031): nothing to unskip.
+  return { ...menu, days, locked: swapLocks(menu.locked, from, to) }
 }
 
 /**

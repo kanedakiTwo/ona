@@ -53,6 +53,8 @@ const MEAL_SHEET_ACTIONS = [
   'quitar_comida',
   // PRO-1186: «Guardar en mi semana tipo» (opens its sheet; the save itself is a `template_changed`).
   'semana_tipo',
+  // PRO-1031: «Mover a otro día…» (opens its sheet; the move itself is a `move` of `menu_edits`).
+  'mover',
 ] as const
 
 /**

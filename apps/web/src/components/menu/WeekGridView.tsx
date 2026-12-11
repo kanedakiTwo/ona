@@ -14,7 +14,11 @@
  *     and without Comensales, táper, sobras nor «Marcar como cocinada».
  *   - An empty row opens «Sin plato todavía», like Vista día: the slot's own
  *     sheet, or the «no hay» one when the day lacks that meal (`absentFor`).
- *   - Drag a row onto another to swap the two slots (`onMoveSlot`).
+ *   - Press and hold a row (300 ms; a short swipe scrolls) and drag it onto
+ *     another to move it, or swap the two (`onMoveSlot` → the page's
+ *     `requestMove`: the week's check, the allergy's tap, «Deshacer»;
+ *     PRO-1031). A «comida fija» doesn't take it (dimmed while dragging);
+ *     a skipped day has no rows.
  *   - A recipe opens at the batch's servings, as from Vista día (PRO-75).
  *   - A past week shows no "···", «Sin plato todavía» nor «Reactivar», as
  *     Vista día; its notes still edit in place.
@@ -26,6 +30,7 @@ import {
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
+  useDndContext,
   TouchSensor,
   pointerWithin,
   useDraggable,
@@ -33,10 +38,12 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
+  type PointerSensorOptions,
   type DragStartEvent,
 } from "@dnd-kit/core"
 import { CalendarX, ChevronRight, Lock, Moon, RotateCcw, Sun, Sunrise, Sunset, Users } from "lucide-react"
-import { weekTypeChipOf, type DayMenu, type Dish, type MealSlot, type RecipeDish } from "@ona/shared"
+import { isFixedMealSlot, weekTypeChipOf, type DayMenu, type Dish, type MealSlot, type RecipeDish } from "@ona/shared"
+import { haptic } from "@/lib/pwa/haptics"
 import { trackSheetAction } from "@/lib/usageEvents"
 import { shortRecipeName } from "@/lib/recipeView"
 import { slotTimeLabel } from "@/lib/menuDay"
@@ -47,6 +54,24 @@ import { AbsentMealSheets, type AbsentMeals, type SlotPropsFn } from "@/componen
 import { MealOptionsButton, MealOptionsSheets, slotServings, useMealOptions } from "@/components/menu/MealOptions"
 
 type MealKey = "breakfast" | "lunch" | "dinner" | "snack"
+
+/**
+ * PRO-1031: the mouse and the pen drag after 8 px; a finger only through the
+ * TouchSensor (a press of 300 ms). A finger's pointer events would otherwise
+ * start a drag on a short swipe meant to scroll the week.
+ */
+class MouseOrPenSensor extends PointerSensor {
+  static activators = [
+    {
+      eventName: "onPointerDown" as const,
+      handler: ({ nativeEvent: event }: React.PointerEvent, { onActivation }: PointerSensorOptions) => {
+        if (!event.isPrimary || event.button !== 0 || event.pointerType === "touch") return false
+        onActivation?.({ event })
+        return true
+      },
+    },
+  ]
+}
 
 const DAY_NAMES = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
 const DAY_SHORT = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
@@ -121,8 +146,9 @@ export function WeekGridView({
   }, [days])
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
+    useSensor(MouseOrPenSensor, { activationConstraint: { distance: 8 } }),
+    // PRO-1031: a press of 300 ms lifts the dish; moving the finger before that scrolls.
+    useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
     useSensor(KeyboardSensor),
   )
 
@@ -146,6 +172,7 @@ export function WeekGridView({
   function handleDragStart(e: DragStartEvent) {
     const data = e.active.data.current as CellData | undefined
     if (data) setDraggingCell(data)
+    haptic.light()
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("ona:dnd-start"))
     }
@@ -207,7 +234,7 @@ export function WeekGridView({
         </motion.div>
 
         <p className="mt-3 text-center text-[10px] uppercase tracking-[0.15em] text-[#7A7066]">
-          Pulsa para ir al día · arrastra una receta para moverla a otra comida
+          Mantén pulsado un plato y arrástralo para moverlo · o «···» → «Mover a otro día…»
         </p>
       </div>
 
@@ -335,10 +362,14 @@ function SlotRow({
   /** Undefined: the day doesn't have this meal («no hay»). */
   slot: MealSlot | undefined
 }) {
+  // PRO-1031: a «comida fija» doesn't take a moved dish.
+  const fixed = isFixedMealSlot(slot)
   const { setNodeRef: setDropRef, isOver } = useDroppable({
     id: `row-${dayIndex}-${meal}`,
     data: { dayIndex, meal },
+    disabled: fixed,
   })
+  const dragging = useDndContext().active != null
   const ctl = useMealOptions()
   const [absentSheet, setAbsentSheet] = useState<NoDishSheet>(null)
   const { label: mealLabel, Icon: MealIcon } = MEAL_META[meal]
@@ -405,7 +436,11 @@ function SlotRow({
 
   return (
     <>
-      <div ref={setDropRef} data-week-row={`${dayIndex}-${meal}`} className={`relative ${isOver ? "rounded-xl ring-2 ring-inset ring-[#1A1612]/40" : ""}`}>
+      <div
+        ref={setDropRef}
+        data-week-row={`${dayIndex}-${meal}`}
+        className={`relative ${isOver ? "rounded-xl ring-2 ring-inset ring-[#1A1612]/40" : ""} ${fixed && dragging ? "opacity-40" : ""}`}
+      >
         <FilledRow
           dayIndex={dayIndex}
           meal={meal}
@@ -509,7 +544,8 @@ function FilledRow({
           }
         }
       }}
-      className={`relative flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors ${
+      // No text selection nor the iPhone's copy menu on a long press (PRO-1031).
+      className={`relative flex w-full select-none items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors [-webkit-touch-callout:none] ${
         isDragging ? "opacity-30" : "hover:bg-[#F2EDE0]"
       }`}
     >

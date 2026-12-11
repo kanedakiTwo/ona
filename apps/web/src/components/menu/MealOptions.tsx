@@ -8,8 +8,9 @@
  *
  *   - First level: Ver receta, Cambiar plato (the picker, with type chips and
  *     «Que elija Mimoia»), Añadir plato, Marcar como cocinada (today and past
- *     days only), «No la pongas más esta semana» (vetar), Más opciones and,
- *     apart, Quitar comida. A leftover or a táper can't be changed or vetoed.
+ *     days only), «Mover a otro día…» (PRO-1031, the page's `MoveMealSheet`),
+ *     «No la pongas más esta semana» (vetar), Más opciones and, apart,
+ *     Quitar comida. A leftover or a táper can't be changed or vetoed.
  *   - Más opciones: Comensales, «Ya está hecho / táper…» (its own sheet),
  *     «Que no cambie si rehago la semana» (the lock) and «Guardar en mi semana
  *     tipo» (its own sheet: the meal's dish types, «Siempre esta receta» or
@@ -37,6 +38,7 @@ import { createPortal } from "react-dom"
 import { useRouter } from "next/navigation"
 import { menuRecipeHref } from "@/lib/menuReturn"
 import {
+  ArrowLeftRight,
   Ban,
   BookOpen,
   CalendarDays,
@@ -134,6 +136,8 @@ export interface SlotHandlers {
   setBatch?: (position: number, on: boolean) => void
   /** «Guardar en mi semana tipo» in «Más opciones» (PRO-1186): that day and meal of the household's week type, and this week if it can. */
   saveToWeekType?: (option: WeekTypeOption) => void
+  /** PRO-1031: «Mover a otro día…» opens the page's sheet with the week (none on a past week). */
+  moveToDay?: () => void
 }
 
 export interface SlotContext {
@@ -332,6 +336,18 @@ export function MealOptionsSheets({
             hint="Otro plato o una nota en esta comida"
             onClick={() => setOpen("addDish")}
           />
+          {handlers.moveToDay && (
+            <SheetAction
+              icon={ArrowLeftRight}
+              label="Mover a otro día…"
+              action="mover"
+              hint="O cambiarla por otra comida de la semana"
+              onClick={() => {
+                close()
+                handlers.moveToDay?.()
+              }}
+            />
+          )}
           {first && (has("cocinada") || has("desmarcar_cocinada")) && (
             <CookedAction
               recipeIds={multi ? mealCookRecipeIds(ctx.slot) : [first.recipeId]}

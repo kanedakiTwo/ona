@@ -49,6 +49,39 @@ export function moveSlotInWeek(
   return next
 }
 
+/** PRO-1031: why a meal can't be moved there (or from there). */
+export type MoveClosedReason = 'saltado' | 'fija'
+
+/** Error code of the 409 `POST /menu/:id/move-slot` answers on a closed slot. */
+export const MOVE_CLOSED_CODE = 'MOVE_SLOT_CLOSED'
+
+/** What the web and the route say on a slot that doesn't take the dish. */
+export const MOVE_CLOSED_TEXT: Record<MoveClosedReason, string> = {
+  saltado: 'Ese día no se cocina: no se puede mover ahí.',
+  fija: 'Esa comida es fija: no se puede mover ahí.',
+}
+
+/** Pure: a meal with a «comida fija» (PRO-218: its note carries the items). */
+export function isFixedMealSlot(slot: MealSlot | null | undefined): boolean {
+  return (slot?.dishes ?? []).some((d) => d.kind === 'note' && !!d.fixed)
+}
+
+/**
+ * Pure (PRO-1031): a day marked «sin cocinar» and a «comida fija» don't take
+ * a moved dish (nor give one); anything else moves or swaps.
+ */
+export function moveClosedReason(
+  days: readonly DayMenu[],
+  skippedDays: readonly number[] | null | undefined,
+  from: { day: number; meal: string },
+  to: { day: number; meal: string },
+): MoveClosedReason | null {
+  const skipped = new Set(skippedDays ?? [])
+  if (skipped.has(to.day) || skipped.has(from.day)) return 'saltado'
+  if (isFixedMealSlot(days[to.day]?.[to.meal]) || isFixedMealSlot(days[from.day]?.[from.meal])) return 'fija'
+  return null
+}
+
 /**
  * What a change by position expects to find (2026-11-10). The web draws its
  * changes at once and sends them one after the other; if one fails, the next

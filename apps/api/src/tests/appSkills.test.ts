@@ -209,6 +209,33 @@ describe('menu skills', () => {
     ])
   })
 
+  it('move_meal checks the week first: says what does not fit, asks before an allergy, refuses a closed slot (PRO-1031)', async () => {
+    const move = { fromDay: 0, fromMeal: 'lunch', toDay: 3, toMeal: 'dinner' }
+    const moved = (calls: { method: string; path: string }[]) => calls.some((c) => c.method === 'POST' && c.path === '/menu/m1/move-slot')
+
+    const warned = fakeApi({ 'GET /menu/m1/move-slot/check': { warnings: [{ kind: 'proteina_mismo_dia', text: 'El jueves ya hay pollo en la comida.' }], confirm: null, closed: null } })
+    const r1 = await get('move_meal').handler(move, ctx(warned.api))
+    expect(warned.calls.find((c) => c.path.startsWith('/menu/m1/move-slot/check'))?.path).toBe('/menu/m1/move-slot/check?fromDay=0&fromMeal=lunch&toDay=3&toMeal=dinner')
+    expect(moved(warned.calls)).toBe(true)
+    expect(r1.summary).toContain('Ojo: El jueves ya hay pollo en la comida.')
+
+    const allergy = { kind: 'alergia', text: '«Ensalada de nueces» no encaja con «frutos secos», que tenéis apuntado en casa.' }
+    const asks = fakeApi({ 'GET /menu/m1/move-slot/check': { warnings: [allergy], confirm: allergy, closed: null } })
+    const r2 = await get('move_meal').handler(move, ctx(asks.api))
+    expect(moved(asks.calls)).toBe(false)
+    expect(r2.summary).toContain('No he movido nada')
+    expect(r2.summary).toContain('confirmRestriction: true')
+    const confirmed = fakeApi({ 'GET /menu/m1/move-slot/check': { warnings: [allergy], confirm: allergy, closed: null } })
+    const r3 = await get('move_meal').handler({ ...move, confirmRestriction: true }, ctx(confirmed.api))
+    expect(moved(confirmed.calls)).toBe(true)
+    expect(r3.summary).toContain('Hecho')
+
+    const closed = fakeApi({ 'GET /menu/m1/move-slot/check': { warnings: [], confirm: null, closed: { reason: 'saltado', text: 'Ese día no se cocina: no se puede mover ahí.' } } })
+    const r4 = await get('move_meal').handler(move, ctx(closed.api))
+    expect(moved(closed.calls)).toBe(false)
+    expect(r4.summary).toBe('No he movido nada: Ese día no se cocina: no se puede mover ahí.')
+  })
+
   it('ban_recipe_this_week resolves the recipe from the menu first', async () => {
     // Sunday: Monday's lentils are past, so only the veto is written.
     vi.useFakeTimers({ now: new Date('2026-10-18T10:00:00+02:00'), toFake: ['Date'] })

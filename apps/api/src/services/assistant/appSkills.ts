@@ -476,10 +476,18 @@ function twoDays(a: unknown, b: unknown, nextWeek: unknown): [MenuDay, MenuDay] 
 }
 const dayOrIndex = { type: ['string', 'number'], description: 'El día ("el lunes", "mañana", AAAA-MM-DD) o 0=lunes … 6=domingo' }
 
+/**
+ * PRO-1031: like moving a meal on the web. The move is checked first
+ * (`GET …/move-slot/check`): an allergy or diet of the household is said and
+ * asked before moving (`confirmRestriction`, as `swap_meal`); a skipped day
+ * or a «comida fija» doesn't take the dish; anything else is moved and the
+ * first thing that doesn't fit goes in the reply («El jueves ya hay pollo en
+ * la comida.»).
+ */
 const moveMeal: SkillDefinition = {
   name: 'move_meal',
   description:
-    'Mueve o intercambia comidas del menu ("cambia la cena del lunes por la del martes", "pasa la comida del jueves al viernes"). Si el destino tiene platos, se intercambian. Los dos dias tienen que ser de la misma semana.',
+    'Mueve o intercambia comidas del menu ("cambia la cena del lunes por la del martes", "pasa la comida del jueves al viernes"). Si el destino tiene platos, se intercambian. Los dos dias tienen que ser de la misma semana. Si algo no encaja en la semana (misma proteina el mismo dia, plato repetido, sobras antes de su plato, receta larga un dia con poco tiempo) te lo devuelvo: diselo al usuario en una frase.',
   parameters: {
     type: 'object',
     properties: {
@@ -488,6 +496,10 @@ const moveMeal: SkillDefinition = {
       toDay: dayOrIndex,
       toMeal: dayMealProps.meal,
       nextWeek: dayMealProps.nextWeek,
+      confirmRestriction: {
+        type: 'boolean',
+        description: 'Solo true si el usuario ya ha confirmado que lo quiere mover aunque choque con una alergia o dieta de casa (la herramienta te lo habra avisado).',
+      },
     },
     required: ['fromDay', 'fromMeal', 'toDay', 'toMeal'],
   },
@@ -499,12 +511,30 @@ const moveMeal: SkillDefinition = {
     if (bad) return text(bad)
     const menu = await loadMenu(ctx, from.weekStart)
     if (!menu) return NO_MENU(from.weekStart)
-    await api(ctx)('POST', `/menu/${menu.id}/move-slot`, { fromDay: from.dayIndex, fromMeal: p.fromMeal, toDay: to.dayIndex, toMeal: p.toMeal })
+    const slots = { fromDay: from.dayIndex, fromMeal: p.fromMeal, toDay: to.dayIndex, toMeal: p.toMeal }
+    const query = new URLSearchParams(Object.entries(slots).map(([k, v]) => [k, String(v)])).toString()
+    const check = await api(ctx)<MoveCheckReply>('GET', `/menu/${menu.id}/move-slot/check?${query}`)
+    if (check?.closed) return text(`No he movido nada: ${check.closed.text}`)
+    if (check?.confirm && p.confirmRestriction !== true) {
+      return text(
+        `No he movido nada: ${check.confirm.text} Avisale y pregunta si aun asi lo quiere mover; si lo confirma, vuelve a llamar a move_meal con confirmRestriction: true.`,
+        { warning: check.confirm },
+      )
+    }
+    await api(ctx)('POST', `/menu/${menu.id}/move-slot`, slots)
+    const warning = check?.warnings?.find((w) => w.kind !== 'alergia') ?? null
     return menuDone(
-      `Hecho: he movido ${where(from, p.fromMeal)} a ${where(to, p.toMeal)} (si habia algo, se han intercambiado).`,
-      { weekStart: from.weekStart, from: changed(from, p.fromMeal), to: changed(to, p.toMeal) },
+      `Hecho: he movido ${where(from, p.fromMeal)} a ${where(to, p.toMeal)} (si habia algo, se han intercambiado).${warning ? ` Ojo: ${warning.text}` : ''}`,
+      { weekStart: from.weekStart, from: changed(from, p.fromMeal), to: changed(to, p.toMeal), ...(warning ? { warning } : {}) },
     )
   },
+}
+
+/** `GET /menu/:id/move-slot/check` (routes/menus.ts, `menuMoveCheck.ts`). */
+type MoveCheckReply = {
+  warnings?: { kind: string; text: string }[]
+  confirm?: { kind: string; text: string } | null
+  closed?: { reason: string; text: string } | null
 }
 
 /**

@@ -45,12 +45,14 @@ export function NoHealthDataNotice() {
   }, [user?.id])
 
   const turn = useMenuNoticeTurn("health", show || (checking && !!user?.id))
+  // Seen only once it is really on screen: while it checks it holds its place but hasn't shown
+  // (a failed check, or the consent question first, and it has to be able to show later).
   useEffect(() => {
-    if (!turn) return
+    if (!turn || !show) return
     try {
       localStorage.setItem(SEEN_KEY, "1")
     } catch {}
-  }, [turn])
+  }, [turn, show])
 
   if (!show || !turn) return null
   return (

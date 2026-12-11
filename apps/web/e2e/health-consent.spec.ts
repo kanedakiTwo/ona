@@ -79,6 +79,9 @@ test('onboarding with the box stores them with date and version; withdrawing del
   expect(user.healthConsentVersion).toBe('salud-v3-2026-11')
   expect(user.healthConsentAt).toBeTruthy()
   await expect(page.getByTestId('no-health-data-notice')).toHaveCount(0)
+  // It never showed, so it isn't marked as seen: it can still show after withdrawing.
+  await expect(page.getByTestId('menu-week-range')).toBeVisible({ timeout: 20_000 })
+  expect(await page.evaluate(() => localStorage.getItem('ona.health.notice.seen'))).toBeNull()
 
   // Withdraw from your row of «Quién come» (confirm) → data gone, withdrawal recorded.
   await page.goto('/profile/quien/me')

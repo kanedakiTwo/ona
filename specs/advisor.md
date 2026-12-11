@@ -10,6 +10,7 @@ AI assistant for nutrition guidance, menu queries, and recipe management via nat
   - default: above the 60 px bottom tab bar on mobile; bottom-right, 24 px from the edges, at `md+`;
   - recipe detail (`/recipes/<id>`): above the 84 px sticky action bar until `lg`;
   - cook mode: `z-110`, above the step controls.
+  - and clear of the content at the end (PRO-1420, 2026-12-11): the app `<main>` pads 9.5rem (+ the hands-free bar) and the recipe 24 px more, so at 390×844, scrolled to the end, nothing to read or tap is under the button, the recipe's steps and the shopping list included (the spoon had covered a crema's step 1 and an «En casa»). While scrolling, content still passes under it. Test: `e2e/mimo-companion.spec.ts`.
 - **Panel** (`MimoPanel`, `data-testid="mimo-panel"`):
   - Phones and tablets (< `lg`): a bottom sheet, 88dvh, over a backdrop (tap the backdrop to close).
   - Desktop (`lg+`): a 400 px right column with no backdrop. The page moves aside: `<main>` gets `padding-right: var(--mimo-panel-width)`, set by `MimoProvider` while the panel is open.

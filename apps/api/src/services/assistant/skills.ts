@@ -3,7 +3,7 @@ import crypto from 'crypto'
 import { refreshRecipeDishTypes } from '../dishTypes.js'
 import { fromWeekTypeOf, poolForSwap, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeHasMeal } from '../weekType.js'
 import { unmetRulesLine } from '../weekTypePlan.js'
-import { and, eq, desc, or, inArray } from 'drizzle-orm'
+import { and, eq, desc, or, inArray, lte } from 'drizzle-orm'
 import { recipeNameContains } from '../recipeSearch.js'
 import {
   menus,
@@ -40,6 +40,7 @@ import { mealLinesForDay } from '../menuText.js'
 import { fillRecipeNames } from '../menuNames.js'
 import { cookedRecipeIds, householdDiners, mealLinesWithFacts, timesLabel, type RecipeTimes } from './menuFacts.js'
 import { repeatNote } from './weekRepeats.js'
+import { menuHistoryLine, menuHistoryWeek } from './menuHistory.js'
 import { slotWithDishes } from '../menuDishes.js'
 import { addDays, madridParts, madridWeekStart } from '../madridTime.js'
 import { DAY_PROP, dateLabel, isMenuDayError, menuDayOf, resolveMenuDay, type MenuDay } from './menuDay.js'
@@ -2502,7 +2503,7 @@ const getMyRecipes: SkillDefinition = {
 // 5. ── get_menu_history ────────────────────────────────────
 const getMenuHistory: SkillDefinition = {
   name: 'get_menu_history',
-  description: 'Devuelve los menus pasados del usuario para responder cuando dice "cuando comi X la ultima vez" o "que cocine la semana pasada".',
+  description: 'Devuelve los menus pasados del usuario (los platos de cada comida y cuales se marcaron como comidos) para responder cuando dice "cuando comi X la ultima vez" o "que cocine la semana pasada".',
   parameters: {
     type: 'object',
     properties: {
@@ -2512,27 +2513,34 @@ const getMenuHistory: SkillDefinition = {
   },
   async handler(params: { weeks?: number }, ctx) {
     const { userId, db } = ctx
-    const limit = Math.max(1, Math.min(12, params.weeks ?? 4))
-    const rows = await db
-      .select({ id: menus.id, weekStart: menus.weekStart, days: menus.days })
-      .from(menus)
-      .where(scopeWhere(menus.userId, menus.householdId, await resolveScope(userId, db)))
-      .orderBy(desc(menus.weekStart))
-      .limit(limit)
+    const limit = Math.max(1, Math.min(12, Number(params.weeks) || 4))
+    // PRO-1384: a failed read says so, never an empty history.
+    let rows: { id: string; weekStart: string; days: unknown }[]
+    try {
+      rows = await db
+        .select({ id: menus.id, weekStart: menus.weekStart, days: menus.days })
+        .from(menus)
+        .where(and(
+          scopeWhere(menus.userId, menus.householdId, await resolveScope(userId, db)),
+          lte(menus.weekStart, madridWeekStart()),
+        ))
+        .orderBy(desc(menus.weekStart))
+        .limit(limit)
+    } catch (err) {
+      console.error('[get_menu_history] read failed', err)
+      return {
+        data: { error: 'read_failed' },
+        summary: 'ERROR: no he podido leer el historial de menus ahora mismo. Dile que ha fallado al leerlo y que lo intente en un rato; no digas que no hay platos ni inventes ninguno.',
+        uiHint: 'text',
+      }
+    }
     if (rows.length === 0) {
       return { data: [], summary: 'No tienes historial de menus.', uiHint: 'text' }
     }
-    const summary = rows.map((m: any) => {
-      const meals = new Set<string>()
-      for (const d of (m.days as any[]) ?? []) {
-        for (const slot of Object.values(d) as any[]) {
-          if (slot?.recipeName) meals.add(slot.recipeName)
-        }
-      }
-      const list = [...meals].slice(0, 8).join(', ')
-      return `${m.weekStart}: ${list}${meals.size > 8 ? '…' : ''}`
-    }).join(' | ')
-    return { data: rows, summary: `Historial: ${summary}`, uiHint: 'menu' }
+    const weeks = await Promise.all(rows.map(async (m) =>
+      menuHistoryWeek(String(m.weekStart), await fillRecipeNames(m.days, db))))
+    const summary = weeks.map(menuHistoryLine).join(' | ')
+    return { data: weeks, summary: `Historial (los marcados «(comida)» se comieron): ${summary}`, uiHint: 'menu' }
   },
 }
 

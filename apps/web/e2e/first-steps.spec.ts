@@ -146,7 +146,8 @@ test('nothing today (signed up at night): «Hoy» says when the first dish comes
   const line = page.getByTestId('today-empty')
   await expect(line).toBeVisible({ timeout: 20_000 })
   await expect(line).toHaveText('Hoy no hay nada que cocinar. Tu primer plato es mañana.')
-  const add = page.getByRole('button', { name: 'Añadir comida' })
+  // `exact`: the empty «Comida» row is also a button («Añadir comida al miércoles»).
+  const add = page.getByRole('button', { name: 'Añadir comida', exact: true })
   expect((await line.boundingBox())!.y).toBeLessThan((await add.boundingBox())!.y)
   await line.getByRole('button', { name: 'Tu primer plato es mañana.' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toContainText(/jueves/i)

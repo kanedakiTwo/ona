@@ -65,8 +65,12 @@ describe('los casos', () => {
 
   it('el hogar va de contexto y el historial como lo monta el motor', () => {
     const c = byId('h-041')
-    expect(examContext(c)).toContain(c.hogar)
     expect(examContext(c)).toContain(c.situacion)
+    // PRO-1373: cada frase del hogar sale, las normas primero y con su título.
+    for (const x of MIMO_EXAM_CASES) {
+      const ctx = examContext(x)
+      for (const sentence of x.hogar.split(/(?<=\.)\s+/)) expect(ctx, x.id).toContain(sentence.trim())
+    }
     for (const x of MIMO_EXAM_CASES) {
       const h = examHistory(x)
       if (h.length === 0) continue

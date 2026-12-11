@@ -272,6 +272,21 @@ Until 2026-11-11 every request of Mimo carried all its tools (~90; ≈74 KB of n
 - **The battery, before and after, by the subscription:** `scripts/evalHealthAnswers.ts` gives each case the fixed block the engine sends (`buildFixedBlock`, every tool since PRO-1291); `--por-turno` gives it only the tools of its turn (PRO-392), to compare; `--remoto` sends each round to «Mimo remoto» (needs the `DATABASE_URL` of the database the office answers, no API key); it ends with `pass^N: X/Y casos`.
 - Tests: `mimoToolGroups.test.ts` (every tool grouped; every case of the battery, WhatsApp and web, gets the tools it simulates or must call; words, last question, past tools, pages, onboarding; «Sobre Mimoia» only when asked; the prompt's tool lines; `more_tools` in the engine).
 
+## Normas de esta casa (PRO-1373)
+
+The first block of the per-household part of Mimo's prompt (the user context, right after the cached fixed block of PRO-1291, so the cache still holds), built by code from the live ficha, never by the model (`houseRulesBlock` / `loadHouseRules`, `services/assistant/houseRules.ts`, called by `loadUserContext`). Title «Normas de esta casa (cúmplelas sin pedir permiso; si alguna no se puede cumplir, dilo):» and at most 15 lines, most important first:
+
+1. the reader's allergies, intolerances and diets (profile + memory), «Tus alergias y dietas: …»;
+2. everyone else's in one line, never who (the members' profile + memory and the people without an account, `restrictions` facts with `subject_person_id`), «Alguien más de la casa: …» — like `MILK_ALLERGY_CONTEXT`, since the ficha shows health only to its owner;
+3. what a member said in the chat and isn't saved yet (`loadSaidPending`, 30 days);
+4. the milk-allergy line (PRO-312);
+5. the week type slots that differ from the default (`weekTypeRuleLines`: «Semana tipo, viernes, cena: pizza cada semana», «miércoles, cena: no se cocina», diners); when they don't fit, the last line says how many more and `get_week_type`;
+6. the menu rules (`menu_rule` and the notes' rules: «cenas ligeras», «arroz como mucho 1 vez a la semana»);
+7. the vetoes (every member's memory `dislikes` plus the ficha's, `fichaMenuConstraints`), with «si lo pide, manda lo que pide» (an explicit request still beats a taste; an allergy never);
+8. «Lo que soléis cocinar» (D-1037, `users.favorite_dishes`; it replaces the old «Platos favoritos» line), up to 12.
+
+`SAFETY_FIRST_RULE` follows it, then the date. A household with none of that gets the old lines (`safetyFirstLines`); a read error of one part leaves that part out, never the reader's own allergies. The fixed exam mirrors it: `examHouseRules` takes the rule sentences of each hand-written household (allergies, exclusions, rules, vetoes, fixed days, favourite dishes) and `examContext` puts them first under the same title. Tests: `tests/houseRules.test.ts`.
+
 ## Examen fijo de Mimo (PRO-1304)
 
 The measure every change to Mimo is checked against (prompt, tools, model, code around it): the same 75 cases (78 with the ones tasks added), a score from 0 to 2 on six criteria and the price, side by side. It comes from the exam of Mimo's whole history (6-oct to 23-nov, the office's report of 2026-11-23): 75 real turns picked to represent what households ask (26 trivial, 33 normal, 16 hard; 22 that the code should answer), rewritten as invented cases with no one's data.

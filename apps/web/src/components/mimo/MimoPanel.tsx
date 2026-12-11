@@ -73,7 +73,7 @@ export default function MimoPanel() {
     }, 60)
   }, [draft, clearDraft])
 
-  // Esc closes.
+  // Esc closes (in hands-free, folds it into the bar: MimoProvider).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && mimo.close()
     window.addEventListener('keydown', onKey)
@@ -97,7 +97,6 @@ export default function MimoPanel() {
   }
 
   const listening = mimo.status === 'listening'
-  const inCook = isCookPath(pathname)
 
   return (
     <>
@@ -260,6 +259,7 @@ export default function MimoPanel() {
             </div>
           )}
           {mimo.error && <p className="text-center text-[12px] text-[#A3302A]">{mimo.error}</p>}
+          {mimo.notice && <p className="text-center text-[12px] text-[#7A7066]">{mimo.notice}</p>}
           <div ref={bottomRef} />
         </div>
 
@@ -282,6 +282,7 @@ export default function MimoPanel() {
                   if (next && mimo.status === 'idle') mimo.toggleListening()
                 }}
                 aria-pressed={mimo.handsFree}
+                aria-label="Manos libres de Mimo"
                 data-testid="mimo-handsfree"
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] transition-colors ${
                   mimo.handsFree ? 'bg-[#2D6A4F] text-[#FAF6EE]' : 'border border-[#DDD6C5] text-[#4A4239]'
@@ -290,12 +291,12 @@ export default function MimoPanel() {
                 <Headphones size={13} />
                 Manos libres {mimo.handsFree ? 'activado' : ''}
               </button>
-              {(mimo.status === 'speaking' || (inCook && mimo.handsFree)) && (
+              {(mimo.status === 'speaking' || mimo.handsFree) && (
                 <button
                   type="button"
                   onClick={() => {
-                    // In cook mode «Parar» also ends hands-free (it never ends on silence there).
-                    if (inCook) mimo.setHandsFree(false)
+                    // «Parar» also ends hands-free (PRO-55, PRO-1034): closing the panel no longer does.
+                    if (mimo.handsFree) mimo.setHandsFree(false)
                     mimo.stopSpeaking()
                   }}
                   data-testid="mimo-stop"

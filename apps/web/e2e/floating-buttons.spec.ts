@@ -99,7 +99,7 @@ test('no floating button covers a control at 390×844; both hide with a sheet or
   await page.locator('#delete-password').blur()
   await expect(page.getByTestId('mimo-button')).toBeVisible()
 
-  // A new recipe: the ingredient box, and the sticky «Crear receta» bar.
+  // A new recipe: the ingredient box, and the sticky «Guardar receta» bar.
   await page.goto('/recipes/new')
   const ingredient = page.locator('#recipe-ingredients')
   await expect(ingredient).toBeVisible({ timeout: 20_000 })
@@ -109,7 +109,7 @@ test('no floating button covers a control at 390×844; both hide with a sheet or
   await ingredient.blur()
   // Back in the page (PRO-1350: on a phone it may stay out of sight if it would cover something).
   await expect(page.getByTestId('feedback-button')).toHaveCount(1)
-  const submit = page.locator('main').getByRole('button', { name: /crear receta/i })
-  await expectClear(page, submit, '«Crear receta»')
+  const submit = page.locator('main').getByRole('button', { name: /guardar receta/i })
+  await expectClear(page, submit, '«Guardar receta»')
   await expectNothingCoveredAtEnd(page, '/recipes/new')
 })

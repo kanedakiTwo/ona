@@ -18,23 +18,14 @@ test.beforeEach(async ({ page }) => {
   if (page.url().includes('/onboarding')) await completeOnboarding(page)
 })
 
-test('happy path: fill the form, click Crear, land on the new recipe', async ({ page }) => {
+test('happy path: fill name, ingredient and step, «Guardar receta», land on the new recipe', async ({ page }) => {
   await page.goto('/recipes/new')
   await expect(page).toHaveURL(/\/recipes\/new/)
 
   // Name
   await page.locator('input[placeholder*="Tortilla" i]').fill('E2E receta de prueba')
 
-  // Servings — defaults to 2; leave as-is to also verify the default path.
-
-  // Prep time
-  await page.locator('input[placeholder="30"]').fill('20')
-
-  // Meals: pick "Comida" (lunch) — there are buttons with the meal labels.
-  await page.getByRole('button', { name: /comida/i }).first().click()
-
-  // Seasons: pick "Primavera"
-  await page.getByRole('button', { name: /primavera/i }).first().click()
+  // Servings, times, meals and seasons: filled in by themselves (PRO-1114).
 
   // Ingredients, one per line (PRO-1115): «✓» once the library knows it.
   await page.locator('#recipe-ingredients').fill('10 g de ajo')
@@ -44,38 +35,38 @@ test('happy path: fill the form, click Crear, land on the new recipe', async ({ 
   await page.locator('#recipe-steps').fill('Pelar y picar el ajo')
 
   // Submit
-  const submit = page.getByRole('button', { name: /^crear receta$/i })
+  const submit = page.getByRole('button', { name: /^guardar receta$/i })
   await expect(submit).toBeEnabled()
 
-  // Since 2026-05-30 a successful create lands on the edit screen
-  // (`/recipes/<id>/edit`) so the author can fine-tune straight away.
+  // Since PRO-1114 a successful create lands on the ficha with «Lista. He puesto…».
   await Promise.all([
-    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\/edit/, { timeout: 20_000 }),
+    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\?creada=1/, { timeout: 20_000 }),
     submit.click(),
   ])
+  await expect(page.getByTestId('recipe-created-strip')).toBeVisible({ timeout: 15_000 })
 
-  // The edit form loads the persisted recipe from the API: its name input
-  // (first text input of the form, under "Capitulo 01 · Nombre") must carry
-  // what we typed — proof the row was actually written.
-  await expect(page.getByRole('main').locator('form input[type="text"]').first()).toHaveValue(
-    'E2E receta de prueba',
-    { timeout: 10_000 },
-  )
+  // The edit form loads the persisted recipe from the API: proof the row was
+  // actually written.
+  const id = page.url().match(/recipes\/([0-9a-f-]{36})/)![1]
+  await page.goto(`/recipes/${id}/edit`)
+  await expect(page.locator('#recipe-name')).toHaveValue('E2E receta de prueba', { timeout: 10_000 })
 })
 
-test('validation: empty form surfaces specific field errors instead of silent failure', async ({ page }) => {
+test('an incomplete form says what is missing next to «Guardar receta»', async ({ page }) => {
   await page.goto('/recipes/new')
 
-  const submit = page.getByRole('button', { name: /^crear receta$/i })
-  // Button must be clickable even with an incomplete form — silent disabled
-  // buttons are the bug class this spec defends against.
-  await expect(submit).toBeEnabled()
-  await submit.click()
+  // A greyed-out button alone says nothing: the hint names what's missing,
+  // one by one, until name, an ingredient and a step are there (PRO-1114).
+  const submit = page.getByRole('button', { name: /^guardar receta$/i })
+  const hint = page.getByTestId('save-hint')
+  await expect(submit).toBeDisabled()
+  await expect(hint).toContainText(/ponle un nombre/i)
 
-  // The form should render an error banner listing missing fields.
-  const main = page.getByRole('main')
-  await expect(main.getByText(/faltan datos/i)).toBeVisible({ timeout: 5_000 })
-  // At minimum, the name field should be flagged since it's empty. Errors
-  // render as `<li>` items prefixed with the humanized field label.
-  await expect(main.getByRole('listitem').filter({ hasText: /^Nombre:/ })).toBeVisible()
+  await page.locator('#recipe-name').fill('E2E receta a medias')
+  await expect(hint).toContainText(/al menos un ingrediente/i)
+  await page.locator('#recipe-ingredients').fill('10 g de ajo')
+  await expect(hint).toContainText(/al menos un paso/i)
+  await page.locator('#recipe-steps').fill('Pelar y picar el ajo')
+  await expect(hint).toHaveCount(0)
+  await expect(submit).toBeEnabled()
 })

@@ -11,7 +11,9 @@ describe('profile summary lines', () => {
     expect(timeLine({ lunes: 30, sabado: { mode: 'total', minutes: 90 } })).toBe('30 min entre semana · 90 min el finde')
     expect(timeLine({ lunes: { mode: 'activo', minutes: 20 } })).toBe('20 min de trabajo entre semana')
     // «Lo mínimo» in the sign-up: the seven days alike.
-    expect(timeLine(timeAvailableForChoice('lo_minimo'))).toBe('15 min de trabajo todos los días')
+    expect(timeLine(timeAvailableForChoice('lo_minimo'))).toBe('20 min de trabajo todos los días')
+    // «Poco rato de trabajo»: the same 20 minutes, Monday to Friday only.
+    expect(timeLine(timeAvailableForChoice('poco_trabajo'))).toBe('20 min de trabajo entre semana')
     expect(timeLine(undefined)).toBeNull()
     expect(timeLine({})).toBeNull()
   })

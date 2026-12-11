@@ -116,7 +116,7 @@ const PRIORITY: Record<string, string> = {
   cheap: 'Ahorro',
 }
 const WEEKDAY_COOKING: Record<WeekdayCookingChoice, string> = {
-  lo_minimo: 'Lo mínimo: cosas sencillas, un cuarto de hora y a la mesa (los siete días, también el fin de semana: 15 min de trabajo)',
+  lo_minimo: 'Lo mínimo: cosas sencillas, veinte minutos y a la mesa (los siete días, también el fin de semana: 20 min de trabajo)',
   rapido: 'Rápido: en media hora, a la mesa (lunes a viernes, 30 min en total)',
   poco_trabajo: 'Poco rato de trabajo, aunque luego se haga solo (lunes a viernes, 20 min de trabajo, el total da igual)',
   sin_prisa: 'Sin prisa (sin límite)',

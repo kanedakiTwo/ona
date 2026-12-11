@@ -1,9 +1,10 @@
 /**
- * Reenfoque (2026-12-10): «Lo mínimo · Cosas sencillas: un cuarto de hora y a
+ * Reenfoque (2026-12-10): «Lo mínimo · Cosas sencillas: veinte minutos y a
  * la mesa», the first answer to «Entre semana, ¿cómo te gusta cocinar?» in
- * the web sign-up. It stores 15 minutes of work (hands-on time) the seven
- * days, without the «sin prisa» weekend of the other answers. The browser
- * flow is apps/web/e2e/onboarding-cooking-time.spec.ts.
+ * the web sign-up, and the one that comes marked (2026-12-11). It stores 20
+ * minutes of work (hands-on time; 15 until 2026-12-11) the seven days,
+ * without the «sin prisa» weekend of the other answers. The browser flow is
+ * apps/web/e2e/onboarding-cooking-time.spec.ts.
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
@@ -54,14 +55,14 @@ function week(pool: RecipeWithCourse[], restrictions: string[] = []) {
 describe('«Lo mínimo»: the answer and its limit', () => {
   it('is the first answer, with its words', () => {
     expect(WEEKDAY_COOKING_CHOICES[0]).toBe('lo_minimo')
-    expect(WEEKDAY_COOKING_LABELS.lo_minimo).toEqual({ label: 'Lo mínimo', desc: 'Cosas sencillas: un cuarto de hora y a la mesa' })
+    expect(WEEKDAY_COOKING_LABELS.lo_minimo).toEqual({ label: 'Lo mínimo', desc: 'Cosas sencillas: veinte minutos y a la mesa' })
   })
 
-  it('stores 15 minutes of work the seven days, weekend included', () => {
-    expect(MINIMAL_ACTIVE_MINUTES).toBe(15)
+  it('stores 20 minutes of work the seven days, weekend included', () => {
+    expect(MINIMAL_ACTIVE_MINUTES).toBe(20)
     const stored = timeAvailableForChoice('lo_minimo')
     expect(Object.keys(stored)).toEqual([...COOKING_WEEKDAYS])
-    for (const d of COOKING_WEEKDAYS) expect(stored[d]).toEqual({ mode: 'activo', minutes: 15 })
+    for (const d of COOKING_WEEKDAYS) expect(stored[d]).toEqual({ mode: 'activo', minutes: 20 })
     expect(Object.keys(weekTimeBudgets(stored, {})).map(Number)).toEqual([0, 1, 2, 3, 4, 5, 6])
   })
 
@@ -71,9 +72,10 @@ describe('«Lo mínimo»: the answer and its limit', () => {
     expect(timeAvailableForChoice('sin_prisa')).toEqual({})
   })
 
-  it('a household that has it is a «Lo mínimo» twin; 15 min on Monday only is still «poco rato»', () => {
+  it('a household that has it is a «Lo mínimo» twin; the same 20 min Monday to Friday only is «poco rato»', () => {
     const base = { adults: 2, kidsCount: 0, restrictions: [], cookingStyle: 'daily', weeklyBudgetEur: null, cuisineBias: null, swappedTypes: [] }
     expect(twinProfile({ ...base, timeAvailable: timeAvailableForChoice('lo_minimo') } as any).weekdayCooking).toBe('lo_minimo')
+    expect(twinProfile({ ...base, timeAvailable: timeAvailableForChoice('poco_trabajo') } as any).weekdayCooking).toBe('poco_trabajo')
     expect(twinProfile({ ...base, timeAvailable: { lunes: { mode: 'activo', minutes: 15 } } } as any).weekdayCooking).toBe('poco_trabajo')
   })
 })
@@ -85,6 +87,10 @@ describe('«Lo mínimo»: the sign-up form against the schema (contract)', () =>
     expect(form).toMatch(/WEEKDAY_COOKING_CHOICES\.map\(/)
     expect(form).toContain('WEEKDAY_COOKING_LABELS[value]')
     expect(form).toContain('weekdayCooking: data.weekdayCooking ?? undefined')
+  })
+
+  it('«Lo mínimo» comes marked, and a draft’s own answer wins', () => {
+    expect(form).toContain('weekdayCooking: draft?.weekdayCooking ?? "lo_minimo"')
   })
 
   it('the sign-up and its draft accept every answer, «lo_minimo» included', () => {
@@ -99,15 +105,15 @@ describe('«Lo mínimo»: the sign-up form against the schema (contract)', () =>
 })
 
 describe('«Lo mínimo»: the week it makes', () => {
-  it('with enough short recipes, every dish of the seven days asks 15 minutes of work or less', () => {
-    const short = Array.from({ length: 20 }, (_, i) => recipe(`s${i}`, 5 + (i % 3) * 5))
+  it('with enough short recipes, every dish of the seven days asks 20 minutes of work or less', () => {
+    const short = Array.from({ length: 20 }, (_, i) => recipe(`s${i}`, 5 + (i % 4) * 5))
     const long = Array.from({ length: 20 }, (_, i) => recipe(`l${i}`, 25 + i))
     const pool = [...short, ...long]
     const byId = new Map(pool.map((r) => [r.id, r]))
     for (let run = 0; run < 5; run++) {
       const got = dishes(week(pool))
       expect(got).toHaveLength(14)
-      for (const d of got) expect(recipeActiveMinutes(byId.get(d.id)!)).toBeLessThanOrEqual(15)
+      for (const d of got) expect(recipeActiveMinutes(byId.get(d.id)!)).toBeLessThanOrEqual(20)
       expect(got.some((d) => d.day >= 5)).toBe(true)
     }
   })

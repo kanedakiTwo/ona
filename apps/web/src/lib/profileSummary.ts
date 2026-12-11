@@ -14,7 +14,7 @@ function minutes(b: DayTimeBudget): string {
 /**
  * «30 min entre semana · 90 min el finde», from `time_available` (Monday and
  * Saturday stand for each half); the same both halves (the sign-up's «Lo
- * mínimo»), «15 min de trabajo todos los días».
+ * mínimo»), «20 min de trabajo todos los días».
  */
 export function timeLine(timeAvailable: unknown): string | null {
   const weekday = dayTimeBudget(timeAvailable, 0)

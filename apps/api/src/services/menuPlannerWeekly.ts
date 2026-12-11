@@ -34,6 +34,7 @@ import { buildPlannerRequest, finishPlan, loadShadowContext, shadowPlannerEnable
 import { BATCH_PRICE_FACTOR, anthropicBatchClient, listRefinerCandidates, refinerEligibility, type BatchResultLike, type RefinerBatchClient, type RefinerCandidate } from './profile/refiner.js'
 import { loadPreviousWeek } from './menuWeek.js'
 import { spendCapStatus } from './spendCap.js'
+import type { DishRulesWeek } from './householdDishRules.js'
 
 type Db = typeof defaultDb
 
@@ -66,6 +67,8 @@ export interface StoredContext {
   bannedRecipeIds: string[]
   lightDinners: boolean
   season: Season
+  /** PRO-1030 (plain data; absent in what was stored before). */
+  dishRules?: DishRulesWeek | null
 }
 
 /** Pure: a prepared context → what is stored (recipe ids, never the recipes). */
@@ -82,6 +85,7 @@ export function toStoredContext(ctx: CheckableContext, generatorDays: DayMenu[],
     bannedRecipeIds: [...banned],
     lightDinners: ctx.lightDinners,
     season: ctx.season,
+    dishRules: ctx.dishRules ?? null,
   }
 }
 
@@ -104,6 +108,7 @@ export function fromStoredContext(stored: StoredContext, recipes: PlannerRecipe[
     fixedRecipeIds: new Set(stored.fixedRecipeIds),
     lightDinners: stored.lightDinners,
     season: stored.season,
+    dishRules: stored.dishRules ?? null,
   }
 }
 

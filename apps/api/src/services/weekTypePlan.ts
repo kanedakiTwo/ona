@@ -272,6 +272,9 @@ export function unmetRulesLine(warnings: readonly string[]): string {
       if (!lines.has(`${m[2]}:${m[1]}`)) lines.set(`${m[2]}:${m[1]}`, `${at(m[1], m[2])}: ningún plato ligero encajaba; he puesto el que más se acerca.`)
     } else if ((m = /^no_(main|starter|dessert)_available_(breakfast|lunch|snack|dinner)_d(\d)$/.exec(w))) {
       lines.set(`${m[3]}:${m[2]}`, `${at(m[2], m[3])}: ninguna receta encaja con todo lo que han dicho; se ha quedado sin plato.`)
+    } else if ((m = /^dish_rule_short:(.+)$/.exec(w))) {
+      // PRO-1030: a household rule for a dish (a crema each week, lentejas every 2–3 weeks) that didn't fit.
+      lines.set(`regla:${m[1]}`, `«${m[1]}»: esta semana no he podido ponerlo como pide su regla (no encaja con las alergias, la dieta o lo demás, o no queda hueco ese día).`)
     }
   }
   if (lines.size === 0) return ''

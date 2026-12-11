@@ -53,6 +53,8 @@ import { loadHouseholdRepertoire, loadHouseholdRepertoireSets } from './tasteSto
 import { hasAllergenDoubt } from './repertoire.js'
 import { madridToday } from './usageEvents.js'
 import { countCaprichos, countChosenCaprichos, householdCaprichos, isCapricho, lunchesAndDinnersOf, weekCaprichoCap, type CaprichoRule } from './menuCaprichos.js'
+import { placementsOf, weekDishRules, type DishRuleNeed, type Placement, type WeekDishRules } from './householdDishRules.js'
+import { loadDishRulesWeek } from './householdDishRulesStore.js'
 
 /**
  * What the household said about its menu (2026-11-19, `menuRules.ts`):
@@ -204,13 +206,31 @@ export function buildRandomMenu(
    * `repertoireRestsToday`), then draws as before. Absent = as before.
    */
   weekTypeRepertoire?: { ids: ReadonlySet<string>; rests?: (recipeId: string, dayIndex: number) => boolean },
-): { days: DayMenu[]; warnings: string[]; favoritesShort: number } {
+  /**
+   * PRO-1030 · The household's rules for each dish (`householdDishRules.ts`):
+   * their meals and months over the catalogue's, never where one forbids it,
+   * and what the week needs of them (a crema each week, the lentejas due)
+   * placed before the draw, over its own rules. Absent = as before.
+   */
+  dishRules?: WeekDishRules,
+): { days: DayMenu[]; warnings: string[]; favoritesShort: number; ruleSlots: string[] } {
   const capExempt = onlyFavoriteIds ?? workCapExemptIds
   // PRO-373: a base (sofrito, verduras asadas…) is never a dish of the menu,
   // whatever pool the caller passes (`loadMatchableRecipes` already drops them).
   // PRO-1342: nor a side (arroz blanco, patatas panaderas): it comes with its dish.
   const linkedOnly = (r: Parameters<typeof isBaseRecipe>[0]) => isBaseRecipe(r) || isSideRecipe(r)
   if (allRecipes.some(linkedOnly)) allRecipes = allRecipes.filter((r) => !linkedOnly(r))
+  // PRO-1030: the household's meals and months over the catalogue's; every dish of the week, for its rules.
+  const withRules = !!dishRules?.rules.length
+  if (withRules) allRecipes = dishRules!.withOverrides(allRecipes)
+  const ruled = withRules ? new Set(allRecipes.filter((r) => dishRules!.rulesFor(r).length).map((r) => r.id)) : new Set<string>()
+  const week: Placement[] = []
+  const place = (dayIndex: number, meal: string, r: { id: string; name: string } | undefined) => { if (r && withRules) week.push({ dayIndex, meal, recipeId: r.id, name: r.name }) }
+  const ruleOk = <T extends RecipeWithCourse>(p: T[], dayIndex: number, meal: string): T[] =>
+    withRules ? p.filter((r) => !ruled.has(r.id) || dishRules!.allows(r, dayIndex, meal, week)) : p
+  // Slots a rule's dish holds (placed for a need, or drawn and counting for one): the steps after the draw keep them.
+  const ruleSlots = new Set<string>()
+  const countsForNeed = (r: { id: string; name: string }) => ruled.has(r.id) && dishRules!.rulesFor(r).some((x) => x.perWeek || x.maxDays || x.perMonth)
   const usedRecipeIds = new Set<string>()
   const days: DayMenu[] = []
   const warnings: string[] = []
@@ -269,6 +289,7 @@ export function buildRandomMenu(
             if (dish.kind === 'recipe') {
               usedRecipeIds.add(dish.recipeId)
               if (limits.length) countPick(recipeOf(dish.recipeId))
+              if (!dish.leftoverOf && dish.variant !== 'leftover') place(dayIndex, meal, { id: dish.recipeId, name: dish.recipeName ?? recipeOf(dish.recipeId)?.name ?? '' })
             }
           }
         }
@@ -295,12 +316,13 @@ export function buildRandomMenu(
         if (spec.dish.kind === 'recipe') {
           usedRecipeIds.add(spec.dish.recipeId)
           if (limits.length) countPick(recipeOf(spec.dish.recipeId))
+          place(dayIndex, meal, { id: spec.dish.recipeId, name: spec.dish.recipeName ?? recipeOf(spec.dish.recipeId)?.name ?? '' })
         }
         return { ...spec.dish } as Dish
       }
       if (spec.kind !== 'type') return undefined
       // Only recipes of that type, with every filter as usual (the school menu too) and the weekly limits.
-      const typed = capped(slotPool.filter((r) => r.dishTypes?.includes(spec.type)))
+      const typed = ruleOk(capped(slotPool.filter((r) => r.dishTypes?.includes(spec.type))), dayIndex, meal)
       // The household's own dishes of that type first (`weekTypeRepertoire`); none fits → as before.
       const ownOfType = weekTypeRepertoire?.ids.size
         ? typed.filter((r) => weekTypeRepertoire.ids.has(r.id) && !weekTypeRepertoire.rests?.(r.id, dayIndex))
@@ -321,6 +343,8 @@ export function buildRandomMenu(
         usedRecipeIds.add(picked.id)
         notePick(picked.id)
         countPick(picked)
+        place(dayIndex, meal, picked)
+        if (countsForNeed(picked)) ruleSlots.add(key)
         return { kind: 'recipe', recipeId: picked.id, recipeName: picked.name, course: picked.course ?? null, fromWeekType: { type: spec.type } } as RecipeDish
       }
       warnings.push(`dish_type_missing_${spec.type}_${meal}_d${dayIndex}`)
@@ -333,6 +357,71 @@ export function buildRandomMenu(
       }
       return { ...note, fromWeekType: { type: spec.type, missing: true } } as Dish
     }))
+  }
+
+  /** The courses of a slot's dishes, in order. */
+  function slotCourses(dayIndex: number, meal: string): (Course | null)[] {
+    const dayCounts = Array.isArray(mealDishCounts) ? mealDishCounts[dayIndex] : mealDishCounts
+    const specs = slotSpecs?.[slotKey(dayIndex, meal)]
+    // With specs: a type and the free dishes of options together ask for no
+    // course; the other free dishes keep the meal's courses.
+    return specs
+      ? specs.map((sp, k) => (sp.kind === 'type' || (sp.kind === 'free' && sp.anyCourse) || specs.length > 3 ? null : coursesFor(specs.length as 1 | 2 | 3)[k]))
+      : coursesFor(dishCountFor(meal as Meal, dayCounts ?? {}))
+  }
+
+  // PRO-1030: what the household's rules ask of this week (the crema of every week, the lentejas
+  // due, the cocido of the month) goes in first, on a free slot of its days — over the draw's own rules.
+  if (withRules) {
+    const failed = new Set<string>()
+    for (let guard = 0; guard < 28; guard++) {
+      const need = dishRules!.needs(week).find((n) => !failed.has(n.rule.id))
+      if (!need) break
+      if (!placeNeed(need)) {
+        failed.add(need.rule.id)
+        warnings.push(`dish_rule_short:${need.rule.dish}`)
+      }
+    }
+  }
+  function placeNeed(need: DishRuleNeed): boolean {
+    // A slot of the week type counts when its dishes are free («lo que salga»), never one it asks a type or a dish for.
+    const free = (d: number, meal: string) =>
+      !!template[d]?.[meal] && !skippedDays?.has(d) && !lockedHere(d, meal) && !ruleSlots.has(slotKey(d, meal)) &&
+      (slotSpecs?.[slotKey(d, meal)] ?? []).every((sp) => sp.kind === 'free')
+    const mealOrder = (d: number) => {
+      const meals = Object.keys(template[d] ?? {}).filter((m) => free(d, m))
+      const main: string[] = meals.filter((m) => m === 'lunch' || m === 'dinner')
+      return [...main.sort(() => Math.random() - 0.5), ...meals.filter((m) => !main.includes(m))]
+    }
+    const days = [...need.days].sort(() => Math.random() - 0.5)
+    for (const dayIndex of days) {
+      for (const meal of mealOrder(dayIndex)) {
+        const courses = slotCourses(dayIndex, meal)
+        // The main position first, then the others (a crema may be the starter).
+        const positions = courses.map((c, k) => k).sort((a, b) => Number(courses[b] == null || courses[b] === 'main') - Number(courses[a] == null || courses[a] === 'main'))
+        const avoidGroup = meal === 'dinner' ? dinnerAvoidGroups?.[dayIndex] : undefined
+        const pool = ruleOk((avoidGroup ? withoutFoodGroup(allRecipes, avoidGroup) : allRecipes).filter((r) => dishRules!.rulesFor(r).includes(need.rule)), dayIndex, meal)
+        if (!pool.length) continue
+        const opts = { meal: meal as Meal, season, usedRecipeIds, restrictions, favoriteRecipeIds, likedRecipeIds, bannedRecipeIds, dayIndex, dislikes, availableEquipment, unavailableEquipment, tastes, timeBudget: timeBudgetByDay?.[dayIndex] ?? null, workCap: workCapOf?.(dayIndex, meal) ?? null, workCapExempt: capExempt, timeBudgetExempt: workCapExemptIds }
+        for (const k of positions) {
+          if (prefilled.get(slotKey(dayIndex, meal))?.[k]) continue
+          const course = courses[k] === 'main' ? null : courses[k]
+          const picked = pickWithin([pool], course, opts, dayIndex, meal) ?? relaxedFind(opts, (o) => firstFound([pool], course, o))
+          if (!picked) continue
+          const dishes: (Dish | undefined)[] = [...(prefilled.get(slotKey(dayIndex, meal)) ?? courses.map(() => undefined))]
+          dishes[k] = { kind: 'recipe', recipeId: picked.id, recipeName: picked.name, course: picked.course ?? null } as RecipeDish
+          prefilled.set(slotKey(dayIndex, meal), dishes)
+          usedRecipeIds.add(picked.id)
+          notePick(picked.id)
+          countPick(picked)
+          noteCapricho(picked, dayIndex, meal)
+          place(dayIndex, meal, picked)
+          ruleSlots.add(slotKey(dayIndex, meal))
+          return true
+        }
+      }
+    }
+    return false
   }
 
   for (let dayIndex = 0; dayIndex < template.length; dayIndex++) {
@@ -380,14 +469,7 @@ export function buildRandomMenu(
       const dinerOverride = mealDiners?.[dayIndex]?.[meal as Meal]
       const defaultDinersForSlot = dinerOverride && dinerOverride > 0 ? dinerOverride : undefined
 
-      const dayCounts = Array.isArray(mealDishCounts) ? mealDishCounts[dayIndex] : mealDishCounts
-      const specs = slotSpecs?.[slotKey(dayIndex, meal)]
-      const wantedCount = dishCountFor(meal as Meal, dayCounts ?? {})
-      // With specs: a type and the free dishes of options together ask for no
-      // course; the other free dishes keep the meal's courses.
-      const wantedCourses: (Course | null)[] = specs
-        ? specs.map((sp, k) => (sp.kind === 'type' || (sp.kind === 'free' && sp.anyCourse) || specs.length > 3 ? null : coursesFor(specs.length as 1 | 2 | 3)[k]))
-        : coursesFor(wantedCount)
+      const wantedCourses = slotCourses(dayIndex, meal)
       const dishes: Dish[] = []
 
       // Menú del cole (PRO-224): «si comieron lentejas, la cena no es de legumbres».
@@ -435,14 +517,14 @@ export function buildRandomMenu(
         // asks for another protein when there is one. «De diario» (PRO-1200)
         // also goes before the protein rule.
         // Weekly limits are hard; «cenas ligeras» goes first while a light dish fits.
-        const pools = (pool !== slotPool ? [pool, slotPool] : [slotPool]).map(capped)
+        const pools = (pool !== slotPool ? [pool, slotPool] : [slotPool]).map((p) => ruleOk(capped(p), dayIndex, meal))
         const triesOf = (ps: RecipeWithCourse[][]) => [...(onlyFavoriteIds ? ps.map((p) => p.filter((r) => onlyFavoriteIds.has(r.id))) : []), ...everydayTries(ps, everyday, discoveriesLeft)]
         const light = course !== 'dessert' && !!menuRules?.lightMeals?.includes(meal)
         const tries = light ? [...triesOf(pools.map((p) => p.filter((r) => isLightDish(r)))), ...triesOf(pools)] : triesOf(pools)
         // 2026-12-01: a lunch or dinner is never left empty while a recipe fits the allergies and diet
         // (`relaxedFind`: the time limits first, then the season and the week's repeats).
         const picked = pickWithin(tries, course, opts, dayIndex, meal)
-          ?? (course === 'main' || course === null ? relaxedFind(opts, (o) => firstFound([capped(slotPool)], course, o)) : undefined)
+          ?? (course === 'main' || course === null ? relaxedFind(opts, (o) => firstFound([ruleOk(capped(slotPool), dayIndex, meal)], course, o)) : undefined)
         if (picked && light && !isLightDish(picked)) warnings.push(`light_short_${meal}_d${dayIndex}`)
         if (picked && onlyFavoriteIds && !onlyFavoriteIds.has(picked.id)) favoritesShort++
         if (!picked) {
@@ -453,6 +535,8 @@ export function buildRandomMenu(
         notePick(picked.id)
         countPick(picked)
         noteCapricho(picked, dayIndex, meal)
+        place(dayIndex, meal, picked)
+        if (countsForNeed(picked)) ruleSlots.add(slotKey(dayIndex, meal))
         const missing = missingType.get(slotKey(dayIndex, meal))?.get(k)
         dishes.push({
           kind: 'recipe',
@@ -477,7 +561,7 @@ export function buildRandomMenu(
     days.push(dayMenu)
   }
 
-  return { days, warnings, favoritesShort }
+  return { days, warnings, favoritesShort, ruleSlots: [...ruleSlots] }
 }
 
 /**
@@ -716,6 +800,11 @@ export async function generateMenu(
     : await loadWeekTypeForUser(userId, db)
   const householdId = weekType.householdId ?? (await getPrimaryHouseholdId(userId, db).catch(() => null))
 
+  // PRO-1030: the household's rules for each dish, with its weeks before; their meals and months over the catalogue's.
+  const dishRulesData = await loadDishRulesWeek(householdId, userId, weekStart, db).catch(() => null)
+  const dishRules = dishRulesData ? weekDishRules(dishRulesData) : undefined
+  if (dishRules) allRecipes = dishRules.withOverrides(allRecipes)
+
   // 5d. Menú del cole (PRO-224): the dinner of a school day avoids the
   // group of the kids' lunch.
   const dinnerAvoidGroups = await loadSchoolDinnerAvoidGroups(householdId, weekStart, db)
@@ -769,9 +858,11 @@ export async function generateMenu(
   let bestFitness: number = MENU_GENERATION.MIN_FITNESS
   let bestWarnings: string[] = []
   let bestShort = Infinity
+  // PRO-1030: the slots a rule's dish holds in the best week (kept by every step after the draw).
+  let ruleKept = new Set<string>()
 
   for (let i = 0; i < MENU_GENERATION.MAX_ITERATIONS; i++) {
-    const { days: candidateDays, warnings: candidateWarnings, favoritesShort: candidateShort } = buildRandomMenu(
+    const { days: candidateDays, warnings: candidateWarnings, favoritesShort: candidateShort, ruleSlots: candidateRuleSlots } = buildRandomMenu(
       template,
       drawPool,
       season,
@@ -800,6 +891,7 @@ export async function generateMenu(
       caprichoRule,
       withRepertoire ? repertoireIds : undefined,
       weekTypeRepertoire,
+      dishRules,
     )
 
     // Verify the menu has at least some recipes
@@ -816,14 +908,20 @@ export async function generateMenu(
       bestDays = candidateDays
       bestWarnings = candidateWarnings
       bestShort = candidateShort
+      ruleKept = new Set(candidateRuleSlots)
     }
 
     // Early stop if fitness is good enough
     if (bestFitness < MENU_GENERATION.OPTIMAL_FITNESS) break
   }
 
-  // Preset slots (the week type's) are never where the fridge dish goes.
-  const fridgeLocks = mergeLocks(lockedSlots, presets)
+  // Preset slots (the week type's) are never where the fridge dish goes, nor a rule's (PRO-1030).
+  const fridgeLocks = () => {
+    const ruleLocks: LockedSlots = {}
+    for (const k of ruleKept) { const [d, m] = k.split(':'); (ruleLocks[d] ??= {})[m] = true }
+    return mergeLocks(mergeLocks(lockedSlots, presets), ruleLocks)
+  }
+  const ruled = (r: RecipeWithCourse) => !!dishRules?.rulesFor(r).length
   // PRO-229: if the draw left out everything that uses the fridge, put one in
   // (first free lunch/dinner it fits, Monday first), with the same matcher rules.
   // Not with «mis favoritas» (PRO-377): it would swap a favourite out.
@@ -832,7 +930,8 @@ export async function generateMenu(
       days,
       fridgeRecipeIds,
       (dayIndex, meal, used) =>
-        findForCourse(allRecipes.filter((r) => fridgeRecipeIds.has(r.id)), null, {
+        // PRO-1030: never a dish a household rule speaks of (its days are the rule's).
+        findForCourse(allRecipes.filter((r) => fridgeRecipeIds.has(r.id) && !ruled(r)), null, {
           meal: meal as Meal,
           season,
           usedRecipeIds: used,
@@ -852,7 +951,7 @@ export async function generateMenu(
           // PRO-1200: while starting, a fridge recipe «de diario» if one fits.
           everyday: everyday?.discoveries === 0 ? everyday.ids : undefined,
         }),
-      fridgeLocks,
+      fridgeLocks(),
       skippedDays,
     ).days
 
@@ -862,7 +961,7 @@ export async function generateMenu(
   // the batch of Sunday with its leftovers (`menuBatchWeek.ts`). Never on a
   // locked slot, the week type's preset or táper slots, nor with «mis favoritas».
   const byId = byIdAll
-  const notDrawn = (dayIndex: number, meal: string) => !!presets[String(dayIndex)]?.[meal] || plan.tapers.some((t) => t.dayIndex === dayIndex && t.meal === meal)
+  const notDrawn = (dayIndex: number, meal: string) => !!presets[String(dayIndex)]?.[meal] || plan.tapers.some((t) => t.dayIndex === dayIndex && t.meal === meal) || ruleKept.has(slotKey(dayIndex, meal))
   // 2026-12-01: `budgetExempt` keeps the repertoire out of the day's time limit; `variety` (M3) keeps to
   // what doesn't break the week's variety (`fitsWeekVariety`): only that ('strict') or that first ('prefer').
   const pickFrom = (pool: RecipeWithCourse[], exempt?: ReadonlySet<string>, noWorkdayCap = false, more: { budgetExempt?: ReadonlySet<string>; variety?: 'strict' | 'prefer' } = {}) =>
@@ -871,6 +970,11 @@ export async function generateMenu(
         const varied = pool.filter((r) => fitsWeekVariety(r, dayIndex, meal, days, byId))
         const found = pickFrom(varied, exempt, noWorkdayCap, { budgetExempt: more.budgetExempt })(dayIndex, meal, dish, days, used)
         return found ?? (more.variety === 'prefer' ? pickFrom(pool, exempt, noWorkdayCap, { budgetExempt: more.budgetExempt })(dayIndex, meal, dish, days, used) : null)
+      }
+      // PRO-1030: never where a household rule forbids it (its meals, months, days between two).
+      if (dishRules && pool.some(ruled)) {
+        const week = placementsOf(days, (id) => byId.get(id)?.name)
+        pool = pool.filter((r) => !ruled(r) || dishRules.allows(r, dayIndex, meal, week))
       }
       const avoidGroup = meal === 'dinner' ? dinnerAvoidGroups?.[dayIndex] : undefined
       const rules = applySlotRules(avoidGroup ? withoutFoodGroup(pool, avoidGroup) : pool, {
@@ -1011,7 +1115,9 @@ export async function generateMenu(
     caprichoRule,
     withRepertoire ? repertoireIds : undefined,
     weekTypeRepertoire,
+    dishRules,
   )
+  ruleKept = new Set(fallback.ruleSlots)
   wishes(fallback.warnings)
   return withShort({ days: finish(fallback.days), warnings: [...plan.warnings, ...fallback.warnings] })
 }

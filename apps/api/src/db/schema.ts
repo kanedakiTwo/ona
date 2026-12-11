@@ -2511,3 +2511,30 @@ export const menuBlindVotes = pgTable('menu_blind_votes', {
   check('menu_blind_votes_label_check', sql.raw("label IN ('A','B','igual')")),
   check('menu_blind_votes_preferred_check', sql.raw("preferred IN ('planner','generator','tie')")),
 ])
+
+/**
+ * PRO-1030 · Reglas del hogar para cada plato (E-13): a recipe, or a dish by
+ * its base name («crema de verduras»), with the meals it goes in (over the
+ * catalogue's), how often in days, each week or each month, and the months
+ * it goes in (over the catalogue's seasons). Read by the generator, the
+ * planner and its checker (services/householdDishRules.ts). `paused` keeps it
+ * without applying it.
+ */
+export const householdDishRules = pgTable('household_dish_rules', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  householdId: uuid('household_id').notNull().references(() => households.id, { onDelete: 'cascade' }),
+  recipeId: uuid('recipe_id').references(() => recipes.id, { onDelete: 'cascade' }),
+  dish: text('dish').notNull(),
+  meals: text('meals').array(),
+  minDays: integer('min_days'),
+  maxDays: integer('max_days'),
+  perWeek: integer('per_week'),
+  perMonth: integer('per_month'),
+  months: integer('months').array(),
+  paused: boolean('paused').notNull().default(false),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('idx_household_dish_rules_household').on(t.householdId),
+])

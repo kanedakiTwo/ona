@@ -43,6 +43,7 @@ import {
   buildPlannerCandidates,
   buildPlannerPrompt,
   checkPlan,
+  dishRulesForPrompt,
   mergeWithGenerator,
   parsePlannerMessage,
   slotsToPlan,
@@ -57,6 +58,8 @@ import { resolveScope, scopeWhere, getPrimaryHouseholdId } from './scopeResolver
 import { spendCapStatus } from './spendCap.js'
 import { getMemoryForUser } from './userMemoryStore.js'
 import { asksLightDinners, scoreWeek, type WeekRecipe } from './weekRules.js'
+import { weekDishRules, type DishRulesWeek } from './householdDishRules.js'
+import { loadDishRulesWeek } from './householdDishRulesStore.js'
 
 type Db = typeof defaultDb
 
@@ -144,6 +147,8 @@ export interface ShadowContext {
   lightDinners: boolean
   fixedRecipeIds: Set<string>
   season: ReturnType<typeof detectSeason>
+  /** PRO-1030: the household's rules for each dish, with its weeks before. */
+  dishRules?: DishRulesWeek | null
 }
 
 const addDays = (iso: string, n: number) => {
@@ -172,7 +177,10 @@ export async function loadShadowContext(input: ShadowPlanInput, db: Db): Promise
     fichaMenuConstraints(ficha),
   )
 
-  const recipes = (await loadMatchableRecipes(input.userId, db)) as PlannerRecipe[]
+  // PRO-1030: the household's rules for each dish; their meals and months over the catalogue's.
+  const dishRules = await loadDishRulesWeek(householdId, input.userId, input.weekStart, db).catch(() => null)
+  const loaded = (await loadMatchableRecipes(input.userId, db)) as PlannerRecipe[]
+  const recipes = dishRules ? weekDishRules(dishRules).withOverrides(loaded) : loaded
   const recipesById = new Map(recipes.map((r) => [r.id, r]))
 
   // The 3 weeks before: what was in the menu, and what the household changed.
@@ -279,6 +287,7 @@ export async function loadShadowContext(input: ShadowPlanInput, db: Db): Promise
     lightDinners,
     fixedRecipeIds,
     season,
+    dishRules,
     prompt: buildPlannerPrompt({
       weekStart: input.weekStart,
       season,
@@ -289,6 +298,7 @@ export async function loadShadowContext(input: ShadowPlanInput, db: Db): Promise
       previousWeeks,
       edits,
       lightDinners,
+      dishRules: dishRulesForPrompt(dishRules, input.days, (id) => recipesById.get(id)?.name),
     }),
   }
 }
@@ -339,7 +349,7 @@ const scoreOf = (days: DayMenu[], recipes: PlannerRecipe[], ctx: Pick<ShadowCont
   scoreWeek(days, new Map(recipes.map((r) => [r.id, r as WeekRecipe])), { season: ctx.season, lightDinners: ctx.lightDinners, timeBudgetByDay: slotTimeBudgets(ctx.slots) })
 
 /** What the checker needs of a context (a live one, or one rebuilt after a batch, PRO-258). */
-export type CheckableContext = Pick<ShadowContext, 'householdId' | 'recipes' | 'candidates' | 'slots' | 'restrictions' | 'dislikes' | 'availableEquipment' | 'unavailableEquipment' | 'fixedRecipeIds' | 'season' | 'lightDinners'>
+export type CheckableContext = Pick<ShadowContext, 'householdId' | 'recipes' | 'candidates' | 'slots' | 'restrictions' | 'dislikes' | 'availableEquipment' | 'unavailableEquipment' | 'fixedRecipeIds' | 'season' | 'lightDinners' | 'dishRules'>
 
 /**
  * Claude's answer → the row's plan: cost recorded (to the user and the
@@ -380,6 +390,8 @@ export function finishPlan(
     availableEquipment: ctx.availableEquipment,
     unavailableEquipment: ctx.unavailableEquipment,
     fixedRecipeIds: ctx.fixedRecipeIds,
+    dishRules: ctx.dishRules,
+    generatorDays,
   })
   const merged = mergeWithGenerator(generatorDays, check)
   return {

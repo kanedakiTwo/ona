@@ -16,10 +16,8 @@ test('«6 dientes, laminados» for 4 reads «1½ dientes, laminados» for 1', as
 
   await page.goto('/recipes/new')
   await page.locator('input[placeholder*="Tortilla" i]').fill('E2E ajo por raciones')
+  await page.getByRole('button', { name: /más opciones/i }).click()
   await page.locator('#recipe-servings').fill('4')
-  await page.locator('input[placeholder="30"]').fill('15')
-  await page.getByRole('button', { name: /comida/i }).first().click()
-  await page.getByRole('button', { name: /primavera/i }).first().click()
 
   // Since PRO-1115 the note goes after the comma in the ingredient's line.
   await page.locator('#recipe-ingredients').fill('24 g de ajo, 6 dientes, laminados')
@@ -29,8 +27,8 @@ test('«6 dientes, laminados» for 4 reads «1½ dientes, laminados» for 1', as
   await page.locator('#recipe-steps').fill('Laminar el ajo y dorarlo')
 
   await Promise.all([
-    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\/edit/, { timeout: 20_000 }),
-    page.getByRole('button', { name: /^crear receta$/i }).click(),
+    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\?creada=1/, { timeout: 20_000 }),
+    page.getByRole('button', { name: /^guardar receta$/i }).click(),
   ])
   const id = page.url().match(/recipes\/([0-9a-f-]{36})/)![1]
 

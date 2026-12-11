@@ -7,6 +7,7 @@ import { autoplanHighlightLine, type AutoplanNotice } from "@ona/shared"
 import { useAutoplanNotice, useAutoplanViewed } from "@/hooks/useAlerts"
 import { useWeekType } from "@/hooks/useWeekType"
 import { weekTypeConfigured } from "@/lib/blankWeek"
+import { useMenuNoticeTurn } from "@/components/menu/MenuNoticeSlot"
 
 /**
  * Piloto automático (PRO-381, D-158; specs/menus.md): on Thursday Mimo left
@@ -49,7 +50,10 @@ export function AutoplanCard({ weekStart, onOpenWeek }: { weekStart: string; onO
   }, [kept, onItsWeek])
 
   // Once the week was opened, the card only stays on that week for this visit.
-  if (!kept || (stamped.current && !onItsWeek)) return null
+  const wants = Boolean(kept) && !(stamped.current && !onItsWeek)
+  // One notice at a time on /menu (`lib/menuNotices.ts`).
+  const turn = useMenuNoticeTurn("autoplan", wants)
+  if (!kept || !wants || !turn) return null
   const range = autoplanRange(kept)
   const dish = autoplanHighlightLine(kept.highlight)
   return (

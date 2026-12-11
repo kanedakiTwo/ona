@@ -279,9 +279,7 @@ export function matchRecipes(
     // 2. Season match (fit-aware, same shape as the meal check).
     if (options.anySeason) {
       // relaxedFind's last steps: any season.
-    } else if (recipe.seasonFit) {
-      if (!recipe.seasonFit[season]) return false
-    } else if (!isInSeason(recipe.seasons as Season[], season)) return false
+    } else if (seasonFitFor(recipe, season) == null) return false
 
     // 3. No repeats in the week
     if (usedRecipeIds.has(recipe.id)) return false
@@ -331,12 +329,16 @@ export function mealFitFor(
   return recipe.meals.includes(meal) ? 'perfect' : null
 }
 
-/** Same as `mealFitFor`, for seasons. */
+/**
+ * Same as `mealFitFor`, for seasons. No season at all (an empty fit map and
+ * no `seasons`) is every season, 'perfect' (PRO-1114: the editor no longer
+ * asks for one).
+ */
 export function seasonFitFor(
   recipe: RecipeWithIngredients,
   season: Season,
 ): FitLevel | null {
-  if (recipe.seasonFit) {
+  if (recipe.seasonFit && Object.keys(recipe.seasonFit).length > 0) {
     return recipe.seasonFit[season] ?? null
   }
   return isInSeason(recipe.seasons as Season[], season) ? 'perfect' : null

@@ -28,10 +28,9 @@ async function onboard(page: Page, consent: boolean) {
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()
   await answerShopper(page) // PRO-383: two adults (the default)
-  // PRO-217: «¿Cómo cocináis en casa?»
+  // «¿Cómo cocináis en casa?» (PRO-217): how they organise and the time, one screen.
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
-  // PRO-138: «Entre semana, ¿cómo te gusta cocinar?»
+  // Same screen since 2026-12-11: the weekday time.
   await page.getByRole('button', { name: /sin prisa/i }).click()
   await next.click()
   const box = page.getByRole('checkbox', { name: /datos de salud/i })
@@ -53,7 +52,7 @@ test.beforeEach(async ({ page }) => {
 
 test('onboarding without the box stores no allergies; /menu says so once', async ({ page }) => {
   test.setTimeout(90_000)
-  await registerFreshUser(page)
+  await registerFreshUser(page, { keepHealthNotice: true })
   await onboard(page, false)
 
   const user = await getUser(page)
@@ -71,7 +70,7 @@ test('onboarding without the box stores no allergies; /menu says so once', async
 
 test('onboarding with the box stores them with date and version; withdrawing deletes them', async ({ page }) => {
   test.setTimeout(90_000)
-  await registerFreshUser(page)
+  await registerFreshUser(page, { keepHealthNotice: true })
   await onboard(page, true)
 
   let user = await getUser(page)
@@ -79,6 +78,9 @@ test('onboarding with the box stores them with date and version; withdrawing del
   expect(user.healthConsentVersion).toBe('salud-v3-2026-11')
   expect(user.healthConsentAt).toBeTruthy()
   await expect(page.getByTestId('no-health-data-notice')).toHaveCount(0)
+  // It never showed, so it isn't marked as seen: it can still show after withdrawing.
+  await expect(page.getByTestId('menu-week-range')).toBeVisible({ timeout: 20_000 })
+  expect(await page.evaluate(() => localStorage.getItem('ona.health.notice.seen'))).toBeNull()
 
   // Withdraw from your row of «Quién come» (confirm) → data gone, withdrawal recorded.
   await page.goto('/profile/quien/me')
@@ -95,7 +97,7 @@ test('onboarding with the box stores them with date and version; withdrawing del
 
 test('existing users with health data are asked once', async ({ page }) => {
   test.setTimeout(90_000)
-  await registerFreshUser(page)
+  await registerFreshUser(page, { keepHealthNotice: true })
   await onboard(page, false)
   const s = await session(page)
 

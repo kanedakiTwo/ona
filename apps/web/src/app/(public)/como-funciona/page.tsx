@@ -82,7 +82,7 @@ function Steps() {
       num: "01",
       eyebrow: "Tres o cuatro preguntas",
       title: "Cuéntale tus gustos.",
-      desc: "Para cuántos cocinas, cómo cocináis en casa, cuánto tiempo tenéis entre semana y si hay alergias. Cada una en una pantalla, y al terminar ves tu primer menú.",
+      desc: "Cuántos coméis en casa, cómo cocináis (cuánto tiempo tenéis entre semana) y si hay alergias. Lo más sencillo ya va marcado, y al terminar ves tu primer menú.",
       // PRO-1190: the rest of the old line («Cinco preguntas…», «minuto y medio») is in `desc` now or no longer true.
       detail: "No formularios largos, no datos opcionales por todas partes.",
       img: STEP1_IMG,

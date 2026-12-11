@@ -65,7 +65,7 @@ test('the questions\' allergies step: what is written in «Otra» is read when t
   await next.click({ timeout: 20_000 }) // 2 adults (default)
   await answerShopper(page)
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
+  // Same screen since 2026-12-11: the weekday time.
   await page.getByRole('button', { name: /sin prisa/i }).click()
   await next.click()
   await page.getByRole('checkbox', { name: /datos de salud/i }).check()

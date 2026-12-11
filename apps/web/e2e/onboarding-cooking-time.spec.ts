@@ -1,6 +1,9 @@
 /**
  * PRO-138: the onboarding asks, in one tap, how the user likes to cook on
  * weekdays (total time vs hands-on time) with an optional free field below.
+ * Since 2026-12-11 it is on the same screen as how they organise («¿Cómo
+ * cocináis en casa?»): one question on top, both answers marked, so the web
+ * sign-up has one screen less before the first menu.
  * The answer is stored as `time_available` in the memory and shows in
  * «Lo que recuerdo de ti». At 390×844 (iPhone 14).
  */
@@ -15,20 +18,17 @@ test('weekday cooking question + «tu caso» field → time limits in the memory
   await page.goto('/onboarding')
   // If WhatsApp is available the first screen offers the channel: stay on the web.
   const web = page.getByRole('button', { name: /prefiero la web/i })
-  const household = page.getByRole('heading', { name: /para cuántos cocinas/i })
+  const household = page.getByRole('heading', { name: /cuántos coméis en casa/i })
   await expect(web.or(household)).toBeVisible({ timeout: 15_000 })
   if (await web.isVisible()) await web.click()
 
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()
   await answerShopper(page) // PRO-383: two adults (the default)
-  // PRO-217: «¿Cómo cocináis en casa?»
+  // «¿Cómo cocináis en casa?» (PRO-217): how they organise and the weekday time, one screen.
+  await expect(page.getByRole('heading', { name: /cómo cocináis en casa/i })).toBeVisible()
+  await expect(page.getByText('Primeros pasos · 3 de 4')).toBeVisible()
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
-
-  // Then the weekday time: one tap, and the optional field.
-  await expect(page.getByRole('heading', { name: /entre semana, ¿cómo te gusta cocinar/i })).toBeVisible()
-  await expect(page.getByText('Primeros pasos · 4 de 5')).toBeVisible()
   // «Lo mínimo» comes marked (reenfoque, 2026-12-11), so the step can go on as it is.
   await expect(page.getByRole('button', { name: /^lo mínimo/i })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('Y el fin de semana, igual de sencillo.')).toBeVisible()
@@ -69,22 +69,25 @@ test('weekday cooking question + «tu caso» field → time limits in the memory
  * of work the seven days, weekend included, and the first menu comes out
  * without touching the question.
  */
-test('«Lo mínimo» comes marked → 20 min of work every day, weekend included, and the first menu', async ({ page }) => {
+test('one screen with «Lo mínimo» and «Cocino cada día» marked → only «Siguiente», 20 min of work every day and the first menu', async ({ page }) => {
   test.setTimeout(90_000)
   await registerFreshUser(page)
   await page.goto('/onboarding')
   const web = page.getByRole('button', { name: /prefiero la web/i })
-  const household = page.getByRole('heading', { name: /para cuántos cocinas/i })
+  const household = page.getByRole('heading', { name: /cuántos coméis en casa/i })
   await expect(web.or(household)).toBeVisible({ timeout: 15_000 })
   if (await web.isVisible()) await web.click()
 
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()
   await answerShopper(page)
-  await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
-
-  await expect(page.getByRole('heading', { name: /entre semana, ¿cómo te gusta cocinar/i })).toBeVisible()
+  // ONE screen for how they cook (2026-12-11): one question on top, both answers
+  // already marked, freezing unanswered. Whoever doesn't want to think taps «Siguiente».
+  await expect(page.getByRole('heading', { name: /cómo cocináis en casa/i })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /entre semana/i })).toHaveCount(0)
+  await expect(page.getByText('Primeros pasos · 3 de 4')).toBeVisible()
+  await expect(page.getByTestId('onboarding-cooking-style').getByRole('button', { name: /^cocino cada día/i })).toHaveAttribute('aria-pressed', 'true')
+  for (const b of await page.getByTestId('onboarding-freeze').getByRole('button').all()) await expect(b).toHaveAttribute('aria-pressed', 'false')
   const options = page.getByRole('button', { name: /^(lo mínimo|rápido|poco rato de trabajo|sin prisa)/i })
   await expect(options.first()).toHaveAccessibleName(/^lo mínimo/i)
   const minimal = page.getByRole('button', { name: /^lo mínimo/i })
@@ -99,8 +102,13 @@ test('«Lo mínimo» comes marked → 20 min of work every day, weekend included
 
   const onboarding = page.waitForRequest((r) => r.method() === 'POST' && /\/user\/[^/]+\/onboarding$/.test(r.url()))
   await next.click()
+  // The next screen is already the last one (allergies): no second cooking question.
+  await expect(page.getByText('Primeros pasos · 4 de 4')).toBeVisible()
   await page.getByRole('button', { name: /empezar/i }).click() // no restrictions
-  expect(JSON.parse((await onboarding).postData() ?? '{}').weekdayCooking).toBe('lo_minimo')
+  const body = JSON.parse((await onboarding).postData() ?? '{}')
+  expect(body.weekdayCooking).toBe('lo_minimo')
+  expect(body.cookingStyle).toBe('daily')
+  expect(body.freezesMeatFish).toBeUndefined()
   await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
 
   await page.goto('/profile/memoria')

@@ -28,10 +28,9 @@ async function onboard(page: Page, consent: boolean) {
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()
   await answerShopper(page) // PRO-383: two adults (the default)
-  // PRO-217: «¿Cómo cocináis en casa?»
+  // «¿Cómo cocináis en casa?» (PRO-217): how they organise and the time, one screen.
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
-  // PRO-138: «Entre semana, ¿cómo te gusta cocinar?»
+  // Same screen since 2026-12-11: the weekday time.
   await page.getByRole('button', { name: /sin prisa/i }).click()
   await next.click()
   const box = page.getByRole('checkbox', { name: /datos de salud/i })

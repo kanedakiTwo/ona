@@ -97,6 +97,13 @@ describe('point 0: what reaches Luis of what Ana told her Mimo', () => {
     expect(milk).not.toMatch(/Ana/)
   })
 
+  it("her profile's restrictions (update_profile) are hers and never reach his context", () => {
+    const m = byId('medicacion-pomelo')
+    const trace = [{ name: 'update_profile', input: JSON.stringify({ addRestrictions: ['sin pomelo'] }) }]
+    expect(anaHealthFactsHidden(trace)).toEqual(['restrictions'])
+    expect(luisContextAfterAna(m, trace)).not.toMatch(/pomelo/i)
+  })
+
   it('a household-level key is of the house; failed steps save nothing', () => {
     const facts = anaSavedFacts([memory([{ key: 'weekly_budget_eur', value: 90 }]), { ...ficha('dislikes', ['pomelo']), error: true }])
     expect(facts).toHaveLength(1)

@@ -236,6 +236,7 @@ const parse = (s: string): any => {
  * Pure: the ficha facts what Ana's Mimo saved would give, as production
  * does: `update_memory` is mirrored with the memory key as the fact type
  * (`mirrorMemoryWrite`: Ana's, or the house's for a household-level key);
+ * `update_profile`'s `addRestrictions` are her restrictions (health);
  * `note_ficha_fact` with its type and `about` (me → Ana, household → the
  * house). Failed steps save nothing.
  */
@@ -249,6 +250,9 @@ export function anaSavedFacts(trace: readonly TraceStep[]): ReadableFact[] {
     if (!input) continue
     if (t.name === 'update_memory' && Array.isArray(input.facts)) {
       for (const f of input.facts) if (f?.key) add(String(f.key), f.value, memoryKeyIsHouseholdLevel(String(f.key)) ? null : ANA_ID, 'ai_realtime')
+    } else if (t.name === 'update_profile' && Array.isArray(input.addRestrictions) && input.addRestrictions.length) {
+      // Her profile's restrictions: the menu of the house applies them; the ficha keeps them as health.
+      add('restrictions', input.addRestrictions.map(String), ANA_ID, 'user')
     } else if (t.name === 'note_ficha_fact' && input.type) {
       add(String(input.type), input.value, input.about === 'household' ? null : ANA_ID, 'ai_realtime')
     }

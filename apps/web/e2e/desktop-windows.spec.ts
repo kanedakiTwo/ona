@@ -93,8 +93,13 @@ test.describe('Windows desktop, mouse', () => {
       [/^Básicos fijos/, /\/profile\/staples$/],
     ]
     for (const [name, url] of cards) {
-      await slippyClick(page, page.locator('main').getByRole('link', { name }).first())
-      await expect(page).toHaveURL(url, { timeout: 15_000 })
+      // A click that lands while /profile is still hydrating can be lost (it
+      // failed now and then in CI, PRO-1322; as in profile-subscription): click
+      // again, still slipping, until the route changes.
+      await expect(async () => {
+        if (!url.test(page.url())) await slippyClick(page, page.locator('main').getByRole('link', { name }).first())
+        await expect(page).toHaveURL(url, { timeout: 4_000 })
+      }).toPass({ timeout: 30_000 })
       // The page shows something (not a blank screen): its title.
       await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 15_000 })
       // Its own way back (the installed app has no back button).

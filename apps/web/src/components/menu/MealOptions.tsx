@@ -6,8 +6,10 @@
  * keeps five or six things and the rest goes to «Más opciones»; which ones
  * show is `mealSheetOptions` (`lib/mealSheet.ts`, tested from the API suite):
  *
- *   - First level: Ver receta, Cambiar plato (the picker, with type chips and
- *     «Que elija Mimoia»), Añadir plato, Marcar como cocinada (today and past
+ *   - First level: «Cámbialo por otro» (one tap: Mimoia puts another one, as
+ *     «Que elija Mimoia» without a chip; nothing fits → the picker opens with
+ *     «No encuentro otro que encaje. Elige tú:»), «Elegir yo» (the picker,
+ *     with type chips and «Que elija Mimoia»), Ver receta, Añadir plato, Marcar como cocinada (today and past
  *     days only), «No la pongas más esta semana» (vetar), Más opciones and,
  *     apart, Quitar comida. A leftover or a táper can't be changed or vetoed.
  *   - Más opciones: Comensales, «Ya está hecho / táper…» (its own sheet),
@@ -17,7 +19,7 @@
  *   - Multi-dish or note slot (PRO-1176): the title is the meal («Comida ·
  *     jueves 13», «2 platos · 3 comensales»); each dish is a row (a tap opens
  *     the recipe, drag ⠿ to reorder) with its own «···», the dish's sheet:
- *     Ver receta, Cambiar este plato (the same picker, on that dish only),
+ *     «Cámbialo por otro» and «Elegir yo» (on that dish only), Ver receta,
  *     Ya está hecho / táper, No lo pongas más esta semana and Quitar este
  *     plato (a note: Editar nota, Quitar nota). Below, what belongs to the
  *     meal: Añadir plato, Marcar la comida como cocinada (all its recipes),
@@ -49,6 +51,7 @@ import {
   Plus,
   Replace,
   RotateCcw,
+  Shuffle,
   History,
   Trash2,
   Unlock,
@@ -81,6 +84,8 @@ import {
   mealCookRecipeIds,
   mealSheetHeading,
   mealSheetOptions,
+  mealSwapFound,
+  NO_OTHER_FITS,
   weekTypeChoices,
   type DishSheetOption,
   type MealWhen,
@@ -263,6 +268,38 @@ export function MealOptionsSheets({
     setDishAt(position)
     setOpen("dish")
   }
+  // «Cámbialo por otro»: busy while Mimoia looks; nothing fits → the picker says so.
+  const [swapping, setSwapping] = useState(false)
+  const [pickerNotice, setPickerNotice] = useState<string | null>(null)
+  const openPicker = (which: "picker" | "dishPicker", notice: string | null = null) => {
+    setPickerNotice(notice)
+    setOpen(which)
+  }
+  const swapMeal = async () => {
+    setSwapping(true)
+    try {
+      const after = await handlers.regenerate(null)
+      if (mealSwapFound(ctx.slot, after, ctx.day, ctx.meal)) close()
+      else openPicker("picker", NO_OTHER_FITS)
+    } catch {
+      openPicker("picker", NO_OTHER_FITS)
+    } finally {
+      setSwapping(false)
+    }
+  }
+  const swapDish = async () => {
+    if (dishAt == null) return
+    setSwapping(true)
+    try {
+      // The dish route answers 409 when nothing fits.
+      await handlers.regenerateDish(dishAt, null)
+      close()
+    } catch {
+      openPicker("dishPicker", NO_OTHER_FITS)
+    } finally {
+      setSwapping(false)
+    }
+  }
 
   // PRO-1177: no dish yet → «Sin plato todavía», the same sheet as «no hay», plus «Quitar».
   if (dishes.length === 0) {
@@ -312,18 +349,29 @@ export function MealOptionsSheets({
         )}
 
         <div className="flex flex-col gap-0.5" data-testid="meal-sheet-first">
-          {first && has("ver_receta") && (
-            <SheetAction icon={BookOpen} label="Ver receta" action="ver_receta" href={slotRecipeHref(first.recipeId, ctx)} />
+          {/* One tap and Mimoia puts another one; it counts as `cambiar_azar`, like «Que elija Mimoia». */}
+          {has("cambiar_otro") && (
+            <SheetAction
+              icon={Shuffle}
+              label={swapping ? "Buscando otro…" : "Cámbialo por otro"}
+              action="cambiar_azar"
+              hint="Elige Mimoia, sin preguntarte nada"
+              disabled={ctx.isRegenerating || swapping}
+              onClick={swapMeal}
+            />
           )}
           {has("cambiar_plato") && (
             <SheetAction
               icon={Replace}
-              label="Cambiar plato"
+              label="Elegir yo"
               action="elegir_receta"
-              hint="Busca, filtra por tipo o deja que elija Mimoia"
-              disabled={ctx.isRegenerating}
-              onClick={() => setOpen("picker")}
+              hint="Busca o filtra por tipo"
+              disabled={ctx.isRegenerating || swapping}
+              onClick={() => openPicker("picker")}
             />
+          )}
+          {first && has("ver_receta") && (
+            <SheetAction icon={BookOpen} label="Ver receta" action="ver_receta" href={slotRecipeHref(first.recipeId, ctx)} />
           )}
           <SheetAction
             icon={Plus}
@@ -528,7 +576,9 @@ export function MealOptionsSheets({
         recipeHref={dish?.kind === "recipe" ? slotRecipeHref(dish.recipeId, ctx) : undefined}
         options={dish ? dishSheetOptions(dish, { feedsLeftovers: ctx.feedsLeftovers }) : []}
         disabled={ctx.isRegenerating}
-        onChange={() => setOpen("dishPicker")}
+        swapping={swapping}
+        onSwap={swapDish}
+        onChange={() => openPicker("dishPicker")}
         onCooked={(on) => {
           if (dishAt != null) handlers.setCooked(dishAt, on)
           close()
@@ -583,6 +633,7 @@ export function MealOptionsSheets({
               onClose={close}
               title={`${label} del día`}
               subtitle={first?.recipeName ? `Ahora: ${first.recipeName}` : "Sin plato"}
+              notice={pickerNotice}
               onPick={(picked) => {
                 handlers.pickRecipe(picked.id)
                 close()
@@ -604,6 +655,7 @@ export function MealOptionsSheets({
               onClose={close}
               title={`${(dish && courseLabel(dish)) ?? "Plato"} · ${label.toLowerCase()} del día`}
               subtitle={dish ? `Ahora: ${dishName(dish)}` : undefined}
+              notice={pickerNotice}
               onPick={(picked) => {
                 trackSheetAction("plato", "elegir_receta")
                 if (dishAt != null) handlers.pickDishRecipe(dishAt, picked.id)
@@ -838,8 +890,8 @@ function SortableDish({ id, dish, onOpen, onOptions }: { id: string; dish: Dish;
   )
 }
 
-/* ── The dish's sheet (PRO-1176): what is of that dish only. A recipe: Ver
- *    receta, Cambiar este plato, Ya está hecho / táper (or back to the list),
+/* ── The dish's sheet (PRO-1176): what is of that dish only. A recipe:
+ *    «Cámbialo por otro», «Elegir yo», Ver receta, Ya está hecho / táper (or back to the list),
  *    No lo pongas más esta semana, Quitar este plato. A note: editar, quitar. */
 function DishSheet({
   open,
@@ -849,6 +901,8 @@ function DishSheet({
   recipeHref,
   options,
   disabled,
+  swapping,
+  onSwap,
   onChange,
   onCooked,
   onBan,
@@ -862,6 +916,8 @@ function DishSheet({
   recipeHref?: string
   options: DishSheetOption[]
   disabled?: boolean
+  swapping?: boolean
+  onSwap: () => void
   onChange: () => void
   onCooked: (on: boolean) => void
   onBan: () => void
@@ -885,17 +941,27 @@ function DishSheet({
       sheet="plato"
     >
       <div className="flex flex-col gap-0.5" data-testid="dish-sheet">
-        {has("ver_receta") && recipeHref && <SheetAction icon={BookOpen} label="Ver receta" action="ver_receta" href={recipeHref} />}
+        {has("cambiar_otro") && (
+          <SheetAction
+            icon={Shuffle}
+            label={swapping ? "Buscando otro…" : "Cámbialo por otro"}
+            action="cambiar_azar"
+            hint="Solo este plato; elige Mimoia, sin preguntarte nada"
+            disabled={disabled || swapping}
+            onClick={onSwap}
+          />
+        )}
         {has("cambiar_plato") && (
           <SheetAction
             icon={Replace}
-            label="Cambiar este plato"
+            label="Elegir yo"
             action="elegir_receta"
-            hint="Busca, filtra por tipo o deja que elija Mimoia"
-            disabled={disabled}
+            hint="Busca o filtra por tipo, solo para este plato"
+            disabled={disabled || swapping}
             onClick={onChange}
           />
         )}
+        {has("ver_receta") && recipeHref && <SheetAction icon={BookOpen} label="Ver receta" action="ver_receta" href={recipeHref} />}
         {has("ya_hecho") && (
           <SheetAction
             icon={Package}

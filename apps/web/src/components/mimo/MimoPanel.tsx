@@ -15,13 +15,17 @@ import { useBilling } from '@/hooks/useBilling'
 import { AccountAccessNotice, isOnGratis } from '@/components/billing/AccountAccessNotice'
 import { MIMO_ATTACHMENT_ACCEPT, mimoAttachmentProblem } from '@/lib/mimoAttachment'
 
-/** Suggestions for an empty conversation, by page. */
+/**
+ * Suggestions for an empty conversation, by page. Reenfoque (2026-12-11):
+ * what a household that cooks because it has to asks («¿Qué cenamos hoy?»),
+ * like the WhatsApp ones, not «crear una receta».
+ */
 export function suggestionsFor(pathname: string | null): string[] {
   if (isCookPath(pathname)) return ['Siguiente paso', 'Pon un temporizador de 10 minutos', '¿Por qué paso voy?']
   if (isRecipeDetailPath(pathname)) return ['¿Puedo hacerla sin horno?', 'Adáptala para 4 personas', 'Ponla en el menú del jueves']
-  if (/^\/menu/.test(pathname ?? '')) return ['¿Qué toca cocinar hoy?', 'Cambia la cena del jueves', 'Hazme el menú de la semana']
+  if (/^\/menu/.test(pathname ?? '')) return ['¿Qué cenamos hoy?', 'Cambia la cena del jueves', 'Hazme el menú de la semana']
   if (/^\/(shopping|compra)/.test(pathname ?? '')) return ['Añade leche a la lista', 'Hazme la compra', '¿Qué me falta para el lunes?']
-  return ['¿Qué toca cocinar hoy?', 'Quiero crear una receta nueva', 'No tengo mantequilla, ¿qué uso?']
+  return ['¿Qué cenamos hoy?', 'Hoy no llego: algo rápido', 'Hazme la lista de la compra']
 }
 
 const STATUS_TEXT: Record<MimoStatus, string> = {

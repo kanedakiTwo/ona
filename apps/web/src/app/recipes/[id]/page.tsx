@@ -44,6 +44,7 @@ import { trackUsage } from "@/lib/usageEvents"
 import {
   BookmarkPlus,
   CalendarPlus,
+  ChevronDown,
   ChevronLeft,
   Clock,
   ExternalLink,
@@ -60,7 +61,6 @@ import {
   householdToDinersOrNull,
   publicTagsOf,
   recipeEyebrow,
-  timelineString,
 } from "@/lib/recipeView"
 import { DIFFICULTY_LABELS, SEASON_LABELS } from "@/lib/labels"
 import { BRAND_NAME, advancePrepLabel, normalizeReferralCode, recipeSharePayload, withSideTimes, workTimeLabel } from "@ona/shared"
@@ -76,12 +76,18 @@ import { rememberSignupAttribution } from "@/lib/signupAttribution"
  * Recipe detail — "D · Luz y foto" (2026-10-08).
  *
  * Mobile (< lg): 390 px hero photo, cream sheet with eyebrow + title, a
- * tablist (Ingredientes · Pasos · Nutrición · Notas) and a sticky bottom
+ * tablist (Ingredientes · Pasos · Notas) and a sticky bottom
  * action bar with "Empezar a cocinar" (the bottom tab bar hides on this
  * route). Desktop (lg+): two columns — sticky rounded photo on the left,
  * long-scroll column on the right with every section in order.
  *
  * Both layouts render the same section blocks; only the chrome differs.
+ *
+ * Reenfoque (2026-12-11), the first screen with less: nutrition is a folded
+ * «Nutrición por ración» line at the end of Ingredientes (no tab, no kcal in
+ * the header); «¿Lo cocináis en casa?» (the repertoire, still collected) is
+ * a folded line at the end of the ficha; one time format, with «min».
+ * The allergens stay in sight under the ingredients.
  *
  * The one recipe page (specs/recipes.md): catalogue recipes open here without
  * an account too — RootShell gives signed-out visitors the public chrome, the
@@ -90,8 +96,8 @@ import { rememberSignupAttribution } from "@/lib/signupAttribution"
  * back to is `/recipes`, public too.
  */
 
-type TabKey = "ingredientes" | "pasos" | "nutricion" | "notas"
-const TAB_KEYS: TabKey[] = ["ingredientes", "pasos", "nutricion", "notas"]
+type TabKey = "ingredientes" | "pasos" | "notas"
+const TAB_KEYS: TabKey[] = ["ingredientes", "pasos", "notas"]
 const TAB_ID_PREFIX = "receta"
 
 export default function RecipeDetailPage() {
@@ -197,15 +203,8 @@ export default function RecipeDetailPage() {
   const tags = useMemo(() => (recipe ? publicTagsOf(recipe) : []), [recipe])
   // PRO-1342: the side's minutes add to the dish's time (unless taken off).
   const timed = useMemo(() => (recipe ? withSideTimes(recipe, recipe.sides) : undefined), [recipe])
-  const timeLine = useMemo(() => {
-    if (!timed) return ""
-    return timelineString({
-      prepTime: timed.prepTime,
-      cookTime: timed.cookTime,
-      activeTime: timed.activeTime,
-      totalTime: timed.totalTime,
-    })
-  }, [timed])
+  // The same words as the header («Preparación 10 min · Cocción 20 min»), not a second format.
+  const timeLine = useMemo(() => (timed ? workTimeLabel(timed) : ""), [timed])
 
   if (isLoading || !recipe) {
     if (error) {
@@ -280,14 +279,12 @@ export default function RecipeDetailPage() {
   }
 
   const stepCount = recipe.steps?.length ?? 0
-  const hasNutrition = recipe.nutritionPerServing != null || recipe.nutritionIncomplete === true
   const tabs: RecipeTab<TabKey>[] = [
     { key: "ingredientes", label: "Ingredientes" },
     { key: "pasos", label: stepCount > 0 ? `Pasos · ${stepCount}` : "Pasos" },
-    ...(hasNutrition ? [{ key: "nutricion" as const, label: "Nutrición" }] : []),
     { key: "notas", label: "Notas" },
   ]
-  const activeTab: TabKey = tab === "nutricion" && !hasNutrition ? "ingredientes" : tab
+  const activeTab: TabKey = tab
 
   // ─── Section blocks (shared by the mobile panels and the desktop column) ───
 
@@ -410,6 +407,12 @@ export default function RecipeDetailPage() {
   ) : recipe.nutritionPerServing ? (
     <NutritionCard nutrition={recipe.nutritionPerServing} />
   ) : null
+  // Reenfoque (2026-12-11): folded at the end of Ingredientes, not a tab.
+  const nutritionFold = nutritionBlock ? (
+    <FoldedLine testId="recipe-nutrition" summary="Nutrición por ración" className="mt-8">
+      {nutritionBlock}
+    </FoldedLine>
+  ) : null
 
   const canEdit = !!user && (recipe.authorId === user.id || user.role === "admin")
   // Pencil on the photo: the quick way into the editor for whoever may edit
@@ -433,9 +436,12 @@ export default function RecipeDetailPage() {
       recipeName={recipe.name}
     />
   ) : null
-  // «Lo cocinamos en casa»: the household's repertoire (catalogue recipes, like the cards), under the title.
+  // «¿Lo cocináis en casa?»: the household's repertoire (catalogue recipes, like the cards),
+  // folded at the end of the ficha (reenfoque, 2026-12-11; it was under the title).
   const repertoireControl =
-    user && recipe.authorId == null ? <RepertoireControl recipeId={recipe.id} repertoire={recipe.repertoire} /> : null
+    user && recipe.authorId == null ? (
+      <RepertoireControl recipeId={recipe.id} repertoire={recipe.repertoire} className="mt-10" />
+    ) : null
   const seals = hasStorageSeals(recipe)
   const notesBlock = (
     <div>
@@ -620,21 +626,19 @@ export default function RecipeDetailPage() {
             )}
           </div>
           {addToMenuSheet}
-          {repertoireControl}
 
           <DesktopSection title="Ingredientes" aside={servingsStepper}>
             {ingredientsList}
+            {nutritionFold}
           </DesktopSection>
 
           <DesktopSection title="Preparación">{stepsBlock}</DesktopSection>
 
           {hasExtras && <section className="border-t border-[#DDD6C5] pt-[18px]">{extras}</section>}
 
-          {nutritionBlock && (
-            <section className="border-t border-[#DDD6C5] pt-[18px]">{nutritionBlock}</section>
-          )}
-
           <DesktopSection title="Notas">{notesBlock}</DesktopSection>
+
+          {repertoireControl}
 
           {publicChrome && <RecipeWaitlistCta recipeName={recipe.name} inviteCode={invitedBy} className="mt-6" />}
         </motion.div>
@@ -715,7 +719,6 @@ export default function RecipeDetailPage() {
         className="relative -mt-7 rounded-t-[24px] bg-[#FAF6EE] px-5 pt-5"
       >
         {header}
-        {repertoireControl}
 
         <div ref={tabsAnchorRef} aria-hidden className="h-0" />
         <RecipeTabs
@@ -736,11 +739,13 @@ export default function RecipeDetailPage() {
             </div>
             {ingredientsList}
             {hasExtras && <div className="mt-8">{extras}</div>}
+            {nutritionFold}
           </>,
         )}
         {panel("pasos", "Preparación", stepsBlock)}
-        {hasNutrition && panel("nutricion", "Nutrición", nutritionBlock)}
         {panel("notas", "Notas", notesBlock)}
+
+        {repertoireControl}
 
         {publicChrome && <RecipeWaitlistCta recipeName={recipe.name} inviteCode={invitedBy} className="mt-12" />}
       </motion.div>
@@ -774,12 +779,8 @@ function RecipeHeader({
   // «Preparación 25 min · Cocción 40 min» (2026-12-03; D-1028 put the cook's time first).
   const total = workTimeLabel(recipe)
   const difficulty = recipe.difficulty ? DIFFICULTY_LABELS[recipe.difficulty] : ""
-  const kcal = recipe.nutritionIncomplete ? undefined : recipe.nutritionPerServing?.kcal
-  const metaParts = [
-    total,
-    difficulty,
-    kcal != null && kcal > 0 ? `${Math.round(kcal)} kcal por ración` : "",
-  ].filter(Boolean)
+  // No kcal here (reenfoque, 2026-12-11): the figures are in «Nutrición por ración».
+  const metaParts = [total, difficulty].filter(Boolean)
 
   return (
     <div className={`flex flex-col ${isDesktop ? "gap-1.5" : "gap-1"}`}>
@@ -961,6 +962,19 @@ function DesktopSection({
   )
 }
 
+/** A folded line (closed at first) with its content below: «Nutrición por ración». */
+function FoldedLine({ summary, testId, className = "", children }: { summary: string; testId: string; className?: string; children: ReactNode }) {
+  return (
+    <details data-testid={testId} className={`group border-t border-[#DDD6C5] ${className}`}>
+      <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 text-[15px] font-medium text-[#1A1612] [&::-webkit-details-marker]:hidden">
+        {summary}
+        <ChevronDown size={18} aria-hidden className="shrink-0 text-[#7A7066] transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="pb-2 pt-1">{children}</div>
+    </details>
+  )
+}
+
 function EmptyLine({ children }: { children: ReactNode }) {
   return <p className="py-4 text-[14px] italic text-[#7A7066]">{children}</p>
 }
@@ -1122,8 +1136,11 @@ function CopyToMineButton({ recipeId }: { recipeId: string }) {
         className="inline-flex min-h-11 items-center gap-2 self-start rounded-full border border-[#DDD6C5] bg-[#F2EDE0] px-5 text-[12px] uppercase tracking-[0.12em] text-[#1A1612] transition-all hover:border-[#1A1612] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <BookmarkPlus size={14} />
-        {copy.isPending ? "Añadiendo…" : "Añadir a mis recetas"}
+        {copy.isPending ? "Haciendo tu versión…" : "Hacer mi versión"}
       </button>
+      <p className="text-[12px] leading-snug text-[#7A7066]">
+        Te haces una copia para retocarla a tu gusto. La original no cambia.
+      </p>
       {error && <p className="text-[12px] italic text-[#C65D38]">{error}</p>}
     </section>
   )

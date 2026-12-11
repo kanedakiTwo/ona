@@ -23,6 +23,7 @@
 import Link from "next/link"
 import { PLAN_GRATIS_MESSAGE, TRIAL_ENDING_NOTICE_DAYS, founderOfferText, trialDaysLeftLabel, trialLastDayLabel, type BillingState } from "@ona/shared"
 import { useBilling, usePortal } from "@/hooks/useBilling"
+import { useMenuNoticeTurn } from "@/components/menu/MenuNoticeSlot"
 
 export const GRATIS_TITLE = "Estás en el plan Gratis"
 export const GRATIS_BODY =
@@ -60,12 +61,29 @@ export function paymentPendingBody(paymentDueBy: string | null | undefined, grat
   } para seguir con tu plan.`
 }
 
+/** Which card `AccountAccessNotice` paints (the same order as its branches), or none. */
+export function accessNoticeKind(state: BillingState | undefined, variant: "page" | "panel"): "payment" | "gratis" | "charge" | "founder" | "trial" | null {
+  const access = state?.access
+  if (!state || !access) return null
+  const gratis = access.state === "gratis"
+  if (isPaymentPending(state) && (gratis || variant === "page")) return "payment"
+  if (gratis) return "gratis"
+  if (state.subscription?.upcomingCharge && variant === "page") return "charge"
+  const lastDays = access.state === "trial" && access.daysLeft !== null && access.daysLeft <= TRIAL_ENDING_NOTICE_DAYS
+  if (state.founder?.offer && !lastDays && variant === "page") return "founder"
+  if (lastDays && access.daysLeft !== null) return "trial"
+  return null
+}
+
 export function AccountAccessNotice({ variant = "page" }: { variant?: "page" | "panel" }) {
   const billing = useBilling()
   const portal = usePortal()
   const state = billing.data
   const access = state?.access
-  if (!state || !access) return null
+  // One notice at a time on /menu (`lib/menuNotices.ts`): a failed payment early, the rest last (they never close).
+  const kind = accessNoticeKind(state, variant)
+  const turn = useMenuNoticeTurn(kind === "payment" ? "payment" : "billing", kind != null)
+  if (!state || !access || !turn) return null
   const edge = variant === "page" ? "mx-5 mt-3 lg:mx-0" : ""
 
   // PRO-386: a failed payment. During the 7 days only on the page; after

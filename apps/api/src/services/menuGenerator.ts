@@ -204,8 +204,20 @@ export function buildRandomMenu(
    * `repertoireRestsToday`), then draws as before. Absent = as before.
    */
   weekTypeRepertoire?: { ids: ReadonlySet<string>; rests?: (recipeId: string, dayIndex: number) => boolean },
+  /**
+   * Catalogue dishes of last week (2026-12-11, lentejas on Sunday and again
+   * on Monday): within each pool, the ones not in it go first; with none that
+   * fits, the pool as it is (a soft rule: never an empty meal, the allergies,
+   * the diet and the time limits first). Absent = as before.
+   */
+  lastWeekIds?: ReadonlySet<string>,
 ): { days: DayMenu[]; warnings: string[]; favoritesShort: number } {
   const capExempt = onlyFavoriteIds ?? workCapExemptIds
+  // Each pool, first without last week's catalogue dishes, then as it is.
+  const freshFirst = (tries: RecipeWithCourse[][]): RecipeWithCourse[][] =>
+    lastWeekIds?.size
+      ? tries.flatMap((p) => { const fresh = p.filter((r) => !lastWeekIds.has(r.id)); return fresh.length && fresh.length < p.length ? [fresh, p] : [p] })
+      : tries
   // PRO-373: a base (sofrito, verduras asadas…) is never a dish of the menu,
   // whatever pool the caller passes (`loadMatchableRecipes` already drops them).
   // PRO-1342: nor a side (arroz blanco, patatas panaderas): it comes with its dish.
@@ -308,7 +320,7 @@ export function buildRandomMenu(
       const tries = [
         ...(onlyFavoriteIds ? [typed.filter((r) => onlyFavoriteIds.has(r.id))] : []),
         ...(ownOfType.length ? [ownOfType] : []),
-        ...everydayTries([typed], everyday, discoveriesLeft),
+        ...freshFirst(everydayTries([typed], everyday, discoveriesLeft)),
       ]
       const opts = { meal: meal as Meal, season, usedRecipeIds, restrictions, favoriteRecipeIds, likedRecipeIds, bannedRecipeIds, dayIndex, dislikes, availableEquipment, unavailableEquipment, tastes, timeBudget: timeBudgetByDay?.[dayIndex] ?? null, workCap: workCapOf?.(dayIndex, meal) ?? null, workCapExempt: capExempt, timeBudgetExempt: workCapExemptIds, ...caprichoOptions(dayIndex, meal) }
       // Asked for by name («los martes, guiso»): when the day's time limits leave none, they give way
@@ -438,7 +450,7 @@ export function buildRandomMenu(
         const pools = (pool !== slotPool ? [pool, slotPool] : [slotPool]).map(capped)
         const triesOf = (ps: RecipeWithCourse[][]) => [...(onlyFavoriteIds ? ps.map((p) => p.filter((r) => onlyFavoriteIds.has(r.id))) : []), ...everydayTries(ps, everyday, discoveriesLeft)]
         const light = course !== 'dessert' && !!menuRules?.lightMeals?.includes(meal)
-        const tries = light ? [...triesOf(pools.map((p) => p.filter((r) => isLightDish(r)))), ...triesOf(pools)] : triesOf(pools)
+        const tries = freshFirst(light ? [...triesOf(pools.map((p) => p.filter((r) => isLightDish(r)))), ...triesOf(pools)] : triesOf(pools))
         // 2026-12-01: a lunch or dinner is never left empty while a recipe fits the allergies and diet
         // (`relaxedFind`: the time limits first, then the season and the week's repeats).
         const picked = pickWithin(tries, course, opts, dayIndex, meal)
@@ -757,7 +769,9 @@ export async function generateMenu(
 
   // D-1037 audit: last week's dishes, so a repertoire dish never repeats last week's same day and an
   // «A veces» comes every other week at most — in the week type's slots (drawn first) and in the share.
-  const lastWeek = withRepertoire ? await loadLastWeekRecipes(userId, weekStart, db) : []
+  const lastWeek = onlyFavoriteIds ? [] : await loadLastWeekRecipes(userId, weekStart, db)
+  // 2026-12-11: the catalogue's dishes of last week go after the rest (soft); the repertoire keeps its own rule.
+  const lastWeekCatalogue = new Set(lastWeek.flatMap((d) => [...d]).filter((id) => !(withRepertoire && repertoireIds.has(id))))
   const sometimes = repertoireAnswers?.sometimes ?? new Set<string>()
   const weekendOnly = repertoireAnswers?.weekend ?? new Set<string>()
   const weekTypeRepertoire = withRepertoire
@@ -800,6 +814,7 @@ export async function generateMenu(
       caprichoRule,
       withRepertoire ? repertoireIds : undefined,
       weekTypeRepertoire,
+      lastWeekCatalogue,
     )
 
     // Verify the menu has at least some recipes
@@ -1011,6 +1026,7 @@ export async function generateMenu(
     caprichoRule,
     withRepertoire ? repertoireIds : undefined,
     weekTypeRepertoire,
+    lastWeekCatalogue,
   )
   wishes(fallback.warnings)
   return withShort({ days: finish(fallback.days), warnings: [...plan.warnings, ...fallback.warnings] })

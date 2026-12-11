@@ -23,10 +23,9 @@ async function onboardWithGlutenFree(page: Page) {
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()
   await answerShopper(page) // PRO-383: two adults (the default)
-  // PRO-217: «¿Cómo cocináis en casa?»
+  // «¿Cómo cocináis en casa?» (PRO-217): how they organise and the time, one screen.
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
-  // PRO-138: «Entre semana, ¿cómo te gusta cocinar?»
+  // Same screen since 2026-12-11: the weekday time.
   await page.getByRole('button', { name: /sin prisa/i }).click()
   await next.click()
   await page.getByRole('checkbox', { name: /datos de salud/i }).check()
@@ -89,10 +88,9 @@ test('PRO-144: «sin alcohol» is a chip in onboarding and in the profile, and i
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()
   await answerShopper(page) // PRO-383: two adults (the default)
-  // PRO-217: «¿Cómo cocináis en casa?»
+  // «¿Cómo cocináis en casa?» (PRO-217): how they organise and the time, one screen.
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
-  // PRO-138: «Entre semana, ¿cómo te gusta cocinar?»
+  // Same screen since 2026-12-11: the weekday time.
   await page.getByRole('button', { name: /sin prisa/i }).click()
   await next.click()
   await page.getByRole('checkbox', { name: /datos de salud/i }).check()

@@ -256,7 +256,7 @@ export default function RecipesPage() {
             <header className="pb-8 pt-28 md:pb-10 md:pt-36">
               <div className="text-eyebrow mb-6">Catálogo {BRAND_NAME}</div>
               <h1 className="text-editorial-xl">
-                Recetas con <span className="font-italic italic text-[#C65D38]">criterio</span>.
+                Platos de <span className="font-italic italic text-[#C65D38]">casa</span>, sin complicarte.
               </h1>
               <p className="mt-6 max-w-xl text-base leading-relaxed text-[#4A4239] md:mt-8 md:text-lg">
                 Las recetas de {BRAND_NAME}: de temporada, con sus tiempos reales y paso a paso. Ábrelas y

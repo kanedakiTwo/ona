@@ -23,8 +23,12 @@ test('pricing page: Gratis, Esencial recommended and Plus, monthly/yearly, what 
 
   await expect(page.getByRole('heading', { level: 1 })).toContainText('todo tu hogar')
   // D-055/D-057: launch 15 December; the beta, like everyone, then has 14 days → first charge 29 December.
-  await expect(page.getByText(/Abrimos el 15 de diciembre, con 14 días gratis/)).toBeVisible()
-  await expect(page.getByText(/no\s+se cobra nada hasta el 29 de diciembre/)).toBeVisible()
+  // Reenfoque (2026-12-11): a line true before and after the launch, no «Abrimos el…».
+  const trial = page.getByTestId('pricing-trial')
+  await expect(trial).toContainText('14 días gratis con todo, sin tarjeta')
+  await expect(trial).toContainText(/su prueba empieza el 15 de diciembre/)
+  await expect(trial).toContainText(/no\s+se cobra nada hasta el 29 de diciembre/)
+  await expect(page.getByText(/Abrimos el/)).toHaveCount(0)
   const esencial = page.getByTestId('pricing-esencial')
   const plus = page.getByTestId('pricing-plus')
   await expect(esencial).toContainText('Recomendado')
@@ -41,14 +45,23 @@ test('pricing page: Gratis, Esencial recommended and Plus, monthly/yearly, what 
   // Logged out → the waitlist.
   await expect(page.getByTestId('cta-esencial')).toHaveAttribute('href', '/#lista-de-espera')
 
-  // Everything each plan includes: voice and Mimo writing to you are Plus only.
+  // Miguel, 2026-12-11: the plans differ only in Mimo's credits (voice in both), never euros of the cap.
+  await expect(esencial).toContainText('6.000 créditos al mes')
+  await expect(plus).toContainText('15.000 créditos de Mimo al mes: dos veces y media más')
+  await expect(plus).not.toContainText('voz')
   const table = page.getByTestId('pricing-comparison')
   await expect(table).toBeVisible()
+  const credits = table.getByRole('row', { name: /Créditos de Mimo al mes/ })
+  await expect(credits).toContainText('6.000')
+  await expect(credits).toContainText('15.000')
+  await expect(credits.getByLabel('No incluido en Gratis')).toBeVisible()
   const voice = table.getByRole('row', { name: /Hablar con Mimo por voz/ })
-  await expect(voice.getByLabel('No incluido en Esencial')).toBeVisible()
+  await expect(voice.getByLabel('Incluido en Esencial')).toBeVisible()
   await expect(voice.getByLabel('Incluido en Plus')).toBeVisible()
   const whatsappChat = table.getByRole('row', { name: /Chat con Mimo por WhatsApp/ })
-  await expect(whatsappChat).toContainText('Con tope mensual')
+  await expect(whatsappChat.getByLabel('Incluido en Esencial')).toBeVisible()
+  await expect(table).not.toContainText('tope')
+  await expect(page.getByText(/Se renuevan el día 1/).first()).toBeVisible()
   // Gratis: the week and the list, not Mimo.
   await expect(table.getByRole('columnheader', { name: 'Gratis' })).toBeVisible()
   await expect(whatsappChat.getByLabel('No incluido en Gratis')).toBeVisible()

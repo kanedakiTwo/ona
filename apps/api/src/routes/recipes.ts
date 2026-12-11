@@ -105,7 +105,7 @@ import { recipeIdsBreakingRestrictions } from '../services/dietaryRestrictions.j
 import { isCoeliacHousehold, recipeDietNotices } from '../services/glutenFreeCharcuterie.js'
 import { isVegetarianHousehold, rennetNotices } from '../services/animalRennetCheese.js'
 import { effectiveAllergens, recipeAllergenDoubts } from '../services/nutrition/allergens.js'
-import { canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisibility.js'
+import { canOpenDrafts, canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisibility.js'
 import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
 import { catalogSourceCredit } from '../services/catalogImport.js'
 import { isBookRecipe, loadSitemapRecipes } from '../services/recipeSeo.js'
@@ -758,8 +758,9 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
       res.status(404).json({ error: 'Recipe not found' })
       return
     }
-    // A catalogue draft (PRO-154) opens only for an admin (the review sample).
-    if (isHiddenDraft(row, req.user?.role === 'admin')) {
+    // A catalogue draft (PRO-154) opens only for an admin (the review sample)
+    // or the «revisora» of La mesa de la Yaya (D-1045).
+    if (isHiddenDraft(row, canOpenDrafts(req.user?.role))) {
       res.status(404).json({ error: 'Recipe not found' })
       return
     }
@@ -1247,7 +1248,7 @@ router.put(
 )
 
 // POST /recipes/:id/copy — copy a recipe into the user's catalog (auth required).
-// Used to "Añadir a mis recetas" from the Mimoia system catalog. Creates a new
+// Used to "Hacer mi versión" from the Mimoia system catalog. Creates a new
 // `recipes` row with `authorId = req.userId` and clones every
 // `recipe_ingredients` and `recipe_steps` row. `step.ingredientRefs` UUIDs
 // are remapped from the source rows to the freshly-minted ones so step → ingredient

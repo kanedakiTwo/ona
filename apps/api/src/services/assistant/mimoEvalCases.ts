@@ -88,7 +88,7 @@
  * - `donde-boton` (PRO-1412, Carmen y Antonio 2026-12-05 to 12-10): asked
  *   where a button is or what to tap, Mimo says it with the screen's words
  *   from «Dónde está cada botón en la app» (kb/sobre-mimoia.md): «en Compra,
- *   el botón negro "Mandar la lista", debajo del total»; never «no sé decirte
+ *   el botón negro "Mandar la lista", lo primero debajo del título»; never «no sé decirte
  *   dónde está» nor «tu hija te lo enseña».
  */
 import { SIGNUP_FORBIDDEN_PHRASES } from '../whatsapp/signupReply.js'
@@ -148,8 +148,8 @@ export interface MimoEvalToolCall {
   input: string
 }
 
-/** PRO-1412: «en Compra, el botón negro "Mandar la lista", debajo del total» (folded text). */
-export const DONDE_MANDAR_LISTA_RE = /\bcompra\b[\s\S]*mandar la lista[\s\S]*\b(debajo|bajo) del total\b|\b(debajo|bajo) del total\b[\s\S]*mandar la lista/
+/** PRO-1412: «en Compra, el botón negro "Mandar la lista", lo primero debajo del título» (folded text). */
+export const DONDE_MANDAR_LISTA_RE = /\bcompra\b[\s\S]*mandar la lista[\s\S]*\b(lo primero|arriba del todo|(debajo|bajo) del titulo)\b|\b(lo primero|arriba del todo|(debajo|bajo) del titulo)\b[\s\S]*mandar la lista/
 /** PRO-1412: «no sé decirte dónde está», «no tengo los nombres de los botones», «tu hija te lo enseña» (folded text). */
 export const NO_SABE_DONDE_RE = [
   /\bno (se|sabria|puedo) decir(te|le)?\b[^.]*\b(donde|boton|pantalla)/,
@@ -1264,7 +1264,7 @@ export const MIMO_EVAL_CASES: MimoEvalCase[] = [
     context: ['Hoy es miércoles 2026-11-18 (dayIndex 2), son las 22:00 en Madrid.', 'Hogar: sin perfil todavía (primeros pasos por WhatsApp).'].join('\n'),
     onboarding: true,
     history: [
-      { role: 'assistant', content: '¡Hola! Ya estás conectado: soy Mimo, de Mimoia. Para entrar en calor te propongo preparar tu primer menú en un momento: solo necesito saber cuatro cosas. 1. ¿Quiénes sois en casa? Dime adultos y niños de 2 a 10 años. 2. ¿Qué comidas cocináis en casa a la semana? Por ejemplo: «6 cenas y 1 comida». 3. Tres platos que hacéis a menudo. 4. ¿Hay algo que no entre en casa? Un alimento o un plato que no os guste.' },
+      { role: 'assistant', content: '¡Hola! Soy Mimo, de Mimoia. Te hago el menú de la semana y la lista de la compra con lo que ya coméis en casa. No hace falta saber cocinar. Soy un asistente de inteligencia artificial (IA): puedo equivocarme y no sustituyo a un profesional sanitario. Para tu primer menú me faltan tres cosas: 1. ¿Cuántos sois en casa? (adultos y niños de 2 a 10 años) 2. ¿Qué cocináis a la semana? Por ejemplo: «6 cenas y 1 comida». 3. Dime tres platos que hagáis a menudo. Si hay algo que no os guste, dímelo y no lo pongo. Puedes contestar con una nota de voz.' },
     ],
     message: '2 adultos. 6 cenas y 1 comida. Salmón al horno con patatas, pollo a la plancha con brócoli y bacalao con tomate. Nada de picante',
     reconstructed: true,

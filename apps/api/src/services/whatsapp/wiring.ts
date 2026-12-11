@@ -8,6 +8,7 @@ import { menus, recipes, users } from '../../db/schema.js'
 import { getPrimaryHouseholdId, resolveScope, scopeWhere } from '../scopeResolver.js'
 import { weekMenuCaption, weekMenuDigest, type WeekMenuInput, type WeekReplyOptions, type WeekView } from '../menuText.js'
 import { weekMenuImage } from '../weekImage/index.js'
+import { weekRecipeIds, withWorkTimes, type RecipeWorkTimes } from '../weekImage/model.js'
 import { madridParts } from '../madridTime.js'
 import { generatedWeeksOf } from '../menuWeek.js'
 import { SchoolMenuFileError, isHeicUpload, isSchoolMenuMimeType, readSchoolMenu, saveSchoolLunches } from '../schoolMenu.js'
@@ -25,9 +26,10 @@ import { isSttConfigured, transcribeAudio } from '../stt.js'
 import { importRecipeFromImage, setRecipeSourceUrl } from '../recipeImport.js'
 import { isUserAllowed } from './config.js'
 import { isOnFreePlan } from '../accountAccess.js'
+import { loadHouseholdRepertoireSets } from '../tasteStore.js'
 import * as store from './store.js'
 import * as client from './client.js'
-import { languageForPhone, recordDinnerCheckinAnswer, saveOptOutReason, setAvisoKind, writeGuided } from './outbound.js'
+import { languageForPhone, recordDinnerCheckinAnswer, saveOptOutReason, setAvisoKind } from './outbound.js'
 import type { InboundDeps } from './inbound.js'
 import { fillRecipeNames } from '../menuNames.js'
 import type { InboundMessage } from './webhookParser.js'
@@ -91,11 +93,34 @@ async function recipePhotoUrls(ids: string[]): Promise<Map<string, string | null
   return new Map(rows.map((r) => [r.id, r.imageUrl]))
 }
 
+/** recipe id → its minutes of work (`activeTime`, `prepTime`), for the week image. A failed read → no minutes. */
+async function recipeWorkTimes(ids: string[]): Promise<Map<string, RecipeWorkTimes>> {
+  if (ids.length === 0) return new Map()
+  try {
+    const rows = await db
+      .select({ id: recipes.id, activeTime: recipes.activeTime, prepTime: recipes.prepTime })
+      .from(recipes)
+      .where(inArray(recipes.id, ids))
+    return new Map(rows.map((r) => [r.id, { activeTime: r.activeTime, prepTime: r.prepTime }]))
+  } catch (err) {
+    console.warn('[week-image] recipe times unavailable, drawing without minutes:', (err as Error)?.message ?? err)
+    return new Map()
+  }
+}
+
 /** Real implementations behind `processInbound`'s deps. */
 export function buildInboundDeps(): InboundDeps {
   return {
     webUrl: env.WEB_PUBLIC_URL,
     supportEmail: env.SUPPORT_EMAIL || undefined,
+    // Reenfoque (2026-12-11): dishes already said on the web (sign-up dishes
+    // or «Lo que ya cocináis»: A menudo / A veces / En fin de semana) → the
+    // WhatsApp welcome doesn't ask for three.
+    hasSignupDishes: async (userId) => {
+      const [row] = await db.select({ dishes: users.favoriteDishes }).from(users).where(eq(users.id, userId)).limit(1)
+      if ((row?.dishes ?? []).length > 0) return true
+      return (await loadHouseholdRepertoireSets(userId)).all.size > 0
+    },
     optIn: {
       markDeclined: (userId) => markOptInDeclined(userId),
       claimReoffer: (userId, now) => claimOptInReoffer(userId, now),
@@ -167,7 +192,9 @@ export function buildInboundDeps(): InboundDeps {
       const opts = await weekReplyOptions(userId, view)
       const t0 = Date.now()
       const madeWith = opts.inviteCode ? madeWithMimoLine(env.WEB_PUBLIC_URL, opts.inviteCode) : null
-      const jpeg = await weekMenuImage(menu, { today: opts.today, webUrl: env.WEB_PUBLIC_URL, madeWith, photoUrls: recipePhotoUrls })
+      // The dishes' minutes of work, as /menu hydrates them (the stored menu has none).
+      const timed = withWorkTimes(menu, await recipeWorkTimes(weekRecipeIds(menu)))
+      const jpeg = await weekMenuImage(timed, { today: opts.today, webUrl: env.WEB_PUBLIC_URL, madeWith, photoUrls: recipePhotoUrls })
       if (!jpeg) return null
       console.log(`[whatsapp] week image drawn in ${Date.now() - t0} ms (${Math.round(jpeg.length / 1024)} KB)`)
       return { jpeg, caption: weekMenuCaption(menu, opts) }
@@ -177,8 +204,6 @@ export function buildInboundDeps(): InboundDeps {
     setRecipeSource: setRecipeSourceUrl,
     // PRO-224: the school menu (photo or PDF), read and saved for the household.
     readSchoolMenu: env.ANTHROPIC_API_KEY ? readAndSaveSchoolMenu : undefined,
-    // PRO-156: the end of the sign-up written from its guide (fixed text as the safety net).
-    guided: (userId, phone, spec, fallback) => writeGuided({ userId, phone }, spec, fallback),
   }
 }
 

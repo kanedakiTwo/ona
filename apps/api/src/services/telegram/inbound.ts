@@ -7,6 +7,7 @@ import { COPY, replyMessages, STALE_MESSAGE_MS } from '../whatsapp/inbound.js'
 import { controlCommand } from '../whatsapp/commands.js'
 import { lastSentButtons, outboundBody, renderPlainText, type OutboundMessage } from '../whatsapp/render.js'
 import { TELEGRAM_COPY } from './copy.js'
+import { capCredits } from '../capNotice.js'
 import { toTelegramSends, type TelegramSend } from './format.js'
 import { compactTrace, toHistoryRows, type TelegramHistoryEntry } from './history.js'
 import type { TelegramInbound } from './updateParser.js'
@@ -37,7 +38,7 @@ export interface TelegramDeps {
     sendTyping: (chatId: string) => Promise<void>
   }
   chat: (userId: string, message: string, history: ChatMessage[], opts: ChatOptions) => Promise<AssistantResponse & { usage: TokenUsage }>
-  checkBudget: (userId: string) => Promise<{ exceeded: boolean; budgetMicros: number }>
+  checkBudget: (userId: string) => Promise<{ exceeded: boolean; budgetMicros: number; cap?: 'asistente' | 'ia' }>
   isPaused?: (userId: string) => Promise<boolean>
   recordUsage: (userId: string, usage: TokenUsage) => Promise<number | void>
   menuDigest?: (userId: string, menuId: string | null, view: WeekView) => Promise<string | null>
@@ -133,7 +134,7 @@ export async function processTelegramUpdate(msg: TelegramInbound, deps: Telegram
     // Same cap as the web chat and WhatsApp, before any paid work.
     const budget = await deps.checkBudget(userId)
     if (budget.exceeded) {
-      await sendText(COPY.budget((budget.budgetMicros / 1_000_000).toFixed(0)))
+      await sendText(COPY.budget(capCredits(budget.cap ?? 'asistente', budget.budgetMicros / 1_000_000)))
       return
     }
     const rows = toHistoryRows(link.history ?? [])

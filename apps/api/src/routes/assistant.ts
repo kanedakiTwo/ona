@@ -8,7 +8,7 @@ import type { ChatMessage } from '../services/assistant/types.js'
 import { BUDGET_WARNING_LINE, checkAdvisorBudget, crossesBudgetWarning, recordAdvisorUsage } from '../services/advisorBudget.js'
 import { spendCapStatus } from '../services/spendCap.js'
 import { capHitThisMonth, recordCapHit, type CapKind } from '../services/capHits.js'
-import { asksSomething, capNoticeApp, capNoticeAppShort, reachesCap } from '../services/capNotice.js'
+import { asksSomething, capCredits, capNoticeApp, capNoticeAppShort, reachesCap } from '../services/capNotice.js'
 import { API_SALDO_REPLY, API_SALDO_TYPE, noteApiBalanceError } from '../services/apiSaldo.js'
 import { requirePaidPlan } from '../services/accountAccess.js'
 import { asc, eq } from 'drizzle-orm'
@@ -193,7 +193,7 @@ async function chatTurn(req: AuthRequest, res: import('express').Response): Prom
         // excluded) — PRO-1302: and the whole notice; after that, one line.
         const first = await recordCapHit({ userId, cap: capped.cap, spentEur: capped.spentEur, capEur: capped.capEur, channel: 'app' })
         res.status(429).json({
-          error: first ? capNoticeApp(capped.capEur) : capNoticeAppShort(capped.capEur),
+          error: first ? capNoticeApp(capCredits(capped.cap, capped.capEur)) : capNoticeAppShort(capCredits(capped.cap, capped.capEur)),
           code: capped.code,
           spentEur: Math.round(capped.spentEur * 100) / 100,
           capEur: capped.capEur,
@@ -284,8 +284,9 @@ async function chatTurn(req: AuthRequest, res: import('express').Response): Prom
       if (grace || (reachesCap(budget.spentMicros, added, budget.budgetMicros) && !asksSomething(response.message))) {
         const capEur = capped?.capEur ?? budget.budgetMicros / 1_000_000
         const spentEur = capped?.spentEur ?? (budget.spentMicros + added) / 1_000_000
-        if (await recordCapHit({ userId, cap: capped?.cap ?? 'asistente', spentEur, capEur, channel: 'app' }, db)) {
-          response.message = `${response.message}\n\n${capNoticeApp(capEur)}`
+        const cap = capped?.cap ?? 'asistente'
+        if (await recordCapHit({ userId, cap, spentEur, capEur, channel: 'app' }, db)) {
+          response.message = `${response.message}\n\n${capNoticeApp(capCredits(cap, capEur))}`
         }
       } else if (crossesBudgetWarning(budget.spentMicros, added, budget.budgetMicros)) {
         // 18-nov: the turn that takes the month past 80 % of the cap says so, once.

@@ -56,6 +56,8 @@ export type AdminAction =
   | 'catalog_recipe.source'
   // PRO-1290: a catalogue recipe fixed by the office (ingredients, allergens, steps, times, tags)
   | 'catalog_recipe.edit'
+  // La mesa de la Yaya (D-1045): the «revisora» changed a draft's classification
+  | 'catalog_draft.tags'
   // PRO-1290: a household's own monthly Mimo cap
   | 'household.mimo_cap'
   // «Pregunta única por WhatsApp» (PRO-1091)

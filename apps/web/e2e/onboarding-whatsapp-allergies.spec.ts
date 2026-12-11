@@ -127,12 +127,12 @@ test('WhatsApp sign-up → «Tu menú está listo» → sin gluten + consent →
   expect(ids.length).toBeGreaterThan(0)
   expect(ids.filter((id) => !fits.has(id))).toEqual([])
 
-  // «Primeros pasos» in two steps: the dish's «···» and the list, not Mimo's button.
+  // «Primeros pasos» in two steps: the dish's «Empezar a cocinar» (today's or the next) and the list, not Mimo's button.
   const guide = page.getByTestId('first-steps')
   await expect(guide).toBeVisible({ timeout: 20_000 })
   const dialog = guide.getByRole('dialog')
   await expect(dialog).toContainText('1 de 2')
-  await expect(dialog.getByRole('heading')).toHaveText('Toca «···» en un plato para cambiarlo')
+  await expect(dialog.getByRole('heading')).toHaveText(/^(Esto es lo de hoy\. Tócalo y te lo cuento paso a paso\.|Este es el próximo\. Tócalo y te lo cuento\.)$/)
   await dialog.getByRole('button', { name: 'Siguiente' }).click()
   await expect(dialog).toContainText('2 de 2')
   await expect(dialog.getByRole('heading')).toHaveText('Aquí tienes la lista de la compra: se hace sola')

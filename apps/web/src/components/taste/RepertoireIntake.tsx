@@ -41,6 +41,7 @@ import {
 import { api, ApiError } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { recorderSupported, useRecorder } from "@/hooks/useRecorder"
+import { REPERTOIRE_RECORDER } from "@/lib/repertoireVoice"
 import {
   REPERTOIRE_STATUS_KEY,
   postRepertoireAnswer,
@@ -99,7 +100,7 @@ export function RepertoireIntake({ source, onDone }: { source: RepertoireSource;
   }
 
   // ─── Voice ───────────────────────────
-  const recorder = useRecorder({ silenceMs: 1800, noSpeechMs: 10_000, maxMs: 60_000 })
+  const recorder = useRecorder(REPERTOIRE_RECORDER)
   const [canRecord, setCanRecord] = useState(false)
   useEffect(() => setCanRecord(recorderSupported()), [])
   const [transcribing, setTranscribing] = useState(false)

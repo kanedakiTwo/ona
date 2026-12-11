@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { missingQuantity, type ShoppingItem } from '@ona/shared'
 import { sameName, withPantryAtHome, type PantryAmount } from '../services/shoppingPantry.js'
-import { carryItemState } from '../services/shoppingItemState.js'
+import { carryItemState, editMenuLine } from '../services/shoppingItemState.js'
 
 const line = (ingredientId: string, quantity: number, unit = 'u', extra: Partial<ShoppingItem> = {}): ShoppingItem =>
   ({ id: `menu:${ingredientId}:${unit}`, ingredientId, name: ingredientId, quantity, unit, aisle: 'produce', checked: false, inStock: false, kind: 'menu', ...extra }) as ShoppingItem
@@ -77,5 +77,52 @@ describe('withPantryAtHome (PRO-1265)', () => {
     expect(sameName('Calabacines', 'calabacín')).toBe(true)
     expect(sameName('Tortillas de maíz sin gluten', 'tortilla de maiz sin gluten')).toBe(true)
     expect(sameName('Tamari', 'Tamari sin gluten')).toBe(false)
+  })
+})
+
+/**
+ * PRO-1416 (Dani y Sara, 2026-12-08): «Pechuga de pollo 300 g» was in «Ya en
+ * casa»; Mimo added 300 g for the curry and the line went whole to «Por
+ * comprar», with no «ya tienes» and the chicken gone from the pantry.
+ */
+describe('«en casa» by amount when the line grows (PRO-1416)', () => {
+  const pantry = [row('Pechuga de pollo', 300, 'g', 'pechuga')]
+  const pechuga = (quantity: number, extra: Partial<ShoppingItem> = {}) => line('pechuga', quantity, 'g', { name: 'Pechuga de pollo', aisle: 'proteinas', ...extra })
+  const TODAY = '2026-12-08'
+  const TWO_WEEKS = '2026-12-20'
+  const says = (it: ShoppingItem) => ({ inStock: it.inStock, missing: missingQuantity(it), have: it.haveQuantity, source: it.haveSource })
+  const want = { inStock: false, missing: 300, have: 300, source: 'inStock' }
+
+  it('a line that goes from 300 g to 600 g with 300 g in the pantry: «Te faltan 300 g · ya tienes 300 g», on «Hoy» and on two weeks', () => {
+    const hoy = carryItemState([pechuga(600)], [pechuga(300, { inStock: true })], {}, undefined, { today: TODAY, rangeTo: TODAY })
+    const hoyRows = withPantryAtHome(hoy.items, pantry)
+    expect(says(hoyRows[0])).toEqual(want)
+    const two = carryItemState([pechuga(600, { weeks: { '2026-12-07': 300, '2026-12-14': 300 } })], hoyRows, hoy.state, undefined, { today: TODAY, rangeTo: TWO_WEEKS })
+    expect(says(withPantryAtHome(two.items, pantry)[0])).toEqual(want)
+  })
+
+  it('raising the amount of a line «en casa» (Mimo adds 300 g) keeps what is at home, on «Hoy» and on two weeks', () => {
+    const marked = pechuga(300, { inStock: true })
+    const state = editMenuLine(marked, {}, { quantity: 600 }, TWO_WEEKS)
+    expect(says(marked)).toEqual(want)
+    const hoy = carryItemState([pechuga(300)], [marked], state, undefined, { today: TODAY, rangeTo: TODAY })
+    const hoyRows = withPantryAtHome(hoy.items, pantry)
+    expect(hoyRows[0].quantity).toBe(600)
+    expect(says(hoyRows[0])).toEqual(want)
+    const two = carryItemState([pechuga(300)], hoyRows, hoy.state, undefined, { today: TODAY, rangeTo: TWO_WEEKS })
+    const twoRows = withPantryAtHome(two.items, pantry)
+    expect(twoRows[0].quantity).toBe(600)
+    expect(says(twoRows[0])).toEqual(want)
+  })
+
+  it('back to as much as is at home, the line is «en casa» again; what was bought is not kept', () => {
+    const partial = pechuga(600, { haveQuantity: 300, haveSource: 'inStock' })
+    editMenuLine(partial, {}, { quantity: 300 }, TWO_WEEKS)
+    expect(partial).toMatchObject({ inStock: true, quantity: 300 })
+    expect(partial.haveQuantity).toBeUndefined()
+    const bought = pechuga(600, { haveQuantity: 300, haveSource: 'checked' })
+    editMenuLine(bought, {}, { quantity: 900 }, TWO_WEEKS)
+    expect(bought.haveQuantity).toBeUndefined()
+    expect(bought.inStock).toBe(false)
   })
 })

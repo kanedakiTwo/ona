@@ -244,6 +244,17 @@ export function editMenuLine(
     const menuQty = item.menuQuantity ?? item.quantity
     const target = change.unit ?? item.unit
     const before = { quantity: item.quantity, unit: item.unit }
+    // How much of it is at home, in the row's unit (PRO-1416): it stays at
+    // home when the line asks for more.
+    const m = item.mark
+    const atHome =
+      m?.source === 'inStock' && (item.inStock || item.haveSource === 'inStock')
+        ? m.quantity
+        : item.inStock
+          ? item.quantity
+          : item.haveSource === 'inStock'
+            ? (item.haveQuantity ?? 0)
+            : 0
     if (target === menuUnit) {
       // Back in the menu's unit: «g» alone goes back to the menu's amount.
       const q = change.quantity === undefined ? null : change.quantity
@@ -289,9 +300,23 @@ export function editMenuLine(
         item.mark = { ...item.mark, quantity: item.mark.quantity * k, ...(item.mark.weeks ? { weeks: scale(item.mark.weeks) } : {}) }
       }
     }
-    // The amount changed: the partial «ya tienes» no longer adds up.
+    // The amount changed: what was bought no longer adds up, but what is at
+    // home still is (PRO-1416, Dani y Sara 2026-12-08: 300 g of chicken at
+    // home and 300 g more for the curry went whole to «Por comprar»). Less
+    // than the line → «Te faltan X · ya tienes Y»; as much → «en casa».
     delete item.haveQuantity
     delete item.haveSource
+    if (atHome > 0 && before.quantity > 0) {
+      const have = item.unit === before.unit ? atHome : (atHome * item.quantity) / before.quantity
+      const missing = roundMissing(item.quantity - have, item.unit)
+      const covered = item.quantity - missing
+      item.inStock = missing <= 0
+      if (missing > 0 && covered > 0) {
+        item.haveQuantity = covered
+        item.haveSource = 'inStock'
+      }
+      if (item.mark?.source === 'inStock') item.mark = { ...item.mark, covered: missing <= 0 }
+    }
   }
   const has = edit.skipped || edit.quantity != null
   const { edit: _old, ...rest } = prev

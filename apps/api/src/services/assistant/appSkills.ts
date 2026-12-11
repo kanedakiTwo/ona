@@ -774,7 +774,7 @@ const addFreezerDish: SkillDefinition = {
 // ─── Shopping list ───────────────────────────────────────────────
 
 type ListItem = Pick<ShoppingItem, 'id' | 'name'> &
-  Partial<Pick<ShoppingItem, 'ingredientId' | 'quantity' | 'unit' | 'aisle' | 'checked' | 'inStock' | 'kind' | 'haveQuantity' | 'skipped' | 'menuQuantity' | 'amountText' | 'weeks'>>
+  Partial<Pick<ShoppingItem, 'ingredientId' | 'quantity' | 'unit' | 'aisle' | 'checked' | 'inStock' | 'kind' | 'haveQuantity' | 'haveSource' | 'skipped' | 'menuQuantity' | 'amountText' | 'weeks'>>
 interface ListDoc { id: string; items: ListItem[] }
 // The rolling list /shopping shows (today → next Sunday): menu items, staples
 // and manual items, with their checked / inStock state.
@@ -999,6 +999,7 @@ const addShoppingItems: SkillDefinition = {
     const added: string[] = []
     const back: string[] = []
     const already: string[] = []
+    const grown: string[] = []
     for (const it of (p.items ?? []).slice(0, 30)) {
       // Voice users repeat themselves: "apunta leche" with Leche entera still
       // pending is a no-op, and with it bought it means "we need it again".
@@ -1008,6 +1009,21 @@ const addShoppingItems: SkillDefinition = {
           await api(ctx)('PUT', `/shopping-list/${list.id}/item/${same.id}/edit`, { skipped: false })
           same.skipped = false
           back.push(prettyName(same.name))
+          continue
+        }
+        // At home (whole or in part) and asked for more (PRO-1416, Dani y Sara
+        // 2026-12-08): the line grows and keeps what is at home («Te faltan
+        // 300 g · ya tienes 300 g»). Before, the line went whole to «Por
+        // comprar» and the pantry lost the chicken.
+        const more = toBuyable(it.quantity, it.unit)
+        const atHome = same.inStock || (same.haveSource === 'inStock' && (same.haveQuantity ?? 0) > 0)
+        const unit = same.unit
+        if (atHome && !same.checked && fromMenu(same) && more.quantity && unit && more.unit === unit && same.quantity) {
+          const quantity = same.quantity + more.quantity
+          await api(ctx)('PUT', `/shopping-list/${list.id}/item/${same.id}/edit`, { quantity })
+          const have = same.inStock ? same.quantity : same.haveQuantity!
+          grown.push(`${prettyName(same.name)} (${formatQty(quantity, unit)}; ya tenéis ${formatQty(have, unit)} en casa, faltan ${formatQty(Math.max(0, quantity - have), unit)})`)
+          same.quantity = quantity
           continue
         }
         if (pending(same)) {
@@ -1035,6 +1051,7 @@ const addShoppingItems: SkillDefinition = {
     }
     const parts: string[] = []
     if (added.length) parts.push(`añadido a la lista: ${added.join(', ')}.`)
+    if (grown.length) parts.push(`sumado a lo que ya había en la lista: ${grown.join(', ')}.`)
     if (back.length) parts.push(`vuelve a estar pendiente (estaba comprado, en casa o quitado): ${back.join(', ')}.`)
     const changed = parts.length > 0
     if (already.length) parts.push(`${changed ? 'Ya estaba' : 'No he cambiado nada, ya estaba'} en la lista: ${already.join(', ')}.`)

@@ -467,6 +467,15 @@ describe('shopping, pantry, staples', () => {
     expect(r.summary).toContain('básicos')
   })
 
+  // PRO-1416 (Dani y Sara, 2026-12-08): 300 g more of the chicken at home.
+  it('add_shopping_items with an amount on a line «en casa» raises it and keeps what is at home', async () => {
+    const list = { id: 'L1', items: [{ id: 'menu:ing-pech:g', ingredientId: 'ing-pech', name: 'Pechuga de pollo', quantity: 300, unit: 'g', inStock: true, checked: false }] }
+    const f = fakeApi({ 'GET /shopping-list': list })
+    const r = await get('add_shopping_items').handler({ items: [{ name: 'pechuga de pollo', quantity: 300, unit: 'g' }] }, ctx(f.api))
+    expect(writes(f.calls)).toEqual([{ method: 'PUT', path: '/shopping-list/L1/item/menu:ing-pech:g/edit', body: { quantity: 600 } }])
+    expect(r.summary).toBe('Hecho: sumado a lo que ya había en la lista: Pechuga de pollo (600 g; ya tenéis 300 g en casa, faltan 300 g).')
+  })
+
   it('add_shopping_items puts back a line left out', async () => {
     const list = { id: 'L1', items: [{ id: 'menu:ing-pat:g', ingredientId: 'ing-pat', name: 'Patata', quantity: 1000, unit: 'g', skipped: true }] }
     const f = fakeApi({ 'GET /shopping-list': list })

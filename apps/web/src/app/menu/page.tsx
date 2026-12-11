@@ -1125,6 +1125,16 @@ export default function MenuPage() {
                     </button>
                   </p>
                 )}
+                {/* No dish today: the way to /cocinar, as «¿Otra cosa? Cocinar ahora» under today's dish (specs/cook-now.md). */}
+                {selectedDay === todayIndex && !featured && (
+                  <Link
+                    href="/cocinar"
+                    data-testid="menu-cook-now"
+                    className="mx-5 mb-3 inline-block text-[13px] text-ink-soft underline decoration-1 underline-offset-4 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                  >
+                    ¿Cocináis algo hoy? Cocinar ahora
+                  </Link>
+                )}
                 <DayFooter
                   missing={missingMeals(day)}
                   canSkip={orderedSlots(day).length > 0}

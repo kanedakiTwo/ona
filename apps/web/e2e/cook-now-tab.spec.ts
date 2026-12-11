@@ -8,11 +8,14 @@
  * Since 2026-12-11 it isn't a tab: the bar has four (Menú, Compra, Recetas,
  * Perfil) and the page is reached from the menu's «¿Otra cosa? Cocinar
  * ahora». Closing the «¿Y el …?» sheet cancels: nothing is sent and today's
- * dish stays; only «Quitarlo» takes it out. 390×844.
+ * dish stays; only «Quitarlo» takes it out. A day with nothing to cook today
+ * has its own way in: «¿Cocináis algo hoy? Cocinar ahora». 390×844.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { completeOnboarding, generateWeekWithListRows, registerFreshUser } from './_helpers'
 import { pinClock } from './_clock'
+
+const API = process.env.API_URL ?? 'http://localhost:8765'
 
 const R1 = '00000000-0000-4000-8000-0000000000a1'
 const R2 = '00000000-0000-4000-8000-0000000000a2'
@@ -146,6 +149,34 @@ test('«Cocinar»: from the menu, the four questions, the proposal and «Cocinar
   await expect(page).toHaveURL(new RegExp(`/recipes/${R2}/cook\\?servings=2&menu=menu-e2e&day=2&meal=dinner`), { timeout: 15_000 })
   // Two people against a household of one: the slot keeps its own count.
   expect(chosen).toEqual([{ recipeId: R2, servings: 2, displacedTo: 3 }])
+})
+
+test('nothing to cook today: «¿Cocináis algo hoy? Cocinar ahora» takes you to /cocinar', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { weekStart, dayIdx } = await pinClock(page)
+  await registerFreshUser(page)
+  if (page.url().includes('/onboarding')) await completeOnboarding(page)
+  const token = await page.evaluate(() => localStorage.getItem('ona_token'))
+  const userId = await page.evaluate(() => JSON.parse(localStorage.getItem('ona_user') ?? '{}').id as string)
+  const headers = { Authorization: `Bearer ${token}` }
+  const gen = await page.request.post(`${API}/menu/generate`, { headers, data: { userId, weekStart } })
+  expect(gen.ok(), `menu/generate ${gen.status()}`).toBeTruthy()
+  // Today with no meal at all.
+  const menu = await (await page.request.get(`${API}/menu/${userId}/${weekStart}`, { headers })).json()
+  for (const meal of Object.keys(menu.days?.[dayIdx] ?? {})) {
+    const del = await page.request.delete(`${API}/menu/${menu.id}/day/${dayIdx}/meal/${meal}`, { headers })
+    expect(del.ok(), `empty ${meal} today: ${del.status()}`).toBeTruthy()
+  }
+  await mockCookNow(page, [])
+
+  await page.goto('/menu')
+  await expect(page.getByTestId('menu-hero')).toHaveCount(0, { timeout: 20_000 })
+  const cookNow = page.getByTestId('menu-cook-now')
+  await expect(cookNow).toHaveText('¿Cocináis algo hoy? Cocinar ahora', { timeout: 20_000 })
+  await cookNow.click()
+  await expect(page).toHaveURL(/\/cocinar$/, { timeout: 20_000 })
+  await expect(page.getByTestId('cook-now-today')).toBeVisible()
 })
 
 test('«Cocinar» is not in the desktop sidebar either; the page still opens', async ({ page }) => {

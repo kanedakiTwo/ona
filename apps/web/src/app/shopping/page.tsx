@@ -10,7 +10,10 @@
  * the list), the progress card (only once a product is ticked) and the €
  * total (only with a price), the "Por comprar" / "Ya en casa" tabs and the
  * aisles. Rows read like the recipe detail's ingredient rows: dashed
- * dividers, 16 px name, JetBrains quantity, a big check. Secondary actions
+ * dividers, 16 px name, JetBrains quantity, a big check. A line to buy has
+ * only three things: the tick, the name with its amount (tap it: the line's
+ * sheet with amount and unit, price, «En casa», «Habitual»…) and the ×
+ * «Quitar» with «Deshacer». Secondary actions
  * (Añadir a mano, Pedir a mis tiendas — only with a shop —, Cambiar fechas)
  * live in the "···" sheet (`MenuSheet`).
  * The first time the list opens, once, «Compártela con quien compra contigo»
@@ -47,7 +50,7 @@ import {
   ItemPriceField,
 } from '@/components/shopping/ShoppingExtensions'
 import { AddToListField, LineAmount, RemoveLineButton, UNIT_LABEL, useRemoveWithUndo } from '@/components/shopping/LineControls'
-import { HabitualStar, HabitualSwitch, HabitualTag, isHabitual } from '@/components/shopping/HabitualToggle'
+import { HabitualSwitch, HabitualTag, isHabitual } from '@/components/shopping/HabitualToggle'
 import { MenuSheet, SheetAction } from '@/components/menu/MenuSheet'
 import { ingredientDisplayName, missingQuantity, parseShoppingAmount, shoppingProgress } from '@ona/shared'
 
@@ -586,6 +589,18 @@ function EmptyCard({ title, hint }: { title: string; hint?: string }) {
   )
 }
 
+type LineKey = { id: string; ingredientId: string | null; name: string }
+
+/** The line a sheet was opened for, in the current list: same id, else the same product still to buy. */
+function findLine(items: any[], key: LineKey): any | null {
+  const toBuy = items.filter((i) => !i.inStock)
+  return (
+    toBuy.find((i) => i.id === key.id) ??
+    toBuy.find((i) => (key.ingredientId ? i.ingredientId === key.ingredientId : i.name === key.name)) ??
+    null
+  )
+}
+
 /** `busy`: the list is being rebuilt (its id changes on every GET), so rows wait instead of writing to the old one. */
 function BuyList({
   items,
@@ -601,10 +616,15 @@ function BuyList({
   busy?: boolean
 }) {
   const checkItem = useCheckItem()
-  const stockItem = useStockItem()
   const editLine = useEditMenuLine()
-  // The line whose sheet is open (PRO-175): change the amount or leave it out.
-  const [editing, setEditing] = useState<any | null>(null)
+  // The line whose sheet is open (PRO-175). Kept by id and looked up in the
+  // current list, so the sheet follows the rebuilt list (new list id on every
+  // GET; a unit change gives the line a new id, then it's found by product).
+  const [editing, setEditing] = useState<LineKey | null>(null)
+  const editingItem = editing ? findLine(items, editing) : null
+  useEffect(() => {
+    if (editing && !editingItem) setEditing(null)
+  }, [editing, editingItem])
   // PRO-292: «Quitar» on the line itself, with «Deshacer»; «Añadir a la lista» on top.
   const undoable = useRemoveWithUndo(listId)
   const addField = <AddToListField listId={listId} disabled={busy} />
@@ -613,7 +633,7 @@ function BuyList({
   const grouped = groupByAisle(buyable)
   const skippedHere = skipped.filter((i) => !aisle || i.aisle === aisle)
   const sheet = (
-    <LineSheet item={editing} listId={listId} onClose={() => setEditing(null)} />
+    <LineSheet item={editingItem} listId={listId} busy={busy} onClose={() => setEditing(null)} />
   )
 
   if (buyable.length === 0) {
@@ -647,11 +667,9 @@ function BuyList({
                   busy={busy}
                   item={item}
                   index={i}
-                  listId={listId}
                   variant="buy"
                   onCheck={() => checkItem.mutate({ listId, itemId: item.id, checked: !item.checked })}
-                  onStock={() => stockItem.mutate({ listId, itemId: item.id, inStock: true })}
-                  onEdit={() => setEditing(item)}
+                  onEdit={() => setEditing({ id: item.id, ingredientId: item.ingredientId ?? null, name: item.name })}
                   onRemove={() => undoable.remove(item)}
                 />
               )
@@ -696,27 +714,35 @@ function SkippedLines({ items, busy, onRestore }: { items: any[]; busy?: boolean
 const UNIT_WORD: Record<string, string> = { g: 'gramos', ml: 'ml', u: 'unidades', cda: 'cucharadas', cdita: 'cucharaditas' }
 
 /**
- * Sheet for one line (PRO-175). Menu lines: change the amount (in the line's
- * unit), go back to the menu's, or «No lo compro esta semana». Manual lines:
- * any amount («2 paquetes») or remove. Staples: they are changed in Mis básicos.
+ * Sheet for one line (PRO-175), opened by tapping its name. The line itself
+ * keeps only the tick, the name with its amount and the ×; everything else
+ * lives here. Menu lines: − / + and the unit (`LineAmount`), back to the
+ * menu's amount, «No lo compro esta semana», what's left at home. Manual
+ * lines: − / + and the unit, any amount in words («2 paquetes») or remove.
+ * Staples: their amount is changed in Mis básicos. For every line: the price,
+ * «Ya lo tengo en casa» and the «Habitual» switch.
  */
-function LineSheet({ item, listId, onClose }: { item: any | null; listId: string; onClose: () => void }) {
+function LineSheet({ item, listId, busy, onClose }: { item: any | null; listId: string; busy?: boolean; onClose: () => void }) {
   const editLine = useEditMenuLine()
   const patch = usePatchShoppingItem()
   const del = useDeleteShoppingItem()
   const haveAtHome = useHaveAtHome()
+  const stockItem = useStockItem()
   const [draft, setDraft] = useState('')
   const [haveDraft, setHaveDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
   const isManual = item?.kind === 'manual'
   const isStaple = item?.kind === 'staple'
+  // Reset only when another line opens: the same line comes back with every rebuilt list.
+  const itemId: string | undefined = item?.id
   useEffect(() => {
     setError(null)
     if (item) setDraft(item.amountText ?? formatAmount(item.quantity))
     setHaveDraft(item?.haveQuantity > 0 ? formatAmount(item.haveQuantity) : '')
-  }, [item])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemId])
   const done = { onSuccess: onClose, onError: () => setError('No se ha podido guardar. Prueba otra vez.') }
-  const pending = editLine.isPending || patch.isPending || del.isPending || haveAtHome.isPending
+  const pending = editLine.isPending || patch.isPending || del.isPending || haveAtHome.isPending || stockItem.isPending
 
   /** «Nos queda una cebolla» (PRO-182): the list buys only the rest. Empty = nothing at home. */
   function saveHave() {
@@ -726,81 +752,92 @@ function LineSheet({ item, listId, onClose }: { item: any | null; listId: string
     haveAtHome.mutate({ listId, itemId: item.id, quantity: amount.quantity }, done)
   }
 
-  function save(e: React.FormEvent) {
+  /** A manual line in words: «2» or «2 paquetes». */
+  function saveText(e: React.FormEvent) {
     e.preventDefault()
     if (!item) return
     const amount = parseShoppingAmount(draft)
-    if (isManual) {
-      if (!amount) return setError('Escribe una cantidad: «2» o «2 paquetes».')
-      patch.mutate({ listId, itemId: item.id, patch: 'quantity' in amount ? { quantity: amount.quantity, amountText: null } : { amountText: amount.amountText } }, done)
-      return
-    }
-    if (!amount || !('quantity' in amount)) return setError(`Escribe un número (en ${UNIT_WORD[item.unit] ?? item.unit}).`)
-    editLine.mutate({ listId, itemId: item.id, quantity: amount.quantity }, done)
+    if (!amount) return setError('Escribe una cantidad: «2» o «2 paquetes».')
+    patch.mutate({ listId, itemId: item.id, patch: 'quantity' in amount ? { quantity: amount.quantity, amountText: null } : { amountText: amount.amountText } }, done)
   }
+
+  const secondary =
+    'min-h-[44px] w-full rounded-full border border-border bg-paper text-[14px] font-medium text-ink-mid transition-colors hover:border-ink hover:text-ink disabled:opacity-40'
 
   return (
     <MenuSheet open={!!item} onClose={onClose} eyebrow="Lista de la compra" title={item ? ingredientDisplayName(item.name) : ''}>
-      {item && isStaple ? (
-        <div className="space-y-3">
-          <p className="text-[15px] text-ink-soft">Es uno de tus básicos: su cantidad se cambia en Mis básicos.</p>
-          {/* PRO-293: pause it from here. */}
-          <HabitualSwitch key={item.id} item={item} listId={listId} />
-          <Link href="/profile/staples" className="inline-flex min-h-[44px] items-center rounded-full bg-ink px-5 text-[14px] font-semibold text-cream">
-            Ir a Mis básicos
-          </Link>
-        </div>
-      ) : item ? (
-        <form onSubmit={save} className="space-y-3" data-testid="line-sheet">
-          <label className="block">
-            <span className="mb-1 block text-[13px] text-ink-muted">
-              {isManual ? 'Cantidad (un número o «2 paquetes»)' : `Cantidad a comprar, en ${UNIT_WORD[item.unit] ?? item.unit}`}
-            </span>
-            <input
-              type="text"
-              inputMode={isManual ? 'text' : 'decimal'}
-              value={draft}
-              maxLength={30}
-              onChange={(e) => setDraft(e.target.value)}
-              aria-label="Cantidad a comprar"
-              className="h-11 w-full rounded-xl border border-border bg-paper px-3 text-[15px] text-ink outline-none focus:border-ink"
-            />
-          </label>
-          {!isManual && item.menuQuantity != null && (
-            <p className="text-[13px] text-ink-muted">
-              El menú pide {formatAmount(item.menuQuantity)} {item.menuUnit ?? item.unit}.{' '}
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => editLine.mutate({ listId, itemId: item.id, ...(item.menuUnit ? { unit: item.menuUnit } : { quantity: null }) }, done)}
-                className="underline underline-offset-2 hover:text-ink"
-              >
-                Volver a lo del menú
-              </button>
-            </p>
+      {item ? (
+        <div className="space-y-3" data-testid="line-sheet">
+          {isStaple ? (
+            <p className="text-[15px] text-ink-soft">Es uno de tus básicos: su cantidad se cambia en Mis básicos.</p>
+          ) : (
+            <>
+              <div>
+                <span className="mb-1 block text-[13px] text-ink-muted">Cantidad a comprar</span>
+                <LineAmount key={item.id} item={item} listId={listId} busy={busy} />
+              </div>
+              {!isManual && item.menuQuantity != null && (
+                <p className="text-[13px] text-ink-muted">
+                  El menú pide {formatAmount(item.menuQuantity)} {item.menuUnit ?? item.unit}.{' '}
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => editLine.mutate({ listId, itemId: item.id, ...(item.menuUnit ? { unit: item.menuUnit } : { quantity: null }) }, done)}
+                    className="underline underline-offset-2 hover:text-ink"
+                  >
+                    Volver a lo del menú
+                  </button>
+                </p>
+              )}
+              {isManual && (
+                <form onSubmit={saveText} className="flex items-end gap-2">
+                  <label className="block min-w-0 flex-1">
+                    <span className="mb-1 block text-[13px] text-ink-muted">O con palabras: «2 paquetes»</span>
+                    <input
+                      type="text"
+                      value={draft}
+                      maxLength={30}
+                      onChange={(e) => setDraft(e.target.value)}
+                      aria-label="Cantidad con palabras"
+                      className="h-11 w-full rounded-xl border border-border bg-paper px-3 text-[15px] text-ink outline-none focus:border-ink"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={pending}
+                    className="min-h-[44px] shrink-0 rounded-full bg-ink px-4 text-[14px] font-semibold text-cream transition-colors hover:bg-ink-mid disabled:opacity-40"
+                  >
+                    Guardar
+                  </button>
+                </form>
+              )}
+            </>
           )}
           {error && <p className="text-[13px] text-terracotta-deep" role="alert">{error}</p>}
           <button
-            type="submit"
-            disabled={pending}
-            className="min-h-[44px] w-full rounded-full bg-ink text-[14px] font-semibold text-cream transition-colors hover:bg-ink-mid disabled:opacity-40"
-          >
-            Guardar cantidad
-          </button>
-          <button
             type="button"
-            disabled={pending}
-            onClick={() =>
-              isManual
-                ? del.mutate({ listId, itemId: item.id }, done)
-                : editLine.mutate({ listId, itemId: item.id, skipped: true }, done)
-            }
-            className="min-h-[44px] w-full rounded-full border border-border bg-paper text-[14px] font-medium text-ink-mid transition-colors hover:border-ink hover:text-ink disabled:opacity-40"
+            disabled={pending || busy}
+            onClick={() => stockItem.mutate({ listId, itemId: item.id, inStock: true }, done)}
+            className={secondary}
           >
-            {isManual ? 'Quitar de la lista' : 'No lo compro esta semana'}
+            Ya lo tengo en casa
           </button>
-          {!isManual && (
-            <div className="mt-2 rounded-xl bg-cream-deep/60 p-3">
+          {!isStaple && (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() =>
+                isManual
+                  ? del.mutate({ listId, itemId: item.id }, done)
+                  : editLine.mutate({ listId, itemId: item.id, skipped: true }, done)
+              }
+              className={secondary}
+            >
+              {isManual ? 'Quitar de la lista' : 'No lo compro esta semana'}
+            </button>
+          )}
+          {!isManual && !isStaple && (
+            <div className="rounded-xl bg-cream-deep/60 p-3">
               <label className="block">
                 <span className="mb-1 block text-[13px] text-ink-muted">
                   ¿Cuánto os queda en casa? (en {UNIT_WORD[item.unit] ?? item.unit})
@@ -826,9 +863,22 @@ function LineSheet({ item, listId, onClose }: { item: any | null; listId: string
               </button>
             </div>
           )}
+          {/* The price, for the € total (only shown once a line has one). */}
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-cream-deep/60 py-1 pl-3 pr-2">
+            <span className="min-w-0">
+              <span className="block text-[15px] font-medium text-ink">Precio</span>
+              <span className="block text-[13px] text-ink-muted">Lo que pagas por esto, para el total.</span>
+            </span>
+            <ItemPriceField key={item.id} listId={listId} item={item} />
+          </div>
           {/* PRO-293: «Habitual» — comes back by itself on every new list. */}
-          <HabitualSwitch key={item.id} item={item} listId={listId} />
-        </form>
+          <HabitualSwitch key={`habitual-${item.id}`} item={item} listId={listId} />
+          {isStaple && (
+            <Link href="/profile/staples" className="inline-flex min-h-[44px] items-center rounded-full bg-ink px-5 text-[14px] font-semibold text-cream">
+              Ir a Mis básicos
+            </Link>
+          )}
+        </div>
       ) : null}
     </MenuSheet>
   )
@@ -865,7 +915,6 @@ function StockList({ items, listId, aisle, busy }: { items: any[]; listId: strin
                   busy={busy}
                   item={item}
                   index={i}
-                  listId={listId}
                   variant="stock"
                   onCheck={() => {}}
                   onStock={() => stockItem.mutate({ listId, itemId: item.id, inStock: false })}
@@ -888,7 +937,6 @@ function ItemRow({
   item,
   index,
   variant,
-  listId,
   onCheck,
   onStock,
   onEdit,
@@ -898,10 +946,10 @@ function ItemRow({
   item: any
   index: number
   variant: 'buy' | 'stock'
-  listId: string
   onCheck: () => void
-  onStock: () => void
-  /** Opens the line's sheet: amount, «No lo compro esta semana» (PRO-175). */
+  /** «Ya en casa» tab: «Quitar» takes it back to «Por comprar». */
+  onStock?: () => void
+  /** Opens the line's sheet: amount and unit, price, «En casa», «Habitual», «No lo compro esta semana». */
   onEdit?: () => void
   /** «Quitar» with «Deshacer» (PRO-292). */
   onRemove?: () => void
@@ -960,8 +1008,12 @@ function ItemRow({
               Te faltan {formatAmount(missingQuantity(item))} {item.unit}
               <span className="font-sans text-[12px]"> · ya tienes {formatAmount(item.haveQuantity)}</span>
             </span>
-          ) : buy ? null : item.amountText ? (
-            <span className="font-sans">{item.amountText}</span>
+          ) : item.amountText ? (
+            <span className="font-sans" data-testid="shopping-qty">{item.amountText}</span>
+          ) : buy ? (
+            <span data-testid="shopping-qty">
+              {formatAmount(item.quantity)} {UNIT_LABEL[item.unit] ?? item.unit}
+            </span>
           ) : (
             <>
               {item.quantity} {item.unit}
@@ -970,7 +1022,7 @@ function ItemRow({
           {item.menuQuantity != null && (
             // The household's own amount or unit (PRO-175, PRO-292).
             <span className="font-sans text-[12px]" data-testid="shopping-changed">
-              {buy && !(item.haveQuantity > 0) ? '' : ' · '}cambiada (menú: {formatAmount(item.menuQuantity)} {UNIT_LABEL[item.menuUnit ?? item.unit] ?? item.unit})
+              {' · '}cambiada (menú: {formatAmount(item.menuQuantity)} {UNIT_LABEL[item.menuUnit ?? item.unit] ?? item.unit})
             </span>
           )}
           {!isManual && <LineWeek weeks={item.weeks} />}
@@ -1001,30 +1053,21 @@ function ItemRow({
         )}
       </button>
 
-      {buy && <HabitualStar item={item} listId={listId} busy={busy} />}
-      <button
-        type="button"
-        onClick={onStock}
-        disabled={busy}
-        className={`relative h-8 disabled:cursor-wait shrink-0 whitespace-nowrap rounded-full px-3 text-[12px] font-medium transition-colors before:absolute before:inset-x-0 before:-inset-y-1.5 ${
-          variant === 'stock'
-            ? 'bg-terracotta-deep text-cream hover:bg-ink'
-            : 'bg-cream-deep text-ink-mid hover:bg-ink hover:text-cream'
-        }`}
-        aria-label={variant === 'stock' ? 'Quitar de en casa' : 'Marcar en casa'}
-      >
-        {variant === 'stock' ? 'Quitar' : 'En casa'}
-      </button>
-      </div>
-      {buy && (
-        // PRO-292: amount, unit, price and «Quitar», on the line itself.
-        <div className="flex items-center gap-1.5 pb-1 pl-[44px]">
-          <LineAmount item={item} listId={listId} busy={busy} />
-          <span className="flex-1" />
-          <ItemPriceField listId={listId} item={item} />
-          {onRemove && <RemoveLineButton item={item} onRemove={onRemove} busy={busy} />}
-        </div>
+      {buy ? (
+        // The line keeps only the tick, the name with its amount and the ×; the rest is in its sheet.
+        onRemove && <RemoveLineButton item={item} onRemove={onRemove} busy={busy} />
+      ) : (
+        <button
+          type="button"
+          onClick={onStock}
+          disabled={busy}
+          className="relative h-8 disabled:cursor-wait shrink-0 whitespace-nowrap rounded-full bg-terracotta-deep px-3 text-[12px] font-medium text-cream transition-colors before:absolute before:inset-x-0 before:-inset-y-1.5 hover:bg-ink"
+          aria-label="Quitar de en casa"
+        >
+          Quitar
+        </button>
       )}
+      </div>
     </motion.li>
   )
 }

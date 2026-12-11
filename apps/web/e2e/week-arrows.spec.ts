@@ -63,7 +63,9 @@ test('/shopping: ‹ › move the dates a week; progress counts each row once', 
   await page.getByRole('button', { name: 'Marcar como comprado' }).first().click()
   await expect(done).toHaveText('1')
   const stocked = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/stock'))
-  await page.getByRole('button', { name: 'Marcar en casa' }).first().click()
+  // «En casa» is in the line's sheet (tap the name).
+  await page.getByTestId('shopping-line').first().getByRole('button', { name: /^Cambiar / }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Ya lo tengo en casa' }).click()
   // `menu:<ingredientId>:<unit>`: "en casa" is kept per product (item_state).
   const ingredientId = decodeURIComponent((await stocked).url()).split('/item/')[1]?.split(':')[1]
   await expect(done).toHaveText('1')

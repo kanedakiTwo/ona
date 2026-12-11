@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index a5ea5d1c..543e0f7d 100644
+index a5ea5d1c..2d6a5d20 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
 @@ -86,6 +86,9 @@ jobs:
@@ -77,7 +77,7 @@ index a5ea5d1c..543e0f7d 100644
        - name: Boot API
          run: |
            pnpm --filter @ona/api exec tsx src/index.ts > /tmp/api.log 2>&1 &
-@@ -352,13 +352,30 @@ jobs:
+@@ -352,13 +352,37 @@ jobs:
            done
            tail -80 /tmp/web.log; exit 1
  
@@ -101,7 +101,14 @@ index a5ea5d1c..543e0f7d 100644
 +          key: ${{ runner.os }}-playwright-${{ hashFiles('apps/web/package.json') }}
 +
 +      - name: Install Playwright Chromium
-+        run: pnpm --filter @ona/web exec playwright install --with-deps chromium
++        # A second try: on 2026-12-11 one shard failed here (apt, the runner's
++        # network) before running a single test, and the whole CI went red.
++        run: |
++          pnpm --filter @ona/web exec playwright install --with-deps chromium || {
++            echo "::warning title=Chromium::the install failed once; trying again"
++            sleep 15
++            pnpm --filter @ona/web exec playwright install --with-deps chromium
++          }
 +
 +      - name: Wait for the pre-compiled routes
 +        run: |
@@ -113,7 +120,7 @@ index a5ea5d1c..543e0f7d 100644
  
        - name: Tail logs on failure
          if: failure()
-@@ -383,13 +400,28 @@ jobs:
+@@ -383,13 +407,28 @@ jobs:
              [ -f "$f" ] && kill "$(cat $f)" 2>/dev/null || true
            done
  

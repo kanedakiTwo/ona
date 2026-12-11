@@ -113,7 +113,7 @@ interface PlanBase {
   featured: boolean
   /** One line under the name. */
   tagline: string
-  /** The 3–4 lines on the plan card. */
+  /** The 3–5 lines on the plan card. */
   highlights: string[]
 }
 
@@ -157,7 +157,9 @@ export const PAID_PLANS: readonly PaidPlan[] = [
       mensual: { cents: 499, label: '4,99 €/mes' },
       anual: { cents: 4999, label: '49,99 €/año', perMonth: '4,17 €/mes' },
     },
+    // Reenfoque (2026-12-11): first, what whoever stays on Gratis loses — the autopilot.
     highlights: [
+      'La semana, hecha sola cada jueves',
       'Menú de la semana, lista de la compra y pedidos a tus tiendas',
       `Mimo por chat y por voz, en la app y por WhatsApp: ${ESENCIAL_CREDITS} créditos al mes`,
       'Mimo te escribe por WhatsApp: el menú de hoy, qué descongelar',

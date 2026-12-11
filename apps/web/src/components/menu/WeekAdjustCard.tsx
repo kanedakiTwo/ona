@@ -5,7 +5,8 @@ import { X } from "lucide-react"
 import type { FridgeHealthAnswer, FridgeHealthQuestion as FridgeQuestion, WeekPlan } from "@ona/shared"
 import { WEEK_TYPE_HREF } from "@/lib/blankWeek"
 import { FridgeHealthQuestion } from "./FridgeHealthQuestion"
-import { HouseholdAllergiesNotice } from "./HouseholdAllergiesNotice"
+import { HouseholdAllergiesNotice, useHouseholdAllergies } from "./HouseholdAllergiesNotice"
+import { useMenuNoticeTurn } from "./MenuNoticeSlot"
 import { WeekPlanQuestions } from "./WeekPlanQuestions"
 
 /**
@@ -22,7 +23,9 @@ import { WeekPlanQuestions } from "./WeekPlanQuestions"
  *   («Rehacer la semana con lo de la nevera») with everything answered.
  * It stays on that week until it is answered or closed (`weekAdjustPending`).
  * On top, the warning when someone at home hasn't said their allergies
- * (PRO-271): it used to sit above the button that made the week.
+ * (PRO-271): it used to sit above the button that made the week. With that
+ * warning the card is the menu's first notice (safety); without it, it waits
+ * its turn (`lib/menuNotices.ts`), kept mounted so the answers stay.
  */
 export function WeekAdjustCard({
   meals,
@@ -53,9 +56,11 @@ export function WeekAdjustCard({
   onClose: () => void
 }) {
   const withFridge = Boolean(plan?.fridgeText)
+  const allergies = useHouseholdAllergies()
+  const turn = useMenuNoticeTurn(allergies.shows ? "allergies" : "adjust", true)
   return (
     <section
-      hidden={hidden}
+      hidden={hidden || !turn}
       data-testid="week-adjust-card"
       aria-label="Tu semana tipo, aplicada"
       className={`rounded-[18px] border border-border-soft bg-paper px-4 py-3 ${className}`}

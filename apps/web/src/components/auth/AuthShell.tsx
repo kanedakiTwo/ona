@@ -111,9 +111,23 @@ export function Accent({ children }: { children: ReactNode }) {
 }
 
 /** Link to the other way in, under the card (44 px tap target). */
-export function AuthFooterLink({ href, children }: { href: string; children: ReactNode }) {
+export function AuthFooterLink({
+  href,
+  children,
+  onClick,
+  testId,
+}: {
+  href: string
+  children: ReactNode
+  onClick?: () => void
+  testId?: string
+}) {
   return (
-    <Link href={href} className="inline-flex min-h-[44px] items-center font-semibold text-ink underline underline-offset-4 hover:text-terracotta-deep">
+    <Link
+      href={href}
+      onClick={onClick}
+      data-testid={testId}
+      className="inline-flex min-h-[44px] items-center font-semibold text-ink underline underline-offset-4 hover:text-terracotta-deep">
       {children}
     </Link>
   )

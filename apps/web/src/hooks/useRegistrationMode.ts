@@ -26,7 +26,16 @@ function loadMode(): Promise<RegistrationMode> {
 }
 
 export function useRegistrationMode(): RegistrationMode {
-  const [mode, setMode] = useState<RegistrationMode>("invite")
+  return useKnownRegistrationMode() ?? "invite"
+}
+
+/**
+ * The mode once `GET /public/config` has answered (`invite` if it failed),
+ * `null` before: for what must not flash on an open registration (/login,
+ * /register: PRO-1411).
+ */
+export function useKnownRegistrationMode(): RegistrationMode | null {
+  const [mode, setMode] = useState<RegistrationMode | null>(null)
   useEffect(() => {
     let alive = true
     loadMode().then((m) => {

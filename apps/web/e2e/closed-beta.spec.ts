@@ -46,6 +46,59 @@ test('no invitation → rejected and sent to the waitlist', async ({ page }) => 
   expect(await page.evaluate(() => localStorage.getItem('ona_token'))).toBeNull()
 })
 
+/** The element's box is on screen (top and bottom inside the viewport). */
+async function expectOnScreen(page: Page, selector: string) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate((sel) => {
+          const r = document.querySelector(sel)!.getBoundingClientRect()
+          return r.top >= 0 && r.bottom <= window.innerHeight
+        }, selector),
+      { timeout: 10_000 },
+    )
+    .toBe(true)
+}
+
+test('without invitation the beta is said before filling anything, and the waitlist gets what was typed (PRO-1411)', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  // /login: «Apúntate a la lista de espera», not «Crear cuenta gratis».
+  await page.goto('/login')
+  const toWaitlist = page.getByTestId('login-waitlist-link')
+  await expect(toWaitlist).toHaveText(/Apúntate a la lista de espera/, { timeout: 15_000 })
+  await expect(page.getByRole('link', { name: /crear cuenta gratis/i })).toHaveCount(0)
+  await toWaitlist.click()
+  await expect(page).toHaveURL(/\/#lista-de-espera$/)
+  await expectOnScreen(page, '#waitlist-email')
+
+  // /register: the notice is there on arrival, before the form, and no «Dos minutos».
+  await page.goto('/register')
+  const notice = page.getByTestId('closed-beta')
+  await expect(notice).toContainText('Mimoia está en beta cerrada', { timeout: 15_000 })
+  await expect(page.getByText('Dos minutos')).toHaveCount(0)
+  const form = page.locator('form')
+  const email = `beta_${uniqueId()}@test.local`
+  await form.locator('input[type="email"]').fill(email)
+  await form.getByRole('checkbox', { name: /receta de la semana/i }).check()
+  await notice.getByRole('link', { name: /lista de espera/i }).click()
+
+  await expect(page).toHaveURL(/\/#lista-de-espera$/)
+  await expect(page.locator('#waitlist-email')).toHaveValue(email, { timeout: 15_000 })
+  await expect(page.locator('#waitlist-newsletter')).toBeChecked()
+  await expectOnScreen(page, '#waitlist-email')
+})
+
+test('with a campaign the sign-up looks as before, and /login offers it (PRO-1411)', async ({ page }) => {
+  await page.goto(`/register?campana=${process.env.E2E_CAMPAIGN_CODE}`)
+  await expect(page.getByText('Sin tarjeta. Sin compromiso. Dos minutos.')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('closed-beta')).toHaveCount(0)
+  await page.goto('/login')
+  await expect(page.getByRole('link', { name: /crear cuenta gratis/i })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('login-waitlist-link')).toHaveCount(0)
+})
+
 test('an email that has an account: without invitation the same 403, with one in Spanish with a way in (PRO-1351)', async ({ page }) => {
   test.setTimeout(60_000)
   // An account that already exists: signed up through the e2e campaign.

@@ -17,6 +17,8 @@ import { FieldMark, RequiredNote } from "@/components/FieldLabel"
 import { useAuth } from "@/lib/auth"
 import { NEWSLETTER_OPT_IN_HINT, NEWSLETTER_OPT_IN_LABEL } from "@ona/shared"
 import { signupAttributionForRegister } from "@/lib/signupAttribution"
+import { useKnownRegistrationMode } from "@/hooks/useRegistrationMode"
+import { hasInvitation, rememberWaitlistHandoff, WAITLIST_HREF } from "@/lib/closedBeta"
 
 const HERO_IMG = "https://images.unsplash.com/photo-1466637574441-749b8f19452f?w=1200&q=85&auto=format&fit=crop"
 
@@ -40,8 +42,21 @@ export default function RegisterPage() {
     if (user) router.replace(nextFromLocation() ?? "/menu")
   }, [isLoading, user, router])
   const [error, setError] = useState<string | null>(null)
-  // Closed beta (PRO-27): no invitation → point to the waitlist.
+  // Closed beta (PRO-27): no invitation → point to the waitlist. Said on arrival when the visit
+  // brings no invitation (PRO-1411), and still after a 403 (an invitation that didn't hold).
   const [closedBeta, setClosedBeta] = useState(false)
+  const registration = useKnownRegistrationMode()
+  const [invited, setInvited] = useState(true)
+  useEffect(() => {
+    setInvited(
+      hasInvitation({
+        campaign: campaignCodeFromLocation(),
+        waitlistToken: waitlistTokenFromLocation(),
+        householdInviteToken: householdInviteTokenFromNext(nextFromLocation()),
+      }),
+    )
+  }, [])
+  const betaNotice = closedBeta || (registration === "invite" && !invited)
   // PRO-1351: the email already has an account (only said past the beta gate) → a way in.
   const [emailTaken, setEmailTaken] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -113,15 +128,27 @@ export default function RegisterPage() {
     <AuthShell
       image={HERO_IMG}
       backHref="/"
-      caption={{
-        eyebrow: "Empieza aquí",
-        title: (
-          <>
-            Tu primer <Accent>menú</Accent> en 2 minutos.
-          </>
-        ),
-        body: "Tres o cuatro preguntas, sin tarjeta, y en pantalla tu menú de la semana con su lista de la compra.",
-      }}
+      caption={
+        betaNotice
+          ? {
+              eyebrow: "Beta cerrada",
+              title: (
+                <>
+                  Entramos <Accent>por tandas</Accent>.
+                </>
+              ),
+              body: "Abrimos Mimoia poco a poco. Sin invitación, apúntate a la lista de espera y te avisamos cuando os toque.",
+            }
+          : {
+              eyebrow: "Empieza aquí",
+              title: (
+                <>
+                  Tu primer <Accent>menú</Accent> en 2 minutos.
+                </>
+              ),
+              body: "Tres o cuatro preguntas, sin tarjeta, y en pantalla tu menú de la semana con su lista de la compra.",
+            }
+      }
       footer={
         <>
           <span>¿Ya tienes cuenta?</span>
@@ -138,7 +165,7 @@ export default function RegisterPage() {
         }
         lead={
           <>
-            Sin tarjeta. Sin compromiso. Dos minutos.{" "}
+            {betaNotice ? "De momento se entra con invitación." : "Sin tarjeta. Sin compromiso. Dos minutos."}{" "}
             <Link href={`/login${nextSuffix}`} data-testid="register-login-link" className="font-semibold text-terracotta-deep underline underline-offset-4">
               ¿Ya tienes cuenta? Entra
             </Link>
@@ -147,9 +174,9 @@ export default function RegisterPage() {
       />
 
       <form onSubmit={handleSubmit} className="mt-7 flex flex-col gap-5">
-        {closedBeta && (
+        {betaNotice && (
           <div
-            role="alert"
+            role={closedBeta ? "alert" : undefined}
             data-testid="closed-beta"
             className="rounded-[16px] border border-border-soft bg-cream px-4 py-4 text-[14px] text-ink"
           >
@@ -159,7 +186,8 @@ export default function RegisterPage() {
               toque a tu tanda.
             </p>
             <Link
-              href="/#lista-de-espera"
+              href={WAITLIST_HREF}
+              onClick={() => rememberWaitlistHandoff({ email, newsletterOptIn })}
               className="mt-1 inline-flex min-h-[44px] items-center font-semibold text-terracotta-deep underline underline-offset-4"
             >
               Apuntarme a la lista de espera

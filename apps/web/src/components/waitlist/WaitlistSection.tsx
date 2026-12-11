@@ -30,6 +30,7 @@ import { apiPublic } from "@/lib/api"
 import ReferralShare from "./ReferralShare"
 import { SocialFollow } from "./SocialFollow"
 import { rememberSignupAttribution } from "@/lib/signupAttribution"
+import { takeWaitlistHandoff } from "@/lib/closedBeta"
 import { FieldLabel, RequiredNote, type FieldMarkProps } from "@/components/FieldLabel"
 
 /** Anchor every public CTA points to ("/#lista-de-espera"). */
@@ -53,10 +54,23 @@ export default function WaitlistSection() {
     rememberSignupAttribution()
   }, [])
 
+  // PRO-1411: sent here from /login or /register's «beta cerrada» → what they had typed
+  // there comes filled in, and the form itself (not the section's text above it) in view.
+  const cardRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const handoff = takeWaitlistHandoff()
+    if (!handoff) return
+    setForm((f) => ({
+      ...f,
+      email: f.email || handoff.email,
+      newsletterOptIn: f.newsletterOptIn || handoff.newsletterOptIn,
+    }))
+    return keepInView(cardRef)
+  }, [])
+
   // The submit button sits at the bottom of a long form: when the success
   // state replaces it, bring its top into view (on a phone you'd otherwise
   // land in the middle of it).
-  const cardRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!done) return
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -276,6 +290,27 @@ export default function WaitlistSection() {
       </div>
     </section>
   )
+}
+
+/**
+ * Bring the card's top into view and keep it there while the page above it
+ * settles (the recipe counter appears when its number arrives and pushed the
+ * form down: 1392 px on an 844 px phone), until the person scrolls or touches.
+ */
+function keepInView(ref: React.RefObject<HTMLElement | null>): () => void {
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  const place = (behavior: ScrollBehavior) => ref.current?.scrollIntoView({ behavior, block: "start" })
+  place(reduce ? "auto" : "smooth")
+  const observer = new ResizeObserver(() => place("auto"))
+  observer.observe(document.body)
+  const stop = () => {
+    observer.disconnect()
+    window.clearTimeout(timer)
+    for (const ev of ["wheel", "touchstart", "keydown", "pointerdown"]) window.removeEventListener(ev, stop)
+  }
+  const timer = window.setTimeout(stop, 4000)
+  for (const ev of ["wheel", "touchstart", "keydown", "pointerdown"]) window.addEventListener(ev, stop, { passive: true })
+  return stop
 }
 
 function WaitlistSuccess({ done }: { done: WaitlistSignupResponse & { origin: string; firstName: string } }) {

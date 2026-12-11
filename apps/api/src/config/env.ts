@@ -58,6 +58,15 @@ export const env = {
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean),
   /**
+   * D-1045 (specs/mesa-yaya.md): the «revisora» accounts of La mesa de la
+   * Yaya. Same rules as `ADMIN_EMAILS` (exact, lowercased, applied on every
+   * login); an email in both is admin.
+   */
+  REVIEWER_EMAILS: (process.env.REVIEWER_EMAILS || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
+  /**
    * AiKit Plus API key (Bearer). Used by the recipe image generator — both
    * the bulk script and the per-user `regenerate-image` endpoint. Without
    * it both code paths return 503.

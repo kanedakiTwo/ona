@@ -73,7 +73,12 @@ describe('the eval cases (donde-boton)', () => {
   })
 
   it('passes the answer Carmen expects', () => {
-    const good = 'En Compra (la pestaña de abajo), el botón negro «Mandar la lista», debajo del total. Al tocarlo eliges «Por WhatsApp» o «Copiar».'
+    const good = 'En Compra (la pestaña de abajo), el botón negro «Mandar la lista», lo primero debajo del título. Al tocarlo eliges «Por WhatsApp» o «Copiar».'
     for (const c of cases) expect(mimoReplyProblems(good, c), c.id).toEqual([])
+  })
+
+  it('fails the old place («debajo del total»): the button is now the first thing under the title', () => {
+    const old = 'En Compra (la pestaña de abajo), el botón negro «Mandar la lista», debajo del total. Al tocarlo eliges «Por WhatsApp» o «Copiar».'
+    for (const c of cases) expect(mimoReplyProblems(old, c), c.id).toContain('no-confirma')
   })
 })

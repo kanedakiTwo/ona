@@ -14,6 +14,8 @@
  *   resolved week or day 10, PRO-384; until the last 2 days) and the legal
  *   notice 15 days before the first charge
  *   (`subscription.upcomingCharge`). One card at a time; Gratis wins.
+ * - Plazas regaladas: a household with a given seat of Esencial sees neither
+ *   the founder offer nor «Te quedan 2 días» (Esencial follows the trial).
  * - PRO-386: «Pago pendiente» when the last payment failed (`past_due`,
  *   `unpaid`), with «Cambiar la tarjeta» → Stripe's portal (owner). It wins
  *   over everything; after the 7 days it says the household is on Gratis.
@@ -154,6 +156,8 @@ export function AccountAccessNotice({ variant = "page" }: { variant?: "page" | "
     )
   }
 
+  // Plazas regaladas: Esencial follows the trial, so neither «pasas al plan Gratis» nor the founder offer.
+  if (state.grant) return null
   const lastDays = access.state === "trial" && access.daysLeft !== null && access.daysLeft <= TRIAL_ENDING_NOTICE_DAYS
   if (state.founder?.offer && !lastDays && variant === "page") {
     return (

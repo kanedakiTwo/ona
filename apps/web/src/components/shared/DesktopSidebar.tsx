@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation"
 import { useAuth } from "@/lib/auth"
 import { haptic } from "@/lib/pwa/haptics"
 import { TransitionLink } from "@/components/pwa/TransitionLink"
-import { CalendarDays, ChefHat, ShoppingCart, BookOpen, User, Database, Users, Ticket, ScrollText, Mic, MailPlus, MessageSquareHeart, MessageCircleQuestion, MailQuestion, ClipboardCheck, BarChart3, LogOut, Newspaper } from "lucide-react"
+import { CalendarDays, ChefHat, ShoppingCart, BookOpen, User, Database, Users, Ticket, ScrollText, Mic, MailPlus, MessageSquareHeart, MessageCircleQuestion, MailQuestion, ClipboardCheck, BarChart3, LogOut, Newspaper, Gift } from "lucide-react"
 import { ADMIN_MENU, adminAreaFromPath, type AdminArea } from "@/lib/adminNav"
 import { MimoiaLogo } from "@/components/brand/Mimoia"
 
@@ -21,6 +21,7 @@ const ADMIN_ICONS: Record<AdminArea, typeof User> = {
   recetas: ClipboardCheck,
   usuarios: Users,
   invitaciones: Ticket,
+  plazas: Gift,
   "lista-espera": MailPlus,
   newsletter: Newspaper,
   opiniones: MessageSquareHeart,

@@ -32,6 +32,7 @@ import { renderBrandEmail, sendEmail, type EmailMessage, type EmailResult } from
 import { MIGUEL, brandAssets } from './emailBrand.js'
 import { isBeta } from './billing.js'
 import { creatorRefsSql } from './creatorTrial.js'
+import { liveGrantExistsSql } from './planGrants.js'
 import { madridParts } from './madridTime.js'
 
 export function trialEndingEmail(i: {
@@ -112,6 +113,8 @@ export function createDbTrialEmailRepo(db: typeof defaultDb = defaultDb): TrialE
           AND NOT EXISTS (
             SELECT 1 FROM subscriptions s WHERE s.household_id = h.id AND s.status IN (${paid})
           )
+          -- Plazas regaladas: Esencial follows the trial, it doesn't go to Gratis.
+          AND NOT ${liveGrantExistsSql('h')}
         LIMIT 1000
       `)
       return (

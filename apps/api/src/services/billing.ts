@@ -23,6 +23,7 @@ import {
   founderOfferStands,
   founderPriceIfSubscribing,
   hasPaidAccess,
+  isGrantActive,
   isFoundingHousehold,
   paymentDueBy,
   planByKey,
@@ -247,11 +248,16 @@ export function billingStateFor(
     weekResolved?: boolean
     /** PRO-384: `households.founder_offer_at` (the offer already went out: it keeps standing). */
     founderOfferAt?: Date | null
+    /** Plazas regaladas: the household's live seat (active or waiting to start). */
+    grant?: { plan: PlanKey; startsAt: Date; endsAt: Date } | null
   },
 ): BillingState {
   const live = row && LIVE_STATUSES.includes(row.status) ? row : null
   // PRO-386: a payment that failed more than 7 days ago no longer gives the plan.
-  const paid = !!row && hasPaidAccess(row.status, row.pastDueSince, opts.now)
+  const stripePaid = !!row && hasPaidAccess(row.status, row.pastDueSince, opts.now)
+  // Plazas regaladas: an active seat is Esencial; a paid Stripe subscription wins over it.
+  const grant = !stripePaid && opts.grant ? opts.grant : null
+  const paid = stripePaid || (!!grant && isGrantActive(grant, opts.now))
   const householdCreatedAt = opts.householdCreatedAt ?? opts.userCreatedAt ?? null
   const trialDays = opts.trialDays
   const access = accountAccess({ householdCreatedAt, paid, now: opts.now, trialDays })
@@ -266,7 +272,7 @@ export function billingStateFor(
     founder: {
       household: householdCreatedAt != null && isFoundingHousehold(householdCreatedAt),
       priceIfSubscribing: founderPriceIfSubscribing(householdCreatedAt, opts.now, undefined, trialDays),
-      offer: !live && (founderOfferStands(access, !!opts.weekResolved) || (access.state === 'trial' && opts.founderOfferAt != null)),
+      offer: !live && !grant && (founderOfferStands(access, !!opts.weekResolved) || (access.state === 'trial' && opts.founderOfferAt != null)),
     },
     subscription: live
       ? {
@@ -286,6 +292,7 @@ export function billingStateFor(
           paymentDueBy: paymentDueBy(live.status, live.pastDueSince)?.toISOString() ?? null,
         }
       : null,
+    grant: grant ? { plan: grant.plan, startsAt: grant.startsAt.toISOString(), endsAt: grant.endsAt.toISOString() } : null,
   }
 }
 

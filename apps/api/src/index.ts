@@ -48,6 +48,7 @@ import newsletterRoutes from './routes/newsletter.js'
 import emailSinkRoutes from './routes/emailSink.js'
 import usageRoutes from './routes/usage.js'
 import inviteCampaignRoutes from './routes/inviteCampaigns.js'
+import planGrantRoutes from './routes/planGrants.js'
 import billingRoutes, { billingWebhookRouter } from './routes/billing.js'
 import priceSurveyRoutes from './routes/priceSurvey.js'
 import seanEllisRoutes from './routes/seanEllis.js'
@@ -210,6 +211,8 @@ app.use(adminWaitlistRouter)
 // «Mimo remoto» (PRO-1102): own Bearer token, 404 unless MIMO_REMOTO=1 (staging).
 app.use(mimoRemotoRoutes)
 app.use(inviteCampaignRoutes)
+// «Plazas regaladas»: per-route admin auth.
+app.use(planGrantRoutes)
 app.use(userRoutes)
 app.use(menuRoutes)
 app.use(shoppingRoutes)

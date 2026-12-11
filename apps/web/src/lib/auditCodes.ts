@@ -38,6 +38,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'household.mimo_cap': 'Tope de Mimo de un hogar cambiado',
   'whatsapp_question.send': 'Pregunta única enviada por WhatsApp',
   'email_question.send': 'Pregunta por correo enviada a los hogares que lo dejaron',
+  'plan_grant.give': 'Plaza de Esencial regalada',
+  'plan_grant.revoke': 'Plaza de Esencial quitada',
 }
 
 export function actionLabel(code: string): string {

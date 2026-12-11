@@ -114,6 +114,10 @@ export const USAGE_EVENTS = [
   'telegram_unlinked',
   'telegram_avisos_changed',
   'telegram_aviso_sent',
+  // «Plazas regaladas» (11-dic, specs/billing.md): an admin gave a seat of Esencial; one was freed
+  // (`props.reason` sin_uso · admin). Done by the team or the rotation, not by the household.
+  'plan_grant_given',
+  'plan_grant_freed',
 ] as const
 export type UsageEventName = (typeof USAGE_EVENTS)[number]
 
@@ -138,6 +142,9 @@ export const PASSIVE_USAGE_EVENTS: ReadonlySet<string> = new Set<UsageEventName>
   'telegram_unlinked',
   'telegram_avisos_changed',
   'telegram_aviso_sent',
+  // Plazas regaladas: the team gives or frees a seat; the household did nothing.
+  'plan_grant_given',
+  'plan_grant_freed',
 ])
 
 /**

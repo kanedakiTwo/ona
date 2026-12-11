@@ -218,6 +218,8 @@ describe('billingStateFor', () => {
       access: { state: 'beta', trialDays: 14, trialEndsAt: '2026-12-28T23:00:00.000Z', trialLastDay: '2026-12-28', daysLeft: null, trialDay: null },
       // PRO-136: a beta household is a founding one.
       founder: { household: true, priceIfSubscribing: true, offer: false },
+      // Plazas regaladas: no seat given.
+      grant: null,
     })
   })
 
@@ -338,6 +340,7 @@ async function app(
     gateway?: ReturnType<typeof fakeGateway>
     now?: Date
     offerSignals?: { weekResolved: boolean; founderOfferAt: Date | null }
+    grant?: { plan: 'esencial'; startsAt: Date; endsAt: Date } | null
   } = {},
 ) {
   const repo = opts.repo ?? memoryRepo()
@@ -356,6 +359,7 @@ async function app(
       webUrl: 'https://mimoia.com',
       auth: fakeAuth,
       offerSignals: async () => opts.offerSignals ?? { weekResolved: false, founderOfferAt: null },
+      grant: async () => opts.grant ?? null,
     }),
   )
   const base = await serve(a)

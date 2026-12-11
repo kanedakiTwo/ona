@@ -14,7 +14,7 @@
 import { Suspense, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { CREATOR_TRIAL_DAYS, LAUNCH_DATE_LABEL, PLAN_CAPS_NOTE, TRIAL_DAYS, founderOfferText, trialLastDayLabel, planByKey, subscriptionSummary, type BillingPeriod, type PlanKey } from '@ona/shared'
+import { CREATOR_TRIAL_DAYS, LAUNCH_DATE_LABEL, PLAN_CAPS_NOTE, TRIAL_DAYS, founderOfferText, grantSummary, trialLastDayLabel, planByKey, subscriptionSummary, type BillingPeriod, type PlanKey } from '@ona/shared'
 import { PlanCards } from '@/components/billing/PlanCards'
 import { chargeNoticeLine, isPaymentPending } from '@/components/billing/AccountAccessNotice'
 import { useBilling, useCheckout, usePortal } from '@/hooks/useBilling'
@@ -56,6 +56,9 @@ function Suscripcion() {
   const state = billing.data
   const sub = state?.subscription
   const summary = sub ? subscriptionSummary(sub) : null
+  // Plazas regaladas: Esencial given by Mimoia (a Stripe subscription wins over it).
+  const grant = !sub ? state?.grant ?? null : null
+  const gift = grant ? grantSummary(grant) : null
   // PRO-386: a failed payment («Pago pendiente»); the notice's link is `?tarjeta=1`.
   const paymentPending = isPaymentPending(state)
   const error = checkout.error ?? portal.error
@@ -173,11 +176,24 @@ function Suscripcion() {
         </section>
       )}
 
+      {state && grant && gift && (
+        <section className={`${SUB_CARD} p-5`} data-testid="subscription-grant">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className={SUB_EYEBROW}>Tu plan</div>
+            <span className="rounded-full bg-forest/10 px-3 py-1 text-[12px] font-semibold text-forest">{gift.badge}</span>
+          </div>
+          <p className="mt-2 font-display text-[28px] leading-tight text-ink">{gift.hub}</p>
+          <p className="mt-2 text-[14px] leading-relaxed text-ink-mid" data-testid="subscription-grant-line">
+            {gift.line}
+          </p>
+        </section>
+      )}
+
       {state && !sub && justPaid && (
         <SubNotice>Estamos confirmando tu pago con Stripe… tarda unos segundos.</SubNotice>
       )}
 
-      {state && !sub && !justPaid && (
+      {state && !sub && !grant && !justPaid && (
         <>
           {!state.enabled ? (
             <SubNotice dashed>

@@ -1,6 +1,6 @@
 import express, { Router, type RequestHandler } from 'express'
 import { eq } from 'drizzle-orm'
-import { checkoutRequestSchema, founderPriceIfSubscribing, trialDaysFor } from '@ona/shared'
+import { checkoutRequestSchema, founderPriceIfSubscribing, trialDaysFor, type PlanKey } from '@ona/shared'
 import { env } from '../config/env.js'
 import { db } from '../db/connection.js'
 import { households, users } from '../db/schema.js'
@@ -21,11 +21,12 @@ import {
 import { creatorRefsSql } from '../services/creatorTrial.js'
 import { householdWeekResolved, trialFirstDay } from '../services/founderOffer.js'
 import { createPaymentFailedNotifier } from '../services/paymentFailures.js'
+import { liveGrantFor } from '../services/planGrants.js'
 
 /**
  * Subscriptions (specs/billing.md).
  *
- *   GET  /billing            auth: plan state of the caller's household
+ *   GET  /billing            auth: plan state of the caller's household (+ `grant`, a given seat of Esencial)
  *   POST /billing/checkout   auth, household owner: Stripe Checkout URL for a plan + period
  *   POST /billing/portal     auth, household owner: Stripe customer portal URL (change card, cancel); { cancel: true } → cancel flow
  *   POST /billing/webhook    Stripe → us, signed; mounted BEFORE express.json() (raw body); subscriptions + invoice.payment_failed (PRO-386)
@@ -54,6 +55,8 @@ export interface BillingDeps {
   auth: RequestHandler
   /** PRO-384: what the founder offer needs (resolved week, already sent). Only asked in the trial. */
   offerSignals: (payer: Payer) => Promise<{ weekResolved: boolean; founderOfferAt: Date | null }>
+  /** Plazas regaladas: the household's live seat of Esencial (active or waiting), if any. */
+  grant: (householdId: string) => Promise<{ plan: PlanKey; startsAt: Date; endsAt: Date } | null>
 }
 
 async function loadOfferSignals(payer: Payer): Promise<{ weekResolved: boolean; founderOfferAt: Date | null }> {
@@ -100,6 +103,14 @@ function defaults(): BillingDeps {
     webUrl: env.WEB_PUBLIC_URL,
     auth: authMiddleware as RequestHandler,
     offerSignals: loadOfferSignals,
+    grant: async (householdId) => {
+      try {
+        return await liveGrantFor(householdId)
+      } catch (err) {
+        console.error('[billing] plan grant read failed:', err)
+        return null
+      }
+    },
   }
 }
 
@@ -114,8 +125,10 @@ export function createBillingRouter(overrides: Partial<BillingDeps> = {}): Route
   router.get('/billing', d.auth, async (req: AuthRequest, res) => {
     const payer = await d.payer(req.userId!)
     const row = payer ? await d.repo.latestForHousehold(payer.householdId) : null
+    const grant = payer ? await d.grant(payer.householdId) : null
     const now = d.now()
     const opts = {
+      grant,
       enabled: d.enabled(),
       canManage: !!payer?.isOwner,
       now,

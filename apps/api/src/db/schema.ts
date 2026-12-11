@@ -1917,6 +1917,34 @@ export const subscriptions = pgTable('subscriptions', {
   check('subscriptions_period_check', sql.raw("period IN ('mensual','anual')")),
 ])
 
+// ─── Plazas regaladas (Miguel, 11-dic; specs/billing.md) ─────
+// Esencial given by Mimoia for 3 months, without Stripe: the household counts
+// as subscribed to Esencial while starts_at ≤ now < ends_at and it isn't
+// revoked. At most one live per household and 15 live (active or waiting)
+// in all, checked under a lock in services/planGrants.ts. The daily rotation
+// frees a seat after 21 days without real use (revoked_reason).
+export const planGrants = pgTable('plan_grants', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  householdId: uuid('household_id').notNull().references(() => households.id, { onDelete: 'cascade' }),
+  /** 'esencial' today. */
+  plan: text('plan').notNull().default('esencial'),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  /** Why: «creadora», «usa mucho»… (admin's words, never shown to the household). */
+  note: text('note').notNull(),
+  /** The admin who gave it; null once their account is deleted. */
+  grantedBy: uuid('granted_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  /** «sin uso 21 días» (the rotation) or the admin's «Quitar». */
+  revokedReason: text('revoked_reason'),
+  /** When the owner got «tu Esencial regalado acaba el …» (once, 7 days before the end). */
+  endNoticeAt: timestamp('end_notice_at', { withTimezone: true }),
+}, (t) => [
+  index('idx_plan_grants_household').on(t.householdId),
+  check('plan_grants_plan_check', sql.raw("plan IN ('esencial','plus')")),
+])
+
 // ─── Failed payments (PRO-386, specs/billing.md) ────────────
 // One row per Stripe invoice whose payment failed (`invoice.payment_failed`):
 // the claim that makes the notice go once per invoice, and what the growth

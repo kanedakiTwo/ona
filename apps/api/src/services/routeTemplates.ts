@@ -53,6 +53,8 @@ export const API_ROUTE_TEMPLATES: readonly string[] = [
   '/admin/newsletter/drafts/:x/template',
   '/admin/newsletter/send',
   '/admin/newsletter/stats',
+  '/admin/plan-grants',
+  '/admin/plan-grants/:x/revoke',
   '/admin/price-survey',
   '/admin/recipe-gaps',
   '/admin/recipes/:x/ingredient-roles',

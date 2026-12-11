@@ -66,6 +66,7 @@ import { UsersSection } from "../sections/UsersSection"
 import { AuditLogSection } from "../sections/AuditLogSection"
 import { VoiceTranscriptsSection } from "../sections/VoiceTranscriptsSection"
 import { InvitationsSection } from "../sections/InvitationsSection"
+import { PlanGrantsSection } from "../sections/PlanGrantsSection"
 import { FeedbackSection } from "../sections/FeedbackSection"
 import { CatalogWishesSection } from "../sections/CatalogWishesSection"
 import { WaitlistAdminSection } from "../sections/WaitlistAdminSection"
@@ -89,6 +90,7 @@ type SectionKey =
   | "audit"
   | "voice"
   | "invites"
+  | "grants"
   | "waitlist"
   | "feedback"
   | "drafts"
@@ -111,6 +113,7 @@ const SECTIONS: Array<{ key: SectionKey; label: string }> = [
   { key: "audit", label: "Auditoría" },
   { key: "voice", label: "Voz" },
   { key: "invites", label: "Invitaciones" },
+  { key: "grants", label: "Plazas regaladas" },
   { key: "waitlist", label: "Lista de espera" },
   { key: "newsletter", label: "Newsletter" },
   { key: "feedback", label: "Opiniones" },
@@ -123,6 +126,7 @@ const AREA_SECTION: Record<Exclude<AdminArea, "catalogo">, SectionKey> = {
   recetas: "drafts",
   usuarios: "users",
   invitaciones: "invites",
+  plazas: "grants",
   "lista-espera": "waitlist",
   newsletter: "newsletter",
   opiniones: "feedback",
@@ -138,6 +142,7 @@ const AREA_HEADER: Record<AdminArea, { title: string; intro: string }> = {
   recetas: { title: "Recetas pendientes", intro: "Los borradores del catálogo, por tanda: ábrelos y publica o descarta cada uno. Nada sale sin tu clic." },
   usuarios: { title: "Usuarios", intro: "Busca cuentas, suspéndelas o genera un enlace para cambiar la contraseña." },
   invitaciones: { title: "Invitaciones", intro: "Enlaces de invitación por campaña para entrar en la beta cerrada, con sus altas y su uso." },
+  plazas: { title: "Plazas regaladas", intro: "Tres meses de Esencial gratis para quien nos interesa: creadoras, los que más usan Mimoia y gente que puede aportar mucho. Una plaza que lleva 21 días sin uso se libera sola y os llega un correo." },
   "lista-espera": { title: "Lista de espera", intro: "Quién se ha apuntado, de qué canal viene y la siguiente tanda para invitar por correo." },
   newsletter: { title: "Newsletter", intro: "La carta de los viernes: parte de la recomendación de Marketing, corrígela y guárdala como plantilla. Cada persona recibe la suya. Nada sale sin que veas la prueba en tu correo." },
   opiniones: { title: "Opiniones", intro: "Lo que nos cuentan los hogares de la beta, desde el botón «Opinión», el chat o WhatsApp." },
@@ -152,6 +157,7 @@ const SECTION_AREA_HREF: Partial<Record<SectionKey, string>> = {
   drafts: "/admin/recetas",
   users: "/admin/usuarios",
   invites: "/admin/invitaciones",
+  grants: "/admin/plazas",
   waitlist: "/admin/lista-espera",
   newsletter: "/admin/newsletter",
   feedback: "/admin/opiniones",
@@ -232,6 +238,7 @@ export default function AdminPage() {
     audit: 0,
     voice: 0,
     invites: 0,
+    grants: 0,
     waitlist: 0,
     feedback: 0,
     drafts: 0,
@@ -320,7 +327,7 @@ export default function AdminPage() {
               }`}
             >
               {s.label}
-              {s.key !== "users" && s.key !== "audit" && s.key !== "voice" && s.key !== "waitlist" && s.key !== "wishes" && s.key !== "drafts" && s.key !== "features" && s.key !== "question" && s.key !== "newsletter" && (
+              {s.key !== "users" && s.key !== "audit" && s.key !== "voice" && s.key !== "waitlist" && s.key !== "wishes" && s.key !== "drafts" && s.key !== "features" && s.key !== "question" && s.key !== "newsletter" && s.key !== "grants" && (
                 <span className="ml-1.5 text-[10px] opacity-60">
                   {counts[s.key]}
                 </span>
@@ -367,6 +374,7 @@ export default function AdminPage() {
         {active === "audit" && <AuditLogSection />}
         {active === "voice" && <VoiceTranscriptsSection />}
         {active === "invites" && <InvitationsSection />}
+        {active === "grants" && <PlanGrantsSection />}
         {active === "waitlist" && <WaitlistAdminSection />}
         {active === "feedback" && <FeedbackSection />}
         {active === "wishes" && <CatalogWishesSection />}

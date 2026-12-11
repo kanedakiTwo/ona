@@ -35,6 +35,7 @@ import { env } from '../config/env.js'
 import { db as defaultDb } from '../db/connection.js'
 import { LIVE_STATUSES, firstChargeInstant, formatDayEs, isBeta } from './billing.js'
 import { creatorRefsSql } from './creatorTrial.js'
+import { liveGrantExistsSql } from './planGrants.js'
 import { renderBrandEmail, sendEmail, type EmailMessage, type EmailResult } from './email.js'
 import { MIGUEL, brandAssets } from './emailBrand.js'
 import { resolvedWeeks } from './inviteOffer.js'
@@ -109,6 +110,7 @@ export function createDbOfferRepo(db: typeof defaultDb = defaultDb): OfferRepo {
           AND u.suspended_at IS NULL
           AND GREATEST(h.created_at, ${launch.toISOString()}::timestamptz) BETWEEN ${from.toISOString()}::timestamptz AND ${to.toISOString()}::timestamptz
           AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.household_id = h.id AND s.status IN (${live}))
+          AND NOT ${liveGrantExistsSql('h')}
         LIMIT 1000
       `)
       return (

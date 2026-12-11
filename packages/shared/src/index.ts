@@ -509,6 +509,15 @@ export {
   founderOfferText,
   founderPriceAmounts,
   euros,
+  PLAN_GRANT_SEATS,
+  GRANT_MONTHS,
+  PLAN_GRANT_IDLE_DAYS,
+  PLAN_GRANT_PLAN,
+  grantDefaultStart,
+  grantEndsAt,
+  isGrantActive,
+  grantLastDayLabel,
+  grantSummary,
 } from './types/plans.js'
 export type {
   PlanKey,

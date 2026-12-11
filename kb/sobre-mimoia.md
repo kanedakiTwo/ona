@@ -85,6 +85,8 @@ Hasta el 22 de noviembre de 2026 Mimoia está en beta cerrada: se entra por invi
 
 Quien llega con el enlace de una creadora de contenido (los enlaces `mimoia.com/?ref=cr-…`) tiene 4 semanas gratis en total, en lugar de los 14 días de prueba: vale para el hogar que crea esa persona, aunque se apuntara antes a la lista de espera con el enlace y entrara después con la invitación por correo. Si está en la beta, las 4 semanas empiezan en la salida y el primer cobro es el 12 de enero de 2027. Quien entra como miembro en un hogar que ya existe no cambia la prueba de ese hogar. La fecha exacta de cada hogar está en Perfil → Suscripción.
 
+A veces Mimoia regala unos meses de Esencial a algunos hogares (por ejemplo, a creadoras de contenido o a quien más usa Mimoia): no se piden, no hace falta tarjeta y no se cobra nada. Quien tiene uno lo ve en Perfil → Suscripción («Esencial · regalado», con la fecha hasta la que dura), y le avisamos por correo una semana antes de que acabe; si no elige plan, pasa al plan Gratis.
+
 ## Planes y precios
 
 Hay tres planes: Gratis («lo haces tú»: tu menú de la semana y la lista, en la web), Esencial (el que recomendamos) y Plus. Gratis no se contrata: es lo que queda al acabar la prueba sin elegir plan. Los planes, precios, lo que incluye cada uno y las condiciones vigentes van en el bloque «Planes y precios» que el sistema añade a continuación, sacado del mismo sitio que la web. Usa solo esas cifras.

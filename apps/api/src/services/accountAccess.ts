@@ -12,7 +12,8 @@
  * doesn't even touch the database.
  *
  * The rule is the pure `accountAccess` in `@ona/shared`; here it is fed from
- * the DB (the user's primary household and its latest subscription).
+ * the DB (the user's primary household, its latest subscription and its
+ * given seat of Esencial, services/planGrants.ts).
  */
 import { desc, eq } from 'drizzle-orm'
 import type { NextFunction, Response } from 'express'
@@ -20,6 +21,7 @@ import {
   PLAN_GRATIS_MESSAGE,
   accountAccess,
   hasPaidAccess,
+  isGrantActive,
   type AccountAccess,
   trialDaysFor,
   type SubscriptionStatus,
@@ -29,6 +31,7 @@ import { households, subscriptions, users } from '../db/schema.js'
 import type { AuthRequest } from '../middleware/auth.js'
 import { isBeta } from './billing.js'
 import { creatorRefsSql } from './creatorTrial.js'
+import { liveGrantFor } from './planGrants.js'
 
 export interface AccessFacts {
   householdCreatedAt: Date | null
@@ -37,6 +40,8 @@ export interface AccessFacts {
   pastDueSince?: Date | null
   /** `TRIAL_DAYS`, or `CREATOR_TRIAL_DAYS` when its creator came with a creator's link (PRO-353). */
   trialDays?: number
+  /** «Plazas regaladas»: the household's live seat (active or waiting), if any. Active = Esencial. */
+  grant?: { startsAt: Date; endsAt: Date; revokedAt?: Date | null } | null
 }
 
 /** The user's primary household's creation, its trial length and its latest subscription's status. */
@@ -65,7 +70,8 @@ export async function loadAccessFacts(userId: string, db: typeof defaultDb = def
     latestStatus = (s?.status as SubscriptionStatus | undefined) ?? null
     pastDueSince = s?.pastDueSince ?? null
   }
-  return { householdCreatedAt: u.householdCreatedAt ?? u.userCreatedAt ?? null, latestStatus, pastDueSince, trialDays: trialDaysFor(u.creatorRefs) }
+  const grant = u.householdId ? await liveGrantFor(u.householdId, db) : null
+  return { householdCreatedAt: u.householdCreatedAt ?? u.userCreatedAt ?? null, latestStatus, pastDueSince, trialDays: trialDaysFor(u.creatorRefs), grant }
 }
 
 export async function accessForUser(
@@ -79,7 +85,8 @@ export async function accessForUser(
   return accountAccess({
     householdCreatedAt: facts?.householdCreatedAt ?? null,
     // PRO-386: `past_due` for more than 7 days no longer counts as paid.
-    paid: hasPaidAccess(facts?.latestStatus, facts?.pastDueSince, now),
+    // Plazas regaladas: an active seat counts as Esencial (never Gratis, no 402).
+    paid: hasPaidAccess(facts?.latestStatus, facts?.pastDueSince, now) || (!!facts?.grant && isGrantActive(facts.grant, now)),
     now,
     trialDays: facts?.trialDays,
   })

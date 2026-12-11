@@ -62,6 +62,9 @@ export type AdminAction =
   | 'whatsapp_question.send'
   // «Pregunta por correo» (PRO-1197)
   | 'email_question.send'
+  // «Plazas regaladas» (11-dic): a seat of Esencial given or taken back
+  | 'plan_grant.give'
+  | 'plan_grant.revoke'
 
 export type AuditTargetType =
   | 'ingredient'

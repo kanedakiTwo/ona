@@ -1,6 +1,7 @@
+import { trackRepertoireServed } from '../menuFavoriteShare.js'
 import crypto from 'crypto'
 import { refreshRecipeDishTypes } from '../dishTypes.js'
-import { fromWeekTypeOf, poolOfDishType, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeHasMeal } from '../weekType.js'
+import { fromWeekTypeOf, poolForSwap, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeHasMeal } from '../weekType.js'
 import { unmetRulesLine } from '../weekTypePlan.js'
 import { and, eq, desc, or, inArray } from 'drizzle-orm'
 import { recipeNameContains } from '../recipeSearch.js'
@@ -23,6 +24,7 @@ import { describeWeekPlan } from '../weekPlan.js'
 import { COOKING_STYLES, householdMultiplier, isCookingStyle } from '@ona/shared'
 import { generateMenu } from '../menuGenerator.js'
 import { loadSlotPickContext, pickForSlot, slotPickOptions } from '../menuSlotPick.js'
+import { isCapricho } from '../menuCaprichos.js'
 import { hasConditions, parseRecipeCriteria, searchByCriteria, type RecipeCriteria } from '../recipeCriteria.js'
 import { loadFichaMenuConstraints, withFichaFilters } from '../profile/reader.js'
 import { calculateMenuCaloriesFromDB } from '../calorieCalculator.js'
@@ -44,6 +46,7 @@ import { DAY_PROP, dateLabel, isMenuDayError, menuDayOf, resolveMenuDay, type Me
 import { appSkills, bestMatch, dishNoteText, markEatenAsNote, PANTRY_BATCH_MAX, pantryBatchSummary, pantryNameOk, searchWords, toBuyable } from './appSkills.js'
 import { setHaveAtHome, type ConvertQty } from '../shoppingItemState.js'
 import { syncPantryForLine } from '../shoppingPantrySync.js'
+import { madridToday, spoiledVerdict } from '../pantryFreshness.js'
 import { convert as convertUnits } from '../shoppingList.js'
 import { createDishRecipe, NEW_RECIPE_PROP, NOTE_THEN_RECIPE_HINT, type NewRecipeParam } from './dishRecipe.js'
 import { shopOrderSkills } from './shopOrderSkills.js'
@@ -73,7 +76,8 @@ import { withMenuOnlyRestrictions } from '../menuOnlyRestrictions.js'
 import { loadRecentUserTexts, saidRestrictionsForMenu, saidRestrictionsLine, type SaidRestrictions } from '../saidRestrictions.js'
 import { addPending, chatAllergyChannel } from '../chatAllergies.js'
 import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
-import { isCoeliacHousehold, needsGlutenFreeLabel, recipeDietNotices } from '../glutenFreeCharcuterie.js'
+import { isCoeliacHousehold, lineNeedsGlutenFreeLabel, recipeDietNotices, type DietNoticeLine } from '../glutenFreeCharcuterie.js'
+import { isVegetarianHousehold, lineNeedsRennetNotice, rennetNotices } from '../animalRennetCheese.js'
 import { compileRestrictions, hasMilkAllergy, nameHasTerm, normalizeText, violatesRestrictions, type RestrictableRecipe } from '../dietaryRestrictions.js'
 import { addPantryForUser, deletePantryForUser, listPantryForUser, NoHouseholdError, patchPantryForUser, type AddPantryInput } from '../pantryStore.js'
 import { enqueuePrepAlertsForMenu } from '../notificationScheduler.js'
@@ -90,6 +94,12 @@ import { evaluateAndSaveMenuFit, menuFitSummary } from '../menuFit.js'
 import { weekHolidaySummary } from '../menuHolidays.js'
 import { isHealthMemoryKey } from '@ona/shared'
 import { moreToolsSkill } from './toolGroups.js'
+import { isBaseRecipe } from '@ona/shared'
+import { loadBaseInfo } from '../recipeBases.js'
+import { hasBabyAtHome } from '../undercookedRecipes.js'
+import { loadHouseholdFicha } from '../profile/reader.js'
+import { aliasMinorNames, minorAliasNote } from '../profile/minorAlias.js'
+import { baseOwnSummary, loadRecipeBasesForMimo, recipeBasesSummary } from './recipeBasesForMimo.js'
 
 /**
  * Text that came from a web page, a photo or another person (an imported
@@ -594,7 +604,7 @@ export function pickRecipeByName<T extends { name: string; authorId?: string | n
 
 const getRecipeDetails: SkillDefinition = {
   name: 'get_recipe_details',
-  description: 'Busca una receta (del catalogo o del usuario) y devuelve sus detalles: ingredientes con cantidades, pasos numerados, raciones, minutos en total y de trabajo, trucos, «Y si tienes más tiempo…» (como mejorarla con más tiempo), el enlace a la receta original (video o web) si lo tiene y la nota y sustituciones que el hogar apunto en ella (las que ve en la app). Usala para explicar como se hace, guiar paso a paso, dar el enlace o contestar que lleva. Si pregunta por un plato del menu ("la receta de hoy", "la cena del jueves", "¿lo de hoy lleva pan?"), pasa day y meal (no el nombre): lee la receta que esta en el menu ese dia, nunca otra que se llame parecido. Por nombre, mira primero las recetas del menu de esta semana. Si el plato esta en el menu, pasa servings con las raciones que da get_todays_menu o get_weekly_menu para esa comida: las cantidades vuelven ya calculadas para esas raciones.',
+  description: 'Busca una receta (del catalogo o del usuario) y devuelve sus detalles: ingredientes con cantidades, pasos numerados, raciones, minutos en total y de trabajo, trucos, «Y si tienes más tiempo…» (como mejorarla con más tiempo), el enlace a la receta original (video o web) si lo tiene y la nota y sustituciones que el hogar apunto en ella (las que ve en la app). Tambien sus bases (salsas, caldos…: recetas aparte enlazadas al plato) con lo que el hogar eligio, «la hago» o «la compro», sus pasos y que mirar en la etiqueta si la compra (sin marcas); con el nombre de una base ("salsa de tomate") lee la base. Para "¿como hago la salsa?" lee el plato del menu y da los pasos de su base. Usala para explicar como se hace, guiar paso a paso, dar el enlace o contestar que lleva. Si pregunta por un plato del menu ("la receta de hoy", "la cena del jueves", "¿lo de hoy lleva pan?"), pasa day y meal (no el nombre): lee la receta que esta en el menu ese dia, nunca otra que se llame parecido. Por nombre, mira primero las recetas del menu de esta semana. Si el plato esta en el menu, pasa servings con las raciones que da get_todays_menu o get_weekly_menu para esa comida: las cantidades vuelven ya calculadas para esas raciones.',
   parameters: {
     type: 'object',
     properties: {
@@ -617,6 +627,7 @@ const getRecipeDetails: SkillDefinition = {
         ingredientName: ingredients.name,
         quantity: recipeIngredients.quantity,
         unit: recipeIngredients.unit,
+        note: recipeIngredients.note,
       })
       .from(recipeIngredients)
       .innerJoin(ingredients, eq(recipeIngredients.ingredientId, ingredients.id))
@@ -641,11 +652,23 @@ const getRecipeDetails: SkillDefinition = {
       ...r,
       quantity: ratio === 1 || r.quantity == null ? r.quantity : scaleRound(Number(r.quantity) * ratio, r.unit ?? 'g'),
     }))
-    const ingredientList = scaledRows.map((r: any) => `${r.ingredientName}: ${r.quantity}${r.unit ?? 'g'}`)
+    // PRO-1362: the line's note too («Agua: 500ml (o caldo de pollo)»), or
+    // Mimo reviewed the gluten of a fideuá without its stock.
+    const ingredientList = scaledRows.map((r: any) => {
+      const note = String(r.note ?? '').trim()
+      return `${r.ingredientName}: ${r.quantity}${r.unit ?? 'g'}${note ? ` (${note})` : ''}`
+    })
     // PRO-196, PRO-1063: same notices as the web ficha for a coeliac household.
-    const ingNames = riRows.map((r: any) => String(r.ingredientName))
-    const dietNotices = ingNames.some(needsGlutenFreeLabel)
-      ? recipeDietNotices(ingNames, isCoeliacHousehold((await restrictionsFor(ctx)).restrictions))
+    const noticeLines = riRows.map((r: any) => ({ name: String(r.ingredientName), note: r.note ?? null }))
+    // PRO-1072: and the rennet of a parmesano for a vegetarian household.
+    const noticeRestrictions = noticeLines.some((l: DietNoticeLine) => lineNeedsGlutenFreeLabel(l) || lineNeedsRennetNotice(l))
+      ? (await restrictionsFor(ctx)).restrictions
+      : null
+    const dietNotices = noticeRestrictions
+      ? [
+          ...recipeDietNotices(noticeLines, isCoeliacHousehold(noticeRestrictions)),
+          ...rennetNotices(noticeLines, isVegetarianHousehold(noticeRestrictions)),
+        ]
       : []
     const householdNote = (await loadHouseholdRecipeNotes(ctx.userId, [recipe.id], db)).get(recipe.id) ?? null
     const details = recipeDetailsSummary({
@@ -664,10 +687,21 @@ const getRecipeDetails: SkillDefinition = {
       moreTime: recipe.moreTime ?? null,
     })
     const withNotices = dietNotices.length > 0 ? `${details}\nAviso para este hogar: ${dietNotices.join('. ')}.` : details
+    // PRO-1343 (D-1033): the dish's bases, as this household does them, and a base's own «Si no la haces».
+    const householdId = await getPrimaryHouseholdId(ctx.userId, db).catch(() => null)
+    const bases = await loadRecipeBasesForMimo(recipe.id, { userId: ctx.userId, householdId }, db).catch(() => [])
+    const isBase = isBaseRecipe(recipe)
+    const babyAtHome = bases.length > 0 || isBase ? hasBabyAtHome((await loadHouseholdFicha(ctx.userId, { db }).catch(() => null))?.persons) : false
+    const baseInfo = isBase ? await loadBaseInfo(recipe, { userId: ctx.userId, householdId }, db).catch(() => null) : null
+    const baseText = [
+      recipeBasesSummary(bases, { babyAtHome, ratio }),
+      baseInfo ? baseOwnSummary(recipe.name, baseInfo, { freezable: recipe.freezable ?? null, babyAtHome }) : '',
+    ].filter(Boolean).join('\n')
+    const withBases = baseText ? `${withNotices}\n${baseText}` : withNotices
     // PRO-1071: whose recipe it is (Mimo called Carmen's own puchero «del catálogo»).
     const whose = recipe.authorId ? 'Es una receta del hogar (de sus recetas).' : 'Es una receta del catalogo de Mimoia.'
     // PRO-349: which recipe this is, so «la receta de hoy» is never answered from another one.
-    const summary = menuSlot ? `Es la receta del menu (${menuSlot}). ${whose}\n${withNotices}` : `${whose}\n${withNotices}`
+    const summary = menuSlot ? `Es la receta del menu (${menuSlot}). ${whose}\n${withBases}` : `${whose}\n${withBases}`
 
     return {
       data: {
@@ -686,6 +720,7 @@ const getRecipeDetails: SkillDefinition = {
         ingredients: scaledRows,
         dietNotices,
         householdNote,
+        bases,
       },
       summary,
       uiHint: 'recipe',
@@ -1215,6 +1250,8 @@ async function generateAndSaveWeek(
       placedDishes = placing.placed
       left = placing.left
     }
+    // D-1037: the share of its repertoire, on the menu as it is saved.
+    trackRepertoireServed(userId, days, generated.repertoireIds)
 
     // Save to menus table — dual-write household_id so shared-scope reads
     // pick it up. Null is acceptable if the user somehow lacks a primary
@@ -1301,7 +1338,7 @@ async function generateAndSaveWeek(
         ? `\nCon sus favoritas. Tenia pocas: ${favoritesShort} ${favoritesShort === 1 ? 'plato es nuevo (del catalogo)' : 'platos son nuevos (del catalogo)'}; diselo.`
         : '\nTodos los platos salen de sus favoritas.'
     return {
-      data: { ...menu, fit, ...(onlyFavorites ? { favoritesShort: favoritesShort ?? 0 } : {}) },
+      data: { ...menu, fit, ...(onlyFavorites ? { favoritesShort: favoritesShort ?? 0 } : {}), caprichos: generated.caprichos },
       summary: `Menu generado para la semana del ${weekStart}.${pastLine} ${menuSummary}${planLine}${favLine}${unmetLine ? `\n${unmetLine}` : ''}${fitLine ? `\n${fitLine}` : ''}${holidayLine ? `\n${holidayLine}` : ''}`,
       uiHint: 'menu',
       ...(left ? { left } : {}),
@@ -1745,7 +1782,9 @@ const swapMeal: SkillDefinition = {
 
     // «Semana tipo» (D-182): another recipe of the type it asks for there.
     const wtType = await weekTypeDishTypeAt(userId, menu.weekStart, dayIndex, meal, 0, db)
-    const newRecipe = pickForSlot(pick, null, (p) => poolOfDishType(p, wtType))
+    // Never a dish the meal has now: «cámbiame la cena» always brings another.
+    const nowIds = recipeDishesOf(days[dayIndex]?.[meal]?.dishes ?? []).map((d) => d.recipeId)
+    const newRecipe = pickForSlot(pick, null, (p) => poolForSwap(p, wtType, nowIds))
 
     if (!newRecipe) {
       return {
@@ -1755,6 +1794,8 @@ const swapMeal: SkillDefinition = {
       }
     }
 
+    // PRO-1340: `meal_swapped.capricho` when the dish taken out was one.
+    const swappedCapricho = recipeDishesOf(days[dayIndex][meal]?.dishes ?? []).some((d) => isCapricho((pickCtx.recipes ?? []).find((r) => r.id === d.recipeId)))
     // Update the menu (the slot keeps its «Solo hoy», PRO-102)
     days[dayIndex][meal] = slotWithDishes(days[dayIndex][meal], [{ kind: 'recipe', recipeId: newRecipe.id, recipeName: newRecipe.name, ...fromWeekTypeOf(wtType, newRecipe) }])
 
@@ -1766,7 +1807,7 @@ const swapMeal: SkillDefinition = {
 
     if (dishNow(updated, dayIndex, meal) !== newRecipe.name) return notSaved(slotLabel)
     return {
-      data: { ...updated, change: changeOf(t, meal, newRecipe.name) },
+      data: { ...updated, change: changeOf(t, meal, newRecipe.name), ...(swappedCapricho ? { capricho: true } : {}) },
       summary: `Cambiado: la ${slotLabel} ahora es "${newRecipe.name}".${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: newRecipe.id, name: newRecipe.name })}`,
       uiHint: 'menu',
     }
@@ -2107,7 +2148,7 @@ async function latestShoppingList(ctx: SkillContext) {
 
 const getPantryStock: SkillDefinition = {
   name: 'get_pantry_stock',
-  description: 'Lo que el usuario tiene en casa: su despensa (cantidades y caducidades) y lo marcado como "ya lo tengo" en la lista de la compra. Usala para "que tengo en la nevera/despensa", "que me caduca pronto".',
+  description: 'Lo que el usuario tiene en casa: su despensa (cantidades, caducidades y desde cuando esta cada cosa) y lo marcado como "ya lo tengo" en la lista de la compra. Usala para "que tengo en la nevera/despensa", "que me caduca pronto" y antes de proponer cocinar algo de casa: aparta lo PASADO (caducado, o pescado o carne fresca de mas de 2 dias en la nevera).',
   parameters: { type: 'object', properties: {}, required: [] },
   async handler(_params, ctx) {
     const pantry = await listPantryForUser(ctx.userId, ctx.db).catch(() => [])
@@ -2124,14 +2165,32 @@ const getPantryStock: SkillDefinition = {
       }
     }
     // PRO-228: where it is (nevera / congelador; «despensa» is the default and goes unsaid) and since when.
-    const place = (r: { location?: string; storedAt?: string }) =>
-      r.location === 'congelador' ? ` [congelador desde ${String(r.storedAt ?? '').slice(0, 10)}]` : r.location === 'nevera' ? ' [nevera]' : ''
-    const fmt = (r: { name: string; quantity: number; unit: string; expiresAt: string | null; location?: string; storedAt?: string }) =>
+    // PRO-1319: the fridge says since when too, and what is past it goes apart, never as something to cook.
+    // PRO-1382: the pantry says since when as well («¿de cuándo es ese pan de molde?»: «sin cuándo entraron»),
+    // and a later change (30 eggs bought onto those of 31-oct) gives its date too.
+    const place = (r: { location?: string; storedAt?: string; lastUpdatedAt?: string }) => {
+      if (!r.storedAt && r.location !== 'congelador' && r.location !== 'nevera') return ''
+      const day = (iso?: string) => (iso && !Number.isNaN(Date.parse(iso)) ? madridToday(new Date(iso)) : '')
+      const since = day(r.storedAt)
+      const changed = day(r.lastUpdatedAt)
+      return ` [${r.location ?? 'despensa'} desde ${since}${changed > since ? `, ultimo cambio ${changed}` : ''}]`
+    }
+    const fmt = (r: { name: string; quantity: number; unit: string; expiresAt: string | null; location?: string; storedAt?: string; lastUpdatedAt?: string }) =>
       `${r.name}${r.quantity ? ` ${r.quantity} ${r.unit}` : ''}${r.expiresAt ? ` (caduca ${String(r.expiresAt).slice(0, 10)})` : ''}${place(r)}`
-    const all = [...pantry.map(fmt), ...fromList.map((i) => String(i.name))]
+    const today = madridToday()
+    const spoiled = pantry.flatMap((r) => {
+      const v = spoiledVerdict(r, today)
+      return v ? [{ row: r, reason: v.reason }] : []
+    })
+    const spoiledIds = new Set(spoiled.map((s) => s.row.id))
+    const all = [...pantry.filter((r) => !spoiledIds.has(r.id)).map(fmt), ...fromList.map((i) => String(i.name))]
+    const good = all.length ? `Tienes en casa: ${all.slice(0, 40).join(', ')}${all.length > 40 ? '…' : ''}.` : 'No tienes en casa nada que se pueda cocinar.'
+    const past = spoiled.length
+      ? ` PASADO, NO LO PROPONGAS para cocinar (ni «si es fresco»); dile que hay que tirarlo sin probarlo y ofrece quitarlo de la despensa: ${spoiled.map((s) => `${fmt(s.row)}: ${s.reason}`).join('; ')}.`
+      : ''
     return {
-      data: { pantry, fromList },
-      summary: `Tienes en casa: ${all.slice(0, 40).join(', ')}${all.length > 40 ? '…' : ''}.`,
+      data: { pantry, fromList, spoiled: spoiled.map((s) => ({ id: s.row.id, name: s.row.name, reason: s.reason })) },
+      summary: `${good}${past}`,
       uiHint: 'text',
     }
   },
@@ -3387,7 +3446,7 @@ const addRecipeToMine: SkillDefinition = {
 const updateMemory: SkillDefinition = {
   name: 'update_memory',
   description:
-    'Guarda en la memoria del usuario un dato persistente que mencione en la conversación (disgustos, equipo de cocina, presupuesto, preferencias de cocina, días con poco tiempo, hábitos de preparación, etc.). «Sin X», «no me sugieras X», «prescindir de X», «no comemos X» van SIEMPRE en dislikes (no en notes), también las familias enteras: «legumbres», «arroz», «patata», «casquería», «cerdo», «carne roja», «marisco», «pescado» (el menú las entiende con todo lo que llevan). Una dieta no es un gusto: «vegetariano», «vegano», «sin carne ni pescado», «sin alcohol», «sin cerdo» (por dieta, no porque no les guste), «halal», «sin gluten», «sin lactosa» y las alergias van en restrictions, con esas palabras. Las notes no cambian el menú: lo que es una regla del menú va en dislikes, en note_ficha_fact (menu_rule) o en la semana tipo. Llámalo SIEMPRE que el usuario diga "recuerda que…", "ya no me gusta…", "no me apetece nunca…", "tengo / no tengo (electrodoméstico)", "los lunes no cocino", "el presupuesto semanal es…", "preferimos cocina mediterránea", "siempre congelo el pescado", "pongo las legumbres en remojo la noche antes". Acepta un array de hechos para cubrir varios cambios en un único turno. Usa claves canónicas: dislikes (array), equipment (array), restrictions (array), weekly_budget_eur (number), cuisine_bias (object cuisine->0..100), time_available (object weekday->minutes), cooking_skill ("easy"|"medium"|"advanced"), meal_times (object meal->"HH:MM"), notes (array), nutrition_principles (array), prep_habits (array), physical.age, physical.weight_kg, physical.height_cm, physical.activity_level, household.adults, household.kids_2_to_10, region (comunidad autónoma del hogar, código: AN Andalucía, AR Aragón, AS Asturias, IB Illes Balears, CN Canarias, CB Cantabria, CM Castilla-La Mancha, CL Castilla y León, CT Cataluña, EX Extremadura, GA Galicia, MD Madrid, MC Murcia, NC Navarra, PV País Vasco, RI La Rioja, VC Comunitat Valenciana, CE Ceuta, ML Melilla; sus festivos van como fin de semana en el menú).',
+    'Guarda en la memoria del usuario un dato persistente que mencione en la conversación (disgustos, equipo de cocina, presupuesto, preferencias de cocina, días con poco tiempo, hábitos de preparación, etc.). «Sin X», «no me sugieras X», «prescindir de X», «no comemos X» van SIEMPRE en dislikes (no en notes), también las familias enteras: «legumbres», «arroz», «patata», «casquería», «cerdo», «carne roja», «marisco», «pescado» (el menú las entiende con todo lo que llevan). Una dieta no es un gusto: «vegetariano», «vegano», «sin carne ni pescado», «sin alcohol», «sin cerdo» (por dieta, no porque no les guste), «halal», «sin gluten», «sin lactosa» y las alergias van en restrictions, con esas palabras. Las notes no cambian el menú: lo que es una regla del menú va en dislikes, en note_ficha_fact (menu_rule) o en la semana tipo. Llámalo SIEMPRE que el usuario diga "recuerda que…", "ya no me gusta…", "no me apetece nunca…", "tengo / no tengo (electrodoméstico)", "los lunes no cocino", "el presupuesto semanal es…", "preferimos cocina mediterránea", "siempre congelo el pescado", "pongo las legumbres en remojo la noche antes". Acepta un array de hechos para cubrir varios cambios en un único turno. Usa claves canónicas: dislikes (array), equipment (array), restrictions (array), weekly_budget_eur (number), cuisine_bias (object cuisine->0..100), time_available (object weekday->minutes), cooking_skill ("easy"|"medium"|"advanced"), meal_times (object meal->"HH:MM"), notes (array), nutrition_principles (array), prep_habits (array), physical.age, physical.weight_kg, physical.height_cm, physical.activity_level, household.adults, household.kids_2_to_10, caprichos_per_week (platos de capricho que el menú puede poner a la semana: 0 «vamos justos», 1 lo normal, 3 «nos da igual el precio»), region (comunidad autónoma del hogar, código: AN Andalucía, AR Aragón, AS Asturias, IB Illes Balears, CN Canarias, CB Cantabria, CM Castilla-La Mancha, CL Castilla y León, CT Cataluña, EX Extremadura, GA Galicia, MD Madrid, MC Murcia, NC Navarra, PV País Vasco, RI La Rioja, VC Comunitat Valenciana, CE Ceuta, ML Melilla; sus festivos van como fin de semana en el menú).',
   parameters: {
     type: 'object',
     properties: {
@@ -3467,7 +3526,10 @@ const updateMemory: SkillDefinition = {
     }
     const { setMemoryBatch, getMemoryForUser, UnknownMemoryKeyError, MemoryValueValidationError, HealthConsentRequiredError } = await import('../userMemoryStore.js')
     const current = await getMemoryForUser(userId).catch(() => ({}))
-    const { facts: merged, keptManual } = mergeMemoryFacts(current as Record<string, { value: unknown; source?: string }>, params.facts)
+    const { facts: mergedSaid, keptManual } = mergeMemoryFacts(current as Record<string, { value: unknown; source?: string }>, params.facts)
+    // PRO-1381: a minor's name never goes to the memory, only an alias («la mayor»).
+    const minors = aliasMinorNames(mergedSaid.map((f) => f.value), ctx.said)
+    const merged = mergedSaid.map((f, i) => ({ ...f, value: minors.value[i] }))
     if (merged.length === 0) {
       return {
         data: null,
@@ -3518,7 +3580,7 @@ const updateMemory: SkillDefinition = {
     const kept = keptManual.length ? ` No he tocado ${keptManual.join(', ')}: lo puso el usuario a mano.` : ''
     return {
       data: { updated: merged.length },
-      summary: `Apuntado. (${keys})${kept}${allergyNote ? ` ${allergyNote}` : ''}`,
+      summary: `Apuntado. (${keys})${kept}${allergyNote ? ` ${allergyNote}` : ''}${minorAliasNote(minors.swapped)}`,
       uiHint: 'confirmation',
     }
   },

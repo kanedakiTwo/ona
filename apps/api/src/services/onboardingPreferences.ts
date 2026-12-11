@@ -9,13 +9,19 @@ import { nameHasTerm, normalizeText } from './dietaryRestrictions.js'
 const DISH_STOPWORDS = new Set([
   'con', 'de', 'del', 'la', 'las', 'el', 'los', 'al', 'a', 'y', 'en', 'mi', 'tu', 'su', 'para', 'sin', 'estilo',
   'casera', 'casero', 'receta', 'plato',
+  // 3-letter words that say nothing about the dish (since 2026-12-01 «pan» counts).
+  'una', 'uno', 'por', 'que', 'mis', 'sus', 'tus', 'muy', 'mas', 'hay', 'son', 'nos', 'les', 'tan', 'ese', 'esa', 'eso',
 ])
 
-/** Significant words of "Lentejas con chorizo" → ['lentejas', 'chorizo']. */
+/**
+ * Significant words of "Lentejas con chorizo" → ['lentejas', 'chorizo'].
+ * Words of 3 letters count (simulación del alta 2026-12-01: «pan con tomate»
+ * was read as «tomate» and matched «Bacalao con tomate»).
+ */
 export function dishWords(dish: string): string[] {
   return normalizeText(dish)
     .split(/[^a-z0-9]+/)
-    .filter((w) => w.length >= 4 && !DISH_STOPWORDS.has(w))
+    .filter((w) => w.length >= 3 && !DISH_STOPWORDS.has(w))
 }
 
 /**

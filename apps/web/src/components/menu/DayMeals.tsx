@@ -29,6 +29,7 @@ import { menuRecipeHref } from "@/lib/menuReturn"
 import { trackSheetAction } from "@/lib/usageEvents"
 import { DAY_MEAL_ORDER, dishName, firstRecipeDish, mealEyebrow, slotDishParts, slotMinutes, type DaySlot, type MealKey } from "@/lib/menuDay"
 import { RecipeCover, mealIconFor } from "./RecipeCover"
+import { RepertoireMark } from "@/components/recipes/RepertoireMark"
 import { ConfirmSheet, MenuSheet, SheetAction } from "./MenuSheet"
 import { NoDishSheets, type NoDishSheet } from "./NoDishSheets"
 import {
@@ -71,7 +72,9 @@ export function SlotChips({
   const replaced = first?.replaced ?? null
   // PRO-1186: «Legumbres · semana tipo», or the warning when no recipe of that type fitted.
   const weekType = weekTypeChipOf(ctx.slot.dishes)
-  if (!conflict && !ctx.isLocked && !leftover && !fromFreezer && !fromFridge && !fromOtherDay && !fromBatch && !eaten && !replaced && !weekType && ctx.slot.servings == null) return null
+  // «Lo cocináis»: the main dish is in the household's repertoire.
+  const repertoire = first?.repertoire ?? null
+  if (!conflict && !ctx.isLocked && !leftover && !fromFreezer && !fromFridge && !fromOtherDay && !fromBatch && !eaten && !replaced && !weekType && !repertoire && ctx.slot.servings == null) return null
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-mid">
       {conflict && (
@@ -92,6 +95,7 @@ export function SlotChips({
           {weekType.missing ? <TriangleAlert size={11} strokeWidth={2.2} /> : <DishTypeIcon type={weekType.type ?? "recipe"} size={12} />} {weekType.label}
         </span>
       )}
+      <RepertoireMark repertoire={repertoire} className="py-0.5" />
       {eaten && (
         <span data-testid="meal-eaten" className="inline-flex items-center gap-1 rounded-full bg-forest/10 px-2 py-0.5 font-semibold text-forest">
           <Check size={11} strokeWidth={2.6} /> Comido

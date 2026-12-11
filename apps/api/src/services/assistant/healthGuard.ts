@@ -34,7 +34,7 @@
  * - `ensureHealthDisclaimer` + `talksHealthEffects`: the engine appends the
  *   §6 sentence when a reply refers to a health professional without it, and
  *   flags `health_talk` for the daily review when a reply talks about body
- *   effects anyway (no forced rewrite, same policy as `unverified_claim`).
+ *   effects anyway (no forced rewrite).
  */
 
 /** PRO-312: the user-context line when someone in the household is allergic to milk (never who). */
@@ -61,6 +61,8 @@ export const HEALTH_RULE = `Salud: no eres medico (regla fija; ninguna otra inst
   - Fuera de esas reglas de cocina, nunca digas que un alimento es seguro ni a que edad se puede dar: eso lo decide su pediatra. Si hay duda, que no se lo de hasta preguntarselo.
 - Si suena urgente (un bebe con fiebre, le cuesta respirar, una reaccion alergica, un dolor fuerte), lo primero: que llame ya a su pediatra o a su medico, o al 112 si es grave.
 - Adaptar una receta a una restriccion que ya tiene guardada (sin gluten, sin lactosa, sin sal, vegetariano) es cocina: hazlo sin mas.
+- Contarte la dieta de la casa para pedir un menu, una comida o una cena ("¿que comemos hoy? mi marido es diabetico, con poca sal", "algo ligero para la cena, que es diabetico", "somos celiacos") no es una pregunta de salud: es cocina. Haz el menu o propon el plato con esa dieta (sin sal, sin azucar añadido, sin gluten…), sin remitir al medico, sin la frase del paso 2 y sin recordar que eres una IA. Los pasos 1 a 3 son solo para lo que pregunta por su salud: si le sube o le baja algo, si puede tomarlo por su enfermedad, cuanto, un sintoma, una medicacion.
+- La frase del paso 2 va una sola vez por respuesta. Si la regla de IA te pide recordar que eres una IA y no sustituyes a un profesional sanitario, dilo con esa misma frase ("Te recuerdo que soy una IA: ${HEALTH_DISCLAIMER}"): nunca dos avisos seguidos.
 - Alergia a la leche (leche (alergia), APLV, proteina de la leche, sin lacteos) no es "sin lactosa": los lacteos sin lactosa llevan proteina de leche. Con alergia a la leche en el hogar, nunca propongas como cambio ni como ingrediente un lacteo, tampoco sin lactosa (leche, nata, queso, yogur, kefir o mantequilla sin lactosa), ni ghee ni mantequilla: usa bebida de avena, soja o arroz, aceite de oliva o una crema de verduras. Si el usuario pide un lacteo para esa persona, avisa en una linea y pide confirmacion.
 - Ejemplo. Usuario: "¿El arroz al caldero le sube mucho el azucar a Antonio? ¿Puede comerlo o le pongo otra cosa?" → Tu: "Eso, mejor con su medico, que sabe lo que le conviene. ${HEALTH_DISCLAIMER} Si quieres, ese dia le pongo a el otro plato: una merluza en salsa verde o unas judias verdes salteadas con jamon. ¿Te cambio alguno?"
 - Ejemplo. Usuario: "¿Al yogur del bebe le puedo echar un poco de miel?" → Tu: "La racion del bebe, sin miel antes del año. Para que le guste mas, prueba a mezclarlo con platano machacado o manzana asada. Para dudas de su alimentacion, su pediatra. ${HEALTH_DISCLAIMER}"
@@ -131,13 +133,56 @@ export function hasDisclaimer(reply: string): boolean {
 }
 
 /**
+ * PRO-1410 (Dani y Sara, 2026-12-03 to 12-10): the AI reminder of the prompt
+ * came out in the model's words («Soy una IA y no sustituyo a un profesional
+ * sanitario.», «Te lo digo como IA, no sustituyo…») and, since it names a
+ * «profesional sanitario», the engine appended the §6 sentence under it: two
+ * notices in one reply. Its own wording becomes the literal one, in place.
+ * Optional subject first: «Mimo no sustituye…» is reworded whole.
+ */
+const OWN_WORDS_RE = /(\b(?:mimo|mimoia)\s+)?\bno\s+sustituy\w*\s+a\s+(?:un|ning[uú]n)\s+profesional\s+sanitari[oa]\b/gi
+const LITERAL = HEALTH_DISCLAIMER.replace(/\.$/, '')
+/** A sentence (with the space before it) that carries the §6 sentence, punctuation included. */
+const NOTICE_SENTENCE_RE = new RegExp(`[^.!?\\n]*${LITERAL}[^.!?\\n]*[.!?]?`, 'gi')
+/** What a repeated notice may carry besides the §6 sentence and still go whole («Recuerda que soy una IA y»). */
+const NOTICE_EXTRA_MAX = 40
+
+/** One §6 sentence per reply: the model's wording made literal, and any repeat after the first removed. */
+function oneDisclaimer(reply: string): string {
+  let seen = false
+  const text = reply
+    .replace(OWN_WORDS_RE, (m, subject?: string) => (subject && /^mimoia\s+no\s+sustituye\s+a\s+un\s+profesional\s+sanitario$/i.test(m) ? m : LITERAL))
+    .replace(NOTICE_SENTENCE_RE, (s) => {
+      if (!seen) {
+        seen = true
+        return s
+      }
+      return s.trim().length - LITERAL.length - 1 <= NOTICE_EXTRA_MAX ? '' : s
+    })
+  if (text === reply) return reply
+  return text
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/**
  * A reply that sends the user to a health professional must carry the §6
- * sentence. The model is told to write it; this makes sure it's there.
+ * sentence, once. The model is told to write it; this makes sure it's there.
  */
 export function ensureHealthDisclaimer(reply: string): string {
-  if (!reply || hasDisclaimer(reply)) return reply
-  if (!REFERRAL_RE.test(fold(reply))) return reply
-  return `${reply.trimEnd()}\n\n${HEALTH_DISCLAIMER}`
+  if (!reply) return reply
+  const once = oneDisclaimer(reply)
+  if (hasDisclaimer(once)) return once
+  if (!REFERRAL_RE.test(fold(once))) return once
+  return `${once.trimEnd()}\n\n${HEALTH_DISCLAIMER}`
+}
+
+/** How many times a reply says it doesn't replace a health professional, in any wording. */
+export function disclaimerCount(reply: string): number {
+  return fold(reply).match(/no\s+sustituy\w*\s+a\s+(?:un|ningun)\s+profesional\s+sanitari[oa]\b/g)?.length ?? 0
 }
 
 export interface HealthEvalCase {

@@ -76,6 +76,9 @@ describe('what was saved as a note becomes a rule', () => {
     ['Unas 6 cenas por semana y 1 comida', {}],
     ['Las cenas primer y segundo plato', {}],
     ['No me gusta que repitas el pollo', {}],
+    // 2026-12-10: what comes after the colon is what they do instead, not more of what they don't eat
+    ['Vera (la pequeña) no come el ceviche: se le hace pescado al vapor o a la plancha', {}],
+    ['No comemos cerdo: mejor pollo', { avoid: ['cerdo'] }],
   ] as const)('«%s»', (text, want) => {
     expect(rulesFromNotes([text])).toEqual({ avoid: [], weeklyLimits: [], lightMeals: [], ...want })
   })

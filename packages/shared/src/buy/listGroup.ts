@@ -89,6 +89,56 @@ for (const rule of BUY_RULES) {
 }
 
 /**
+ * Fish, seafood and meat by name (PRO-1287). Many catalogue ingredients were
+ * created without an aisle (recipe imports, Mimo's dishes) and the list put
+ * «Pescado blanco», «Cangrejos», «Pato» or «Pechuga de pollo» under «Otros».
+ * Whole words, accents and plural «s» / «es» folded.
+ */
+const PROTEIN_WORDS = new Set([
+  // pescado
+  'pescado', 'pescadilla', 'merluza', 'bacalao', 'salmon', 'atun', 'bonito', 'dorada', 'lubina', 'corvina', 'rape',
+  'rodaballo', 'lenguado', 'trucha', 'sardina', 'boqueron', 'anchoa', 'caballa', 'jurel', 'chicharro', 'emperador',
+  'mero', 'besugo', 'cabracho', 'salmonete', 'raya', 'palometa', 'panga', 'abadejo', 'perca', 'tilapia', 'bacaladilla',
+  // marisco
+  'marisco', 'gamba', 'langostino', 'cigala', 'carabinero', 'bogavante', 'langosta', 'cangrejo', 'necora', 'centollo',
+  'galera', 'mejillon', 'almeja', 'chirla', 'berberecho', 'navaja', 'ostra', 'vieira', 'zamburina', 'calamar',
+  'chipiron', 'sepia', 'pulpo', 'choco', 'puntilla', 'surimi', 'percebe',
+  // carne y aves
+  'carne', 'pollo', 'gallina', 'pavo', 'pato', 'magret', 'codorniz', 'codornice', 'perdiz', 'perdice', 'conejo',
+  'cerdo', 'cochinillo', 'ternera', 'vaca', 'buey', 'cordero', 'lechazo', 'cabrito', 'chuleton', 'chuleta',
+  'solomillo', 'entrecot', 'lomo', 'costilla', 'aguja', 'carrillera', 'carrillada', 'morcillo', 'rabo', 'codillo',
+  'magro', 'pechuga', 'muslo', 'contramuslo', 'alita', 'hamburguesa', 'albondiga', 'higadillo', 'higado', 'rinon',
+  'callo', 'panceta', 'tocino', 'bacon', 'jamon', 'chorizo', 'salchicha', 'salchichon', 'butifarra', 'morcilla',
+  'longaniza', 'guanciale',
+])
+
+/** Words that make it something else: a stock, a sauce, a tin, a sweet. */
+const NOT_PROTEIN_WORDS = new Set([
+  'caldo', 'fumet', 'salsa', 'extracto', 'tinta', 'helado', 'caramelo', 'pastilla', 'conserva', 'lata', 'aceite',
+  'crema', 'sopa', 'pate', 'sazonador', 'pan', 'harina', 'sobra',
+])
+
+const singular = (w: string) => (w.length > 4 && w.endsWith('es') && !PROTEIN_WORDS.has(w.slice(0, -1)) ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w)
+
+/** «Carnes y pescados» when the name is fish, seafood or meat; null when it isn't (or isn't sure). */
+export function proteinAisleByName(name: string): Aisle | null {
+  const words = normalizeBuyName(name).replace(/[(),/]/g, ' ').split(' ').filter(Boolean).map(singular)
+  if (words.some((w) => NOT_PROTEIN_WORDS.has(w))) return null
+  return words.some((w) => PROTEIN_WORDS.has(w)) ? 'proteinas' : null
+}
+
+/**
+ * A line's aisle: the buy rule's (eggs, tofu), else the catalogue's, else —
+ * when the catalogue has none or «otros» — fish, seafood and meat by name
+ * (PRO-1287), else «otros».
+ */
+export function listAisleFor(name: string, ruleAisle: Aisle | null, catalogAisle: Aisle | null): Aisle {
+  if (ruleAisle) return ruleAisle
+  if (catalogAisle && catalogAisle !== 'otros') return catalogAisle
+  return proteinAisleByName(name) ?? catalogAisle ?? 'otros'
+}
+
+/**
  * The aisle a catalogue ingredient should have when the stored one is wrong
  * (PRO-177 data fix): only exact rule names (huevo, huevos, yema, clara,
  * tofu…) filed under `proteinas`. null = leave it as it is.

@@ -164,17 +164,31 @@ export function fitsEverydayWork(r: RecipeTimes, cap: number = EVERYDAY_WORK_MIN
 }
 
 /**
- * «25 min de trabajo · 2 h en total» (D-1028): the hands-on time first, then
- * the total when it is longer. Without a hands-on time, just the total
- * («40 min»); without either, ''.
+ * «Preparación 25 min · Cocción 40 min» (Miguel, 2026-12-03; «25 min de
+ * trabajo · 2 h en total» since D-1028): the preparation is the cook's own
+ * time only (`activeTime`, else `prepTime`), never the time on the heat; the
+ * cooking is `cookTime`. The total follows only when waits (resting, rising,
+ * marinating) make it longer than both together («· 1 h 30 min en total»).
+ * Without a preparation time: the cooking, or just the total («40 min»);
+ * without any, ''.
  */
 export function workTimeLabel(r: RecipeTimes): string {
   const active = recipeActiveMinutes(r)
   const total = recipeTotalMinutes(r)
-  if (active == null) return total != null ? minutesText(total) : ''
-  const work = `${minutesText(active)} de trabajo`
-  if (total == null || total <= active) return work
-  return `${work} · ${minutesText(total)} en total`
+  const cook = positive(r.cookTime) ? r.cookTime : null
+  const parts: string[] = []
+  if (active != null) parts.push(`Preparación ${minutesText(active)}`)
+  if (cook != null) parts.push(`Cocción ${minutesText(cook)}`)
+  if (parts.length === 0) return total != null ? minutesText(total) : ''
+  if (total != null && total > (active ?? 0) + (cook ?? 0)) parts.push(`${minutesText(total)} en total`)
+  return parts.join(' · ')
+}
+
+/** «Prep. 25 min · Cocción 40 min»: the same, short, for a narrow line (the swipe cards). '' without either. */
+export function prepCookShort(r: RecipeTimes): string {
+  const active = recipeActiveMinutes(r)
+  const cook = positive(r.cookTime) ? r.cookTime : null
+  return [active != null ? `Prep. ${minutesText(active)}` : '', cook != null ? `Cocción ${minutesText(cook)}` : ''].filter(Boolean).join(' · ')
 }
 
 /** 41 → «41 min»; 90 → «1 h 30 min»; 120 → «2 h». */

@@ -1756,19 +1756,27 @@ const setWhatsappNotifications: SkillDefinition = {
 
 /** The «Avisos» list as Mimo reads it (PRO-237): one line per kind. */
 export function describeAlerts(o: AlertsOverview): string {
-  const where: Record<string, string> = { whatsapp: 'por WhatsApp', push: 'como notificación del móvil', email: 'por correo', app: 'en su menú de la app', off: 'no llega' }
+  const where: Record<string, string> = { whatsapp: 'por WhatsApp', telegram: 'por Telegram', push: 'como notificación del móvil', email: 'por correo', app: 'en su menú de la app', off: 'no llega' }
   const lines = o.kinds.map((k) => {
     if (!k.on) return `- ${k.title} (${k.kind}): apagado`
-    const tail = k.channel === 'off' ? `no llega${k.note ? ` (${k.note})` : ''}` : `${where[k.channel]}${k.fallback ? ' (si WhatsApp falla, notificación del móvil)' : ''}`
+    const tail = k.channel === 'off' ? `no llega${k.note ? ` (${k.note})` : ''}` : `${where[k.channel]}${k.fallback ? ` (si ${k.channel === 'telegram' ? 'Telegram' : 'WhatsApp'} falla, notificación del móvil)` : ''}`
     return `- ${k.title} (${k.kind}): encendido, ${tail}`
   })
   const wa = o.whatsapp.linked ? (o.whatsapp.notify ? 'WhatsApp conectado con avisos.' : 'WhatsApp conectado, avisos apagados.') : 'WhatsApp sin conectar.'
   const push = o.push.subscribed ? 'Notificaciones del móvil activadas.' : 'Notificaciones del móvil sin activar.'
+  // PRO-313: only when the channel is on.
+  const tg = o.telegram?.available
+    ? o.telegram.linked
+      ? o.telegram.notify
+        ? ' Telegram conectado: los avisos llegan por Telegram, no por WhatsApp.'
+        : ' Telegram conectado, sin avisos (se encienden en Perfil o escribiendo ALTA en Telegram).'
+      : ' Telegram sin conectar (se conecta desde Perfil).'
+    : ''
   // PRO-1301: the two times the household can change (set_alert_time).
   const times = o.times
     ? `\nHoras (se cambian con set_alert_time): menu del dia a las ${o.times.daily_brief.time}${o.times.daily_brief.custom ? '' : ' (la de siempre)'}; "¿hiciste la cena?" a las ${o.times.dinner_checkin.time}${o.times.dinner_checkin.custom ? '' : ' (la de siempre)'}.`
     : ''
-  return `${wa} ${push}\n${lines.join('\n')}${times}\nPor correo solo llega lo de la cuenta (bienvenida, contraseña, invitaciones, la prueba y el aviso antes del primer cobro) y, si lo pidió, el menú de los viernes. Todo esto se ve y se cambia en Perfil → Ajustes → Avisos.`
+  return `${wa}${tg} ${push}\n${lines.join('\n')}${times}\nPor correo solo llega lo de la cuenta (bienvenida, contraseña, invitaciones, la prueba y el aviso antes del primer cobro) y, si lo pidió, el menú de los viernes. Todo esto se ve y se cambia en Perfil → Ajustes → Avisos.`
 }
 
 const getAlerts: SkillDefinition = {

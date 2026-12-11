@@ -6,7 +6,8 @@
  * (2026-11-10). When changes were queued behind the failed one they go back
  * too, never sent, and it says how many. Ink pill above the tab bar (bottom of the page at lg+).
  * The same pill says other short news of a change (`showMenuNotice`: «Guardado
- * en tu semana tipo…», PRO-1186), as a status, not an alert.
+ * en tu semana tipo…», PRO-1186), as a status, not an alert, and a line
+ * queued from another page before coming back (`queueMenuNotice`, D-1037).
  */
 import { useEffect, useState } from "react"
 import { MENU_CHANGE_FAILED_EVENT } from "@/hooks/useMenu"
@@ -16,6 +17,12 @@ const MENU_NOTICE_EVENT = "ona:menu-notice"
 /** A short line in the menu's pill for a few seconds (a change that went well but has something to say). */
 export function showMenuNotice(text: string) {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(MENU_NOTICE_EVENT, { detail: { text } }))
+}
+
+/** A line for /menu said from another page (D-1037: «Listo…» after /repertorio). Kept a few seconds, not consumed: PageTransition mounts /menu twice. */
+let pendingNotice: { text: string; until: number } | null = null
+export function queueMenuNotice(text: string) {
+  pendingNotice = { text, until: Date.now() + 6000 }
 }
 
 export function ChangeFailedNotice() {
@@ -44,6 +51,10 @@ export function ChangeFailedNotice() {
     }
     window.addEventListener(MENU_CHANGE_FAILED_EVENT, on)
     window.addEventListener(MENU_NOTICE_EVENT, onNotice)
+    if (pendingNotice && pendingNotice.until > Date.now()) {
+      setNotice(pendingNotice.text)
+      later()
+    }
     return () => {
       window.removeEventListener(MENU_CHANGE_FAILED_EVENT, on)
       window.removeEventListener(MENU_NOTICE_EVENT, onNotice)

@@ -12,12 +12,18 @@
  * firme…) and only while they are still in `proteinas`. Anything a curator
  * moved elsewhere, and a second run, are left alone: idempotent.
  *
+ * PRO-1287 — fish, seafood and meat without an aisle. Ingredients created
+ * by recipe imports or Mimo's dishes had no aisle (or «otros»), so the list
+ * put «Pescado blanco», «Cangrejos» or «Pato» under «Otros». Rows with no
+ * aisle or `otros` whose name is fish, seafood or meat (`proteinAisleByName`)
+ * move to `proteinas`; any other aisle a curator set is left alone.
+ *
  * Runs by itself after `db:migrate` (every API boot), like the PRO-57 and
  * PRO-138 backfills.
  */
 
-import { eq, inArray } from 'drizzle-orm'
-import { catalogAisleFix, type Aisle } from '@ona/shared'
+import { eq, inArray, isNull, or } from 'drizzle-orm'
+import { catalogAisleFix, proteinAisleByName, type Aisle } from '@ona/shared'
 import { ingredients } from '../db/schema.js'
 
 type Db = typeof import('../db/connection.js').db
@@ -33,7 +39,7 @@ export interface AisleFix {
 export function planCatalogAisleFixes(rows: ReadonlyArray<{ id: string; name: string; aisle: string | null }>): AisleFix[] {
   const out: AisleFix[] = []
   for (const r of rows) {
-    const to = catalogAisleFix(r.name, r.aisle)
+    const to = catalogAisleFix(r.name, r.aisle) ?? (r.aisle == null || r.aisle === 'otros' ? proteinAisleByName(r.name) : null)
     if (to) out.push({ id: r.id, name: r.name, from: r.aisle, to })
   }
   return out
@@ -43,7 +49,7 @@ export async function applyCatalogIngredientAisles(db: Db, log: (line: string) =
   const rows = await db
     .select({ id: ingredients.id, name: ingredients.name, aisle: ingredients.aisle })
     .from(ingredients)
-    .where(eq(ingredients.aisle, 'proteinas'))
+    .where(or(eq(ingredients.aisle, 'proteinas'), eq(ingredients.aisle, 'otros'), isNull(ingredients.aisle)))
   const fixes = planCatalogAisleFixes(rows)
   if (fixes.length === 0) {
     log('[catalog-ingredient-aisles] nada que corregir')

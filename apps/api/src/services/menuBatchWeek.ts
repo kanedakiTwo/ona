@@ -38,6 +38,17 @@ export interface BatchWeekOptions {
   keeps?: (recipeId: string, days: number) => boolean
   /** Another recipe for that dish of the slot that keeps `days` days, or null. */
   replace?: (dayIndex: number, meal: string, dish: RecipeDish, days: number, used: ReadonlySet<string>) => RecipeDish | null
+  /**
+   * Simulación del alta (2026-12-01): the batch is never dated before this
+   * day (today, the sign-up day). A batch day before it moves to it; a pair
+   * whose first day is before it isn't batched.
+   */
+  notBefore?: string
+}
+
+/** Whole days from `from` to `to` (ISO dates). */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to.slice(0, 10)}T12:00:00Z`) - Date.parse(`${from.slice(0, 10)}T12:00:00Z`)) / 86_400_000)
 }
 
 const isDrawnRecipe = (d: unknown): d is RecipeDish => {
@@ -62,17 +73,22 @@ function free(days: readonly DayMenu[], dayIndex: number, meal: string, o: Batch
 
 export function applyBatchWeek(days: DayMenu[], o: BatchWeekOptions): DayMenu[] {
   const daysBefore = o.daysBefore ?? 1
-  const batchDate = addDaysIso(o.weekStart.slice(0, 10), -daysBefore)
+  const weekStart = o.weekStart.slice(0, 10)
+  const usual = addDaysIso(weekStart, -daysBefore)
+  // Never before today or the sign-up day (2026-12-01: a batch «cooked» two days before the account existed).
+  const batchDate = o.notBefore && o.notBefore.slice(0, 10) > usual ? o.notBefore.slice(0, 10) : usual
   const out = days.map((d) => ({ ...(d ?? {}) }))
   const used = usedIn(out)
   for (const meal of BATCH_MEALS) {
     for (const [first, second] of BATCH_PAIRS) {
+      if (addDaysIso(weekStart, first) < batchDate) continue
       const source = free(out, first, meal, o)
       if (!source) continue
       const target = free(out, second, meal, o)
       // The day after only takes the leftovers when the week type didn't ask for a type there.
       const withLeftovers = !!target && target.dishes.every((d) => !(d as RecipeDish).fromWeekType)
-      const lastDay = daysBefore + (withLeftovers ? second : first)
+      // Days in the fridge, from the batch day to the last day it is eaten.
+      const lastDay = daysBetween(batchDate, addDaysIso(weekStart, withLeftovers ? second : first))
       const cooked: RecipeDish[] = []
       for (const d of source.dishes as RecipeDish[]) {
         if (!o.keeps || o.keeps(d.recipeId, lastDay)) {
@@ -99,4 +115,33 @@ export function applyBatchWeek(days: DayMenu[], o: BatchWeekOptions): DayMenu[] 
     }
   }
   return out
+}
+
+/**
+ * Pure (simulación del alta, 2026-12-01): a leftover whose source slot no
+ * longer has that recipe (a later step swapped it) is cooked that day
+ * instead — no «Sobras de» a dish that isn't in the menu (the shopping list
+ * would buy it with nothing to say why).
+ */
+export function dropOrphanLeftovers(days: DayMenu[]): DayMenu[] {
+  let changed = false
+  const out = days.map((day) => {
+    let dayChanged = false
+    const next: DayMenu = { ...(day ?? {}) }
+    for (const [meal, slot] of Object.entries(day ?? {})) {
+      if (!slot?.dishes?.some((d) => d.kind === 'recipe' && d.leftoverOf)) continue
+      const dishes = slot.dishes.map((d) => {
+        if (d.kind !== 'recipe' || !d.leftoverOf) return d
+        const src = days[d.leftoverOf.day]?.[d.leftoverOf.meal]?.dishes?.[d.leftoverOf.dishPosition]
+        if (src?.kind === 'recipe' && src.recipeId === d.recipeId) return d
+        const { leftoverOf: _l, variant: _v, ...rest } = d
+        dayChanged = true
+        return rest as RecipeDish
+      })
+      if (dayChanged) next[meal] = { ...slot, dishes }
+    }
+    if (dayChanged) changed = true
+    return dayChanged ? next : day
+  })
+  return changed ? out : days
 }

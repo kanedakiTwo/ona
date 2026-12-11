@@ -110,7 +110,7 @@ export function recipeEyebrow(
     category ? category.charAt(0).toUpperCase() + category.slice(1) : "",
   ]
   if (opts.withTimeAndDifficulty) {
-    // D-1028: «25 min de trabajo · 2 h en total», the cook's time first.
+    // «Preparación 25 min · Cocción 40 min» (2026-12-03; D-1028 put the cook's time first).
     parts.push(workTimeLabel(r))
     parts.push(r.difficulty ? DIFFICULTY_LABELS[r.difficulty as Difficulty] ?? "" : "")
   }

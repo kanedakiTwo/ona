@@ -6,8 +6,9 @@
  *     «Legumbres» en una cena libre: la cena de esta semana pasa a ser de
  *     legumbres con el chip «Legumbres · semana tipo», y en Perfil → «Tu
  *     semana tipo» el sábado, cena, dice «Legumbres»;
- *   - mientras se genera una semana, «La semana» enseña el esqueleto con los
- *     iconos de la semana tipo y «Buscando…», y el menú lo sustituye entero.
+ *   - mientras se genera una semana (desde el 2026-12-09, sola al abrirla),
+ *     «La semana» enseña el esqueleto con los iconos de la semana tipo y
+ *     «Buscando…», y el menú lo sustituye entero.
  *
  * La cena es la del sábado de la semana que viene (como meal-sheet-options):
  * futura a cualquier hora y sin el tope de 30 minutos de lunes a viernes.
@@ -78,12 +79,13 @@ async function saveLegumes(page: Page, { legumes, dinnerNow }: Awaited<ReturnTyp
   await expect(page.getByTestId(`wt-cell-${SATURDAY}-dinner`)).toHaveAttribute('aria-label', 'Sábado, cena: Legumbres', { timeout: 20_000 })
 }
 
-/** A blank week: «Llenar con mi semana tipo» shows the skeleton until the menu arrives. */
+/**
+ * A week nobody filled: it is made with the semana tipo as it opens (2026-12-09, no «Llenar con mi
+ * semana tipo» to press), and the skeleton shows until the menu arrives.
+ */
 async function checkSkeleton(page: Page) {
   const weekStart = madridMondayIn(2)
-  await page.goto(`/menu?week=${weekStart}`)
   const fill = page.getByRole('button', { name: 'Llenar con mi semana tipo' })
-  await expect(fill).toBeVisible({ timeout: 20_000 })
   // The generation is held until the skeleton has been seen.
   let release!: () => void
   const held = new Promise<void>((r) => (release = r))
@@ -91,7 +93,7 @@ async function checkSkeleton(page: Page) {
     if (route.request().method() === 'POST' && !route.request().postDataJSON()?.empty) await held
     await route.continue()
   })
-  await fill.click()
+  await page.goto(`/menu?week=${weekStart}`)
   const skeleton = page.getByTestId('week-type-skeleton')
   await expect(skeleton).toBeVisible()
   await expect(skeleton).toContainText('Buscando…')

@@ -91,6 +91,7 @@ vi.mock('../services/menuSlotPick.js', async (importOriginal) => ({
 vi.mock('../services/weekType.js', () => ({
   weekTypeDishTypeAt: vi.fn(async () => null),
   poolOfDishType: (pool: unknown[]) => pool,
+  poolForSwap: (pool: Array<{ id: string }>, _type: unknown, current: Iterable<string>) => { const now = new Set(current); return pool.filter((r) => !now.has(r.id)) },
   fromWeekTypeOf: () => ({}),
 }))
 // PRO-1071: the household's notes (their DB read is tested in householdRecipeNotes.smoke.ts) — none unless a test says so.
@@ -416,6 +417,39 @@ describe('get_recipe_details', () => {
     expect(coeliac.data?.dietNotices).toEqual(['Elige embutido sin gluten'])
     const other = await skill.handler({ recipeName: 'lentejas con chorizo' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['vegetariano'] }])))
     expect(other.summary).not.toContain('sin gluten')
+    expect(other.data?.dietNotices).toEqual([])
+  })
+
+  // PRO-1362 (Dani y Sara, 2026-11-30): the fideuá's stock came in the water's
+  // note and Mimo said «ninguno lleva gluten (… agua …)».
+  it('names the stock offered in the water of a fideuá to a coeliac household', async () => {
+    const recipe = { id: 'r-4', name: 'Fideuá de pollo con champiñones y tomate seco', prepTime: 40, servings: 2 }
+    const ings = [
+      { ingredientName: 'fideos de garbanzo', quantity: 160, unit: 'g' },
+      { ingredientName: 'Agua', quantity: 500, unit: 'ml', note: 'o caldo de pollo' },
+    ]
+    const coeliac = await skill.handler({ recipeName: 'fideuá' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['Sin gluten'] }])))
+    expect(coeliac.summary).toContain('Agua: 500ml (o caldo de pollo)')
+    expect(coeliac.summary).toContain('Elige caldo de pollo sin gluten')
+    expect(coeliac.data?.dietNotices).toEqual(['Elige caldo de pollo sin gluten'])
+    const other = await skill.handler({ recipeName: 'fideuá' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['vegetariano'] }])))
+    expect(other.summary).toContain('(o caldo de pollo)')
+    expect(other.data?.dietNotices).toEqual([])
+  })
+
+  // PRO-1072 (Laura, 2026-10-28): the parmesano's rennet, said by Mimo only when asked.
+  it('tells a vegetarian household to check the rennet of the parmesano', async () => {
+    const recipe = { id: 'r-5', name: 'Espaguetis con tomate y albahaca', prepTime: 20, servings: 2 }
+    const ings = [
+      { ingredientName: 'Espaguetis', quantity: 160, unit: 'g' },
+      { ingredientName: 'Queso parmesano', quantity: 60, unit: 'g' },
+    ]
+    const notice = 'Mira el sello del queso parmesano: suele llevar cuajo animal'
+    const veg = await skill.handler({ recipeName: 'espaguetis' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['vegetariano'] }])))
+    expect(veg.summary).toContain(`Aviso para este hogar: ${notice}.`)
+    expect(veg.data?.dietNotices).toEqual([notice])
+    const other = await skill.handler({ recipeName: 'espaguetis' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['Sin gluten'] }])))
+    expect(other.summary).not.toContain('cuajo')
     expect(other.data?.dietNotices).toEqual([])
   })
 

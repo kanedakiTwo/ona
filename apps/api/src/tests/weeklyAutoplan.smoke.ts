@@ -159,7 +159,11 @@ describe.skipIf(!reachable)('piloto automático del jueves (PRO-381)', () => {
     expect(r).toMatchObject({ generated: 2, failed: 0 })
 
     const [favWeek] = await weekRows(fav.userId, nextMonday)
-    expect(favoriteShareOf([favWeek.days as DayMenu[]], chosen)).toBeGreaterThanOrEqual(share)
+    // At least their share — or every one of their favourites, when the week has more dishes than theirs
+    // (since 2026-12-01 no lunch or dinner is left empty, so 4 favourites can be 4 of 8 instead of 4 of 7).
+    const favIds = new Set((favWeek.days as DayMenu[]).flatMap((d) => Object.values(d ?? {}).flatMap((slot: any) => (slot?.dishes ?? []).filter((x: any) => x.kind === 'recipe').map((x: any) => x.recipeId as string))))
+    const allThere = [...chosen].every((id) => favIds.has(id))
+    expect(allThere || favoriteShareOf([favWeek.days as DayMenu[]], chosen) >= share, `share ${favoriteShareOf([favWeek.days as DayMenu[]], chosen)} < ${share} and not every favourite`).toBe(true)
 
     const [batchWeek] = await weekRows(batch.userId, nextMonday)
     const days = batchWeek.days as DayMenu[]

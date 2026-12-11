@@ -33,6 +33,12 @@ export interface SkillContext {
    * them asks for it.
    */
   button?: { title: string; asked?: string | null }
+  /**
+   * PRO-1381: what the person said this turn and in the turns before (their
+   * messages only), so a minor's name they gave never reaches the memory or
+   * the ficha (`aliasMinorNames`).
+   */
+  said?: string
 }
 
 export interface SkillResult {

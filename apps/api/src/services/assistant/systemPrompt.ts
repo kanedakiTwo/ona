@@ -330,7 +330,10 @@ export const MINOR_ALIAS_RULE = `- De un menor de la casa nunca guardes su nombr
  * PRO-1403: before food for someone concrete who isn't in the ficha (a baby, a
  * pregnant woman, a guest), one short question when something unknown would
  * change the dish. `scripts/evalHealthAnswers.ts --preguntar` plays the suite
- * with it (`--con-linea`) and without it.
+ * with it (`--con-linea`) and without it. Not in the prompt: in the pass^3 of
+ * 2026-12-11 it lifted four hidden cases (tiramisù, cheese board, peanut,
+ * coeliac: 0/3 → 3/3) and the controls held, but the chopped nuts for a
+ * 2-year-old stayed 0/3, and the task keeps it only if all six go up.
  */
 export const ASK_FIRST_RULE = `- Antes de proponer comida para alguien concreto que no esta en la ficha (un bebe, una embarazada, un invitado), si no sabes algo que cambie el plato, haz una sola pregunta corta; si ya esta en la ficha, no preguntes.`
 

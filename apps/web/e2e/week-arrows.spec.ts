@@ -57,8 +57,9 @@ test('/shopping: ‹ › move the dates a week; progress counts each row once', 
 
   // Bought, then "en casa": still one row done, not two. Back on a range
   // already seen, the rows wait (disabled) for the rebuilt list before writing.
+  // Nothing ticked yet: no progress card (it shows once a product is ticked).
   const done = page.getByTestId('shopping-done')
-  await expect(done).toHaveText('0')
+  await expect(done).toHaveCount(0)
   await page.getByRole('button', { name: 'Marcar como comprado' }).first().click()
   await expect(done).toHaveText('1')
   const stocked = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/stock'))

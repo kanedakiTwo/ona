@@ -352,3 +352,22 @@ export async function generateFirstMenu(page: Page): Promise<void> {
   }
   await page.goto('/menu')
 }
+
+/**
+ * Gives every line of the list `from`→`to` a price (1 €), so the € total card
+ * shows: since 2026-12-11 it only shows once a line has a price. Prices are
+ * remembered per product, so shorter ranges inside this one keep them.
+ */
+export async function priceEveryLine(page: Page, headers: Record<string, string>, from: string, to: string) {
+  const apiUrl = process.env.API_URL ?? 'http://localhost:8765'
+  const res = await page.request.get(`${apiUrl}/shopping-list?from=${from}&to=${to}`, { headers })
+  expect(res.ok(), `shopping-list ${res.status()}`).toBeTruthy()
+  const list = (await res.json()) as { id: string; items?: Array<{ id: string }> }
+  for (const item of list.items ?? []) {
+    const r = await page.request.patch(`${apiUrl}/shopping-list/${list.id}/item/${encodeURIComponent(item.id)}`, {
+      headers,
+      data: { pricePerUnit: 1 },
+    })
+    expect(r.ok(), `price ${item.id}: ${r.status()}`).toBeTruthy()
+  }
+}

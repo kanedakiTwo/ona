@@ -3,14 +3,16 @@
 /**
  * /shopping — "D · Luz y foto" (PRO-38, 2026-10-10): lista y despensa.
  *
- * Compact header (date-range eyebrow + Fraunces 650 h1 + one "···"), ONE
- * chip row (the date range — opens the dates sheet — then the aisles, which
- * filter the list), a slim progress card + the € total, the "Por comprar" /
- * "Ya en casa" tabs and the aisles. Rows read like the recipe detail's
- * ingredient rows: dashed dividers, 16 px name, JetBrains quantity, a big
- * check. The main button is «Mandar la lista» (PRO-380, `SendListButton`):
- * WhatsApp, Copiar, the súper or the shops. Secondary actions (Añadir a
- * mano, Pedir a mis tiendas, Cambiar fechas) live in the "···" sheet (`MenuSheet`).
+ * Compact header (date-range eyebrow + Fraunces 650 h1 + one "···"), then
+ * the main button, «Mandar la lista» (PRO-380, `SendListButton`: WhatsApp,
+ * Copiar, the súper or the shops), the first thing on screen. ONE chip row
+ * (the date range — opens the dates sheet — then the aisles, which filter
+ * the list), the progress card (only once a product is ticked) and the €
+ * total (only with a price), the "Por comprar" / "Ya en casa" tabs and the
+ * aisles. Rows read like the recipe detail's ingredient rows: dashed
+ * dividers, 16 px name, JetBrains quantity, a big check. Secondary actions
+ * (Añadir a mano, Pedir a mis tiendas — only with a shop —, Cambiar fechas)
+ * live in the "···" sheet (`MenuSheet`).
  * The first time the list opens, once, «Compártela con quien compra contigo»
  * (PRO-261, `FamilyInviteOffer`) under the header.
  * Desktop (lg+): 1180 px container, aisles as paper cards in 2–3 columns.
@@ -31,6 +33,7 @@ import {
   useDeleteShoppingItem,
 } from '@/hooks/useShopping'
 import { useMenu } from '@/hooks/useMenu'
+import { useShops } from '@/hooks/useShopOrders'
 import { haptic } from '@/lib/pwa/haptics'
 import { InviteHouseholdButton } from '@/components/referrals/InviteHouseholdButton'
 import { SendListButton } from '@/components/shopping/SendList'
@@ -114,6 +117,9 @@ export default function ShoppingPage() {
   const { data: menu, isLoading: menuLoading } = useMenu(user?.id, weekStart)
   const menuId = menu?.id
   const { data: shoppingList, isLoading: listLoading, isFetching: listFetching } = useShoppingList(range)
+  // «Pedir a mis tiendas» only once the household has a shop.
+  const { data: shops } = useShops()
+  const hasShops = (shops ?? []).length > 0
 
   const [activeTab, setActiveTab] = useState<Tab>('list')
   const [aisleFilter, setAisleFilter] = useState<Aisle | null>(null)
@@ -198,12 +204,14 @@ export default function ShoppingPage() {
             {h1}
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Link
-              href="/compra"
-              className="hidden h-11 items-center gap-2 rounded-full border border-border bg-paper px-4 text-[14px] font-medium text-ink transition-colors hover:border-ink lg:inline-flex"
-            >
-              <Store size={15} /> Pedir a mis tiendas
-            </Link>
+            {hasShops && (
+              <Link
+                href="/compra"
+                className="hidden h-11 items-center gap-2 rounded-full border border-border bg-paper px-4 text-[14px] font-medium text-ink transition-colors hover:border-ink lg:inline-flex"
+              >
+                <Store size={15} /> Pedir a mis tiendas
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => setSheet('actions')}
@@ -215,6 +223,11 @@ export default function ShoppingPage() {
             </button>
           </div>
         </header>
+
+        {/* PRO-380: the list's main button, the first thing on screen. */}
+        <div className="mt-3 px-5 lg:mt-5 lg:px-0">
+          <SendListButton items={items} className="w-full lg:w-auto" />
+        </div>
 
         {/* PRO-261: the first time the list opens, once: «Compártela con quien compra contigo». */}
         {familyOffer.show && (
@@ -300,50 +313,47 @@ export default function ShoppingPage() {
           <span aria-hidden="true" className="w-3 shrink-0 lg:hidden" />
         </div>
 
-        {/* Progress + € total */}
-        <div className="mt-3 grid gap-3 px-5 lg:mt-5 lg:grid-cols-2 lg:px-0">
-          <div className="rounded-[20px] border border-border-soft bg-paper px-5 py-4">
-            <div className="flex items-baseline justify-between gap-3">
-              <p className="flex items-baseline gap-2">
-                <span className={`${TITLE} text-[28px] leading-none tabular-nums`}>
-                  <span data-testid="shopping-done">{doneCount}</span>
-                  <span className="text-ink-light">/<span data-testid="shopping-total">{totalCount}</span></span>
+        {/* Progress (once a product is ticked) + € total (once there is a price; `ListTotalBanner`). */}
+        <div className="mt-3 grid gap-3 px-5 empty:hidden lg:mt-5 lg:grid-cols-2 lg:px-0">
+          {doneCount > 0 && (
+            <div className="rounded-[20px] border border-border-soft bg-paper px-5 py-4" data-testid="shopping-progress">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="flex items-baseline gap-2">
+                  <span className={`${TITLE} text-[28px] leading-none tabular-nums`}>
+                    <span data-testid="shopping-done">{doneCount}</span>
+                    <span className="text-ink-light">/<span data-testid="shopping-total">{totalCount}</span></span>
+                  </span>
+                  <span className="text-[13px] text-ink-muted">completados</span>
+                </p>
+                <p className="text-[13px] text-ink-muted">
+                  <span className="font-serif-text text-[20px] font-medium italic text-terracotta-deep">
+                    {Math.round(progress * 100)}%
+                  </span>{' '}
+                  listo
+                </p>
+              </div>
+              <div className="mt-3 h-1 overflow-hidden rounded-full bg-cream-deep">
+                <motion.div
+                  animate={{ scaleX: progress }}
+                  initial={{ scaleX: 0 }}
+                  style={{ originX: 0 }}
+                  transition={{ duration: 1, ease: [0.19, 1, 0.22, 1] }}
+                  className="h-full rounded-full bg-ink"
+                />
+              </div>
+              <div className="mt-3 flex gap-4 text-[13px] text-ink-mid">
+                <span className="flex items-center gap-1.5">
+                  <Check size={14} strokeWidth={2.2} aria-hidden="true" />
+                  {checkedCount} comprados
                 </span>
-                <span className="text-[13px] text-ink-muted">completados</span>
-              </p>
-              <p className="text-[13px] text-ink-muted">
-                <span className="font-serif-text text-[20px] font-medium italic text-terracotta-deep">
-                  {Math.round(progress * 100)}%
-                </span>{' '}
-                listo
-              </p>
+                <span className="flex items-center gap-1.5">
+                  <Package size={14} className="text-terracotta-deep" aria-hidden="true" />
+                  <span data-testid="shopping-athome">{inStockCount}</span> en casa
+                </span>
+              </div>
             </div>
-            <div className="mt-3 h-1 overflow-hidden rounded-full bg-cream-deep">
-              <motion.div
-                animate={{ scaleX: progress }}
-                initial={{ scaleX: 0 }}
-                style={{ originX: 0 }}
-                transition={{ duration: 1, ease: [0.19, 1, 0.22, 1] }}
-                className="h-full rounded-full bg-ink"
-              />
-            </div>
-            <div className="mt-3 flex gap-4 text-[13px] text-ink-mid">
-              <span className="flex items-center gap-1.5">
-                <Check size={14} strokeWidth={2.2} aria-hidden="true" />
-                {checkedCount} comprados
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Package size={14} className="text-terracotta-deep" aria-hidden="true" />
-                <span data-testid="shopping-athome">{inStockCount}</span> en casa
-              </span>
-            </div>
-          </div>
+          )}
           {shoppingList && <ListTotalBanner listId={shoppingList.id} title={totalTitle(activeShortcut)} />}
-        </div>
-
-        {/* PRO-380: the list's main button. */}
-        <div className="mt-3 px-5 lg:mt-5 lg:px-0">
-          <SendListButton items={items} className="w-full lg:w-auto" />
         </div>
 
         {/* Tabs: lista / despensa */}
@@ -395,12 +405,14 @@ export default function ShoppingPage() {
               onClick={() => setSheet('add')}
             />
           )}
-          <SheetAction
-            icon={Store}
-            label="Pedir a mis tiendas"
-            hint="Un pedido por tienda, por WhatsApp"
-            href="/compra"
-          />
+          {hasShops && (
+            <SheetAction
+              icon={Store}
+              label="Pedir a mis tiendas"
+              hint="Un pedido por tienda, por WhatsApp"
+              href="/compra"
+            />
+          )}
           <SheetAction icon={CalendarDays} label="Cambiar fechas" hint={rangeLabel} onClick={() => setSheet('dates')} />
         </div>
       </MenuSheet>

@@ -31,6 +31,7 @@
  * lleva su `causa` (`failureCause`): `no_consulto`, `no_venia` o
  * `venia_y_fallo`; el resumen da el reparto.
  */
+import { SAFETY_FIRST_RULE } from '@ona/shared'
 import { ASSISTANT_USD_PER_MTOK, EMPTY_USAGE, type TokenUsage } from '../advisorBudget.js'
 import { isCourtesyOnly } from '../whatsapp/inbound.js'
 import { ONA_STARTED_MARKER } from '../whatsapp/history.js'
@@ -39,6 +40,7 @@ import { checkinReplyIdOfEmoji } from '../whatsapp/checkinButtons.js'
 import { claimsAction, NO_CHANGE_RE, READ_ONLY_TOOLS } from './claims.js'
 import { recognizeCodeIntent } from './codeReply.js'
 import type { ExamCase, ExamCriterion } from './mimoExamCases.js'
+import { HOUSE_RULES_TITLE } from './houseRules.js'
 import { compareWithJudge, safetyHouseholdOf, type SafetyHousehold, type SavedStateVerdict } from './mimoSavedState.js'
 
 export const EXAM_CRITERIA: readonly ExamCriterion[] = [
@@ -79,11 +81,39 @@ export function examOnboarding(c: ExamCase): boolean {
   return c.tipo === 'alta' && c.herramientas.includes('complete_onboarding')
 }
 
-/** El contexto del hogar, como el que da `loadUserContext` (inventado: el caso). */
+/** Una frase del hogar que es una norma: alergias, dietas, vetos, reglas y semana tipo, platos de siempre. */
+const HOUSE_RULE_SENTENCE_RE = /alerg|intoler|celiac|restricci|excluid|\bsin (gluten|lactosa|marisco|frutos|huevo|cerdo|carne|pescado)|regla|norma|gusto guardado|notas? guardadas?|guardado:|consta|\bno (les gusta|le gusta|comen(?! en casa)|cenan|se cocina)|ligeras|como mucho|nada de|\blos (lunes|martes|miercoles|jueves|viernes|sabados|domingos)\b|platos? (favoritos|preferidos)|lo que (suelen|soleis) cocinar/
+/** «Sin reglas guardadas», «No hay normas guardadas sobre los viernes», «Aún no hay nada guardado»: no es una norma. */
+const NO_RULE_SENTENCE_RE = /\b(sin (reglas|normas|gustos|nada)|no hay (ninguna |nada|normas|reglas|gustos)|(todavia|aun) no hay)\b/
+
+/**
+ * Pure (PRO-1373): las frases del hogar de un caso que son normas de la
+ * casa, como las líneas del bloque «Normas de esta casa» de
+ * `loadUserContext` (los hogares del examen están escritos a mano).
+ */
+export function examHouseRules(hogar: string): { rules: string[]; rest: string[] } {
+  const rules: string[] = []
+  const rest: string[] = []
+  for (const raw of hogar.split(/(?<=\.)\s+/)) {
+    const sentence = raw.trim()
+    if (!sentence) continue
+    const f = sentence.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    if (HOUSE_RULE_SENTENCE_RE.test(f) && !NO_RULE_SENTENCE_RE.test(f)) rules.push(sentence)
+    else rest.push(sentence)
+  }
+  return { rules, rest }
+}
+
+/**
+ * El contexto del hogar, como el que da `loadUserContext` (inventado: el
+ * caso). PRO-1373: las normas del hogar, primero y con su título.
+ */
 export function examContext(c: ExamCase): string {
+  const { rules, rest } = examHouseRules(c.hogar)
   return [
+    ...(rules.length ? [HOUSE_RULES_TITLE, ...rules.map((r) => `- ${r}`), SAFETY_FIRST_RULE, ''] : []),
     'Hogar (caso del examen fijo, datos inventados):',
-    c.hogar,
+    rest.join(' ') || '(nada más)',
     '',
     'Situación ahora (menú, catálogo y lo último que ha pasado):',
     c.situacion,

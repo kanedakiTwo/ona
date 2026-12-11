@@ -8,7 +8,7 @@
  * events in /admin/usage.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { EVERYDAY_RECIPE_TAG, REPERTOIRE_ANSWER_VERDICT, REPERTOIRE_REASON_KIND, type DayMenu } from '@ona/shared'
+import { EVERYDAY_RECIPE_TAG, RETIRED_RECIPE_TAG, REPERTOIRE_ANSWER_VERDICT, REPERTOIRE_REASON_KIND, type DayMenu } from '@ona/shared'
 import { buildRepertoireDeck, hasAllergenDoubt, isExoticRecipe, isVagueAnswer, mergeFavoriteDishes, splitDishes, REPERTOIRE_DECK_SIZE } from '../services/repertoire.js'
 import { extractDishesWithClaude, normalizeSaidDishes } from '../services/tasteAI.js'
 import { compileRestrictions, violatesRestrictions } from '../services/dietaryRestrictions.js'
@@ -19,7 +19,7 @@ import { householdHasDiet, repertoireSets } from '../services/tasteStore.js'
 import { ensureFavoriteShare, hasRepertoire, repertoireRestsToday, reserveNewIdea, servedShare, NEW_IDEAS_PER_WEEK, REPERTOIRE_SHARE } from '../services/menuFavoriteShare.js'
 import { DISCOVERIES_PER_WEEK, everydayPolicy, isDiscovery } from '../services/everydayMenu.js'
 import { fitsCookingFormats, tasteWeight, FORMAT_WEIGHT } from '../services/menuTastes.js'
-import { EVERYDAY_RECIPES, withEverydayTag } from '../services/everydayRecipes.js'
+import { EVERYDAY_DROPPED, EVERYDAY_RECIPES, applyEverydayTags, everydayInternalTags, withEverydayTag } from '../services/everydayRecipes.js'
 import { CLIENT_USAGE_EVENTS, PASSIVE_USAGE_EVENTS, USAGE_EVENTS, USAGE_SCREENS, clientEventProps, sanitizeProps } from '../services/usageEvents.js'
 import { BREAKDOWN_EVENTS, USAGE_DEFINITIONS, buildRepertoireUsage, buildTotals, dayRange } from '../services/usageReport.js'
 
@@ -323,13 +323,63 @@ describe('ways of cooking', () => {
 })
 
 describe('the «diario» tag', () => {
-  it('Cocina’s 122 recipes, added once, by id or by name', () => {
-    expect(EVERYDAY_RECIPES).toHaveLength(122)
+  it('Cocina’s 139 recipes (close of 2026-11-30), added once, by id or by name', () => {
+    expect(EVERYDAY_RECIPES).toHaveLength(139)
+    expect(new Set(EVERYDAY_RECIPES.map(([, id]) => id)).size).toBe(139)
     const [name, id] = EVERYDAY_RECIPES[0]
     expect(withEverydayTag({ id, name: 'otro nombre', internalTags: ['tipo:x'] })).toEqual(['tipo:x', EVERYDAY_RECIPE_TAG])
     expect(withEverydayTag({ id: 'staging-id', name: name.toUpperCase(), internalTags: null })).toEqual([EVERYDAY_RECIPE_TAG])
     expect(withEverydayTag({ id, name, internalTags: [EVERYDAY_RECIPE_TAG] })).toBeNull()
     expect(withEverydayTag({ id: 'x', name: 'Khachapuri', internalTags: [] })).toBeNull()
+    expect(EVERYDAY_RECIPES).toContainEqual(['Cintas a la carbonara', '07a66de1-628f-4137-99be-b571dd31e0f6'])
+  })
+
+  it('the 9 «Bajas» are not in the list, by id or by name', () => {
+    expect(EVERYDAY_DROPPED).toHaveLength(9)
+    const ids = new Set(EVERYDAY_RECIPES.map(([, id]) => id))
+    const names = new Set(EVERYDAY_RECIPES.map(([n]) => n.toLowerCase()))
+    for (const [n, id] of EVERYDAY_DROPPED) {
+      expect(ids.has(id), n).toBe(false)
+      expect(names.has(n.toLowerCase()), n).toBe(false)
+    }
+  })
+
+  it('«Crema de champiñones» is dropped, «Crema de champiñones de la Yaya» stays', () => {
+    expect(everydayInternalTags({ id: 'staging-1', name: 'Crema de champiñones', internalTags: [EVERYDAY_RECIPE_TAG] })).toEqual([])
+    expect(everydayInternalTags({ id: 'staging-2', name: 'Crema de champiñones de la Yaya', internalTags: [] })).toEqual([EVERYDAY_RECIPE_TAG])
+    expect(everydayInternalTags({ id: 'efc636de-d0b0-4f3e-adbd-55e8143dd39b', name: 'Crema de champiñones de la Yaya', internalTags: [EVERYDAY_RECIPE_TAG] })).toBeNull()
+  })
+
+  it('at boot, the 9 «Bajas» lose `diario` even if they had it, the boloñesa vegetal is retired, and a second boot changes nothing', async () => {
+    const rows = [
+      ...EVERYDAY_DROPPED.map(([name, id]) => ({ id, name, internalTags: ['tipo:x', EVERYDAY_RECIPE_TAG] as string[] | null })),
+      { id: '07a66de1-628f-4137-99be-b571dd31e0f6', name: 'Cintas a la carbonara', internalTags: null as string[] | null },
+    ]
+    const sets: Array<{ internalTags: string[] }> = []
+    const db: any = {
+      select: () => ({ from: () => ({ where: async () => rows }) }),
+      update: () => ({
+        set: (v: { internalTags: string[] }) => ({
+          where: async () => {
+            sets.push(v)
+          },
+        }),
+      }),
+    }
+    const first = await applyEverydayTags(db, () => {})
+    expect(first).toMatchObject({ tagged: 1, untagged: 9, retired: 1 })
+    // the db mock doesn't persist: apply the sets in order to the rows
+    rows.forEach((r, i) => (r.internalTags = sets[i].internalTags))
+    for (const [n, id] of EVERYDAY_DROPPED) {
+      const tags = rows.find((r) => r.id === id)!.internalTags!
+      expect(tags, n).not.toContain(EVERYDAY_RECIPE_TAG)
+      expect(tags, n).toContain('tipo:x')
+      expect(tags.includes(RETIRED_RECIPE_TAG), n).toBe(id === '6bdde1e1-4b7a-4daf-a519-72e683b0f007')
+    }
+    expect(rows.at(-1)!.internalTags).toEqual([EVERYDAY_RECIPE_TAG])
+    sets.length = 0
+    expect(await applyEverydayTags(db, () => {})).toMatchObject({ tagged: 0, untagged: 0, retired: 0 })
+    expect(sets).toHaveLength(0)
   })
 })
 

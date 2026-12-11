@@ -30,6 +30,7 @@ import { createPendingListen } from '@/lib/pendingListen'
 import { withAttachmentMarker } from '@/lib/mimoAttachment'
 import MimoPanel from './MimoPanel'
 import MimoButton from './MimoButton'
+import { mimoFailureText } from '@/lib/mimoFailure'
 import { useFloatingButtonsHidden } from '@/hooks/useFloatingButtonsHidden'
 
 /** PRO-1302: the API's 429s for the month's cap; their text is Mimo's notice. */
@@ -330,8 +331,9 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
           reply = msg
           append({ role: 'assistant', content: msg })
         } else {
-          setError(msg)
-          append({ role: 'assistant', content: `No he podido responder: ${msg}` })
+          // Reenfoque (2026-12-11): plain Spanish for the household, the detail in the console.
+          console.error('Mimo no ha podido responder', err)
+          append({ role: 'assistant', content: mimoFailureText(err) })
         }
       } finally {
         busyRef.current = false

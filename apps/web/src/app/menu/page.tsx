@@ -89,6 +89,7 @@ import { FridgeHealthQuestion } from "@/components/menu/FridgeHealthQuestion"
 import { ApiError } from "@/lib/api"
 import { BatchCookCard, DayFooter, DayMeals, SkippedDay, type AbsentMeals, type SlotPropsFn } from "@/components/menu/DayMeals"
 import { WeekTypeDayLine } from "@/components/menu/WeekTypeDayLine"
+import { firstDishLine, nextDishAfterToday, TODAY_EMPTY_LEAD, type NextDish } from "@/lib/firstDish"
 import type { SlotHandlers } from "@/components/menu/MealOptions"
 
 /** Local-time Monday of `d` as `YYYY-MM-DD`. */
@@ -280,11 +281,14 @@ export default function MenuPage() {
 
   // Changing week resets the day: today on the current week, Monday otherwise.
   // Not on mount: the day may come from `?day=` (back from a recipe).
+  // A jump to a given day of another week (the next dish, «Hoy» empty) sets it first.
   const dayWeekRef = useRef(weekStart)
+  const pendingDayRef = useRef<number | null>(null)
   useEffect(() => {
     if (dayWeekRef.current === weekStart) return
     dayWeekRef.current = weekStart
-    setSelectedDayState(defaultDayOf(weekStart))
+    setSelectedDayState(pendingDayRef.current ?? defaultDayOf(weekStart))
+    pendingDayRef.current = null
   }, [weekStart])
 
   useEffect(() => {
@@ -635,13 +639,34 @@ export default function MenuPage() {
       ) : []
   const banned = !isPastWeek && menu ? menu.bannedRecipeIds ?? [] : []
 
-  // «Primeros pasos» (PRO-07): once the week is on screen, so step 1 has a dish to light up.
+  // Reenfoque (2026-12-11): «Hoy» without dishes says when the first one comes (and goes there).
+  const nextDish = menu && isCurrentWeek
+    ? nextDishAfterToday(days, skippedDays, todayIndex, nextMenu ? { days: (nextMenu.days ?? []) as DayMenu[], skippedDays: nextMenu.skippedDays ?? [] } : null)
+    : null
+  const goToDish = (n: NextDish) => {
+    haptic.light()
+    if (n.weekOffset === 0) return setSelectedDay(n.day)
+    pendingDayRef.current = n.day
+    setWeekStart(shiftWeek(weekStart, 1))
+  }
+
+  // «Primeros pasos» (PRO-07): once the week is on screen, so step 1 has a dish to light up;
+  // never over a blank week (reenfoque, 2026-12-11: it covered «Decir mis alergias»).
   // The «Novedad» screen (PRO-146) covers the menu: the first-steps guide waits until it's answered.
   // PRO-1364: and it waits for the first menu. Over a blank week its layer covered
   // «Decir mis alergias» (and the rest of the empty week): the first tap did nothing.
   const tasteIntroOpen = Boolean(tasteStatus.data?.showIntro) && !repertoireOffer.show
+  const dishIsToday = selectedDay === todayIndex && !skippedDays.includes(selectedDay) && splitDay(days[selectedDay]).featured != null
   const firstSteps = (
-    <FirstStepsGuide userId={user.id} ready={Boolean(menu) && !menuLoading && !isPastWeek && !blankWeek && !generating && !tasteStatus.isPending && !repertoireOffer.pending && !tasteIntroOpen} />
+    <FirstStepsGuide
+      userId={user.id}
+      ready={Boolean(menu) && !menuLoading && !isPastWeek && !blankWeek && !generating && !tasteStatus.isPending && !repertoireOffer.pending && !tasteIntroOpen}
+      dishIsToday={dishIsToday}
+      // Nothing today: step 1 shows the next dish, on its day.
+      onOpen={() => {
+        if (!showWeekGrid && selectedDay === todayIndex && nextDish) goToDish(nextDish)
+      }}
+    />
   )
 
   const weekSheet = (
@@ -1088,6 +1113,18 @@ export default function MenuPage() {
             />
             {!isPastWeek && (
               <div className="mt-5">
+                {selectedDay === todayIndex && nextDish && (
+                  <p data-testid="today-empty" className="mx-5 mb-3 text-[15px] leading-snug text-ink-mid">
+                    {TODAY_EMPTY_LEAD}{" "}
+                    <button
+                      type="button"
+                      onClick={() => goToDish(nextDish)}
+                      className="font-medium text-ink underline underline-offset-4 transition-colors hover:text-terracotta-deep"
+                    >
+                      {firstDishLine(nextDish, weekdayName(nextDish.day))}
+                    </button>
+                  </p>
+                )}
                 <DayFooter
                   missing={missingMeals(day)}
                   canSkip={orderedSlots(day).length > 0}

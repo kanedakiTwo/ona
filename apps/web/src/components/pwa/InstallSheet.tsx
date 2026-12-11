@@ -84,7 +84,7 @@ export default function InstallSheet() {
 
             <h2 className="font-display text-2xl text-ink">Añade Mimoia a tu inicio</h2>
             <p className="mt-2 text-sm text-ink-soft">
-              Cocina sin pestañas: abre Mimoia con un toque desde tu pantalla de inicio.
+              Abre Mimoia con un toque desde tu pantalla de inicio.
             </p>
 
             {isIOS ? (

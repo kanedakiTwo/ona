@@ -63,6 +63,41 @@ export function trialDaysFor(refs: readonly (string | null | undefined)[] | null
   return refs?.some(isCreatorRef) ? CREATOR_TRIAL_DAYS : TRIAL_DAYS
 }
 
+/**
+ * Mimo's credits (Miguel, 2026-12-11). Each person's monthly Mimo cap is in
+ * euros of real cost inside (the API meters every reply's tokens in
+ * micro-euros, services/advisorBudget.ts), but nobody ever sees euros: they
+ * see credits, spent in proportion to what each reply cost to think. This one
+ * constant sets the scale.
+ */
+export const MIMO_CREDITS_PER_EUR = 1000
+/** Each plan's monthly Mimo cap in euros (the API's defaults: `ADVISOR_MONTHLY_BUDGET_EUR`, `ADVISOR_MONTHLY_BUDGET_PLUS_EUR`). */
+export const MIMO_PLAN_CAP_EUR: Record<PlanKey, number> = { esencial: 6, plus: 15 }
+
+/** Euros of cap → whole credits (rounded). */
+export function mimoCreditsFromEur(eur: number): number {
+  return Math.max(0, Math.round(eur * MIMO_CREDITS_PER_EUR))
+}
+
+/** Micro-euros spent → whole credits, rounded down (it never reads full before it is). */
+export function mimoCreditsFromMicros(micros: number): number {
+  return Math.max(0, Math.floor((micros * MIMO_CREDITS_PER_EUR) / 1_000_000))
+}
+
+/** Each plan's credits a month: 6.000 and 15.000. */
+export const MIMO_PLAN_CREDITS: Record<PlanKey, number> = {
+  esencial: mimoCreditsFromEur(MIMO_PLAN_CAP_EUR.esencial),
+  plus: mimoCreditsFromEur(MIMO_PLAN_CAP_EUR.plus),
+}
+
+/** «6.000», «15.000»: always grouped with a dot (`toLocaleString('es-ES')` leaves four figures ungrouped). */
+export function formatMimoCredits(credits: number): string {
+  return String(Math.round(credits)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+}
+
+const ESENCIAL_CREDITS = formatMimoCredits(MIMO_PLAN_CREDITS.esencial)
+const PLUS_CREDITS = formatMimoCredits(MIMO_PLAN_CREDITS.plus)
+
 export interface PlanPrice {
   /** Amount charged, VAT included, in euro cents. */
   cents: number
@@ -123,9 +158,9 @@ export const PAID_PLANS: readonly PaidPlan[] = [
       anual: { cents: 4999, label: '49,99 €/año', perMonth: '4,17 €/mes' },
     },
     highlights: [
-      'Menú de la semana y lista de la compra',
-      'Pedidos a tus tiendas de barrio',
-      'Mimo por chat, en la app y por WhatsApp',
+      'Menú de la semana, lista de la compra y pedidos a tus tiendas',
+      `Mimo por chat y por voz, en la app y por WhatsApp: ${ESENCIAL_CREDITS} créditos al mes`,
+      'Mimo te escribe por WhatsApp: el menú de hoy, qué descongelar',
       'Importar recetas de fotos, webs y vídeos',
     ],
   },
@@ -133,16 +168,14 @@ export const PAID_PLANS: readonly PaidPlan[] = [
     key: 'plus',
     name: 'Plus',
     featured: false,
-    tagline: 'Para quien quiere cocinar hablando y que Mimo se adelante.',
+    tagline: 'Para la casa que habla con Mimo a diario.',
     prices: {
       mensual: { cents: 999, label: '9,99 €/mes' },
       anual: { cents: 9999, label: '99,99 €/año', perMonth: '8,33 €/mes' },
     },
     highlights: [
       'Todo lo de Esencial',
-      'Habla con Mimo por voz, con las manos ocupadas',
-      'Mimo te escribe por WhatsApp: el menú de hoy, qué descongelar',
-      'Más uso de Mimo cada mes',
+      `${PLUS_CREDITS} créditos de Mimo al mes: dos veces y media más`,
     ],
   },
 ]
@@ -151,9 +184,9 @@ export const PAID_PLANS: readonly PaidPlan[] = [
 export const PLANS: readonly Plan[] = [FREE_PLAN, ...PAID_PLANS]
 
 export const PLAN_HOUSEHOLD = 'para todo tu hogar'
-/** Shared fine print about usage caps (figures land with PRO-15, 2026-11-24). */
+/** Shared fine print about Mimo's credits and the other monthly limits (Miguel, 2026-12-11: never euros). */
 export const PLAN_CAPS_NOTE =
-  'Mimo, la voz y las importaciones de recetas tienen un tope de uso al mes; en Plus es más alto.'
+  'Hablar con Mimo gasta créditos según lo que cuesta pensar cada respuesta; no los gastan los botones de sus avisos, «¿qué hay hoy?» ni el menú y la lista de la app. Se renuevan el día 1. Importar recetas y la voz tienen además un límite de uso al mes.'
 
 export type FeatureValue = boolean | string
 
@@ -180,7 +213,7 @@ export const PLAN_FEATURE_GROUPS: readonly PlanFeatureGroup[] = [
       { label: 'Cambiar, fijar y mover platos', gratis: true, esencial: true, plus: true },
       { label: 'Catálogo de recetas de Mimoia', gratis: true, esencial: true, plus: true },
       { label: 'Tus recetas y tus libros de recetas', gratis: true, esencial: true, plus: true },
-      { label: 'Importar recetas', detail: 'De una foto, una web, YouTube, Instagram o TikTok.', gratis: false, esencial: 'Con tope mensual', plus: 'Tope más alto' },
+      { label: 'Importar recetas', detail: 'De una foto, una web, YouTube, Instagram o TikTok.', gratis: false, esencial: true, plus: true },
     ],
   },
   {
@@ -202,10 +235,17 @@ export const PLAN_FEATURE_GROUPS: readonly PlanFeatureGroup[] = [
   {
     title: 'Mimo, tu asistente',
     features: [
-      { label: 'Chat con Mimo en la app', gratis: false, esencial: 'Con tope mensual', plus: 'Tope más alto' },
-      { label: 'Chat con Mimo por WhatsApp', gratis: false, esencial: 'Con tope mensual', plus: 'Tope más alto' },
-      { label: 'Hablar con Mimo por voz', detail: 'Le hablas y te contesta en voz alta.', gratis: false, esencial: false, plus: true },
-      { label: 'Mimo te escribe por WhatsApp', detail: 'El menú de hoy, qué descongelar, la lista antes de comprar.', gratis: false, esencial: false, plus: true },
+      {
+        label: 'Créditos de Mimo al mes',
+        detail: 'Cada persona de la casa tiene los suyos. Cada respuesta gasta según lo que cuesta pensarla: una corta, pocos; una larga, más.',
+        gratis: false,
+        esencial: ESENCIAL_CREDITS,
+        plus: PLUS_CREDITS,
+      },
+      { label: 'Chat con Mimo en la app', gratis: false, esencial: true, plus: true },
+      { label: 'Chat con Mimo por WhatsApp', gratis: false, esencial: true, plus: true },
+      { label: 'Hablar con Mimo por voz', detail: 'Le hablas y te contesta en voz alta.', gratis: false, esencial: true, plus: true },
+      { label: 'Mimo te escribe por WhatsApp', detail: 'El menú de hoy, qué descongelar, la lista antes de comprar.', gratis: false, esencial: true, plus: true },
     ],
   },
   {
@@ -415,8 +455,18 @@ export const PLAN_GRATIS_IMPORTS_MESSAGE =
 export const PLAN_GRATIS_ORDERS_MESSAGE =
   'Los pedidos a tiendas no entran en el plan Gratis. Con Esencial, Mimo os escribe el pedido para cada tienda.'
 
+/** The caller's own Mimo credits this month (each person has theirs), from their real cap. */
+export interface MimoCredits {
+  used: number
+  total: number
+  /** The month's cap is spent (the server's rule, not `used >= total`). */
+  spent: boolean
+}
+
 /** What `GET /billing` answers (specs/billing.md). */
 export interface BillingState {
+  /** The caller's Mimo credits this month; null on Gratis (no Mimo) or when they can't be read. */
+  mimoCredits?: MimoCredits | null
   /** Payments are switched on (the API has Stripe keys). */
   enabled: boolean
   /** Until launch day the whole beta runs with Plus, free. */

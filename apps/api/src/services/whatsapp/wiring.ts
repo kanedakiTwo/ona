@@ -25,6 +25,7 @@ import { isSttConfigured, transcribeAudio } from '../stt.js'
 import { importRecipeFromImage, setRecipeSourceUrl } from '../recipeImport.js'
 import { isUserAllowed } from './config.js'
 import { isOnFreePlan } from '../accountAccess.js'
+import { loadHouseholdRepertoireSets } from '../tasteStore.js'
 import * as store from './store.js'
 import * as client from './client.js'
 import { languageForPhone, recordDinnerCheckinAnswer, saveOptOutReason, setAvisoKind, writeGuided } from './outbound.js'
@@ -96,6 +97,14 @@ export function buildInboundDeps(): InboundDeps {
   return {
     webUrl: env.WEB_PUBLIC_URL,
     supportEmail: env.SUPPORT_EMAIL || undefined,
+    // Reenfoque (2026-12-11): dishes already said on the web (sign-up dishes
+    // or «Lo que ya cocináis»: A menudo / A veces / En fin de semana) → the
+    // WhatsApp welcome doesn't ask for three.
+    hasSignupDishes: async (userId) => {
+      const [row] = await db.select({ dishes: users.favoriteDishes }).from(users).where(eq(users.id, userId)).limit(1)
+      if ((row?.dishes ?? []).length > 0) return true
+      return (await loadHouseholdRepertoireSets(userId)).all.size > 0
+    },
     optIn: {
       markDeclined: (userId) => markOptInDeclined(userId),
       claimReoffer: (userId, now) => claimOptInReoffer(userId, now),

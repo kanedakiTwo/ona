@@ -2,10 +2,13 @@
 
 import type { NutritionPerServing } from "@ona/shared"
 
+/**
+ * The figures per serving, inside the ficha's folded «Nutrición por ración»
+ * line at the end of Ingredientes (reenfoque, 2026-12-11: no longer a tab),
+ * which is their heading.
+ */
 interface Props {
   nutrition: NutritionPerServing
-  /** "Capítulo NN" eyebrow. Omit (private detail) for a bare block with no top margin. */
-  chapter?: string
 }
 
 export const NUTRITION_ESTIMATE_NOTE =
@@ -15,18 +18,11 @@ function fmt(v: number): string {
   return v.toFixed(1)
 }
 
-export function NutritionCard({ nutrition, chapter }: Props) {
+export function NutritionCard({ nutrition }: Props) {
   const { kcal, proteinG, carbsG, fatG, fiberG, saltG } = nutrition
 
   return (
-    <section className={chapter ? "mt-12" : ""}>
-      <div className="mb-5">
-        {chapter && <div className="text-eyebrow text-[#7A7066]">Capítulo {chapter}</div>}
-        <h2 className="font-display text-[1.6rem] leading-tight text-[#1A1612]">
-          <span className="font-italic italic">Nutrición</span> por ración
-        </h2>
-      </div>
-
+    <section>
       <div className="rounded-2xl border border-[#DDD6C5] bg-[#FAF6EE] p-5">
         <div className="flex items-baseline gap-2">
           <span className="font-display text-[3rem] leading-none text-[#C65D38]">
@@ -88,11 +84,6 @@ export const NUTRITION_UNAVAILABLE_TEXT = "Aún no podemos calcular la nutrició
 export function NutritionUnavailable() {
   return (
     <section data-testid="nutrition-unavailable">
-      <div className="mb-5">
-        <h2 className="font-display text-[1.6rem] leading-tight text-[#1A1612]">
-          <span className="font-italic italic">Nutrición</span> por ración
-        </h2>
-      </div>
       <div className="rounded-2xl border border-[#DDD6C5] bg-[#FAF6EE] p-5">
         <p className="text-[15px] leading-relaxed text-[#4A4239]">{NUTRITION_UNAVAILABLE_TEXT}</p>
       </div>

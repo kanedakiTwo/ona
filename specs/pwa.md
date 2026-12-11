@@ -7,7 +7,7 @@ Premium Progressive Web App layer that makes Mimoia feel like a native iOS/Andro
 ### Installation
 
 - Users can install Mimoia to their home screen on Android (Chrome) and iOS (Safari) and launch it as a standalone app
-- After 3 visits, OR the second time the user reaches `/menu`, a bottom sheet appears: "Añade Mimoia a tu inicio" ("…abre Mimoia con un toque desde tu pantalla de inicio")
+- After 3 visits, OR the second time the user reaches `/menu`, a bottom sheet appears: "Añade Mimoia a tu inicio" ("Abre Mimoia con un toque desde tu pantalla de inicio."; until 2026-12-11 it opened with «Cocina sin pestañas»). **Never on the first day** (reenfoque, 2026-12-11; it came right after the «Primeros pasos» guide): only from the day after this browser first reached `/menu` (`ona-pwa-first-menu-day`, local date, `pastFirstMenuDay` in `lib/pwa/installPrompt.ts`; tests `installSheetDay.test.ts`, e2e `install-sheet.spec.ts`)
 - On Android the prompt uses the browser's native install flow (`beforeinstallprompt`)
 - On iOS the bottom sheet shows visual instructions ("Toca Compartir en tu navegador (en Chrome y Edge está en la barra de la dirección) → Añadir a pantalla de inicio"; until 2026-11-23 it said «en la barra de Safari» to Chrome and Edge users too) since iOS doesn't fire `beforeinstallprompt`
 - If the user dismisses the prompt, it isn't shown again for 30 days; if the user installs the app, the prompt isn't shown again for 365 days
@@ -110,7 +110,7 @@ App icons are the cream spoon on terracotta (Mimo's face); maskable ones keep it
 ## Manifest
 
 `public/manifest.webmanifest` includes:
-- `name: "Mimoia — El placer de cocinar sin pensar"`
+- `name: "Mimoia — Tu semana de comidas, ya pensada"`
 - `short_name: "Mimoia"` (home-screen label; renamed from the old project name on 2026-10-08 — Android Chrome applies it on its periodic WebAPK update; iOS keeps the name chosen at install until the user re-adds it)
 - `start_url: "/menu"` (deep-link into the app for installed users; falls through to `/login` if unauthenticated)
 - `scope: "/"`

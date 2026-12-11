@@ -47,7 +47,7 @@ test('three questions answered, log out, log in → /onboarding on the fourth wi
   // 3 de 5 (PRO-217; since 2026-11-03 no «¿Cuántas veces…?» before it): batch
   // cooking. «Siguiente» saves the next step with the answers.
   await expect(page.getByText('Primeros pasos · 3 de 5')).toBeVisible()
-  await page.getByRole('button', { name: /^batch cooking/i }).click()
+  await page.getByRole('button', { name: /^cocino una o dos veces/i }).click()
   const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && /\/onboarding-draft$/.test(r.url()))
   await next.click()
   expect((await saved).ok()).toBe(true)
@@ -63,7 +63,7 @@ test('three questions answered, log out, log in → /onboarding on the fourth wi
   // What they answered is still there.
   await page.getByRole('button', { name: 'Atrás' }).click()
   await expect(page.getByText('Primeros pasos · 3 de 5')).toBeVisible()
-  await expect(page.getByRole('button', { name: /^batch cooking/i })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: /^cocino una o dos veces/i })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: 'Atrás' }).click()
   await expect(page.getByText('Primeros pasos · 2 de 5')).toBeVisible()
   await expect(page.getByTestId('onboarding-shopper').getByRole('button', { name: 'Yo', exact: true })).toHaveAttribute('aria-pressed', 'true')

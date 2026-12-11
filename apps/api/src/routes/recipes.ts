@@ -1248,7 +1248,7 @@ router.put(
 )
 
 // POST /recipes/:id/copy — copy a recipe into the user's catalog (auth required).
-// Used to "Añadir a mis recetas" from the Mimoia system catalog. Creates a new
+// Used to "Hacer mi versión" from the Mimoia system catalog. Creates a new
 // `recipes` row with `authorId = req.userId` and clones every
 // `recipe_ingredients` and `recipe_steps` row. `step.ingredientRefs` UUIDs
 // are remapped from the source rows to the freshly-minted ones so step → ingredient

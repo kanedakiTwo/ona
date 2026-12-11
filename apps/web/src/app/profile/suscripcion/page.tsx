@@ -14,7 +14,7 @@
 import { Suspense, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { CREATOR_TRIAL_DAYS, LAUNCH_DATE_LABEL, PLAN_CAPS_NOTE, TRIAL_DAYS, founderOfferText, trialLastDayLabel, planByKey, subscriptionSummary, type BillingPeriod, type PlanKey } from '@ona/shared'
+import { CREATOR_TRIAL_DAYS, LAUNCH_DATE_LABEL, PLAN_CAPS_NOTE, TRIAL_DAYS, formatMimoCredits, founderOfferText, trialLastDayLabel, planByKey, subscriptionSummary, type BillingPeriod, type MimoCredits, type PlanKey } from '@ona/shared'
 import { PlanCards } from '@/components/billing/PlanCards'
 import { chargeNoticeLine, isPaymentPending } from '@/components/billing/AccountAccessNotice'
 import { useBilling, useCheckout, usePortal } from '@/hooks/useBilling'
@@ -173,6 +173,8 @@ function Suscripcion() {
         </section>
       )}
 
+      {state?.mimoCredits && <MimoCreditsBlock credits={state.mimoCredits} />}
+
       {state && !sub && justPaid && (
         <SubNotice>Estamos confirmando tu pago con Stripe… tarda unos segundos.</SubNotice>
       )}
@@ -231,5 +233,35 @@ function Suscripcion() {
         </>
       )}
     </SubPage>
+  )
+}
+
+/**
+ * «Créditos de Mimo» (Miguel, 2026-12-11): what the caller has used of this
+ * month's, never euros. Each person has their own.
+ */
+function MimoCreditsBlock({ credits }: { credits: MimoCredits }) {
+  const total = formatMimoCredits(credits.total)
+  const share = credits.total > 0 ? Math.min(1, credits.used / credits.total) : 1
+  return (
+    <section className={`${SUB_CARD} my-5 p-5`} data-testid="mimo-credits">
+      <div className={SUB_EYEBROW}>Créditos de Mimo</div>
+      <p className="mt-2 text-[15px] leading-relaxed text-ink" data-testid="mimo-credits-line">
+        {credits.spent
+          ? `Has gastado tus ${total} créditos de este mes. Se renuevan el día 1.`
+          : `Has usado ${formatMimoCredits(credits.used)} de ${total} este mes. Se renuevan el día 1.`}
+      </p>
+      <div
+        className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-cream-deep"
+        role="progressbar"
+        aria-label="Créditos de Mimo usados este mes"
+        aria-valuemin={0}
+        aria-valuemax={credits.total}
+        aria-valuenow={credits.used}
+      >
+        <div className={`h-full rounded-full ${credits.spent ? 'bg-terracotta' : 'bg-forest'}`} style={{ width: `${share * 100}%` }} />
+      </div>
+      <p className="mt-3 text-[13px] text-ink-muted">Cada persona de la casa tiene los suyos.</p>
+    </section>
   )
 }

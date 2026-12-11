@@ -100,14 +100,14 @@ describe('saveOnboarding', () => {
 describe('what the AI reads from the sign-up', () => {
   it('how they cook, in the words of the answer (not a frequency guessed from it)', () => {
     const text = buildAnalysisUserText({ adults: 2, kidsCount: 0, cookingStyle: 'batch' })
-    expect(text).toContain('Cómo cocinan en casa: Batch cooking: cocino una o dos veces y dejo hecha la semana.')
+    expect(text).toContain('Cómo cocinan en casa: Cocino una o dos veces y dejo hecha la semana.')
     expect(text).not.toMatch(/Cuánto cocina/)
   })
 })
 
 describe('what Mimo reads about the household', () => {
   it('how they cook wins over the frequency read from it', () => {
-    expect(cookingContextLine('batch', 'rarely')).toBe('como cocinan: «Batch cooking: cocino una o dos veces y dejo hecha la semana»')
+    expect(cookingContextLine('batch', 'rarely')).toBe('como cocinan: «Cocino una o dos veces y dejo hecha la semana»')
     expect(cookingContextLine(null, 'rarely')).toBe('cocina raramente')
     expect(cookingContextLine(null, '3_4_times')).toBe('cocina 3-4 veces/semana')
     expect(cookingContextLine(null, null)).toBeNull()
@@ -131,10 +131,10 @@ describe('the web questions', () => {
 })
 
 describe('the WhatsApp sign-up asks which meals they cook (19-nov)', () => {
-  it('its second question is which meals they cook at home, with the example «6 cenas y 1 comida»', () => {
-    expect(WHATSAPP_ONBOARDING_QUESTIONS).toHaveLength(4)
+  it('its second question is what they cook in the week, with the example «6 cenas y 1 comida»', () => {
+    expect(WHATSAPP_ONBOARDING_QUESTIONS).toHaveLength(2)
     const q = WHATSAPP_ONBOARDING_QUESTIONS[1]
-    expect(q).toMatch(/^¿Qué comidas cocináis en casa a la semana\?/)
+    expect(q).toMatch(/^¿Qué cocináis a la semana\?/)
     expect(q).toContain('«6 cenas y 1 comida»')
     expect(COPY.linkedOnboarding(null)).toContain(q)
   })

@@ -56,7 +56,7 @@ describe.skipIf(!reachable)('cómo cocina el hogar en la ficha (PRO-217)', () =>
       return r.body
     }
     const said = await setCookingStyleSkill.handler({ style: 'batch' }, { userId, channel: 'whatsapp', api } as any)
-    expect(said.summary).toContain('Batch cooking')
+    expect(said.summary).toContain('Cocino una o dos veces y dejo hecha la semana')
     expect((await call('GET', COOKING_STYLE_PATH, undefined, token)).body.style).toBe('batch')
 
     // One fact, about the household, with where each answer came from.

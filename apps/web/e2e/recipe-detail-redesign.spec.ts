@@ -1,8 +1,13 @@
 /**
  * Recipe detail "D · Luz y foto" (2026-10-08): on mobile the page is a hero
- * + tabs (Ingredientes · Pasos · Nutrición · Notas) with a sticky bottom
+ * + tabs (Ingredientes · Pasos · Notas) with a sticky bottom
  * action bar that replaces the bottom tab bar. Fails on the old long-scroll
  * page (no tablist, no action bar, tab bar still shown, two inline cook CTAs).
+ *
+ * Reenfoque (2026-12-11), the first screen with less: no Nutrición tab (a
+ * folded «Nutrición por ración» line at the end of Ingredientes), the
+ * allergens in sight, no technique label on the steps («SOFREÍR») and one
+ * time format, with «min».
  */
 
 import { test, expect, type Page } from '@playwright/test'
@@ -64,6 +69,8 @@ test('recipe detail: tabs, sticky cook bar, no tab bar, min-servings under Notas
 
   // Tabs: Ingredientes is selected by default; its panel shows the
   // servings stepper and the ingredient rows.
+  await expect(tablist.getByRole('tab')).toHaveCount(3)
+  await expect(tablist.getByRole('tab', { name: /nutrición/i })).toHaveCount(0)
   const ingTab = tablist.getByRole('tab', { name: /^ingredientes$/i })
   const stepsTab = tablist.getByRole('tab', { name: new RegExp(`^pasos · ${recipe.steps.length}$`, 'i') })
   const notesTab = tablist.getByRole('tab', { name: /^notas$/i })
@@ -114,4 +121,63 @@ test('recipe detail: tabs, sticky cook bar, no tab bar, min-servings under Notas
   await expect(notesPanel.getByRole('button', { name: /marcar como cocinada/i })).toBeVisible()
   // The tab is kept in the URL so a reload reopens it.
   await expect(page).toHaveURL(/#notas$/)
+})
+
+test('the first screen, cleaner: nutrition folded, allergens in sight, no technique label, times in «min»', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await registerFreshUser(page)
+  await completeOnboarding(page)
+
+  const token = await page.evaluate(() => localStorage.getItem('ona_token'))
+  const auth = { Authorization: `Bearer ${token}` }
+  const found: Array<{ id: string; name: string }> = await (await page.request.get(`${apiUrl}/ingredients?search=lubina&perPage=20`)).json()
+  const lubina = found.find((i) => i.name === 'lubina')
+  expect(lubina, 'seed has «lubina» (fish allergen)').toBeTruthy()
+  const created = await page.request.post(`${apiUrl}/recipes?force=1`, {
+    headers: auth,
+    data: {
+      name: 'Lubina de prueba de la ficha',
+      servings: 2,
+      meals: ['dinner'],
+      seasons: ['winter'],
+      prepTime: 10,
+      cookTime: 20,
+      activeTime: 15,
+      ingredients: [{ ingredientId: lubina!.id, quantity: 300, unit: 'g' }],
+      steps: [
+        { index: 0, text: 'Pon la lubina en la sartén con un hilo de aceite.', technique: 'sofreír', durationMin: 5 },
+        { index: 1, text: 'Dale la vuelta y sírvela.' },
+      ],
+    },
+  })
+  expect(created.status(), await created.text()).toBe(201)
+  const recipe = await created.json()
+
+  await page.goto(`/recipes/${recipe.id}`)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lubina de prueba de la ficha', { timeout: 15_000 })
+  // No «Lo cocinamos en casa» chips under the title (they are folded at the end, catalogue recipes only).
+  await expect(page.getByText('Lo cocinamos en casa')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'A menudo' })).toHaveCount(0)
+
+  const tablist = page.getByRole('tablist', { name: /secciones de la receta/i })
+  await expect(tablist.getByRole('tab', { name: /nutrición/i })).toHaveCount(0)
+  const ingPanel = page.getByRole('tabpanel', { name: /ingredientes/i })
+  // Allergens: in sight, as always.
+  await expect(ingPanel.getByText('Alérgenos')).toBeVisible()
+  await expect(ingPanel.getByText('Pescado', { exact: true })).toBeVisible()
+  // Nutrition: a folded line, closed; opened, the figures.
+  const nutrition = ingPanel.getByTestId('recipe-nutrition')
+  await expect(nutrition).toBeAttached()
+  await expect(nutrition.getByText('kcal', { exact: true })).toBeHidden()
+  await nutrition.getByText('Nutrición por ración').click()
+  await expect(nutrition.getByText('kcal', { exact: true })).toBeVisible()
+
+  // Steps: one time format with «min», no technique label.
+  await tablist.getByRole('tab', { name: /^pasos/i }).click()
+  const stepsPanel = page.getByRole('tabpanel', { name: /pasos/i })
+  await expect(stepsPanel.getByText('Preparación 15 min · Cocción 20 min')).toBeVisible()
+  await expect(page.getByText(/Prep \d+'|Activo \d+'|Cocción \d+'/)).toHaveCount(0)
+  await expect(stepsPanel.getByText(/^sofre[ií]r$/i)).toHaveCount(0)
+  await expect(stepsPanel.getByText('5 min', { exact: true })).toBeVisible()
 })

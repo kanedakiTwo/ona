@@ -5,19 +5,19 @@
  * (e2e/shards.mjs).
  *
  *   e2e-durations.mjs merge <dir>     CI (`e2e` job): reads every shard's
- *       durations.json under <dir>, writes the job summary (minutes per shard)
- *       and prints the times as `::notice` annotations, readable from the
- *       GitHub API without a token.
- *   e2e-durations.mjs update <run-id> Refreshes e2e/durations.json from those
- *       annotations of a CI run of kanedakiTwo/ona (public API, no token).
+ *       durations.json under <dir> and writes the job summary (minutes per
+ *       shard) and one `E2E shards` notice.
+ *   e2e-durations.mjs update <run-id> Refreshes e2e/durations.json from the
+ *       `E2E durations` notices every shard prints (durations-reporter.ts) in
+ *       a CI run of kanedakiTwo/ona: the GitHub API gives annotations without
+ *       a token (artifacts and logs need one).
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DURATIONS_TITLE as TITLE, fromChunks } from '../e2e/shards.mjs'
 
 const REPO = 'kanedakiTwo/ona'
-const TITLE = 'E2E durations'
-const CHUNK = 3000
 const E2E_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'e2e')
 
 /** @param {string} dir @returns {string[]} */
@@ -28,41 +28,11 @@ function findReports(dir) {
     .map((f) => path.join(dir, f))
 }
 
-/** `a.spec.ts=12.3;b.spec.ts=4` in chunks of at most CHUNK characters. @param {Record<string, number>} files */
-export function toChunks(files) {
-  const parts = Object.entries(files).sort().map(([f, s]) => `${f.replace(/\.spec\.ts$/, '')}=${s}`)
-  /** @type {string[]} */
-  const chunks = []
-  let cur = ''
-  for (const p of parts) {
-    if (cur && cur.length + p.length + 1 > CHUNK) { chunks.push(cur); cur = '' }
-    cur = cur ? `${cur};${p}` : p
-  }
-  if (cur) chunks.push(cur)
-  return chunks
-}
-
-/** The inverse of toChunks. @param {string[]} chunks @returns {Record<string, number>} */
-export function fromChunks(chunks) {
-  /** @type {Record<string, number>} */
-  const files = {}
-  for (const c of chunks) {
-    for (const p of c.split(';')) {
-      const m = /^(.+)=([\d.]+)$/.exec(p.trim())
-      if (m) files[`${m[1]}.spec.ts`] = Number(m[2])
-    }
-  }
-  return files
-}
-
 /** @param {string} dir */
 function merge(dir) {
-  /** @type {Record<string, number>} */
-  const files = {}
   const rows = []
   for (const f of findReports(dir)) {
     const r = JSON.parse(fs.readFileSync(f, 'utf8'))
-    Object.assign(files, r.files)
     const sum = Object.values(/** @type {Record<string, number>} */ (r.files)).reduce((t, s) => t + s, 0)
     rows.push({ shard: String(r.shard ?? '?'), wall: r.seconds, sum, n: Object.keys(r.files).length })
   }
@@ -79,8 +49,6 @@ function merge(dir) {
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${md}\n`)
   console.log(md)
   console.log(`::notice title=E2E shards::${rows.map((r) => `${r.shard} ${min(r.wall)} min`).join(' · ')}`)
-  const chunks = toChunks(files)
-  chunks.forEach((c, i) => console.log(`::notice title=${TITLE} ${i + 1}/${chunks.length}::${c}`))
 }
 
 /** @param {string} url */
@@ -94,13 +62,13 @@ async function get(url) {
 async function update(runId) {
   const run = await get(`https://api.github.com/repos/${REPO}/actions/runs/${runId}`)
   const checks = await get(`https://api.github.com/repos/${REPO}/check-suites/${run.check_suite_id}/check-runs?per_page=100`)
-  const agg = checks.check_runs.find((/** @type {{ name: string }} */ c) => c.name === 'E2E (Playwright)')
-  if (!agg) throw new Error('no «E2E (Playwright)» check in that run')
-  const notes = await get(`https://api.github.com/repos/${REPO}/check-runs/${agg.id}/annotations?per_page=100`)
-  const chunks = notes
-    .filter((/** @type {{ title: string | null }} */ a) => (a.title ?? '').startsWith(`${TITLE} `))
-    .sort((/** @type {{ title: string }} */ a, /** @type {{ title: string }} */ b) => Number(a.title.split(' ').pop()?.split('/')[0]) - Number(b.title.split(' ').pop()?.split('/')[0]))
-    .map((/** @type {{ message: string }} */ a) => a.message)
+  /** @type {string[]} */
+  const chunks = []
+  for (const c of checks.check_runs) {
+    if (!/^E2E \(Playwright\) \d+\/\d+$/.test(c.name)) continue
+    const notes = await get(`https://api.github.com/repos/${REPO}/check-runs/${c.id}/annotations?per_page=100`)
+    for (const a of notes) if ((a.title ?? '').startsWith(`${TITLE} `)) chunks.push(a.message)
+  }
   const files = fromChunks(chunks)
   if (!Object.keys(files).length) throw new Error('that run has no e2e durations (an older CI, or the shards failed early)')
   const out = path.join(E2E_DIR, 'durations.json')

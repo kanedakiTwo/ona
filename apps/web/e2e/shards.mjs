@@ -116,3 +116,34 @@ export function readDurations(dir) {
     return {}
   }
 }
+
+/** Title of the annotations with the spec times (durations-reporter.ts, scripts/e2e-durations.mjs). */
+export const DURATIONS_TITLE = 'E2E durations'
+const CHUNK = 3000
+
+/** `a.spec.ts=12.3;b.spec.ts=4` in chunks of at most CHUNK characters. @param {Record<string, number>} files */
+export function toChunks(files) {
+  const parts = Object.entries(files).sort().map(([f, s]) => `${f.replace(/\.spec\.ts$/, '')}=${s}`)
+  /** @type {string[]} */
+  const chunks = []
+  let cur = ''
+  for (const p of parts) {
+    if (cur && cur.length + p.length + 1 > CHUNK) { chunks.push(cur); cur = '' }
+    cur = cur ? `${cur};${p}` : p
+  }
+  if (cur) chunks.push(cur)
+  return chunks
+}
+
+/** The inverse of toChunks. @param {string[]} chunks @returns {Record<string, number>} */
+export function fromChunks(chunks) {
+  /** @type {Record<string, number>} */
+  const files = {}
+  for (const c of chunks) {
+    for (const p of c.split(';')) {
+      const m = /^(.+)=([\d.]+)$/.exec(p.trim())
+      if (m) files[`${m[1]}.spec.ts`] = Number(m[2])
+    }
+  }
+  return files
+}

@@ -48,11 +48,14 @@ test('no invitation → rejected and sent to the waitlist', async ({ page }) => 
 
 /** The element's box is on screen (top and bottom inside the viewport). */
 async function expectOnScreen(page: Page, selector: string) {
+  await expect(page.locator(selector)).toBeVisible({ timeout: 15_000 })
   await expect
     .poll(
       () =>
         page.evaluate((sel) => {
-          const r = document.querySelector(sel)!.getBoundingClientRect()
+          const el = document.querySelector(sel)
+          if (!el) return false
+          const r = el.getBoundingClientRect()
           return r.top >= 0 && r.bottom <= window.innerHeight
         }, selector),
       { timeout: 10_000 },

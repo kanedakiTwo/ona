@@ -26,6 +26,8 @@ const RETIRED: RegExp[] = [
   /los s[aá]bados por la ma[nñ]ana/i,
   /congelados, tiempos/i,
   /solo necesito saber cuatro cosas/i,
+  // «Cocinar» left the bar (2026-12-11): it is reached from the menu's «¿Otra cosa? Cocinar ahora».
+  /pesta[ñn]a «?cocinar»?/i,
 ]
 
 const SKIP_DIRS = new Set(['node_modules', '.next', 'dist', 'build', '.turbo', 'coverage', 'test-results', 'playwright-report'])

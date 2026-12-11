@@ -29,7 +29,7 @@ describe('kb/sobre-mimoia.md: where each main button is', () => {
     expect(s).toContain('en Compra, el botón negro «Mandar la lista», lo primero debajo del título')
     expect(s).toContain('«···» de arriba a la derecha → «Pedir a mis tiendas»')
     expect(s).toContain('el botón negro «Empezar a cocinar», debajo del nombre del plato')
-    expect(s).toContain('Menú, Cocinar, Compra, Recetas y Perfil')
+    expect(s).toContain('Menú, Compra, Recetas y Perfil')
     // From «Pide a tus tiendas» (/compra) back to the list.
     expect(s).toContain('«‹ Lista» vuelve a la lista')
   })

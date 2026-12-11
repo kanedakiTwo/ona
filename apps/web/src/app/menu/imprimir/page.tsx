@@ -11,6 +11,7 @@
  */
 import { useMemo, useState } from "react"
 import Link from "next/link"
+import { useBack } from "@/hooks/useBack"
 import { ArrowLeft, Printer } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { useMenu } from "@/hooks/useMenu"
@@ -50,6 +51,8 @@ export default function PrintWeekPage() {
   const { user } = useAuth()
   const [weekStart] = useState(weekFromUrl)
   const [withList, setWithList] = useState(true)
+  // Back to the menu on its week and day (hooks/useBack.ts).
+  const back = useBack({ href: `/menu?week=${weekStart}`, label: "Volver" })
   const { data: menu, isLoading } = useMenu(user?.id, weekStart)
 
   const days = (menu?.days ?? []) as never[]
@@ -60,7 +63,7 @@ export default function PrintWeekPage() {
       <style>{PRINT_CSS}</style>
 
       <div className="no-print mx-auto mb-4 flex max-w-[1180px] flex-wrap items-center gap-3">
-        <Link href={`/menu?week=${weekStart}`} className="inline-flex h-11 items-center gap-1.5 rounded-full border border-border bg-paper px-4 text-[14px] font-medium text-ink">
+        <Link href={back.href} onClick={back.onClick} className="inline-flex h-11 items-center gap-1.5 rounded-full border border-border bg-paper px-4 text-[14px] font-medium text-ink">
           <ArrowLeft size={16} /> Volver
         </Link>
         <label className="inline-flex min-h-[44px] items-center gap-2 text-[14px] text-ink">

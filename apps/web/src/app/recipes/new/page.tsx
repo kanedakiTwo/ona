@@ -2,6 +2,7 @@
 
 import { Suspense, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
+import { noteReplace } from "@/lib/navHistory"
 import { useAuth } from "@/lib/auth"
 import { uploadRecipeImage, useCreateRecipe } from "@/hooks/useRecipes"
 import { useIngredientLines } from "@/hooks/useIngredientLines"
@@ -259,8 +260,12 @@ function NewRecipePageInner() {
         }
         // Land on the edit screen — the user just wrote/imported the recipe,
         // they want to fine-tune ingredients/steps without an extra "Editar"
-        // click. The detail view is one tap away from there.
-        router.push(`/recipes/${created.id}/edit${photoFailed ? "?foto=fallo" : ""}`)
+        // click. The detail view is one tap away from there. In this form's
+        // place, so «‹» there goes back to where «Nueva receta» was opened
+        // (the menu, the catalogue), not to an empty form.
+        const editHref = `/recipes/${created.id}/edit${photoFailed ? "?foto=fallo" : ""}`
+        noteReplace(editHref)
+        router.replace(editHref)
       },
       onError: (err) => {
         // If the server returned a typed lint failure, route each issue to
@@ -286,7 +291,7 @@ function NewRecipePageInner() {
       <div className="mx-auto max-w-[var(--page-max)] px-4 pb-10 pt-4 sm:px-5 lg:px-8 lg:pt-8">
         <FormHeader
           backHref="/recipes"
-          backLabel="Volver al catalogo"
+          backLabel="Volver al catálogo"
           eyebrow="Nueva entrada"
           title="Una nueva"
           accent="receta"
@@ -303,7 +308,10 @@ function NewRecipePageInner() {
         <div className="mt-6 grid grid-cols-1 gap-4 lg:mt-8 lg:grid-cols-2 lg:gap-6">
           <PhotoRecipeUpload onExtracted={handlePhotoExtracted} />
           <UrlRecipeImport
-            onImported={(recipeId) => router.push(`/recipes/${recipeId}/edit`)}
+            onImported={(recipeId) => {
+              noteReplace(`/recipes/${recipeId}/edit`)
+              router.replace(`/recipes/${recipeId}/edit`)
+            }}
           />
         </div>
 

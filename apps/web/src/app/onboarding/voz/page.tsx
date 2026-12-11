@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import { useBack } from "@/hooks/useBack"
 import { useQueryClient } from "@tanstack/react-query"
 import { ChevronLeft, Mic, MicOff, Loader2, Check } from "lucide-react"
 import { useAuth } from "@/lib/auth"
@@ -48,6 +49,7 @@ const PHOTO = "/images/recipes/garbanzos-con-espinacas.jpg"
 
 export default function VoiceOnboardingPage() {
   const router = useRouter()
+  const back = useBack({ href: "/profile", label: "Volver al perfil" })
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const userId = user?.id ?? ""
@@ -135,11 +137,12 @@ export default function VoiceOnboardingPage() {
     <div className="min-h-screen bg-cream lg:py-8">
       <OnboardingShell photo={PHOTO} className="px-4 pb-20 pt-6 lg:pb-8 lg:pt-0">
         <Link
-          href="/profile"
+          href={back.href}
+          onClick={back.onClick}
           className="-ml-1 inline-flex min-h-[44px] w-fit items-center gap-1 rounded-full px-1 text-[13px] font-medium text-ink-muted transition-colors hover:text-ink"
         >
           <ChevronLeft size={16} />
-          Volver al perfil
+          {back.label}
         </Link>
 
         <div className="mt-3">

@@ -1,14 +1,11 @@
 /**
  * The installed app on a desktop (2026-10-21): no reload button, open for
- * days, and no browser back button.
- *
- *   - lib/pwa/swUpdate.ts: a new service worker reloads an already-controlled
- *     page once (never on the first install, never in a loop) and coming back
- *     to the app checks for an update at most once a minute.
- *   - lib/navHistory.ts: «Afina tu menú» goes back to the app page it came
- *     from, with that section's name, or to «Menú».
+ * days. lib/pwa/swUpdate.ts: a new service worker reloads an
+ * already-controlled page once (never on the first install, never in a loop)
+ * and coming back to the app checks for an update at most once a minute.
+ * (Its missing back button: navHistory.test.ts.)
  */
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   SW_RELOAD_COOLDOWN_MS,
   SW_RELOAD_KEY,
@@ -18,7 +15,6 @@ import {
   shouldReloadOnControllerChange,
   shouldReloadOnNavigation,
 } from '../../../web/src/lib/pwa/swUpdate'
-import { backTarget, previousPathBefore, rememberPath, resetNavHistory } from '../../../web/src/lib/navHistory'
 
 const now = 1_800_000_000_000
 
@@ -64,35 +60,5 @@ describe('coming back to the app checks for an update', () => {
     expect(shouldCheckForUpdate('visible', now, null)).toBe(true)
     expect(shouldCheckForUpdate('visible', now, now - 5_000)).toBe(false)
     expect(shouldCheckForUpdate('visible', now, now - SW_UPDATE_CHECK_MS)).toBe(true)
-  })
-})
-
-describe('«‹ Perfil» without the browser back button', () => {
-  beforeEach(() => resetNavHistory())
-
-  it('goes back to the exact app page it came from, named by its section', () => {
-    rememberPath('/menu')
-    rememberPath('/profile')
-    rememberPath('/afinar')
-    expect(previousPathBefore('/afinar')).toBe('/profile')
-    expect(backTarget(previousPathBefore('/afinar'))).toEqual({ href: '/profile', label: 'Perfil' })
-    expect(backTarget('/profile/ficha')).toEqual({ href: '/profile/ficha', label: 'Perfil' })
-    expect(backTarget('/menu')).toEqual({ href: '/menu', label: 'Menú' })
-    expect(backTarget('/compra/tiendas')).toEqual({ href: '/compra/tiendas', label: 'Compra' })
-  })
-  it('works before the new page is remembered too (children render before the shell’s effect)', () => {
-    rememberPath('/profile')
-    expect(previousPathBefore('/afinar')).toBe('/profile')
-  })
-  it('the same page twice counts once', () => {
-    rememberPath('/menu')
-    rememberPath('/afinar')
-    rememberPath('/afinar')
-    expect(previousPathBefore('/afinar')).toBe('/menu')
-  })
-  it('a fresh load (nothing visited) or an unknown page goes to the menu', () => {
-    expect(previousPathBefore('/afinar')).toBeNull()
-    expect(backTarget(null)).toEqual({ href: '/menu', label: 'Menú' })
-    expect(backTarget('/admin')).toEqual({ href: '/menu', label: 'Menú' })
   })
 })

@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { useParams } from "next/navigation"
+import { useLeave } from "@/hooks/useBack"
 import { Camera, Sparkles, Trash2 } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import {
@@ -92,7 +93,8 @@ function matchSavedSteps<T extends { text: string }>(texts: string[], saved: rea
 
 export default function EditRecipePage() {
   const params = useParams<{ id: string }>()
-  const router = useRouter()
+  // To the recipe: back in history when the form was opened from it (hooks/useBack.ts).
+  const leave = useLeave()
   const { user, isLoading: authLoading } = useAuth()
 
   const { data: recipe, isLoading: recipeLoading, error: recipeError } =
@@ -214,15 +216,15 @@ export default function EditRecipePage() {
   useEffect(() => {
     if (authLoading || recipeLoading || !recipe) return
     if (!user) {
-      router.replace(`/recipes/${recipe.id}`)
+      leave(`/recipes/${recipe.id}`)
       return
     }
     const isOwner = recipe.authorId === user.id
     const isAdmin = user.role === 'admin'
     if (!isOwner && !isAdmin) {
-      router.replace(`/recipes/${recipe.id}`)
+      leave(`/recipes/${recipe.id}`)
     }
-  }, [authLoading, recipeLoading, recipe, user, router])
+  }, [authLoading, recipeLoading, recipe, user, leave])
 
   function toggleMeal(m: Meal) {
     cycleFit(mealFit, setMealFit, m)
@@ -392,7 +394,7 @@ export default function EditRecipePage() {
     // show. What it leaves out the server keeps (PRO-1259).
     updateRecipe.mutate({ ...(payload as CreateRecipeInput), force: useForce }, {
       onSuccess: (updated) => {
-        router.push(`/recipes/${updated.id}`)
+        leave(`/recipes/${updated.id}`)
       },
       onError: (err) => {
         if (err instanceof LintFailureError) {

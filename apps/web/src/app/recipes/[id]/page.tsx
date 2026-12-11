@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { motion } from "motion/react"
 import {
@@ -68,6 +68,7 @@ import { RecipeSidesBlock } from "@/components/recipes/detail/RecipeSidesBlock"
 import { ApiError } from "@/lib/api"
 import { loginHrefFor } from "@/lib/routeAccess"
 import { recipeBackTarget } from "@/lib/menuReturn"
+import { useBack } from "@/hooks/useBack"
 import { RecipeWaitlistCta } from "@/components/recipes/RecipeWaitlistCta"
 import { useReferralLink } from "@/components/referrals/InviteHouseholdButton"
 import { rememberSignupAttribution } from "@/lib/signupAttribution"
@@ -102,13 +103,16 @@ const TAB_ID_PREFIX = "receta"
 
 export default function RecipeDetailPage() {
   const params = useParams<{ id: string }>()
-  const router = useRouter()
   const { user, isLoading: authLoading } = useAuth()
   const isDesktop = useIsDesktop()
-  // «Volver» goes back to the menu when the recipe was opened from it
-  // (`?desde=menu`, Miguel 2026-11-05); read after mount, like `?servings=`.
-  const [back, setBack] = useState(() => recipeBackTarget(""))
-  useEffect(() => setBack(recipeBackTarget(window.location.search)), [])
+  // «Volver» goes back to the page the recipe was opened from (menu on its
+  // week and day, catalogue with its filters, a cookbook, Mimo's page…:
+  // hooks/useBack.ts). Opened directly (a shared link, a reload), to the menu
+  // when the link came from it (`?desde=menu`, Miguel 2026-11-05) or the
+  // catalogue; `?desde=` is read after mount, like `?servings=`.
+  const [parent, setParent] = useState(() => recipeBackTarget(""))
+  useEffect(() => setParent(recipeBackTarget(window.location.search)), [])
+  const back = useBack({ href: parent.href, label: parent.label })
   // Signed out this page wears the public chrome (RootShell): a fixed
   // PublicNavbar on top, so the photo, sticky tabs and sticky hero start
   // below it, and a waitlist block closes the page (specs/recipes.md).
@@ -222,7 +226,7 @@ export default function RecipeDetailPage() {
         <div className={`min-h-screen bg-[#FAF6EE] px-5 text-center ${publicChrome ? "pt-32" : "pt-12"}`}>
           <p className="font-display text-2xl text-[#1A1612]">Receta no encontrada.</p>
           <button
-            onClick={() => router.back()}
+            onClick={back.goBack}
             className="mt-4 text-sm text-[#2D6A4F] underline"
           >
             Volver
@@ -559,13 +563,7 @@ export default function RecipeDetailPage() {
           <Link
             href={back.href}
             data-testid="recipe-back"
-            onClick={(e) => {
-              // From the menu: back to the week and the day it was showing.
-              if (back.fromMenu && window.history.length > 1) {
-                e.preventDefault()
-                router.back()
-              }
-            }}
+            onClick={back.onClick}
             className="absolute left-4 top-4 flex h-11 items-center gap-1 rounded-full bg-[#FFFEFA] pl-2.5 pr-4 text-[14px] font-semibold text-[#1A1612] shadow-sm transition-transform active:scale-95"
           >
             <ChevronLeft size={20} aria-hidden />
@@ -678,7 +676,7 @@ export default function RecipeDetailPage() {
         )}
 
         <div className="absolute inset-x-0 top-0 flex items-center justify-between px-4 pt-4">
-          <BackButton fallbackHref={back.href} />
+          <BackButton href={back.href} onClick={back.onClick} />
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -1040,23 +1038,18 @@ function RecipeGoneNotice() {
 }
 
 /**
- * Hero back button. Goes back in history when the user arrived from inside
- * the app (menu, catalogue, cookbook…); a link opened cold (WhatsApp, a new
- * tab) has nothing to go back to, so it falls through to `fallbackHref`:
- * the menu for a recipe opened from it, the catalogue otherwise (`/recipes`,
- * public signed out too).
+ * Hero back button (mobile). Goes back in history when the recipe was opened
+ * from an app page (menu, catalogue, cookbook…); a link opened cold
+ * (WhatsApp, a new tab, a reload) has nothing in the app to go back to — the
+ * browser's history may hold another site — so it opens `href`: the menu for
+ * a recipe opened from it, the catalogue otherwise (`/recipes`, public signed
+ * out too). Decided by hooks/useBack.ts, not by `history.length`.
  */
-function BackButton({ fallbackHref }: { fallbackHref: string }) {
-  const router = useRouter()
+function BackButton({ href, onClick }: { href: string; onClick: (e: MouseEvent<HTMLElement>) => void }) {
   return (
     <Link
-      href={fallbackHref}
-      onClick={(e) => {
-        if (window.history.length > 1) {
-          e.preventDefault()
-          router.back()
-        }
-      }}
+      href={href}
+      onClick={onClick}
       aria-label="Volver"
       className="flex h-11 w-11 items-center justify-center rounded-full bg-[#FFFEFA] text-[#1A1612] shadow-sm transition-transform active:scale-95"
     >

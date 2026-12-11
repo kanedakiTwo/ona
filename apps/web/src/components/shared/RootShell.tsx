@@ -61,7 +61,7 @@ function ToLogin() {
  */
 export function RootShell({ pathname, children }: { pathname: string; children: ReactNode }) {
   const { user, isLoading } = useAuth()
-  // Full-screen pages («Afina tu menú») go back to the page they came from without the browser's back button (lib/navHistory.ts).
+  // Every «‹» goes back to the page it came from, or to its parent when entered directly (lib/navHistory.ts, hooks/useBack.ts).
   useEffect(() => {
     rememberPath(pathname)
   }, [pathname])

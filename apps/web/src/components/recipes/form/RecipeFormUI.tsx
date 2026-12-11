@@ -13,6 +13,7 @@ import { useEffect, useRef, type ReactNode } from "react"
 import Link from "next/link"
 import { ChevronLeft, Plus } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { useBack } from "@/hooks/useBack"
 import { humanizeLintKey } from "@/lib/recipeView"
 import { FieldLabel, FieldMark, type FieldMarkProps } from "@/components/FieldLabel"
 
@@ -42,7 +43,11 @@ export function FieldError({ children }: { children?: ReactNode }) {
   return <p className="mt-2 text-[13px] italic text-terracotta-deep">{children}</p>
 }
 
-/** Back link + eyebrow + Fraunces h1 + one-line intro. */
+/**
+ * Back link + eyebrow + Fraunces h1 + one-line intro. The link goes back to
+ * the page the form was opened from (the menu, a recipe…: hooks/useBack.ts),
+ * or to `backHref` when it was entered directly.
+ */
 export function FormHeader({
   backHref,
   backLabel,
@@ -58,14 +63,16 @@ export function FormHeader({
   accent: string
   intro: ReactNode
 }) {
+  const back = useBack({ href: backHref, label: backLabel })
   return (
     <header>
       <Link
-        href={backHref}
+        href={back.href}
+        onClick={back.onClick}
         className="-ml-1 inline-flex min-h-11 items-center gap-1 px-1 text-[13px] font-medium text-ink-muted transition-colors hover:text-ink"
       >
         <ChevronLeft size={16} aria-hidden />
-        {backLabel}
+        {back.label}
       </Link>
       <p className={cn(LABEL, "mt-3")}>{eyebrow}</p>
       <h1 className={cn(FORM_TITLE, "mt-1.5 text-[30px] leading-[1.1] lg:text-[40px] lg:leading-[1.05]")}>

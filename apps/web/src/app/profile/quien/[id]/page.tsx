@@ -15,7 +15,8 @@
  */
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { useParams, useRouter } from "next/navigation"
+import { useBack } from "@/hooks/useBack"
+import { useParams } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import { ChevronRight } from "lucide-react"
 import { RESTRICTION_PRESETS, unionRestrictions } from "@ona/shared"
@@ -150,7 +151,8 @@ function Member({ person }: { person: PersonRow }) {
 
 function Person({ person, healthConsent }: { person: PersonRow; healthConsent: boolean }) {
   const { user } = useAuth()
-  const router = useRouter()
+  // After «Quitar», back to where the page was opened (Perfil, Tu ficha…): the person's page is gone.
+  const back = useBack({ href: "/profile", label: "Perfil" })
   const qc = useQueryClient()
   const setList = useSetPersonList()
   const updatePerson = useUpdateHouseholdPerson()
@@ -262,7 +264,7 @@ function Person({ person, healthConsent }: { person: PersonRow; healthConsent: b
             disabled={removePerson.isPending}
             onClick={() => {
               if (!window.confirm(`¿Quitar a ${person.name} de la casa? Se borra lo que sabíamos de su comida.`)) return
-              removePerson.mutate(person.id, { onSuccess: () => router.push("/profile") })
+              removePerson.mutate(person.id, { onSuccess: back.goBack })
             }}
             className={PILL_OUTLINE}
           >

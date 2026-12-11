@@ -9,6 +9,7 @@
  * catalogue.
  */
 import Link from "next/link"
+import { useBack } from "@/hooks/useBack"
 import { useParams } from "next/navigation"
 import { ChevronLeft } from "lucide-react"
 import { useAuth } from "@/lib/auth"
@@ -22,6 +23,8 @@ export default function CollectionPage() {
   const slug = String(params?.slug ?? "")
   const { user } = useAuth()
   const signedOut = !user
+  // Back to the catalogue with its filters, or the menu, wherever it was opened (hooks/useBack.ts).
+  const back = useBack({ href: "/recipes", label: "Recetas" })
   const { data, isLoading, isError } = useCatalogCollection(slug)
   const count = data?.recipes.length ?? 0
 
@@ -34,10 +37,11 @@ export default function CollectionPage() {
       >
         <header className={signedOut ? "pb-6 pt-28 md:pb-8 md:pt-36" : "px-5 pb-5 pt-3 lg:px-0 lg:pb-8"}>
           <Link
-            href="/recipes"
+            href={back.href}
+            onClick={back.onClick}
             className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-full px-2 text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-muted transition-colors hover:text-terracotta-deep"
           >
-            <ChevronLeft size={16} /> Recetas
+            <ChevronLeft size={16} /> {back.label}
           </Link>
           {data && (
             <>

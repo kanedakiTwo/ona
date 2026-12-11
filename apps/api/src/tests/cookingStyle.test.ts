@@ -23,15 +23,16 @@ import { skills, toolsFor } from '../services/assistant/skills.js'
 import { AppApiError } from '../services/assistant/appApi.js'
 
 describe('«¿Cómo cocináis en casa?» (PRO-217)', () => {
-  it('the question and its four answers, as D-069 wrote them', () => {
+  it('the question and its four answers (reenfoque, 2026-12-11: no «Batch cooking»)', () => {
     expect(COOKING_STYLE_QUESTION).toBe('¿Cómo cocináis en casa?')
     expect(COOKING_STYLES.map((s) => COOKING_STYLE_LABELS[s])).toEqual([
       'Cocino cada día',
       'Cocino unos días y aprovecho para otros',
-      'Batch cooking: cocino una o dos veces y dejo hecha la semana',
+      'Cocino una o dos veces y dejo hecha la semana',
       'Improviso: decido cada día',
     ])
-    expect(cookingStyleParts('batch')).toEqual({ title: 'Batch cooking', detail: 'Cocino una o dos veces y dejo hecha la semana' })
+    expect(cookingStyleParts('batch')).toEqual({ title: 'Cocino una o dos veces y dejo hecha la semana', detail: null })
+    expect(Object.values(COOKING_STYLE_LABELS).join(' ')).not.toMatch(/batch/i)
     expect(cookingStyleParts('daily')).toEqual({ title: 'Cocino cada día', detail: null })
   })
 
@@ -69,7 +70,7 @@ describe('«¿Cómo cocináis en casa?» (PRO-217)', () => {
     expect(calls).toEqual([{ method: 'PUT', path: COOKING_STYLE_PATH, body: { style: 'batch' } }])
     // Perfil sends exactly this body to this route (CookingStyleCard).
     expect(setCookingStyleSchema.parse(calls[0].body)).toEqual({ style: 'batch' })
-    expect(r.summary).toContain('Batch cooking: cocino una o dos veces y dejo hecha la semana')
+    expect(r.summary).toContain('Cocino una o dos veces y dejo hecha la semana')
   })
 
   it('an unknown answer saves nothing; a child member is told why', async () => {

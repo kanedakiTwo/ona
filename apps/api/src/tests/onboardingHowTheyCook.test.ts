@@ -100,14 +100,14 @@ describe('saveOnboarding', () => {
 describe('what the AI reads from the sign-up', () => {
   it('how they cook, in the words of the answer (not a frequency guessed from it)', () => {
     const text = buildAnalysisUserText({ adults: 2, kidsCount: 0, cookingStyle: 'batch' })
-    expect(text).toContain('Cómo cocinan en casa: Batch cooking: cocino una o dos veces y dejo hecha la semana.')
+    expect(text).toContain('Cómo cocinan en casa: Cocino una o dos veces y dejo hecha la semana.')
     expect(text).not.toMatch(/Cuánto cocina/)
   })
 })
 
 describe('what Mimo reads about the household', () => {
   it('how they cook wins over the frequency read from it', () => {
-    expect(cookingContextLine('batch', 'rarely')).toBe('como cocinan: «Batch cooking: cocino una o dos veces y dejo hecha la semana»')
+    expect(cookingContextLine('batch', 'rarely')).toBe('como cocinan: «Cocino una o dos veces y dejo hecha la semana»')
     expect(cookingContextLine(null, 'rarely')).toBe('cocina raramente')
     expect(cookingContextLine(null, '3_4_times')).toBe('cocina 3-4 veces/semana')
     expect(cookingContextLine(null, null)).toBeNull()

@@ -63,3 +63,36 @@ test('/advisor opens Mimo on the menu', async ({ page }) => {
   await expect(page.getByTestId('mimo-panel')).toBeVisible()
   await expect(page.getByTestId('ai-disclosure')).toBeVisible()
 })
+
+/**
+ * Reenfoque (2026-12-11): the empty panel suggests what a household that
+ * cooks because it has to asks, and a failed turn reads plain Spanish (the
+ * raw «Internal server error» goes to the console only).
+ */
+test('the empty panel suggests «¿Qué cenamos hoy?»…, and a server error reads plain Spanish', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/assistant/*/chat', (route) =>
+    route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"Internal server error"}' }),
+  )
+  const consoleErrors: string[] = []
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(m.text())
+  })
+
+  await page.goto('/profile')
+  await page.getByTestId('mimo-button').click()
+  const panel = page.getByTestId('mimo-panel')
+  await expect(panel).toBeVisible()
+  for (const s of ['¿Qué cenamos hoy?', 'Hoy no llego: algo rápido', 'Hazme la lista de la compra']) {
+    await expect(panel.getByRole('button', { name: s, exact: true })).toBeVisible()
+  }
+  await expect(panel.getByText('Quiero crear una receta nueva')).toHaveCount(0)
+  await expect(panel.getByText(/mantequilla/)).toHaveCount(0)
+
+  await page.getByTestId('mimo-input').fill('¿Qué cenamos hoy?')
+  await page.getByRole('button', { name: 'Enviar' }).click()
+  await expect(panel.getByText('Ahora mismo no puedo contestar. Prueba otra vez en un momento.')).toBeVisible({ timeout: 10_000 })
+  await expect(panel.getByText(/Internal server error|No he podido responder/)).toHaveCount(0)
+  expect(consoleErrors.some((e) => e.includes('Mimo no ha podido responder'))).toBe(true)
+})

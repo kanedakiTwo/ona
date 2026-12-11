@@ -31,13 +31,20 @@ function filesUnder(rel: string, skip: string[] = []): string[] {
   return readdirSync(abs).flatMap((name) => (SKIP_DIRS.has(name) ? [] : filesUnder(join(rel, name), skip)))
 }
 
-function offenders(files: string[]): string[] {
+/**
+ * Reenfoque (2026-12-11): words of who cooks as a hobby, out of the web's
+ * copy. «Batch cooking» is still a word Mimo understands (its prompts and
+ * the code's comments), so this one is only the web.
+ */
+const RETIRED_WEB: RegExp[] = [/batch cooking/i, /cocina sin pesta[ñn]as/i, /creencias nutricionales/i]
+
+function offenders(files: string[], retired: RegExp[] = RETIRED): string[] {
   const found: string[] = []
   for (const rel of files) {
     readFileSync(join(REPO, rel), 'utf8')
       .split('\n')
       .forEach((line, i) => {
-        if (RETIRED.some((re) => re.test(line))) found.push(`${rel}:${i + 1}: ${line.trim().slice(0, 120)}`)
+        if (retired.some((re) => re.test(line))) found.push(`${rel}:${i + 1}: ${line.trim().slice(0, 120)}`)
       })
   }
   return found
@@ -62,5 +69,15 @@ describe('the phrases of the old positioning stay retired', () => {
     const files = [...filesUnder('apps/web/src'), 'apps/web/public/manifest.webmanifest']
     expect(files).toContain('apps/web/src/app/(public)/page.tsx')
     expect(offenders(files)).toEqual([])
+  })
+
+  it('web copy: no «Batch cooking», «Cocina sin pestañas» nor «Creencias nutricionales»', () => {
+    // The voice sign-up (/onboarding/voz) is the sign-up's, reworded apart.
+    const files = filesUnder('apps/web/src', ['apps/web/src/app/onboarding/voz'])
+    expect(files).toContain('apps/web/src/components/pwa/InstallSheet.tsx')
+    expect(files).toContain('apps/web/src/app/profile/memoria/page.tsx')
+    expect(offenders(files, RETIRED_WEB)).toEqual([])
+    // The cooking style's answer, as Perfil and the sign-up show it.
+    expect(offenders(['packages/shared/src/types/cookingStyle.ts'], [/'Batch cooking/i])).toEqual([])
   })
 })

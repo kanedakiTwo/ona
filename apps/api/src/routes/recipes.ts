@@ -103,6 +103,7 @@ import { loadFichaMenuConstraints, withFichaFilters } from '../services/profile/
 import { loadMatchableRecipes } from '../services/matchableRecipes.js'
 import { recipeIdsBreakingRestrictions } from '../services/dietaryRestrictions.js'
 import { isCoeliacHousehold, recipeDietNotices } from '../services/glutenFreeCharcuterie.js'
+import { isVegetarianHousehold, rennetNotices } from '../services/animalRennetCheese.js'
 import { effectiveAllergens, recipeAllergenDoubts } from '../services/nutrition/allergens.js'
 import { canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisibility.js'
 import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
@@ -801,11 +802,14 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
 
     // PRO-196: a coeliac household is told to pick gluten-free cured meats.
     // PRO-1362: and a stock offered in a line's note («Agua · o caldo de pollo»).
+    // PRO-1072: a vegetarian household is told to check the rennet of a parmesano.
     if (req.userId) {
-      const notices = recipeDietNotices(
-        ings.map((i) => ({ name: i.ingredientName, note: i.note })),
-        isCoeliacHousehold((await loadUserRestrictions(req.userId, db)).restrictions),
-      )
+      const { restrictions } = await loadUserRestrictions(req.userId, db)
+      const lines = ings.map((i) => ({ name: i.ingredientName, note: i.note }))
+      const notices = [
+        ...recipeDietNotices(lines, isCoeliacHousehold(restrictions)),
+        ...rennetNotices(lines, isVegetarianHousehold(restrictions)),
+      ]
       if (notices.length > 0) recipe.dietNotices = notices
     }
 

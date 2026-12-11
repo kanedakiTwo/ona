@@ -9,7 +9,7 @@
  * apps/api/src/tests/firstStepsPending.test.ts for the rule).
  */
 import { test, expect, type Page } from '@playwright/test'
-import { completeOnboarding, registerFreshUser } from './_helpers'
+import { completeOnboarding, generateFirstMenu, registerFreshUser } from './_helpers'
 
 const API = process.env.API_URL ?? 'http://localhost:8765'
 
@@ -26,6 +26,8 @@ test('a new account sees the three steps on /menu, skips them, reloads and they 
   await registerFreshUser(page, { keepFirstSteps: true })
   await completeOnboarding(page, { keepFirstSteps: true })
   await expect(page).toHaveURL(/\/menu/)
+  // PRO-1364: the guide waits for the first menu (over a blank week it covered «Decir mis alergias»).
+  await generateFirstMenu(page)
 
   const guide = page.getByTestId('first-steps')
   await expect(guide).toBeVisible({ timeout: 20_000 })
@@ -34,7 +36,7 @@ test('a new account sees the three steps on /menu, skips them, reloads and they 
   await expect(dialog.getByRole('heading')).toHaveText('Toca «···» en un plato para cambiarlo')
 
   // PRO-68: step 1 lights up a «···» button — the day's dish's, or the first
-  // empty slot's while the week is still blank — never the whole dish
+  // empty slot's when the day has no dish yet — never the whole dish
   // (tapping the dish itself opens the recipe).
   const spotlight = guide.getByTestId('first-steps-spotlight')
   await expect(spotlight).toBeVisible({ timeout: 10_000 })
@@ -83,6 +85,25 @@ test('a new account sees the three steps on /menu, skips them, reloads and they 
   await expect(page.getByTestId('menu-week-range')).toBeVisible({ timeout: 20_000 })
   await page.waitForTimeout(1_500)
   await expect(page.getByTestId('first-steps')).toHaveCount(0)
+})
+
+test('PRO-1364: with the week blank the guide waits, and «Decir mis alergias» answers the first tap', async ({ page }) => {
+  test.setTimeout(90_000)
+  // The newcomer (hogares de prueba, 2026-11-30): a new account, no allergies said, a blank week.
+  await registerFreshUser(page, { keepFirstSteps: true })
+  await completeOnboarding(page, { keepFirstSteps: true })
+  await expect(page).toHaveURL(/\/menu/)
+
+  const notice = page.getByTestId('household-allergies-notice')
+  await expect(notice).toBeVisible({ timeout: 20_000 })
+  await page.waitForTimeout(1_500)
+  await expect(page.getByTestId('first-steps')).toHaveCount(0)
+  // Still pending: it shows over the first menu.
+  expect(await firstStepsPending(page)).toBe(true)
+
+  // No `force`: Playwright fails if anything intercepts the tap.
+  await notice.getByRole('link', { name: 'Decir mis alergias' }).click({ timeout: 5_000 })
+  await expect(page).toHaveURL(/\/profile\/casa\/alergias/)
 })
 
 test('an account that is not new (guide already marked as seen) never sees it', async ({ page }) => {

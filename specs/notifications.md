@@ -122,6 +122,19 @@ D-080 (PRO-234, `services/notifications/channels.ts`, tests in `notificationChan
 - A kind switched off (Perfil → Avisos, `users.alert_prefs`, or `whatsapp_links.prefs`) goes out by no channel.
 - The local meal-time notification «Es hora de comer» (browser `setTimeout`, profile times) was **removed**: it repeated the morning menu with other hours and only rang with the app open.
 
+## Lo que dicen los avisos: el plato y una acción (PRO-1337, D-1029)
+
+The four avisos Mimo sends by itself that ask for something name the household's concrete thing — a dish or a day, never «tu menú» — and end in **one single action of one tap**, with «es un momento» where it fits (a study found reminders naming the concrete goal worked and generic ones didn't; expected effect small, 1–2 points on `week2MenuReady`). How many and when doesn't change (weekly cap and hours as before).
+
+| Aviso | Names | The one action |
+|---|---|---|
+| The Thursday week (card on `/menu`) | «El lunes cenáis Lentejas estofadas.» (`autoplanHighlightOf`) | «Ver la semana, es un momento» (or, on that week, «Ver la lista») |
+| ¿Toca compra? | The shopping day by name and the fresh things missing | The list link, no question |
+| ¿Hiciste la cena? | Tonight's dish | Its one question, answered by the buttons (👍 / 👎 / No la hice) |
+| Domingo de planificar | The week by its Monday («La semana del lunes 30 de noviembre») | «¿Te la preparo? Es un momento.» (Sí, prepáralo / Ahora no); meals out, guests and the fridge as an invitation, not more questions |
+
+The written versions (guided writer) are checked in code: the day or the dish is a required string, the Sunday and the check-in allow one «?» (`oneQuestion`), the shopping reminder none (`noQuestion`); otherwise the fixed text goes. Texts in [WhatsApp](./whatsapp.md) and [Menus](./menus.md). Tests: `avisosConcretos.test.ts`.
+
 ## Avisos (Perfil → Avisos)
 
 PRO-237 (D-080). `/profile/avisos`, linked from Perfil → Recordatorios → «Avisos». Users can:
@@ -134,7 +147,7 @@ The rows come from `buildAlertRows` (`@ona/shared`, `types/alerts.ts`), the same
 
 **A qué hora (PRO-1301).** Below the switches, «A qué hora» («Para toda la casa»): a time field for **Menú del día** (08:00–13:00) and **¿Hiciste la cena?** (19:00–22:00), each with «La de siempre.» or «La hora que elegisteis.», «Guardar» when changed and «Volver a la de siempre». Saved per household in `households.daily_brief_time` / `dinner_checkin_time` (migration `0115_alert_times`, "HH:MM" Madrid, null = the default): the morning menu goes from that time for 90 minutes instead of from breakfast time (`user_memories.meal_times`, default 09:00), and the dinner question at that time, for an hour, instead of 2 h after dinner (`isDailyBriefWindow` / `isDinnerCheckinWindow` with `alertTimes`, read by `runProactiveTick` with `loadHouseholdAlertTimes`). The 08:00–22:30 hours, the weekly budget and the switches still apply. `GET /notifications/prefs` adds `times { daily_brief, dinner_checkin: { time, custom } }` (none saved: today's default, `resolveAlertTimes` in `@ona/shared`); `PATCH /notifications/prefs { times: { <kind>: "HH:MM" | null } }` checks the range (`alertTimeError`, 400 with the sentence), null goes back to the default, and logs `alerts_changed { kind, time: propia | por_defecto }`. Before, two households asked Mimo to change an aviso's time: it couldn't, and once said «apuntado» without saving anything. Tests: `alertTimes.test.ts`, `apps/web/e2e/profile-avisos.spec.ts` (third test).
 
-**Mimo (D-051, web chat and WhatsApp):** `get_alerts` reads the same list («¿qué avisos tengo?», «¿por dónde me avisas?») and `set_alerts { kind | all, enabled }` flips the same switches («no me mandes el menú del día»); `all` with WhatsApp linked also flips «Avisos por WhatsApp»; `all` on never turns on the morning menu. `set_alert_time { kind: daily_brief | dinner_checkin, time | reset }` (PRO-1301) changes the household's time through the same route («mándame el menú a las 8», «pregúntame por la cena a las 21:30»); a time out of range or another aviso changes nothing and says why, and `get_alerts` says both times. `set_whatsapp_notifications` (before PRO-237 the only way) stays and goes through the same code. Switching a kind off here also logs `notifications_off` (PRO-216).
+**Mimo (D-051, web chat and WhatsApp):** `get_alerts` reads the same list («¿qué avisos tengo?», «¿por dónde me avisas?») and `set_alerts { kind | all, enabled }` flips the same switches («no me mandes el menú del día»); `all` with WhatsApp linked also flips «Avisos por WhatsApp»; `all` on never turns on the morning menu. `all` is not a separate master switch: it flips each kind, and the answer lists how each kind ended up (PRO-1385), so Mimo repeats that state instead of guessing. `set_alert_time { kind: daily_brief | dinner_checkin, time | reset }` (PRO-1301) changes the household's time through the same route («mándame el menú a las 8», «pregúntame por la cena a las 21:30»); a time out of range or another aviso changes nothing and says why, and `get_alerts` says both times. `set_whatsapp_notifications` (before PRO-237 the only way) stays and goes through the same code. Switching a kind off here also logs `notifications_off` (PRO-216).
 
 Tests: `alertPrefs.test.ts` (rows, merge, both skills on both channels, the Thursday week and the Sunday nudge), `apps/web/e2e/profile-avisos.spec.ts` (390×844, both switches).
 

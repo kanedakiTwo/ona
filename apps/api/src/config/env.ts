@@ -112,6 +112,13 @@ export const env = {
     process.env.ADVISOR_MONTHLY_BUDGET_EUR || '6',
   ),
   /**
+   * Mimo's monthly cap per person on Plus, in euros (Miguel, 2026-12-11: 6 euros
+   * Esencial, 15 euros Plus). Every other case (Esencial, the trial, the beta, no
+   * subscription) uses `ADVISOR_MONTHLY_BUDGET_EUR`. Users see it as credits
+   * (`MIMO_CREDITS_PER_EUR` in @ona/shared), never euros. Default €15.
+   */
+  ADVISOR_MONTHLY_BUDGET_PLUS_EUR: parseFloat(process.env.ADVISOR_MONTHLY_BUDGET_PLUS_EUR || '15'),
+  /**
    * Per-user monthly cap on ALL paid AI work (chat, WhatsApp, voice,
    * transcription, recipe imports, nutrition estimates, images), in euros,
    * summed from the cost ledger on the Madrid month. Every route that pays a

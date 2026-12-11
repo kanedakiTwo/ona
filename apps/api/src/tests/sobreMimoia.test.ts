@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { BRAND_SUPPORT_EMAIL, FOUNDER_FOOTER, FOUNDER_FOOTER_BETA, PAID_PLANS, PLANS, PLAN_FEATURE_GROUPS } from '@ona/shared'
+import { BRAND_SUPPORT_EMAIL, FOUNDER_FOOTER, FOUNDER_FOOTER_BETA, PAID_PLANS, PLANS, PLAN_CAPS_NOTE, PLAN_FEATURE_GROUPS } from '@ona/shared'
 import {
   ABOUT_FILE,
   WHATSAPP_OFF_TOPIC_REPLY,
@@ -93,8 +93,11 @@ describe("Mimo's prompt carries the public facts and today's prices", () => {
     // PRO-385 (D-158): Gratis, with no price, after the trial.
     expect(block).toContain('- Gratis: 0 €, sin tarjeta; es lo que queda al acabar la prueba sin elegir plan')
     for (const f of PLAN_FEATURE_GROUPS.flatMap((g) => g.features)) expect(block).toContain(`- ${f.label}: Gratis`)
-    expect(block).toContain('- Hablar con Mimo por voz: Gratis no; Esencial no; Plus si')
-    expect(block).toContain('- Chat con Mimo en la app: Gratis no; Esencial Con tope mensual')
+    expect(block).toContain('- Hablar con Mimo por voz: Gratis no; Esencial si; Plus si')
+    expect(block).toContain('- Chat con Mimo en la app: Gratis no; Esencial si; Plus si')
+    // Miguel, 2026-12-11: Mimo's credits by plan, never euros of the cap.
+    expect(block).toContain('- Créditos de Mimo al mes: Gratis no; Esencial 6.000; Plus 15.000')
+    expect(block).toContain(PLAN_CAPS_NOTE)
     expect(block).toContain(FOUNDER_FOOTER)
     expect(block).toContain(FOUNDER_FOOTER_BETA)
     expect(block).toContain('LINK.COM* MIMOIA')

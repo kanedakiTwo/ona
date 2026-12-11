@@ -291,7 +291,7 @@ describe('processInbound — gates', () => {
   it('stops at the monthly budget without calling the model', async () => {
     const t = setup({ budgetExceeded: true })
     await processInbound(msg(), t.deps)
-    expect(t.sent).toEqual([{ type: 'text', text: capNoticeWhatsApp(5, WEB) }])
+    expect(t.sent).toEqual([{ type: 'text', text: capNoticeWhatsApp(5000, WEB) }])
     expect(t.chat).not.toHaveBeenCalled()
   })
 
@@ -1771,7 +1771,7 @@ describe('processInbound — PRO-1302: con el tope agotado, lo que no gasta sigu
     })
     return { ...t, noteCap, budget: checkBudget }
   }
-  const notice = capNoticeWhatsApp(6, WEB)
+  const notice = capNoticeWhatsApp(6000, WEB)
 
   it('un botón y «¿qué hay hoy?» contestan; una petición al modelo recibe el aviso una sola vez', async () => {
     const t = capped()
@@ -1792,11 +1792,11 @@ describe('processInbound — PRO-1302: con el tope agotado, lo que no gasta sigu
   })
 
   it('el aviso dice qué sigue funcionando y dónde ver el menú y la lista', () => {
-    expect(notice).toContain('6 €')
+    expect(notice).toContain('tus 6.000 créditos de Mimo')
     expect(notice).toContain('los botones de mis avisos, «¿qué hay hoy?», «mándame el menú» y «la lista de la compra»')
     expect(notice).toContain(`Menú: ${WEB}/menu`)
     expect(notice).toContain(`Lista: ${WEB}/shopping`)
-    expect(capNoticeWhatsApp(6, WEB, 'en')).toContain(`${WEB}/shopping`)
+    expect(capNoticeWhatsApp(6000, WEB, 'en')).toContain(`${WEB}/shopping`)
   })
 
   it('el turno que llega al tope se termina entero y lleva el aviso al final (no el del 80 %)', async () => {
@@ -1804,7 +1804,7 @@ describe('processInbound — PRO-1302: con el tope agotado, lo que no gasta sigu
     const t = setup({ spentMicros: 4_900_000, addedMicros: 200_000, chatReply: { message: 'Hoy toca crema de calabaza.' }, extra: { noteCap } })
     await processInbound(msg(), t.deps)
     expect(t.chat).toHaveBeenCalledOnce()
-    expect(t.sent.at(-1)?.text).toBe(`Hoy toca crema de calabaza.\n\n${capNoticeWhatsApp(5, WEB)}`)
+    expect(t.sent.at(-1)?.text).toBe(`Hoy toca crema de calabaza.\n\n${capNoticeWhatsApp(5000, WEB)}`)
     expect(t.sent.map((m) => m.text).join('\n')).not.toContain(BUDGET_WARNING_LINE)
     expect(noteCap).toHaveBeenCalledWith('user-1', { cap: 'asistente', spentMicros: 5_100_000, budgetMicros: 5_000_000 })
   })
@@ -1830,7 +1830,7 @@ describe('processInbound — PRO-1302: con el tope agotado, lo que no gasta sigu
     const t = setup({ budgetExceeded: true })
     await processInbound(msg(), t.deps)
     await processInbound(msg(), t.deps)
-    expect(t.sent).toEqual([{ type: 'text', text: capNoticeWhatsApp(5, WEB) }, { type: 'text', text: capNoticeWhatsApp(5, WEB) }])
+    expect(t.sent).toEqual([{ type: 'text', text: capNoticeWhatsApp(5000, WEB) }, { type: 'text', text: capNoticeWhatsApp(5000, WEB) }])
   })
 })
 

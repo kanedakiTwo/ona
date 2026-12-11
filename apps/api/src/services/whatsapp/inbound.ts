@@ -14,7 +14,7 @@ import { captionWithoutInvite, signupCaption, signupWords } from './signupReply.
 import { createCoalescer } from './coalesce.js'
 import { refTime } from './answerTarget.js'
 import { resolveAnswer, type AnswerContext } from './answerTurn.js'
-import { AI_DISCLOSURE_FIRST_PERSON, BRAND_SUPPORT_EMAIL, PLAN_GRATIS_MESSAGE, NotASchoolMenuError, SchoolMenuFileError, schoolLunchLines, type SchoolLunch } from '@ona/shared'
+import { AI_DISCLOSURE_FIRST_PERSON, BRAND_SUPPORT_EMAIL, PLAN_GRATIS_MESSAGE, formatMimoCredits, NotASchoolMenuError, SchoolMenuFileError, schoolLunchLines, type SchoolLunch } from '@ona/shared'
 import { guidedMeta, type GuideSpec, type GuidedResult } from './guided.js'
 import { controlCommand, OPT_IN_NO, OPT_IN_YES } from './commands.js'
 import { trackEvent } from '../usageEvents.js'
@@ -36,7 +36,7 @@ import { optOutReasonOf, optOutReasonThanks, optOutWithReason, type OptOutReason
 import type { Lang } from './language.js'
 import { API_SALDO_REPLY, noteApiBalanceError } from '../apiSaldo.js'
 import { isTypedAnswer, parseConsentButton, withChatAllergyOutbox, type ChatAllergyOutbox, type ConsentButton, type FlushMessage } from '../chatAllergies.js'
-import { asksSomething, capNoticeWhatsApp, reachesCap } from '../capNotice.js'
+import { asksSomething, capCredits, capNoticeWhatsApp, reachesCap } from '../capNotice.js'
 import { voiceDoubtfulReply, voiceNoteClarity, withUnderstoodLine, withVoiceNoteNote } from '../assistant/voiceNote.js'
 import {
   ASK_SOURCE_COPY,
@@ -591,8 +591,11 @@ export const COPY = {
   },
   /** PRO-385 (D-158): the Gratis plan has no Mimo. What it hears, once a day, with the link to Suscripción (Legal reviews it). */
   gratis: (url: string) => `${PLAN_GRATIS_MESSAGE}\n\nElige tu plan aquí:\n${url}`,
-  budget: (euros: string) =>
-    `Has alcanzado tu límite mensual del asistente (€${euros}). Se renueva el mes que viene.`,
+  /** Telegram's cap line (Miguel, 2026-12-11: credits, never euros; null = the cap on all paid AI, no figure). */
+  budget: (credits: number | null) =>
+    credits == null
+      ? 'Has alcanzado tu límite mensual de Mimo. Se renueva el día 1.'
+      : `Has alcanzado tu límite mensual de Mimo (${formatMimoCredits(credits)} créditos). Se renueva el día 1.`,
   unsupported: 'Todavía no entiendo ese tipo de mensaje. Escríbeme, mándame una nota de voz o una foto de una receta.',
   audioUnavailable: 'Ahora mismo no puedo escuchar audios. ¿Me lo escribes?',
   audioFailed: 'No he podido entender el audio. ¿Me lo repites o me lo escribes?',
@@ -1161,7 +1164,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
           await store.updateInbound(msg.wamid, { status: 'ignored', userId, errorMessage: tell ? 'over_cap' : 'over_cap_told' })
           if (tell) {
             await deps.noteCap?.(userId, { cap: budget.cap ?? 'asistente', spentMicros: budget.spentMicros ?? budget.budgetMicros, budgetMicros: budget.budgetMicros })
-            await outText('system', capNoticeWhatsApp(budget.budgetMicros / 1_000_000, deps.webUrl, await languageOf()))
+            await outText('system', capNoticeWhatsApp(capCredits(budget.cap ?? 'asistente', budget.budgetMicros / 1_000_000), deps.webUrl, await languageOf()))
           }
           return
         }
@@ -1330,7 +1333,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
     if (link.onboardingDone !== false && (grace || (reachesCap(spentBefore, added, budgetLimit) && !replyAwaitsAnswer(reply)))) {
       const spent = Math.max(spentBefore ?? 0, (spentBefore ?? 0) + added)
       const first = deps.noteCap ? await deps.noteCap(userId, { cap: capKind, spentMicros: spent, budgetMicros: budgetLimit }).catch(() => false) : true
-      if (first) capNotice = capNoticeWhatsApp(budgetLimit / 1_000_000, deps.webUrl, await languageOf())
+      if (first) capNotice = capNoticeWhatsApp(capCredits(capKind, budgetLimit / 1_000_000), deps.webUrl, await languageOf())
     }
     await out('reply', capNotice ? withBudgetWarning(reply, capNotice) : nearCap ? withBudgetWarning(reply) : reply)
     // PRO-1305: «Apuntado en la ficha de tu casa: …» (or the one-time question), the code's own words.

@@ -31,6 +31,7 @@ import { withAttachmentMarker } from '@/lib/mimoAttachment'
 import MimoPanel from './MimoPanel'
 import MimoButton from './MimoButton'
 import { mimoFailureText } from '@/lib/mimoFailure'
+import { readPanelWidth } from '@/lib/mimoPanelWidth'
 import { useFloatingButtonsHidden } from '@/hooks/useFloatingButtonsHidden'
 
 /** PRO-1302: the API's 429s for the month's cap; their text is Mimo's notice. */
@@ -199,9 +200,10 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
     } catch {}
   }, [messages, restored])
 
-  // Desktop: the page makes room for the 400 px column instead of hiding under it.
+  // Desktop: the page makes room for Mimo's column instead of hiding under it
+  // (400 px, or what the person dragged it to: lib/mimoPanelWidth.ts).
   useEffect(() => {
-    document.documentElement.style.setProperty('--mimo-panel-width', isOpen ? '400px' : '0px')
+    document.documentElement.style.setProperty('--mimo-panel-width', isOpen ? `${readPanelWidth(window.innerWidth)}px` : '0px')
   }, [isOpen])
 
   // `?mimo=1` (e.g. the old /advisor) opens the panel.

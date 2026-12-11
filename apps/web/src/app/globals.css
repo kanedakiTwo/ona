@@ -597,3 +597,7 @@ html, body {
 @keyframes fade-in {
   from { opacity: 0; }
 }
+
+/* Dragging the edge of Mimo's column (MimoPanel → PanelResizer): the page follows at once, no easing, no text selection. */
+:root[data-mimo-resizing] main { transition: none !important; }
+:root[data-mimo-resizing] { cursor: col-resize; user-select: none; }

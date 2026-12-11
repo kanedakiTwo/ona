@@ -14,6 +14,7 @@ import { markRecipeFromMimo, trackUsage } from '@/lib/usageEvents'
 import { useBilling } from '@/hooks/useBilling'
 import { AccountAccessNotice, isOnGratis } from '@/components/billing/AccountAccessNotice'
 import { MIMO_ATTACHMENT_ACCEPT, mimoAttachmentProblem } from '@/lib/mimoAttachment'
+import { MIMO_PANEL_DEFAULT, clampPanelWidth, readPanelWidth, savePanelWidth } from '@/lib/mimoPanelWidth'
 
 /**
  * Suggestions for an empty conversation, by page. Reenfoque (2026-12-11):
@@ -107,8 +108,9 @@ export default function MimoPanel() {
         role="dialog"
         aria-label="Mimo"
         data-testid="mimo-panel"
-        className="fixed inset-x-0 bottom-0 z-[140] flex h-[88dvh] flex-col rounded-t-[28px] border-t border-[#DDD6C5] bg-[#FAF6EE] shadow-[0_-12px_40px_-8px_rgba(26,22,18,0.25)] lg:inset-x-auto lg:right-0 lg:top-0 lg:h-auto lg:w-[400px] lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-[-12px_0_40px_-12px_rgba(26,22,18,0.25)]"
+        className="fixed inset-x-0 bottom-0 z-[140] flex h-[88dvh] flex-col rounded-t-[28px] border-t border-[#DDD6C5] bg-[#FAF6EE] shadow-[0_-12px_40px_-8px_rgba(26,22,18,0.25)] lg:inset-x-auto lg:right-0 lg:top-0 lg:h-auto lg:w-[var(--mimo-panel-width,400px)] lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-[-12px_0_40px_-12px_rgba(26,22,18,0.25)]"
       >
+        <PanelResizer />
         {/* Header */}
         <header className="flex-none border-b border-[#DDD6C5] px-5 pb-3 pt-3 lg:pt-5">
           <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[#DDD6C5] lg:hidden" aria-hidden />
@@ -468,5 +470,69 @@ function LevelBars({ level }: { level: number }) {
         <span key={i} className="w-1 rounded-full bg-[#C65D38] transition-[height] duration-100" style={{ height: h(k) }} />
       ))}
     </span>
+  )
+}
+
+/**
+ * The left edge of Mimo's column on a computer (lg+, 2026-12-11): drag it to
+ * make the column wider or narrower (the page makes room as it moves), arrows
+ * from the keyboard, double click back to 400 px. Remembered on the device.
+ */
+function PanelResizer() {
+  const [width, setWidth] = useState(MIMO_PANEL_DEFAULT)
+  useEffect(() => setWidth(readPanelWidth(window.innerWidth)), [])
+
+  const apply = (px: number, save: boolean) => {
+    const w = clampPanelWidth(px, window.innerWidth)
+    document.documentElement.style.setProperty('--mimo-panel-width', `${w}px`)
+    setWidth(w)
+    if (save) savePanelWidth(w)
+    return w
+  }
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    const root = document.documentElement
+    root.dataset.mimoResizing = '1'
+    let last = width
+    const move = (ev: PointerEvent) => {
+      last = apply(window.innerWidth - ev.clientX, false)
+    }
+    const up = () => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      el.removeEventListener('pointercancel', up)
+      delete root.dataset.mimoResizing
+      savePanelWidth(last)
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', up)
+  }
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Ancho de Mimo: arrastra para cambiarlo"
+      aria-valuenow={width}
+      tabIndex={0}
+      data-testid="mimo-resizer"
+      title="Arrastra para cambiar el ancho"
+      onPointerDown={onPointerDown}
+      onDoubleClick={() => apply(MIMO_PANEL_DEFAULT, true)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') apply(width + 24, true)
+        else if (e.key === 'ArrowRight') apply(width - 24, true)
+        else return
+        e.preventDefault()
+      }}
+      className="group absolute inset-y-0 -left-1.5 z-10 hidden w-3 cursor-col-resize touch-none lg:block focus-visible:outline-none"
+    >
+      <span aria-hidden className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors group-hover:bg-[#C65D38] group-focus-visible:bg-[#C65D38] group-active:w-0.5 group-active:bg-[#C65D38]" />
+    </div>
   )
 }

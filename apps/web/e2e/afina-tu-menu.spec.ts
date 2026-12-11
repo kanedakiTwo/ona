@@ -10,6 +10,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { completeOnboarding, registerFreshUser } from './_helpers'
+import { madridWeekStart } from './_clock'
 
 const API_URL = process.env.API_URL ?? 'http://localhost:8765'
 
@@ -37,6 +38,11 @@ test('an account onboarded without it: «Novedad» once, then the card until «A
   )
   await registerFreshUser(page, { keepTaste: true, keepFirstSteps: true })
   await completeOnboarding(page, { keepTaste: true, keepFirstSteps: true })
+  // A week with dishes: the guide doesn't show over a blank week (reenfoque, 2026-12-11).
+  const userId = await page.evaluate(() => JSON.parse(localStorage.getItem('ona_user') ?? '{}').id as string)
+  const gen = await page.request.post(`${API_URL}/menu/generate`, { headers: await auth(page), data: { userId, weekStart: madridWeekStart() } })
+  expect(gen.ok(), `menu/generate ${gen.status()}`).toBeTruthy()
+  await page.goto('/menu')
 
   const intro = page.getByTestId('taste-intro')
   await expect(intro).toBeVisible({ timeout: 20_000 })

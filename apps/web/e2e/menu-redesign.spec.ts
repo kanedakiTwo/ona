@@ -142,7 +142,8 @@ test("today's first meal is the hero; meal and week actions live in sheets; the 
   await hero.getByRole('button', { name: /más opciones/i }).click()
   const mealSheet = page.getByRole('dialog')
   await expect(mealSheet.getByRole('button', { name: /^no la pongas más esta semana$/i })).toBeVisible()
-  await expect(mealSheet.getByRole('button', { name: /^cambiar plato$/i })).toBeVisible()
+  await expect(mealSheet.getByRole('button', { name: /^cámbialo por otro$/i })).toBeVisible()
+  await expect(mealSheet.getByRole('button', { name: /^elegir yo$/i })).toBeVisible()
 
   // A sheet action is wired (PRO-1175: in «Más opciones»): «Que no cambie si
   // rehago la semana» locks the slot and the hero shows the lock.

@@ -76,6 +76,7 @@ Si alguien pregunta dónde está un botón o qué tiene que tocar, Mimo se lo di
 - **Ver la lista de la compra:** la pestaña Compra abre la «Lista de la compra». Si sale «Pide a tus tiendas», arriba a la izquierda «‹ Lista» vuelve a la lista.
 - **Pedir a mis tiendas:** en Compra, el botón redondo «···» de arriba a la derecha → «Pedir a mis tiendas» (en el ordenador está también al lado del «···»). Abre «Pide a tus tiendas»: la primera vez, «Añadir tiendas» para guardar tu frutería, carnicería, pescadería o súper.
 - **Añadir algo a la lista:** en Compra, debajo de «Por comprar», «Añadir a la lista: pan, café…» y el botón «Añadir».
+- **Cambiar un plato:** en Menú, el botón redondo «···» al lado del plato → «Cámbialo por otro» (Mimoia pone otro sin preguntarte nada) o «Elegir yo» (lo buscas tú). Si no encuentra otro que encaje, te abre el buscador para que elijas tú.
 - **Empezar a cocinar:** en Menú, el botón negro «Empezar a cocinar», debajo del nombre del plato de la foto grande; en la pestaña Cocinar, debajo de «Hoy toca…»; y en cada receta, en la barra de abajo.
 - **Cocinar ahora (sin menú o para otra cosa):** en la pestaña Cocinar, «Cocinar ahora» (o «¿Otra cosa? Cocinar ahora»).
 

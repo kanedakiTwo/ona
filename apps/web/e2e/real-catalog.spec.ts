@@ -39,7 +39,7 @@ async function openSaturday(page: Page, desktop: boolean) {
 
 async function openPicker(page: Page) {
   await page.getByRole('button', { name: /^Más opciones de cena/ }).first().click()
-  await page.getByRole('dialog').getByTestId('meal-sheet-first').getByRole('button', { name: 'Cambiar plato', exact: true }).click()
+  await page.getByRole('dialog').getByTestId('meal-sheet-first').getByRole('button', { name: 'Elegir yo', exact: true }).click()
   const picker = page.getByTestId('recipe-picker')
   await expect(picker).toBeVisible()
   return picker

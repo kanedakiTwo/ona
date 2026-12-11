@@ -198,6 +198,8 @@ interface RecipeRow {
   fridgeDays?: number | null
   /** PRO-220 (migration 0071); absent on pre-migration rows. */
   advancePrep?: Array<{ text: string; hoursBefore: number }> | null
+  /** PRO-1116: the reviewer's findings kept on the last save (home recipes). */
+  reviewNotes?: Array<{ code: string; message: string; path?: string }> | null
   nutritionPerServing: Recipe['nutritionPerServing']
   /** PRO-176 (migration 0065); absent on pre-migration rows. */
   nutritionIncomplete?: boolean | null
@@ -466,6 +468,8 @@ function withEditorFields(recipe: Recipe, row: RecipeRow): Recipe {
   if (row.tips != null) out.tips = row.tips
   if (row.substitutions != null) out.substitutions = row.substitutions
   if (row.storage != null) out.storage = row.storage
+  // PRO-1116: what the reviewer found on the last save («Revisa: …»).
+  if (row.reviewNotes?.length) out.reviewNotes = row.reviewNotes
   return out
 }
 
@@ -1082,9 +1086,11 @@ router.post(
 
 // POST /recipes — create user recipe (auth required, lint-validated).
 // `?force=1` (or body `force: true`) downgrades lint errors to warnings,
-// persists the recipe, and returns it with `warnings` on the response. The
-// `/recipes/new` form uses this two-step: first attempt strict so the user
-// sees inline hints, then "Guardar igualmente" re-submits with force=1.
+// persists the recipe, and returns it with `warnings` on the response; they
+// stay on the recipe as `reviewNotes`. The web always sends it (PRO-1116: a
+// finding never stops the save) with `?askDiet=1` on the first try: a step
+// naming meat, fish, shellfish or an allergen not listed answers 422 with
+// those questions only; «Guardar así» sends it again without `askDiet`.
 /**
  * PRO-1114: a recipe written without times gets them from its steps, like
  * Mimo's `create_recipe` (PRO-308), marked as estimated — without minutes
@@ -1119,6 +1125,7 @@ router.post(
       const result = await persistRecipe(body, {
         authorId: req.userId!,
         softLint: force,
+        askDiet: req.query.askDiet === '1',
       })
       if (!result.ok) {
         res.status(422).json({ errors: result.errors, warnings: result.warnings })
@@ -1241,6 +1248,8 @@ router.put(
         authorId: existing.authorId,
         recipeId,
         softLint: force,
+        // PRO-1116: the edit form asks too (see POST /recipes).
+        askDiet: req.query.askDiet === '1',
         // The edit form doesn't carry the hero image URL — that field is
         // managed out-of-band by the "Regenerar imagen" button (which writes
         // directly to `recipes.image_url`). Without this flag a regular

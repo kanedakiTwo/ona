@@ -75,8 +75,13 @@ test('«¿Lo cocináis en casa?»: folded at the end; A menudo, A veces and Quit
   await open(page, `/recipes/${recipe.id}`)
   const control = page.getByTestId('repertoire-control')
   await expect(control).toBeAttached({ timeout: 15_000 })
-  // Not in the first screen: at the end of the ficha, folded.
-  await expect(control).not.toBeInViewport()
+  // At the end of the ficha (below the open tab, not under the title) and folded.
+  // Not `not.toBeInViewport()`: on a short recipe the folded line fits in the first screen.
+  await expect(control).toHaveJSProperty('open', false)
+  await expect(control.getByRole('button', { name: 'A menudo' })).toBeHidden()
+  const panelBox = (await page.getByRole('tabpanel').first().boundingBox())!
+  const controlBox = (await control.boundingBox())!
+  expect(controlBox.y).toBeGreaterThanOrEqual(panelBox.y + panelBox.height - 1)
   await expect(page.getByText('Lo cocinamos en casa')).toHaveCount(0)
   await control.getByText('¿Lo cocináis en casa?').click()
   const often = control.getByRole('button', { name: 'A menudo' })

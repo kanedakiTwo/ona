@@ -73,7 +73,7 @@ test('menu made by Mimo → /menu shows it, the sign-up offered apart with 1 adu
   // Finishing it lands on Mimo's menu, not a new one, and the card is gone.
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()
-  await page.getByRole('button', { name: /^batch cooking/i }).click()
+  await page.getByRole('button', { name: /^cocino una o dos veces/i }).click()
   await next.click()
   await page.getByRole('button', { name: /^rápido/i }).click()
   await next.click()

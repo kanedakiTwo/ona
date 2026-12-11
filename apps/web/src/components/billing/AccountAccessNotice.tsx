@@ -29,10 +29,10 @@ export const GRATIS_BODY =
   "Lo haces tú: genera tu menú de la semana y cámbialo aquí, en la web, y haz y manda tu lista. Tus recetas siguen aquí y no se borra nada. Con Esencial, Mimo vuelve a haceros la semana él solo."
 export const PAUSED_MEMBER = "El plan lo elige quien gestiona tu hogar: pídeselo desde Casa."
 
-/** «El 29 de diciembre te cobraremos 4,99 €…» (PRO-136, legal notice in the app). */
+/** «El 29 de diciembre se te cobrarán 4,99 €…» (PRO-136, legal notice in the app). */
 export function chargeNoticeLine(c: { at: string; amount: string }): string {
   const day = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Madrid" }).format(new Date(c.at))
-  return `El ${day} te cobraremos ${c.amount} (IVA incluido), el primer pago de tu suscripción. Si no quieres seguir, cancela antes de esa fecha y no se te cobrará nada.`
+  return `El ${day} se te cobrarán ${c.amount} (IVA incluido), el primer pago de tu suscripción. Si no quieres seguir, cancela antes de esa fecha y no se te cobrará nada.`
 }
 
 export function isOnGratis(state: BillingState | undefined): boolean {

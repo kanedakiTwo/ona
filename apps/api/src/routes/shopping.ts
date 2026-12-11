@@ -218,9 +218,8 @@ function clearHave(item: ShoppingItem) {
  *   list always reflects the current menu state — manual items + `checked`/
  *   `inStock`/`pricePerUnit` survive via an overlay merge by ingredientId.
  *
- *   One row per user (or household when shared) — we delete prior rows for
- *   the user before inserting the fresh aggregate so historical staleness
- *   doesn't accumulate.
+ *   One row per user, updated in place (same id, PRO-1409); reads of the
+ *   same user are serialised so none of them misses the previous marks.
  */
 router.get('/shopping-list', async (req: AuthRequest, res) => {
   try {
@@ -334,72 +333,88 @@ router.get('/shopping-list', async (req: AuthRequest, res) => {
           )
     const menuItems = withWeekShares(rangeItems, perWeek, convertQty)
 
-    // Load the user's previous list (if any) so we can merge state +
-    // manual items into the freshly-aggregated set.
-    const [previous] = await db
-      .select()
-      .from(shoppingLists)
-      .where(eq(shoppingLists.userId, userId))
-      .orderBy(desc(shoppingLists.createdAt))
-      .limit(1)
-    const prevItems = (previous?.items ?? []) as ShoppingItem[]
-
-    // Overlay merge: keep checked / inStock / pricePerUnit on every menu
-    // item, keyed by `(ingredientId, unit)` — a single ingredient can produce
-    // multiple rows when the aggregator splits incompatible units (e.g.
-    // "jengibre · 50 g" + "jengibre · 1 u"). The previous rows win; products
-    // absent from the previous range come back from `item_state`, so looking
-    // at another week no longer wipes what was marked (2026-10-10).
-    //
-    // What was marked follows the ingredient even when its line changes unit
-    // («Ajo · 8 u» → «Ajo · 25 g», PRO-199): amounts are compared with the
-    // ingredient's density / unit weight.
-    const manualSurviving: ShoppingItem[] = prevItems.filter((it) => it.kind === 'manual')
-    const { items: mergedMenuItems, state: itemState } = carryItemState(
-      menuItems,
-      prevItems,
-      (previous?.itemState ?? null) as ItemStateMap | null,
-      convertQty,
-      // «No lo compro» / own amount apply to lists ending by their day (PRO-175).
-      { today: todayMadrid, rangeTo: to },
-    )
-
-    // Re-merge staples (PR 10B) on top of the menu-derived items so they
-    // keep their `inStock` / pricing.
+    // Staples, restrictions and the pantry are read before the list is
+    // locked, so the lock only covers the merge and the write.
     const staples = householdId ? await listActiveStaplesForHousehold(householdId) : []
-    // PRO-293: menu lines that are also a staple read «Habitual».
-    const stapleMerged = withHabitual(mergeStaplesIntoItems(mergedMenuItems, staples), staples.map((s) => s.name))
-    // PRO-196: a coeliac household asks for «<embutido> sin gluten».
     const coeliac = isCoeliacHousehold((await loadUserRestrictions(userId, db)).restrictions)
-    // Manual items always at the end, preserving order.
-    // PRO-292: which units each menu line can switch to.
-    const withUnits = [
-      ...withUnitOptions(withGlutenFreeCharcuterieNames(stapleMerged, coeliac), await lineConverter(menuItems)),
-      ...withHabitual(manualSurviving, staples.map((s) => s.name)),
-    ]
-    // PRO-1265: «Ya en casa» only keeps what the pantry has now.
-    const finalItems = householdId
-      ? withPantryAtHome(withUnits, await listPantryForUser(userId, db), convertQty)
-      : withUnits
-
-    // Overwrite the persisted row — one shopping list per user. Delete
-    // any prior rows so historical churn doesn't pile up.
-    await db.delete(shoppingLists).where(eq(shoppingLists.userId, userId))
+    const unitConverter = await lineConverter(menuItems)
+    const pantry = householdId ? await listPantryForUser(userId, db) : null
     const firstMenuInRange = aggregatedDays
       .map((_, i) => menuByWeek.get(mondayOf(shiftDate(from, i))))
       .find((m) => Boolean(m))
-    const [list] = await db
-      .insert(shoppingLists)
-      .values({
-        userId,
+
+    // PRO-1409 (Dani y Sara 2026-12-07: «Hoy», «Mañana», «Esta semana» in a
+    // row left «0 comprados · 0 en casa»): the list was deleted and inserted
+    // again on every read, so two reads at once could find no list between
+    // the delete and the insert of the other and rebuild it with no marks.
+    // Now the reads of one user go one after the other (a lock for the user)
+    // and the same row is updated: the list keeps its id.
+    const list = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`shopping-list:${userId}`}))`)
+      // The user's previous list (if any): its state + manual items are
+      // merged into the freshly-aggregated set.
+      const [previous] = await tx
+        .select()
+        .from(shoppingLists)
+        .where(eq(shoppingLists.userId, userId))
+        .orderBy(desc(shoppingLists.createdAt))
+        .limit(1)
+        .for('update')
+      const prevItems = (previous?.items ?? []) as ShoppingItem[]
+
+      // Overlay merge: keep checked / inStock / pricePerUnit on every menu
+      // item, keyed by `(ingredientId, unit)` — a single ingredient can produce
+      // multiple rows when the aggregator splits incompatible units (e.g.
+      // "jengibre · 50 g" + "jengibre · 1 u"). The previous rows win; products
+      // absent from the previous range come back from `item_state`, so looking
+      // at another week no longer wipes what was marked (2026-10-10).
+      //
+      // What was marked follows the ingredient even when its line changes unit
+      // («Ajo · 8 u» → «Ajo · 25 g», PRO-199): amounts are compared with the
+      // ingredient's density / unit weight.
+      const manualSurviving: ShoppingItem[] = prevItems.filter((it) => it.kind === 'manual')
+      const { items: mergedMenuItems, state: itemState } = carryItemState(
+        menuItems,
+        prevItems,
+        (previous?.itemState ?? null) as ItemStateMap | null,
+        convertQty,
+        // «No lo compro» / own amount apply to lists ending by their day (PRO-175).
+        { today: todayMadrid, rangeTo: to },
+      )
+
+      // Re-merge staples (PR 10B) on top of the menu-derived items so they
+      // keep their `inStock` / pricing.
+      // PRO-293: menu lines that are also a staple read «Habitual».
+      const stapleMerged = withHabitual(mergeStaplesIntoItems(mergedMenuItems, staples), staples.map((s) => s.name))
+      // PRO-196: a coeliac household asks for «<embutido> sin gluten».
+      // Manual items always at the end, preserving order.
+      // PRO-292: which units each menu line can switch to.
+      const withUnits = [
+        ...withUnitOptions(withGlutenFreeCharcuterieNames(stapleMerged, coeliac), unitConverter),
+        ...withHabitual(manualSurviving, staples.map((s) => s.name)),
+      ]
+      // PRO-1265: «Ya en casa» only keeps what the pantry has now.
+      const finalItems = pantry ? withPantryAtHome(withUnits, pantry, convertQty) : withUnits
+
+      const values = {
         householdId,
         menuId: firstMenuInRange?.id ?? null,
         rangeStartDate: from,
         rangeEndDate: to,
         items: finalItems,
         itemState,
-      })
-      .returning()
+      }
+      // One shopping list per user, always the same row; older rows (from
+      // before PRO-1409, or the legacy per-menu route) go.
+      const [saved] = previous
+        ? // `createdAt` is «built at»: readers across the household take the latest.
+          await tx.update(shoppingLists).set({ ...values, createdAt: new Date() }).where(eq(shoppingLists.id, previous.id)).returning()
+        : await tx.insert(shoppingLists).values({ userId, ...values }).returning()
+      await tx
+        .delete(shoppingLists)
+        .where(and(eq(shoppingLists.userId, userId), sql`${shoppingLists.id} <> ${saved.id}`))
+      return saved
+    })
 
     res.json(list)
   } catch (err) {
@@ -824,13 +839,23 @@ router.post('/shopping-list/:listId/regenerate', async (req: AuthRequest, res) =
       db,
       householdId,
     )
+    // PRO-1409: what was bought or is at home stays (rows + remembered
+    // state), as on every rolling read; before, this rebuilt the rows with no
+    // marks and the next read took those as the latest the user saw.
+    const { items: carried, state: itemState } = carryItemState(
+      menuItems,
+      previousItems,
+      (list.itemState ?? null) as ItemStateMap | null,
+      await ingredientConverter(menuItems),
+      { today: todayInMadrid(), rangeTo: list.rangeEndDate ?? undefined },
+    )
     const staples = householdId ? await listActiveStaplesForHousehold(householdId) : []
-    const itemsBeforeStaples = [...menuItems, ...manualKept]
+    const itemsBeforeStaples = [...carried, ...manualKept]
     const items = mergeStaplesIntoItems(itemsBeforeStaples, staples)
 
     const [updated] = await db
       .update(shoppingLists)
-      .set({ items })
+      .set({ items, itemState })
       .where(eq(shoppingLists.id, listId))
       .returning()
 

@@ -52,15 +52,20 @@ export interface ShoppingListTotal {
 
 /**
  * A mutation answers with the whole updated list. Put it only into the
- * cached rolling list it came from (same id). Writing it into every
- * `["shopping-list"]` query also overwrote other date ranges and the
- * `totals` query (2026-10-10).
+ * cached rolling list it came from (same id and dates: the list keeps its id
+ * across ranges since PRO-1409). Writing it into every `["shopping-list"]`
+ * query also overwrote other date ranges and the `totals` query (2026-10-10).
  */
 function putList(qc: ReturnType<typeof useQueryClient>, data: unknown) {
   if (!data || typeof data !== "object" || !("items" in data) || !("id" in data)) return
   const list = data as ShoppingList
   qc.setQueriesData<ShoppingList>({ queryKey: ["shopping-list", "rolling"] }, (old) =>
-    old && old.id === list.id ? list : old,
+    old &&
+    old.id === list.id &&
+    old.rangeStartDate === list.rangeStartDate &&
+    old.rangeEndDate === list.rangeEndDate
+      ? list
+      : old,
   )
 }
 
@@ -72,19 +77,24 @@ function putList(qc: ReturnType<typeof useQueryClient>, data: unknown) {
  * the next fetch reflects them.
  */
 export function useShoppingList(range?: { from: string; to: string }) {
+  const queryClient = useQueryClient()
   return useQuery<ShoppingList>({
     queryKey: ["shopping-list", "rolling", range?.from ?? null, range?.to ?? null],
     // While another range loads, keep showing the previous one; the page
     // disables the row buttons until the fresh list (and its id) arrives.
     placeholderData: keepPreviousData,
     // The app default keeps data 60 s; a range seen before would come back
-    // with the id of a list the server has since rebuilt. Always refetch.
+    // with the rows of another range in the server's list. Always refetch.
     staleTime: 0,
     queryFn: () => {
       const params = range
         ? `?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`
         : ""
-      return api.get<ShoppingList>(`/shopping-list${params}`)
+      return api.get<ShoppingList>(`/shopping-list${params}`).then((list) => {
+        // Same id for every range (PRO-1409): the total of the range before is stale.
+        if (list?.id) queryClient.invalidateQueries({ queryKey: ["shopping-list", list.id, "totals"] })
+        return list
+      })
     },
   })
 }

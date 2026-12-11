@@ -31,12 +31,13 @@
  * Spec: specs/menus.md → «Cuando cambian las alergias o la dieta».
  */
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
-import { isTaperVariant, type Course, type DayMenu, type Dish, type RecipeDish } from '@ona/shared'
+import { isTaperVariant, type Course, type DayMenu, type Dish, type RecipeDish, type ShoppingItem } from '@ona/shared'
 import { db } from '../db/connection.js'
 import { ingredients, menuEdits, menus, recipeIngredients, recipeSteps, recipes, shoppingLists, users } from '../db/schema.js'
 import { compileRestrictions, violatesRestrictions, type CompiledRestrictions, type RestrictableRecipe } from './dietaryRestrictions.js'
 import type { RecipeWithCourse } from './matchableRecipes.js'
 import { madridParts, madridWeekStart } from './madridTime.js'
+import { carryItemState, type ItemStateMap } from './shoppingItemState.js'
 import { recordMenuEdits, slotDiff, type MenuEditChange } from './menuEdits.js'
 import { loadMenuRestrictions, loadSlotPickContext, pickForSlot, slotPickOptions, totalMinutesOf, withinWorkday, type SlotPickContext } from './menuSlotPick.js'
 import { getPrimaryHouseholdId } from './scopeResolver.js'
@@ -356,9 +357,14 @@ async function rebuildMenuShoppingLists(menu: MenuRow, days: DayMenu[]): Promise
   for (const list of lists) {
     const householdId = list.householdId ?? menu.householdId ?? null
     const menuItems = await generateShoppingList(withLeftoverBatches(days, multiplier), multiplier, db, householdId)
-    const manualKept = ((list.items ?? []) as any[]).filter((i) => i.kind === 'manual')
+    const prevItems = (list.items ?? []) as ShoppingItem[]
+    const manualKept = prevItems.filter((i) => i.kind === 'manual')
+    // PRO-1409: bought / «en casa» stay; a rebuild with no marks made the next read forget them.
+    const { items: carried, state: itemState } = carryItemState(menuItems, prevItems, (list.itemState ?? null) as ItemStateMap | null, undefined, {
+      rangeTo: list.rangeEndDate ?? undefined,
+    })
     const staples = householdId ? await listActiveStaplesForHousehold(householdId) : []
-    await db.update(shoppingLists).set({ items: mergeStaplesIntoItems([...menuItems, ...manualKept], staples) }).where(eq(shoppingLists.id, list.id))
+    await db.update(shoppingLists).set({ items: mergeStaplesIntoItems([...carried, ...manualKept], staples), itemState }).where(eq(shoppingLists.id, list.id))
   }
 }
 

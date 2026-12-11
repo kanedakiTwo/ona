@@ -8,10 +8,11 @@
  *   - GET /shopping-list/:menuId aggregates items for the menu
  *   - PUT /shopping-list/:listId/item/:itemId/check toggles `checked`
  *   - PUT /shopping-list/:listId/item/:itemId/stock toggles `inStock`
- *   - a tick sent with the id of a list rebuilt since lands on the current list
+ *   - a tick sent with an unknown list id lands on the current list
  *   - PUT …/edit: «No lo compro» and the household's amount survive the rebuild (PRO-175)
  */
 
+import { randomUUID } from 'crypto'
 import { describe, it, expect, beforeAll } from 'vitest'
 import { API_URL, TOKEN, USER_ID, authHeaders as auth, reachable } from './smokeEnv.js'
 
@@ -97,8 +98,9 @@ describe('shopping route smoke', () => {
   it.skipIf(!reachable || !TOKEN || !USER_ID)(
     'a tick with the id of a list rebuilt since lands on the current list (2026-10-10)',
     async () => {
-      // Every GET rebuilds the rolling list with a new id; the page could send
-      // a tick with the previous id (a range seen before) and it was lost (404).
+      // The page could send a tick with the id of a list since rebuilt (a
+      // range seen before, an old row) and it was lost (404). Since PRO-1409
+      // the rolling list keeps its id; an unknown id still lands on it.
       const d = new Date()
       d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7))
       await fetch(`${API_URL}/menu/generate`, {
@@ -110,10 +112,10 @@ describe('shopping route smoke', () => {
       const itemId = first?.items?.[0]?.id
       if (!first?.id || !itemId) return
       const second = await (await fetch(`${API_URL}/shopping-list`, { headers: auth() })).json()
-      expect(second.id).not.toBe(first.id)
+      expect(second.id).toBe(first.id)
       const before = Boolean(second.items.find((i: any) => i.id === itemId)?.checked)
 
-      const r = await fetch(`${API_URL}/shopping-list/${first.id}/item/${itemId}/check`, { method: 'PUT', headers: auth() })
+      const r = await fetch(`${API_URL}/shopping-list/${randomUUID()}/item/${itemId}/check`, { method: 'PUT', headers: auth() })
       expect(r.status).toBe(200)
       const body = await r.json()
       expect(body.id).toBe(second.id)

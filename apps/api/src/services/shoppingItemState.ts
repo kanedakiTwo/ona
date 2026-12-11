@@ -387,14 +387,20 @@ function applyState(
   // 2026-10-19: merluza bought for Saturday 17 ticked the merluza of Monday
   // 26). «En casa» is what's in the pantry: it covers any week.
   const byWeek = !s.inStock && it.weeks && (s.weeks || thisWeek)
-  let have = total
-  let weeks: Record<string, number> | undefined
-  if (byWeek) {
-    weeks = {}
-    for (const [w, q] of Object.entries(s.weeks ?? { [thisWeek!]: s.quantity })) {
+  const convWeeks = (from: Record<string, number>) => {
+    const out: Record<string, number> = {}
+    for (const [w, q] of Object.entries(from)) {
       const c = conv(q)
-      if (c != null && c > 0) weeks[w] = c
+      if (c != null && c > 0) out[w] = c
     }
+    return out
+  }
+  let have = total
+  // A row with no `weeks` (a menu's «Regenerar», PRO-1409) still carries the
+  // weeks the mark was bought for, so the next rolling read keeps them.
+  let weeks: Record<string, number> | undefined = !s.inStock && s.weeks ? convWeeks(s.weeks) : undefined
+  if (byWeek) {
+    weeks = convWeeks(s.weeks ?? { [thisWeek!]: s.quantity })
     // Each week's amount is rounded on its own, so the weeks don't add up to
     // the line exactly: every week covered is the whole line; never more.
     const lineWeeks = Object.entries(it.weeks!).filter(([, need]) => need > 0)

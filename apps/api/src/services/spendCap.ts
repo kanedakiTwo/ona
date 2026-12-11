@@ -3,6 +3,7 @@ import { db as defaultDb } from '../db/connection.js'
 import { getUserMonthlySpendEur } from './costLedger.js'
 import { capOverrideEur } from './capOverrides.js'
 import { householdMimoCapEur } from './householdMimoCap.js'
+import { underMonthlyPace } from './spendPace.js'
 
 export interface SpendCapStatus {
   exceeded: boolean
@@ -16,10 +17,19 @@ export interface SpendCapStatus {
  * covers chat, WhatsApp, voice, transcription, imports, nutrition estimates
  * and images. `capEur <= 0` disables it. Fails open on a ledger error (the
  * per-feature limits still apply): a DB hiccup must not take the app down.
+ *
+ * D-1040 (spendPace.ts): someone over the cap is not stopped while the whole
+ * month's API spend is under its pace line; the pace is read only then.
  */
 export async function spendCapStatus(
   userId: string,
-  opts: { capEur?: number; now?: Date; db?: any; spent?: (userId: string, now: Date) => Promise<number> } = {},
+  opts: {
+    capEur?: number
+    now?: Date
+    db?: any
+    spent?: (userId: string, now: Date) => Promise<number>
+    underPace?: (now: Date) => Promise<boolean>
+  } = {},
 ): Promise<SpendCapStatus> {
   const capEur = opts.capEur ?? capOverrideEur(userId) ?? (await generalCapEur(userId, opts.db ?? defaultDb))
   if (!(capEur > 0)) return { exceeded: false, spentEur: 0, capEur }
@@ -28,7 +38,9 @@ export async function spendCapStatus(
     const spentEur = opts.spent
       ? await opts.spent(userId, now)
       : await getUserMonthlySpendEur(userId, now, opts.db ?? defaultDb)
-    return { exceeded: spentEur >= capEur, spentEur, capEur }
+    if (spentEur < capEur) return { exceeded: false, spentEur, capEur }
+    const underPace = opts.underPace ?? ((at: Date) => underMonthlyPace({ now: at, db: opts.db ?? defaultDb }))
+    return { exceeded: !(await underPace(now)), spentEur, capEur }
   } catch (err) {
     console.warn('[spendCap] ledger read failed, allowing:', (err as Error)?.message ?? err)
     return { exceeded: false, spentEur: 0, capEur }

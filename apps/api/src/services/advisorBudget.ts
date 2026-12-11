@@ -18,6 +18,7 @@ import { users } from '../db/schema.js'
 import { env } from '../config/env.js'
 import { capOverrideEur } from './capOverrides.js'
 import { householdMimoCapEur } from './householdMimoCap.js'
+import { NO_CAP_MICROS, underMonthlyPace } from './spendPace.js'
 import { ACTIVE_PRICES } from '../config/pricing.js'
 import { attributeCostToUser, currentCostChannel, recordCost } from './costLedger.js'
 import { CLAUDE_MODEL } from '../config/models.js'
@@ -186,8 +187,31 @@ export async function checkAdvisorBudget(
   db: Db = defaultDb,
 ): Promise<{ exceeded: boolean; spentMicros: number; budgetMicros: number }> {
   attributeCostToUser(userId)
+  return advisorBudgetStatus(userId, db)
+}
+
+/** From this share of the cap on, the month's pace is read (a turn never takes anyone from under it past 80 %). */
+const PACE_CHECK_SHARE = 0.5
+
+/**
+ * Mimo's budget for this user right now, without touching the cost context.
+ *
+ * D-1040 (spendPace.ts): from half the cap on, while the whole month's API
+ * spend is under its pace line there is no cap — `budgetMicros` comes back as
+ * NO_CAP_MICROS, so the user isn't stopped and neither the 80 % line nor the
+ * cap notice goes out. A cap of 0 still means «no Mimo».
+ */
+export async function advisorBudgetStatus(
+  userId: string,
+  db: Db = defaultDb,
+  opts: { underPace?: () => Promise<boolean> } = {},
+): Promise<{ exceeded: boolean; spentMicros: number; budgetMicros: number }> {
   const limit = await budgetMicrosFor(userId, db)
   const spentMicros = await getMonthlySpendMicros(userId, db)
+  if (limit > 0 && spentMicros >= limit * PACE_CHECK_SHARE) {
+    const underPace = opts.underPace ?? (() => underMonthlyPace({ db }))
+    if (await underPace()) return { exceeded: false, spentMicros, budgetMicros: NO_CAP_MICROS }
+  }
   return { exceeded: spentMicros >= limit, spentMicros, budgetMicros: limit }
 }
 

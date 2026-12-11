@@ -1,14 +1,14 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { pastDayIndexes, type DayMenu, type LockedSlots, type Meal } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
-import { menuLogs, menus } from '../db/schema.js'
+import { cookLogs, menuBlindVotes, menuEdits, menuLogs, menuPlans, menus, shoppingLists } from '../db/schema.js'
 import { resolveScope, scopeWhere } from './scopeResolver.js'
 
 /**
  * What a (re)generation of a week must carry over from the week's current
  * menu: locked slots (the user said "don't touch"), vetoed recipes and
- * "sin cocinar" days. The previous row stays in the DB as history; the new
- * row is what the UI reads. Used by POST /menu/generate and the assistant's
+ * "sin cocinar" days. The previous row stays in the DB as history (unless
+ * it is an empty one: `saveWeekRow`, PRO-1144); the new row is what the UI reads. Used by POST /menu/generate and the assistant's
  * generate_weekly_menu so both keep the same promises.
  */
 export interface PreviousWeek {
@@ -45,6 +45,42 @@ export async function loadPreviousWeek(userId: string, weekStart: string, db: an
     bannedRecipeIds: new Set<string>(previous?.bannedRecipeIds ?? []),
     skippedDays: new Set<number>(previous?.skippedDays ?? []),
   }
+}
+
+/**
+ * PRO-1144 · One row per week. Generating (the web, Mimo and the Thursday
+ * autopilot) or emptying a week fills the row it already has when that row
+ * is the empty one a visit left — opening a week with no menu makes it — so
+ * the household doesn't end up with two rows for that week. A row with
+ * dishes stays as history and the new week goes in a new row, as before.
+ * An empty row something already points at (a shopping list, a log, an
+ * edit, Mimo's shadow plan…) isn't reused either: those belong to it.
+ */
+export async function saveWeekRow(
+  previous: Pick<PreviousWeek, 'menuId' | 'days'>,
+  values: typeof menus.$inferInsert,
+  db: any = defaultDb,
+): Promise<typeof menus.$inferSelect> {
+  if (previous.menuId && !menuHasDishes(previous.days) && !(await rowIsReferenced(previous.menuId, db))) {
+    const [filled] = await db
+      .update(menus)
+      // Newest again, as an insert would be; the old verdict was of nothing.
+      .set({ ...values, fit: null, createdAt: new Date() })
+      .where(eq(menus.id, previous.menuId))
+      .returning()
+    if (filled) return filled
+  }
+  const [menu] = await db.insert(menus).values(values).returning()
+  return menu
+}
+
+/** Does any other table point at this menu row? */
+async function rowIsReferenced(menuId: string, db: any): Promise<boolean> {
+  for (const table of [shoppingLists, menuLogs, cookLogs, menuEdits, menuPlans, menuBlindVotes]) {
+    const [row] = await db.select({ id: table.id }).from(table).where(eq(table.menuId, menuId)).limit(1)
+    if (row) return true
+  }
+  return false
 }
 
 /** Locks that still point at a slot with dishes (a lock on an empty slot protects nothing). */

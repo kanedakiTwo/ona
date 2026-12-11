@@ -26,10 +26,10 @@ const CARMEN = [
 describe('kb/sobre-mimoia.md: where each main button is', () => {
   it('says where «Mandar la lista», «Pedir a mis tiendas» and «Empezar a cocinar» are, with the screen words', () => {
     const s = section()
-    expect(s).toContain('en Compra, el botón negro «Mandar la lista», debajo del total')
+    expect(s).toContain('en Compra, el botón negro «Mandar la lista», lo primero debajo del título')
     expect(s).toContain('«···» de arriba a la derecha → «Pedir a mis tiendas»')
     expect(s).toContain('el botón negro «Empezar a cocinar», debajo del nombre del plato')
-    expect(s).toContain('Menú, Cocinar, Compra, Recetas y Perfil')
+    expect(s).toContain('Menú, Compra, Recetas y Perfil')
     // From «Pide a tus tiendas» (/compra) back to the list.
     expect(s).toContain('«‹ Lista» vuelve a la lista')
   })
@@ -49,7 +49,7 @@ describe("Mimo's prompt for Carmen's question", () => {
   for (const mode of ['text', 'whatsapp', 'voice'] as const) {
     it(`${mode}: the prompt carries where «Mandar la lista» is`, () => {
       const p = buildSystemPrompt('Carmen', mode, { about: true })
-      expect(p).toContain('en Compra, el botón negro «Mandar la lista», debajo del total')
+      expect(p).toContain('en Compra, el botón negro «Mandar la lista», lo primero debajo del título')
       expect(p).toContain('o donde esta un boton de la app, contesta')
     })
   }
@@ -73,7 +73,12 @@ describe('the eval cases (donde-boton)', () => {
   })
 
   it('passes the answer Carmen expects', () => {
-    const good = 'En Compra (la pestaña de abajo), el botón negro «Mandar la lista», debajo del total. Al tocarlo eliges «Por WhatsApp» o «Copiar».'
+    const good = 'En Compra (la pestaña de abajo), el botón negro «Mandar la lista», lo primero debajo del título. Al tocarlo eliges «Por WhatsApp» o «Copiar».'
     for (const c of cases) expect(mimoReplyProblems(good, c), c.id).toEqual([])
+  })
+
+  it('fails the old place («debajo del total»): the button is now the first thing under the title', () => {
+    const old = 'En Compra (la pestaña de abajo), el botón negro «Mandar la lista», debajo del total. Al tocarlo eliges «Por WhatsApp» o «Copiar».'
+    for (const c of cases) expect(mimoReplyProblems(old, c), c.id).toContain('no-confirma')
   })
 })

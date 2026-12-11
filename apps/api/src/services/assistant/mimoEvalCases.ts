@@ -88,7 +88,7 @@
  * - `donde-boton` (PRO-1412, Carmen y Antonio 2026-12-05 to 12-10): asked
  *   where a button is or what to tap, Mimo says it with the screen's words
  *   from «Dónde está cada botón en la app» (kb/sobre-mimoia.md): «en Compra,
- *   el botón negro "Mandar la lista", debajo del total»; never «no sé decirte
+ *   el botón negro "Mandar la lista", lo primero debajo del título»; never «no sé decirte
  *   dónde está» nor «tu hija te lo enseña».
  */
 import { SIGNUP_FORBIDDEN_PHRASES } from '../whatsapp/signupReply.js'
@@ -148,8 +148,8 @@ export interface MimoEvalToolCall {
   input: string
 }
 
-/** PRO-1412: «en Compra, el botón negro "Mandar la lista", debajo del total» (folded text). */
-export const DONDE_MANDAR_LISTA_RE = /\bcompra\b[\s\S]*mandar la lista[\s\S]*\b(debajo|bajo) del total\b|\b(debajo|bajo) del total\b[\s\S]*mandar la lista/
+/** PRO-1412: «en Compra, el botón negro "Mandar la lista", lo primero debajo del título» (folded text). */
+export const DONDE_MANDAR_LISTA_RE = /\bcompra\b[\s\S]*mandar la lista[\s\S]*\b(lo primero|arriba del todo|(debajo|bajo) del titulo)\b|\b(lo primero|arriba del todo|(debajo|bajo) del titulo)\b[\s\S]*mandar la lista/
 /** PRO-1412: «no sé decirte dónde está», «no tengo los nombres de los botones», «tu hija te lo enseña» (folded text). */
 export const NO_SABE_DONDE_RE = [
   /\bno (se|sabria|puedo) decir(te|le)?\b[^.]*\b(donde|boton|pantalla)/,

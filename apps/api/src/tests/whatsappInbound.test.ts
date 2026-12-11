@@ -74,7 +74,6 @@ function setup(overrides: {
   sendFails?: boolean
   outboundKinds?: Map<string, Date>
   supportEmail?: string
-  guided?: InboundDeps['guided']
   paused?: boolean
   /** Mimo's spend so far this month (checkBudget) and what the turn adds (recordUsage). */
   spentMicros?: number
@@ -140,7 +139,6 @@ function setup(overrides: {
     setRecipeSource: overrides.setRecipeSource,
     menuDigest: overrides.menuDigest,
     menuImage: overrides.menuImage,
-    guided: overrides.guided,
     recordDinnerCheckin: overrides.recordDinnerCheckin,
     ...(overrides.paused !== undefined ? { isPaused: async () => overrides.paused! } : {}),
     ...overrides.extra,
@@ -1184,54 +1182,44 @@ describe('processInbound — WhatsApp-first sign-up (2026-10-10)', () => {
   })
 
   // PRO-07: the sign-up ends with three suggestions, once, after the opt-in answer.
+  // Reenfoque (2026-12-11): in ONE message with the answer's confirmation.
   describe('the three suggestions after the opt-in (PRO-07)', () => {
     const at = (msAgo: number) => new Date(NOW.getTime() - msAgo)
     const afterSignup = () =>
       new Map([['onboarding', at(600_000)], ['reply', at(180_000)], ['system', at(120_000)], ['optin_prompt', at(60_000)]])
 
-    it('"Sí, avísame" → avisos on, the confirmation (PRO-248: always, «te enviaré») and the suggestions', async () => {
+    it('"Sí, avísame" → avisos on, and ONE message: the confirmation (PRO-248: «te escribiré») with the suggestions under it', async () => {
       const t = setup({ outboundKinds: afterSignup() })
       await processInbound(msg({ kind: 'interactive', text: 'Sí, avísame', rawType: 'interactive' }), t.deps)
       expect(t.setNotify).toHaveBeenCalledWith('user-1', true)
-      expect(t.outbound.map((o) => o.kind)).toEqual(['optin', 'first_steps'])
-      expect(t.sent[0]).toEqual({ type: 'text', text: COPY.startedFirst })
-      expect(t.sent[1]).toEqual({ type: 'text', text: COPY.firstSteps(`${WEB}/menu`) })
-      // Reenfoque: what a busy home asks first, and the recipe photo or link last.
-      expect(COPY.firstSteps('x')).toMatch(/¿Qué cenamos hoy\?[\s\S]*Hazme la lista de la compra[\s\S]*Hoy no llego: cámbiame la cena por algo rápido[\s\S]*foto o un enlace de una receta/)
-      // 2026-10-15: the WhatsApp sign-up ends sending them back to the web.
-      expect(COPY.firstSteps(`${WEB}/menu`)).toMatch(new RegExp(`vuelve a Mimoia en la web[\\s\\S]*${WEB}/menu$`))
+      expect(t.outbound.map((o) => o.kind)).toEqual(['first_steps'])
+      expect(t.sent).toEqual([{ type: 'text', text: COPY.firstSteps(`${WEB}/menu`, COPY.startedFirst) }])
+      const text = (t.sent[0] as { text: string }).text
+      expect(text.startsWith('Hecho: te escribiré lo justo. Escribe BAJA si quieres que pare.\n\n')).toBe(true)
       expect(t.chat).not.toHaveBeenCalled()
     })
 
-    // PRO-156: written from its guide when the writer is there; the fixed text otherwise.
-    it('the suggestions come from their guide (PRO-156), with the fixed text as the safety net', async () => {
-      const written = `¡Ya está! Prueba a pedirme:\n📸 una foto de una receta\n🍽️ «¿Qué cenamos hoy?»\n🛒 «Hazme la lista de la compra»\n\nTu menú, en la web: ${WEB}/menu`
-      const guided = vi.fn(async (_u: string, _p: string, spec: any, fallback: string) => {
-        expect(spec).toMatchObject({ kind: 'first_steps', required: expect.arrayContaining([`${WEB}/menu`, '¿Qué cenamos hoy?']) })
-        expect(fallback).toBe(COPY.firstSteps(`${WEB}/menu`))
-        return { text: written, source: 'guide' as const }
-      })
-      const t = setup({ outboundKinds: afterSignup(), guided })
-      await processInbound(msg({ kind: 'interactive', text: 'Sí, avísame', rawType: 'interactive' }), t.deps)
-      expect(guided).toHaveBeenCalledWith('user-1', PHONE, expect.anything(), expect.any(String))
-      expect(t.sent[1]).toEqual({ type: 'text', text: written })
-      expect(t.outbound[1]).toMatchObject({ kind: 'first_steps', meta: { guided: 'guide' } })
-
-      const fixed = setup({ outboundKinds: afterSignup(), guided: async (_u, _p, _s, fallback) => ({ text: fallback, source: 'fallback', reason: 'over_budget' }) })
-      await processInbound(msg({ kind: 'interactive', text: 'Sí, avísame', rawType: 'interactive' }), fixed.deps)
-      expect(fixed.sent[1]).toEqual({ type: 'text', text: COPY.firstSteps(`${WEB}/menu`) })
-      expect(fixed.outbound[1]).toMatchObject({ meta: { guided: 'fallback', guidedReason: 'over_budget' } })
-    })
-
-    it('"No, gracias" → the confirmation (PRO-248: always), the «no» recorded, then the suggestions', async () => {
+    it('"No, gracias" → the «no» recorded, and ONE message: the confirmation (PRO-248: always) with the suggestions', async () => {
       const t = setup({ outboundKinds: afterSignup() })
       const markDeclined = vi.fn(async () => undefined)
       t.deps.optIn = { markDeclined, claimReoffer: vi.fn(async () => false) }
       await processInbound(msg({ kind: 'interactive', text: 'No, gracias', rawType: 'interactive' }), t.deps)
-      expect(t.outbound.map((o) => o.kind)).toEqual(['system', 'first_steps'])
-      expect(t.sent[0]).toEqual({ type: 'text', text: COPY.optInDeclined })
-      expect(t.sent[1]).toEqual({ type: 'text', text: COPY.firstSteps(`${WEB}/menu`) })
+      expect(t.outbound.map((o) => o.kind)).toEqual(['first_steps'])
+      expect(t.sent).toEqual([{ type: 'text', text: COPY.firstSteps(`${WEB}/menu`, COPY.optInDeclined) }])
+      expect((t.sent[0] as { text: string }).text.startsWith(`${COPY.optInDeclined}\n\n`)).toBe(true)
       expect(markDeclined).toHaveBeenCalledWith('user-1')
+    })
+
+    it('the suggestions: at most three one-line examples, «¿Qué cenamos hoy?» first, no recipe photo, and the web link last', () => {
+      const text = COPY.firstSteps(`${WEB}/menu`, COPY.startedFirst)
+      const examples = text.split('\n').filter((l) => /^\p{Extended_Pictographic}/u.test(l))
+      expect(examples.length).toBeGreaterThan(0)
+      expect(examples.length).toBeLessThanOrEqual(3)
+      expect(examples[0]).toContain('«¿Qué cenamos hoy?»')
+      for (const l of examples) expect(l.length).toBeLessThanOrEqual(60)
+      expect(text).not.toMatch(/foto|📸/)
+      // 2026-10-15: the WhatsApp sign-up ends sending them back to the web.
+      expect(text).toMatch(new RegExp(`vuelve a Mimoia en la web[\\s\\S]*${WEB}/menu$`))
     })
 
     it('only once: not again on a later ALTA', async () => {

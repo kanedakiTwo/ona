@@ -140,7 +140,7 @@ function Hero() {
             {heroCta.open ? (
               <FreeStartLine testId="hero-plans-link" />
             ) : (
-              "Gratis durante la beta · Entramos por tandas · Te borras con un clic"
+              "Gratis durante la beta · Entramos por tandas · Te das de baja cuando quieras"
             )}
           </motion.p>
         </motion.div>
@@ -786,7 +786,7 @@ function PlansLink({ testId }: { testId: string }) {
 function FreeStartLine({ testId }: { testId: string }) {
   return (
     <>
-      Empiezas gratis · Sin tarjeta · Te borras con un clic · <PlansLink testId={testId} />
+      Empiezas gratis · Sin tarjeta · Te das de baja cuando quieras · <PlansLink testId={testId} />
     </>
   )
 }

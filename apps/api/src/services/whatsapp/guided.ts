@@ -45,7 +45,6 @@ export const GUIDED_KINDS = [
   'dinner_checkin',
   'shopping_reminder',
   'weekly_nudge',
-  'first_steps',
   'freezer_review',
 ] as const
 export type GuidedKind = (typeof GUIDED_KINDS)[number]
@@ -127,13 +126,6 @@ export const MESSAGE_GUIDES: Record<GuidedKind, MessageGuide> = {
     tone: 'Práctico y amable, sin reñir por tenerlo olvidado. Una lista corta.',
     maxChars: 600,
     asks: true,
-  },
-  first_steps: {
-    purpose: 'Último mensaje del alta por WhatsApp: tres ejemplos de cosas que puede pedirte ya y la invitación a la web.',
-    mustCarry:
-      'Tres ejemplos: mandar una foto o un enlace de una receta para guardarla, «¿Qué cenamos hoy?» y «Hazme la lista de la compra»; que en la web tiene su menú de la semana y un recorrido rápido; el enlace a la web tal cual al final.',
-    tone: 'Cálido, de bienvenida, con los tres ejemplos en líneas separadas (puede usar un emoji por línea).',
-    maxChars: 600,
   },
 }
 

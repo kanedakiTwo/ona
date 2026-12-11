@@ -9,7 +9,7 @@
  *    «Seguir con 10 más».
  */
 import { test, expect, type Page } from '@playwright/test'
-import { completeOnboarding, registerFreshUser } from './_helpers'
+import { completeOnboarding, generateFirstMenu, registerFreshUser } from './_helpers'
 
 const API_URL = process.env.API_URL ?? 'http://localhost:8765'
 
@@ -37,6 +37,8 @@ test('an account onboarded without it: «Novedad» once, then the card until «A
   )
   await registerFreshUser(page, { keepTaste: true, keepFirstSteps: true })
   await completeOnboarding(page, { keepTaste: true, keepFirstSteps: true })
+  // PRO-1364: the first-steps guide waits for the first menu.
+  await generateFirstMenu(page)
 
   const intro = page.getByTestId('taste-intro')
   await expect(intro).toBeVisible({ timeout: 20_000 })

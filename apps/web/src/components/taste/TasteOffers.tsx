@@ -16,6 +16,7 @@ import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { fetchTasteNext, useTasteOffer, useTasteStatus } from "@/hooks/useTaste"
+import { useMenuNoticeTurn } from "@/components/menu/MenuNoticeSlot"
 
 export function TasteIntroScreen() {
   const status = useTasteStatus()
@@ -67,7 +68,9 @@ export function TasteMenuCard() {
     enabled: show,
     staleTime: 5 * 60_000,
   })
-  if (!show) return null
+  // One notice at a time on /menu (`lib/menuNotices.ts`).
+  const turn = useMenuNoticeTurn("taste", show)
+  if (!show || !turn) return null
   const photos = (preview.data?.cards ?? []).map((c) => c.imageUrl).filter((u): u is string => Boolean(u)).slice(0, 3)
   return (
     <section

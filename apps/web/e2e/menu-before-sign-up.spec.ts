@@ -41,6 +41,8 @@ test('menu made by Mimo → /menu shows it, the sign-up offered apart with 1 adu
     ([t, u]) => {
       localStorage.setItem('ona_token', t)
       localStorage.setItem('ona_user', u)
+      // Not what this spec is about either: «No tenemos tus alergias…», which goes first (one notice at a time).
+      localStorage.setItem('ona.health.notice.seen', '1')
     },
     [token, JSON.stringify(user)] as const,
   )

@@ -22,6 +22,7 @@ import { SeanEllisCard } from "@/components/menu/SeanEllisCard"
 import { AutoplanCard } from "@/components/menu/AutoplanCard"
 import { PendingSignUpCard } from "@/components/menu/PendingSignUpCard"
 import { AccountAccessNotice } from "@/components/billing/AccountAccessNotice"
+import { MenuNoticeSlot } from "@/components/menu/MenuNoticeSlot"
 import { TasteIntroScreen } from "@/components/taste/TasteOffers"
 import { RepertoireMenuCard, useRepertoireOffer } from "@/components/taste/RepertoireOffer"
 import { AfinaNoticeCard } from "@/components/taste/AfinaNoticeCard"
@@ -947,6 +948,7 @@ export default function MenuPage() {
       </div>
     )
     return (
+      <MenuNoticeSlot>
       <div className="min-h-screen bg-cream">
         {menu && !loadFailed && !generating ? (
           <MenuDesktop
@@ -1015,6 +1017,7 @@ export default function MenuPage() {
         {tasteIntro}
         <PriceSurveySheet />
       </div>
+      </MenuNoticeSlot>
     )
   }
 
@@ -1024,6 +1027,7 @@ export default function MenuPage() {
   const isSkipped = skippedDays.includes(selectedDay)
 
   return (
+    <MenuNoticeSlot>
     <div className="min-h-screen bg-cream pb-6">
       <header className="flex items-center justify-between gap-2 px-5 pt-3">
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -1158,5 +1162,6 @@ export default function MenuPage() {
       {tasteIntro}
       <PriceSurveySheet />
     </div>
+    </MenuNoticeSlot>
   )
 }

@@ -93,12 +93,18 @@ export async function submitLoginForm(page: Page, creds: Pick<TestCreds, 'userna
  * New accounts get the «Primeros pasos» guide over /menu (PRO-07). It would
  * cover the screen in every spec that isn't about it, so it is marked as
  * seen here; `first-steps.spec.ts` passes `{ keepFirstSteps: true }`.
+ *
+ * /menu shows one notice at a time, safety first (`lib/menuNotices.ts`): a new
+ * account without the health-data consent gets «No tenemos tus alergias…»,
+ * which would hold back the notice each spec is about. It is marked as seen
+ * on this browser; `health-consent.spec.ts` passes `{ keepHealthNotice: true }`.
  */
 export async function registerFreshUser(
   page: Page,
-  opts: { keepFirstSteps?: boolean; keepTaste?: boolean; emailDomain?: string } = {},
+  opts: { keepFirstSteps?: boolean; keepTaste?: boolean; keepHealthNotice?: boolean; emailDomain?: string } = {},
 ): Promise<TestCreds> {
   const fresh = freshCreds()
+  if (!opts.keepHealthNotice) await page.addInitScript(() => localStorage.setItem('ona.health.notice.seen', '1'))
   // Red de tiendas: @red.test.local accounts are the only ones with RED_TIENDAS_EMAILS in CI.
   const creds = opts.emailDomain ? { ...fresh, email: `${fresh.username}@${opts.emailDomain}` } : fresh
   await page.goto('/register')

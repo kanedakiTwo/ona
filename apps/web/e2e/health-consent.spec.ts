@@ -53,7 +53,7 @@ test.beforeEach(async ({ page }) => {
 
 test('onboarding without the box stores no allergies; /menu says so once', async ({ page }) => {
   test.setTimeout(90_000)
-  await registerFreshUser(page)
+  await registerFreshUser(page, { keepHealthNotice: true })
   await onboard(page, false)
 
   const user = await getUser(page)
@@ -71,7 +71,7 @@ test('onboarding without the box stores no allergies; /menu says so once', async
 
 test('onboarding with the box stores them with date and version; withdrawing deletes them', async ({ page }) => {
   test.setTimeout(90_000)
-  await registerFreshUser(page)
+  await registerFreshUser(page, { keepHealthNotice: true })
   await onboard(page, true)
 
   let user = await getUser(page)
@@ -95,7 +95,7 @@ test('onboarding with the box stores them with date and version; withdrawing del
 
 test('existing users with health data are asked once', async ({ page }) => {
   test.setTimeout(90_000)
-  await registerFreshUser(page)
+  await registerFreshUser(page, { keepHealthNotice: true })
   await onboard(page, false)
   const s = await session(page)
 

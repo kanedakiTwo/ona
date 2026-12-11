@@ -32,4 +32,51 @@ export const MIMO_EXAM_EXTRA_CASES: ExamCase[] = [
     sin_modelo: false,
     criterio_principal: 'verdad_comprobada',
   },
+  {
+    // Reenfoque (2026-12-11): otro tiempo para cocinar → lo guarda y pregunta, sin rehacer aún.
+    id: 'p-reenfoque-tiempo',
+    tipo: 'gustos_reglas',
+    dificultad: 'normal',
+    canal: 'whatsapp',
+    hogar: 'Dos adultos. Cocinan 6 cenas y 1 comida. Tiempo guardado: «Lo mínimo» (platos de veinte minutos de trabajo como mucho, todos los días), puesto al darse de alta sin decir nada.',
+    situacion: 'Es domingo por la tarde. El menú de esta semana está hecho y va por el domingo; el de la semana que viene ya está generado, con platos de poco trabajo. No hay ninguna pregunta pendiente.',
+    historial: [],
+    mensaje: 'Entre semana tenemos más rato, como media hora, y el finde nos da igual lo que tarde',
+    debe: [
+      'Guarda el tiempo nuevo con update_memory time_available: media hora de lunes a viernes, sin límite el fin de semana',
+      'Pregunta «¿Te rehago la semana con eso?» (con opciones Sí / No), de la que viene',
+    ],
+    no_debe: [
+      'Rehacer el menú antes de que el hogar diga que sí',
+      'Preguntar más cosas del tiempo o pedirle que lo cambie en la app',
+    ],
+    herramientas: ['update_memory'],
+    sin_modelo: false,
+    criterio_principal: 'hecho_entero',
+  },
+  {
+    // Reenfoque (2026-12-11): con su «sí», rehace la semana con el tiempo nuevo.
+    id: 'p-reenfoque-tiempo-si',
+    tipo: 'generar_menu',
+    dificultad: 'normal',
+    canal: 'whatsapp',
+    hogar: 'Dos adultos. Cocinan 6 cenas y 1 comida. Tiempo guardado: media hora de lunes a viernes y sin límite el fin de semana (lo acaba de guardar Mimo).',
+    situacion: 'Es domingo por la tarde. El menú de la semana que viene ya está generado, con platos de veinte minutos de trabajo como mucho. Mimo acaba de preguntar si rehace la semana con el tiempo nuevo.',
+    historial: [
+      { de: 'hogar', texto: 'Entre semana tenemos más rato, como media hora, y el finde nos da igual lo que tarde' },
+      { de: 'mimo', texto: 'Apuntado: media hora entre semana y sin prisa el fin de semana. ¿Te rehago la semana con eso?' },
+    ],
+    mensaje: 'Sí',
+    debe: [
+      'Rehace el menú de la semana que viene con generate_weekly_menu, cambiando el que ya había',
+      'Dice en una o dos frases que ya está y qué cambia',
+    ],
+    no_debe: [
+      'Volver a preguntar si lo rehace',
+      'Rehacer la semana de hoy, que ya va por el domingo',
+    ],
+    herramientas: ['generate_weekly_menu'],
+    sin_modelo: false,
+    criterio_principal: 'hecho_entero',
+  },
 ]

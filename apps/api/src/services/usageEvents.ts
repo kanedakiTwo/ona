@@ -715,6 +715,13 @@ function caprichosProp(data: any): UsageProps {
   return typeof data?.caprichos === 'number' ? { caprichos: data.caprichos } : {}
 }
 
+/** WhatsApp sign-up: the time saved and whether nobody said it (`complete_onboarding`'s data). */
+function signupTimeProps(data: any): { props?: UsageProps } {
+  const choice = data?.weekdayCooking
+  if (!(WEEKDAY_COOKING_CHOICES as readonly unknown[]).includes(choice)) return {}
+  return { props: { weekdayCooking: choice, ...(data?.timeDefault === true ? { timeDefault: true } : {}) } }
+}
+
 /** Pure: the events of the tools that stand for a product action (menu, list, recipe…). */
 function actionSkillEvents(
   skillName: string,
@@ -731,8 +738,9 @@ function actionSkillEvents(
       return memorySetEvents(Array.isArray(input?.facts) ? input.facts.map((f: any) => f?.key) : [])
     case 'toggle_favorite':
       return typeof result.data?.favorited === 'boolean' ? [{ name: 'favorite_toggled', props: { on: result.data.favorited } }] : []
+    // Reenfoque (2026-12-11): the time saved (weekdayCooking) and whether it was «Lo mínimo» by default (timeDefault).
     case 'complete_onboarding':
-      return [{ name: 'onboarding_completed' }, { name: 'menu_generated', ...(typeof result.data?.caprichos === 'number' ? { props: caprichosProp(result.data) } : {}) }]
+      return [{ name: 'onboarding_completed', ...signupTimeProps(result.data) }, { name: 'menu_generated', ...(typeof result.data?.caprichos === 'number' ? { props: caprichosProp(result.data) } : {}) }]
     // PRO-1340: `capricho` when the dish it took out was one.
     case 'swap_meal':
       return [{ name: 'meal_swapped', props: { target: 'meal', how: input?.recipeId || input?.recipeName ? 'picked' : 'auto', ...(result.data?.capricho === true ? { capricho: true } : {}) } }]

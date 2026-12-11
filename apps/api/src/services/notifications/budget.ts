@@ -13,7 +13,10 @@
  *     together and spend one (`planMoment`);
  *   - priority 1 has room reserved: with the week's menu made, the priority-1
  *     avisos already known are kept a seat, and priority 2–4 only spend what
- *     is left.
+ *     is left;
+ *   - priority 2 (the dinner check-in, reenfoque 2026-12-11) has room
+ *     reserved too, from priority 3–4: a moment of only priority 3–4 also
+ *     leaves a seat to the check-ins still to come this week.
  *
  * Callers: `notificationScheduler.ts` (prep alerts, push + WhatsApp) and
  * `whatsapp/outbound.ts` (`runProactiveTick`). New kinds only need a line in
@@ -26,7 +29,9 @@ export const WEEKLY_NOTICE_BUDGET = 4
 /**
  * 1 = no fix if forgotten (defrost, soak, temper, start cooking) and the
  *     Sunday nudge (PRO-1076: without it the week isn't planned);
- * 2 = food that goes off (expiry dates, leftovers, freezer);
+ * 2 = food that goes off (expiry dates, leftovers, freezer) and «¿Qué tal ha
+ *     salido la cena?» (reenfoque, 2026-12-11: what arrives almost every night
+ *     and what households answer most; it was the lowest and fell first);
  * 3 = helps to plan (shopping, questions before planning);
  * 4 = everything else.
  */
@@ -44,9 +49,9 @@ export const NOTICE_PRIORITY: Readonly<Record<string, NoticePriority>> = {
   weekly_nudge: 1,
   // PRO-386 (D-158): a failed payment, once per invoice (services/paymentFailures.ts).
   payment_failed: 1,
-  // 2: caducidades, sobras, congelador (no proactive kind yet).
+  // 2: caducidades, sobras, congelador (no proactive kind yet), and the dinner check-in.
+  dinner_checkin: 2,
   shopping_reminder: 3,
-  dinner_checkin: 4,
   daily_brief: 4,
   family_invite: 4,
 }
@@ -92,6 +97,12 @@ export interface BudgetState {
    */
   reservedP1: number
   /**
+   * Priority-2 moments still to come this week that are already known (the
+   * dinner check-ins of the nights left), not counting the current moment.
+   * Only a moment of priority 3–4 leaves room for them. Absent = 0.
+   */
+  reservedP2?: number
+  /**
    * Another message of this same moment (same scheduler tick) already spent
    * the household's budget: whatever goes out now rides on it.
    */
@@ -113,7 +124,10 @@ const byPriority = <C extends NoticeCandidate>(a: C, b: C) => noticePriority(a.k
  * Pure: which of the avisos of one moment (one household, one tick) go out.
  * - Exempt kinds always go.
  * - With a priority-1 aviso among them: they go while the budget has room.
- * - Only priority 2–4: they go if there is room after the priority-1 reserve.
+ * - With a priority-2 one (and no priority 1): if there is room after the
+ *   priority-1 reserve.
+ * - Only priority 3–4: if there is room after the priority-1 and priority-2
+ *   reserves (the dinner check-ins to come go before the shopping reminder).
  * - All the counted ones that go spend one message together.
  */
 export function planMoment<C extends NoticeCandidate>(candidates: readonly C[], state: BudgetState): MomentPlan<C> {
@@ -121,9 +135,9 @@ export function planMoment<C extends NoticeCandidate>(candidates: readonly C[], 
   const paid = candidates.filter((c) => countsAgainstBudget(c.kind))
   if (paid.length === 0) return { send: [...exempt].sort(byPriority), dropped: [], counts: false }
   const remaining = state.budget - state.used
-  const hasP1 = paid.some((c) => noticePriority(c.kind) === 1)
-  const allowed =
-    Boolean(state.momentAlreadyCounted) || (hasP1 ? remaining >= 1 : remaining - Math.max(0, state.reservedP1) >= 1)
+  const best = Math.min(...paid.map((c) => noticePriority(c.kind)))
+  const reserve = best === 1 ? 0 : Math.max(0, state.reservedP1) + (best >= 3 ? Math.max(0, state.reservedP2 ?? 0) : 0)
+  const allowed = Boolean(state.momentAlreadyCounted) || remaining - reserve >= 1
   if (!allowed) return { send: [...exempt].sort(byPriority), dropped: [...paid].sort(byPriority), counts: false }
   return { send: [...candidates].sort(byPriority), dropped: [], counts: !state.momentAlreadyCounted }
 }

@@ -16,6 +16,7 @@ import {
   buildSystemPrompt,
   knowledgeBaseReady,
   pricingBlock,
+  launchLines,
 } from '../services/assistant/systemPrompt.js'
 
 const REPO = resolve(__dirname, '../../../..')
@@ -84,7 +85,7 @@ describe("Mimo's prompt carries the public facts and today's prices", () => {
   })
 
   it('pricingBlock: the three plans, both prices of the paid ones, Esencial recommended, every feature row and the conditions', () => {
-    const block = pricingBlock()
+    const block = pricingBlock(new Date('2026-12-14T12:00:00Z')) // before the launch
     for (const p of PAID_PLANS) {
       expect(block).toContain(`${p.name}${p.featured ? ' (el que recomendamos)' : ''}: ${p.prices.mensual.label} o ${p.prices.anual.label}`)
     }
@@ -97,6 +98,24 @@ describe("Mimo's prompt carries the public facts and today's prices", () => {
     expect(block).toContain(FOUNDER_FOOTER)
     expect(block).toContain(FOUNDER_FOOTER_BETA)
     expect(block).toContain('LINK.COM* MIMOIA')
+  })
+
+  it('reenfoque (2026-12-11): the beta lines go away at the launch (15-dic, 00:00 Madrid), the beta charge date after the 29th', () => {
+    const before = launchLines(new Date('2026-12-14T22:59:00Z')).join('\n')
+    expect(before).toContain(FOUNDER_FOOTER)
+    expect(before).toMatch(/Durante la beta todos tienen Plus gratis/)
+
+    const launchDay = launchLines(new Date('2026-12-14T23:00:00Z')).join('\n')
+    expect(launchDay).not.toMatch(/Durante la beta|Abrimos el|primer cobro seria/)
+    expect(launchDay).toMatch(/salio al publico el 15 de diciembre/)
+    expect(launchDay).toMatch(/14 dias gratis con todo, sin tarjeta/)
+    expect(launchDay).toMatch(/Si su hogar entro en la beta: su prueba de 14 dias empezo el 15 de diciembre; si lo deja pagado, el primer cobro es el 29 de diciembre/)
+
+    const january = launchLines(new Date('2027-01-05T10:00:00Z')).join('\n')
+    expect(january).toMatch(/salio al publico el 15 de diciembre/)
+    expect(january).not.toMatch(/beta/)
+
+    expect(pricingBlock(new Date('2026-12-20T10:00:00Z'))).not.toMatch(/Durante la beta|Abrimos el/)
   })
 
   for (const mode of ['text', 'voice', 'whatsapp', 'onboarding'] as const) {

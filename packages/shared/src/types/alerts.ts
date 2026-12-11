@@ -19,10 +19,10 @@ export type AlertKind = (typeof ALERT_KINDS)[number]
 
 export const ALERT_LABELS: Record<AlertKind, { title: string; description: string }> = {
   daily_brief: { title: 'Menú del día', description: 'Lo que toca hoy, a la hora del desayuno.' },
-  cooking_reminder: { title: 'Hora de empezar a cocinar', description: 'Solo si la cena lleva 40 minutos o más.' },
+  cooking_reminder: { title: 'Hora de empezar a cocinar', description: 'Solo si la cena lleva más de 45 minutos.' },
   prep_alerts: { title: 'Sacar del congelador y poner en remojo', description: 'Con tiempo, antes de cocinar.' },
   dinner_checkin: { title: '¿Hiciste la cena?', description: 'Un par de horas después de cenar, para apuntarlo.' },
-  shopping_reminder: { title: '¿Toca compra?', description: 'Los sábados por la mañana, si te faltan cosas.' },
+  shopping_reminder: { title: '¿Toca compra?', description: 'El día que sueles comprar (si no, el sábado por la mañana), si te faltan cosas.' },
   weekly_autoplan: { title: 'La semana, hecha cada jueves', description: 'Los jueves, Mimo os deja lista la próxima; la cambiáis cuando queráis.' },
   weekly_nudge: { title: 'Domingo de planificar', description: 'Si la semana que viene aún no tiene menú.' },
   freezer_review: { title: 'Repaso del congelador', description: 'Una vez al mes, lo que lleva tiempo congelado.' },

@@ -103,16 +103,25 @@ export function isCookingReminderWindow(p: MadridParts, dinnerTime: string | nul
  * after dinner (dinner after 21:00 → no check-in that day).
  */
 export function isDinnerCheckinWindow(p: MadridParts, dinnerTime: string | null, householdTime?: string | null): boolean {
+  const w = dinnerCheckinWindow(dinnerTime, householdTime)
+  return w !== null && nowMinutes(p) >= w.start && nowMinutes(p) < w.end
+}
+
+/**
+ * Pure: the check-in's window that day, in Madrid minutes since 00:00 (null:
+ * no check-in). Also read by the weekly budget, which keeps a seat for the
+ * check-ins still to come (`budgetStore.ts`, reenfoque 2026-12-11).
+ */
+export function dinnerCheckinWindow(dinnerTime: string | null, householdTime?: string | null): { start: number; end: number } | null {
   // PRO-1301: a time the household chose wins: that hour, for an hour.
   if (minutesOf(householdTime, -1) >= 0) {
     const t = minutesOf(householdTime, 0)
-    return nowMinutes(p) >= t && nowMinutes(p) < t + 60
+    return { start: t, end: t + 60 }
   }
   const d = minutesOf(dinnerTime, DEFAULT_DINNER_MIN)
   const start = Math.min(d + 120, 22 * 60)
   const end = Math.min(d + 180, 22 * 60 + 30)
-  if (start < d + 60) return false
-  return nowMinutes(p) >= start && nowMinutes(p) < end
+  return start < d + 60 ? null : { start, end }
 }
 /**
  * 19-nov: how a household uses the shopping list, from its ticks on it

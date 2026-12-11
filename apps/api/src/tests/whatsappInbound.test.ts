@@ -172,24 +172,43 @@ describe('processInbound — unlinked numbers', () => {
     expect(t.sent).toEqual([{ type: 'text', text: COPY.badCode }])
   })
 
-  it("the first message of the WhatsApp sign-up (Miguel's text, 2026-10-15): AI disclosure, voice notes, the four questions (19-nov)", () => {
+  it('the first message of the WhatsApp sign-up (reenfoque, 2026-12-11): short, AI disclosure, two questions, the dishes only if needed', () => {
     const m = COPY.linkedOnboarding('Ana')
+    expect(m.startsWith('¡Hola, Ana! Soy Mimo, de Mimoia. Te hago el menú de la semana y la lista de la compra con lo que ya coméis en casa. No hace falta saber cocinar.')).toBe(true)
     // AI Act art. 50: AI, can be wrong, not a health professional.
-    expect(m).toMatch(/asistente de inteligencia artificial \(IA\)/)
-    expect(m).toMatch(/puedo equivocarme y no sustituyo a un profesional sanitario/)
-    expect(m).toContain('Soy un asistente de inteligencia artificial (IA): puedo equivocarme y no sustituyo a un profesional sanitario, pero puedo pensarte el menú de la semana con lo que ya cocináis en casa y hacerte la lista de la compra. No hace falta saber cocinar.')
-    expect(m).toMatch(/Puedes escribirme o mandarme notas de voz/)
-    expect(m).toMatch(/solo necesito saber cuatro cosas/)
-    expect(m).toMatch(/\*1\.\* ¿Quiénes sois en casa\?/)
-    expect(m).toMatch(/\*2\.\* ¿Qué comidas cocináis en casa a la semana\? Por ejemplo: «6 cenas y 1 comida»/)
-    expect(m).toMatch(/\*3\.\* Tres platos que hacéis a menudo/)
-    expect(m).toMatch(/\*4\.\* ¿Hay algo que no entre en casa\?/)
-    // Health data never through WhatsApp (PRO-24): the fourth asks tastes, not allergies.
+    expect(m).toContain('Soy un asistente de inteligencia artificial (IA): puedo equivocarme y no sustituyo a un profesional sanitario.')
+    expect(m).toMatch(/Para tu primer menú me faltan tres cosas:/)
+    expect(m).toMatch(/\*1\.\* ¿Cuántos sois en casa\? \(adultos y niños de 2 a 10 años\)/)
+    expect(m).toMatch(/\*2\.\* ¿Qué cocináis a la semana\? Por ejemplo: «6 cenas y 1 comida»\./)
+    expect(m).toMatch(/\*3\.\* Dime tres platos que hagáis a menudo\./)
+    expect(m).toMatch(/Si hay algo que no os guste, dímelo y no lo pongo\. Puedes contestar con una nota de voz\.$/)
+    expect(m).not.toMatch(/entrar en calor/i)
+    expect(m).not.toMatch(/Tres platos que hacéis/)
+    // Health data never through WhatsApp (PRO-24): it asks tastes, not allergies.
     expect(m).not.toMatch(/alergi/)
   })
 
-  it('the opt-in question says it can be changed just by asking (Mimo has the tool)', () => {
-    expect(COPY.optInPrompt).toMatch(/simplemente pidiéndomelo/)
+  it('a household that already told its dishes on the web is not asked for them again', () => {
+    const m = COPY.linkedOnboarding('Ana', { askDishes: false })
+    expect(m).toMatch(/Para tu primer menú me faltan dos cosas:/)
+    expect(m).not.toMatch(/platos que hagáis/)
+    expect(m).not.toMatch(/\*3\.\*/)
+    expect(m).toMatch(/\*2\.\* ¿Qué cocináis a la semana\?/)
+  })
+
+  it('the welcome fits a phone screen: about 14 lines of 36 characters (one more with the dishes question)', () => {
+    // Characters / 36, bold marks left out. The legal AI sentence is a little
+    // longer than the draft's, hence the half line of margin.
+    const lines = (t: string) => t.replace(/\*/g, '').length / 36
+    expect(lines(COPY.linkedOnboarding('Ana', { askDishes: false }))).toBeLessThanOrEqual(14.5)
+    expect(lines(COPY.linkedOnboarding('Ana'))).toBeLessThanOrEqual(15.5)
+  })
+
+  it('the opt-in question says what Mimo writes and that it can be changed just by asking (Mimo has the tool)', () => {
+    expect(COPY.optInPrompt).toBe('¿Quieres que también te escriba yo? Poco y solo lo útil: si una cena necesita empezar pronto o dejar algo en remojo, te aviso, y por la noche te pregunto qué tal salió. Puedes cambiarlo cuando quieras, pídemelo.')
+    for (const text of [COPY.optInPrompt, COPY.optInReoffer]) {
+      expect(text).not.toMatch(/sábados|congelados/)
+    }
   })
 
   it('points an unknown number to the connect page (no token in the link)', async () => {
@@ -689,16 +708,16 @@ describe('processInbound — control words (BAJA / ALTA / HUMANO)', () => {
     expect(t.sent[0]).toEqual({ type: 'text', text: COPY.stopped })
   })
 
-  it('ALTA (or the "Sí, avísame" button) turns them on: «te enviaré» the first time (PRO-248)', async () => {
+  it('ALTA (or the "Sí, avísame" button) turns them on: «te escribiré lo justo» the first time (PRO-248)', async () => {
     const t = setup()
     await processInbound(msg({ kind: 'interactive', text: 'Sí, avísame', rawType: 'interactive' }), t.deps)
     expect(t.setNotify).toHaveBeenCalledWith('user-1', true)
     expect(t.sent[0]).toEqual({ type: 'text', text: COPY.startedFirst })
-    expect(COPY.startedFirst).toMatch(/te enviaré avisos/)
+    expect(COPY.startedFirst).toBe('Hecho: te escribiré lo justo. Escribe BAJA si quieres que pare.')
     expect(COPY.startedFirst).not.toMatch(/vuelvo/)
   })
 
-  it('ALTA after a BAJA (or a previous yes) turns them back on: «vuelvo a enviarte»', async () => {
+  it('ALTA after a BAJA (or a previous yes) turns them back on: «vuelvo a escribirte»', async () => {
     const t = setup({ outboundKinds: new Map([['optout', new Date(NOW.getTime() - 86_400_000)]]) })
     await processInbound(msg({ text: 'ALTA' }), t.deps)
     expect(t.sent[0]).toEqual({ type: 'text', text: COPY.started })
@@ -1038,13 +1057,33 @@ describe('processInbound — the generated week goes out as ONE picture with a s
 describe('processInbound — WhatsApp-first sign-up (2026-10-10)', () => {
   const NEW_LINK: LinkWithUser = { ...LINK, onboardingDone: false }
 
+  it('reenfoque (2026-12-11): a household that told its dishes on the web is not asked for them again', async () => {
+    const t = setup({
+      link: null,
+      consume: () => ({ userId: 'user-1', onboardingDone: false }),
+      extra: { hasSignupDishes: vi.fn(async () => true) },
+    })
+    await processInbound(msg({ text: 'Vincular Mimoia: 4F7K2A' }), t.deps)
+    expect(t.sent).toEqual([{ type: 'text', text: COPY.linkedOnboarding('Miguel', { askDishes: false }) }])
+    expect(t.sent[0].text).not.toMatch(/platos que hagáis|Tres platos|entrar en calor/)
+  })
+
+  it('reenfoque (2026-12-11): a household with no dishes yet (or a failing lookup) is asked for three', async () => {
+    for (const hasSignupDishes of [vi.fn(async () => false), vi.fn(async () => { throw new Error('db') })]) {
+      const t = setup({ link: null, consume: () => ({ userId: 'user-1', onboardingDone: false }), extra: { hasSignupDishes } })
+      await processInbound(msg({ text: 'Vincular Mimoia: 4F7K2A' }), t.deps)
+      expect(t.sent[0].text).toMatch(/\*3\.\* Dime tres platos que hagáis a menudo\./)
+      expect(hasSignupDishes).toHaveBeenCalledWith('user-1')
+    }
+  })
+
   it('a new account that links gets the first question in the chat; the opt-in waits', async () => {
     const t = setup({ link: null, consume: () => ({ userId: 'user-1', onboardingDone: false }) })
     await processInbound(msg({ text: 'Vincular Mimoia: 4F7K2A' }), t.deps)
     expect(t.sent).toEqual([{ type: 'text', text: COPY.linkedOnboarding('Miguel') }])
     // Miguel's wording (2026-10-15) keeps the disclosure's three parts (AI Act art. 50).
     expect(t.sent[0].text).toMatch(/asistente de inteligencia artificial \(IA\)[\s\S]*puedo equivocarme y no sustituyo a un profesional sanitario/)
-    expect(t.sent[0].text).toMatch(/¿Quiénes sois en casa\?/)
+    expect(t.sent[0].text).toMatch(/¿Cuántos sois en casa\?/)
     expect(t.outbound.map((o) => o.kind)).toEqual(['onboarding'])
     expect(t.chat).not.toHaveBeenCalled()
   })

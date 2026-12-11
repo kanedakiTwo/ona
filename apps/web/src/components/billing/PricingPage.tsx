@@ -32,7 +32,8 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "¿Cuándo se cobra?",
-    a: `Abrimos el ${LAUNCH_DATE_LABEL}. Desde que te registras tienes 14 días gratis con todo, sin tarjeta, y pagas solo si eliges un plan. Si estás en la beta, la tienes gratis hasta la salida y, como todos, después tienes 14 días de prueba: si lo dejas pagado ya, guardas la tarjeta hoy y el primer cobro es el ${BETA_FIRST_CHARGE_LABEL}. Nunca cobramos antes de 15 días desde que dejas la tarjeta, y hasta entonces puedes cancelar sin pagar nada.`,
+    // Reenfoque (2026-12-11): true before and after the launch, with no «Abrimos el…».
+    a: `Desde que te registras tienes 14 días gratis con todo, sin tarjeta, y pagas solo si eliges un plan. Si tu casa entró en la beta, sus 14 días de prueba empiezan el ${LAUNCH_DATE_LABEL}: si lo dejas pagado, el primer cobro es el ${BETA_FIRST_CHARGE_LABEL}. Nunca cobramos antes de 15 días desde que dejas la tarjeta, y hasta entonces puedes cancelar sin pagar nada.`,
   },
   {
     q: "¿Puedo cambiar de plan o cancelar?",
@@ -132,10 +133,10 @@ export function PricingPage() {
             todo para comer bien cada semana. Plus añade la voz y que Mimo se adelante por WhatsApp. Y con Gratis lo haces tú:
             tu menú de la semana y la lista, en la web.
           </p>
-          <p className="mt-4 max-w-2xl text-[14px] leading-relaxed text-[#7A7066]">
-            Abrimos el {LAUNCH_DATE_LABEL}, con 14 días gratis con todo y sin tarjeta. Si ya estás en la beta, la tienes
-            gratis con Plus hasta entonces y, como todos, después tienes 14 días de prueba: puedes dejarlo pagado ya y no
-            se cobra nada hasta el {BETA_FIRST_CHARGE_LABEL}.
+          {/* Reenfoque (2026-12-11): no beta text that stops being true on launch day; this holds before and after. */}
+          <p className="mt-4 max-w-2xl text-[14px] leading-relaxed text-[#7A7066]" data-testid="pricing-trial">
+            14 días gratis con todo, sin tarjeta. Si tu casa entró en la beta, su prueba empieza el {LAUNCH_DATE_LABEL} y,
+            si lo dejas pagado, no se cobra nada hasta el {BETA_FIRST_CHARGE_LABEL}.
           </p>
 
           {billing.data?.founder?.household && (

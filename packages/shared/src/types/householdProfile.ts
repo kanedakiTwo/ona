@@ -106,9 +106,9 @@ export const NEW_PROFILE_FACT_VALUE_SCHEMAS = {
     minWeeks: z.number().int().min(1).max(52),
     maxWeeks: z.number().int().min(1).max(52),
   }).strict().refine((v) => v.minWeeks <= v.maxWeeks, { message: 'minWeeks > maxWeeks' }),
-  /** Affinity with an ingredient or a style, −2..+2 («le encanta la cuchara»). */
+  /** Affinity with an ingredient, a dish (PRO-1419) or a style, −2..+2 («le encanta la cuchara»). */
   affinity: z.object({
-    kind: z.enum(['ingredient', 'style']),
+    kind: z.enum(['ingredient', 'dish', 'style']),
     target: shortText,
     score: affinityScore,
   }).strict(),

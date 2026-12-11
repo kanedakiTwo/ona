@@ -28,6 +28,7 @@ import { householdPersons, householdProfiles, profileFacts, users } from '../../
 import { madridParts } from '../madridTime.js'
 import { mentionsHealth, stripHealthFromWhatsAppText } from './healthText.js'
 import { normaliseEquipment } from '../recipeMatcher.js'
+import { rejectedTarget } from './affinity.js'
 import { cookingSkillOf, cuisineBiasOf, mergeCuisineBias, type CookingSkill, type MenuTastes } from '../menuTastes.js'
 import { hasBabyAtHome } from '../undercookedRecipes.js'
 import { mergeLimits, rulesFromNotes, type LightMeal, type WeeklyLimit } from '../menuRules.js'
@@ -117,7 +118,7 @@ export function describeFact(f: Pick<ReadableFact, 'type' | 'value' | 'validUnti
     case 'affinity': {
       const s = Number(v.score)
       const how = s >= 2 ? 'le encanta' : s === 1 ? 'le gusta' : s === 0 ? 'le da igual' : s === -1 ? 'prefiere evitar' : 'no quiere'
-      text = v.target ? `${v.kind === 'style' ? 'Estilo' : 'Ingrediente'}: ${how} ${v.target}` : null
+      text = v.target ? `${v.kind === 'style' ? 'Estilo' : v.kind === 'ingredient' ? 'Ingrediente' : 'Plato'}: ${how} ${v.target}` : null
       break
     }
     case 'effort': text = `Esfuerzo los ${days(v.days)} en la ${meal(v.meal)}: ${v.activeMinutes} min de trabajo, ${v.totalMinutes} min en total`; break
@@ -331,8 +332,9 @@ export function fichaMenuConstraints(ficha: HouseholdFicha | null, forUserId?: s
     } else if (f.type === 'protein_minimum') {
       if ((f.value as { scope?: string })?.scope === 'every_dish') out.strictProteinMinimum = true
     } else if (f.type === 'affinity') {
-      const v = f.value as { kind?: string; target?: string; score?: number }
-      if (v?.kind === 'ingredient' && typeof v.target === 'string' && Number(v.score) <= -2) addDislike(v.target)
+      // An ingredient or a dish the household rejects (PRO-1419).
+      const rejected = rejectedTarget(f.value)
+      if (rejected) addDislike(rejected)
     } else if (f.type === 'cuisine_bias') {
       out.cuisineBias = mergeCuisineBias(out.cuisineBias, cuisineBiasOf(f.value))
     } else if (f.type === 'cooking_skill') {

@@ -67,6 +67,7 @@ import { addDays, madridMidnightUtc, madridParts } from '../madridTime.js'
 import { spendCapStatus } from '../spendCap.js'
 import { factSentence } from './view.js'
 import { fixedDishOf } from './reader.js'
+import { rejectedTarget } from './affinity.js'
 import { sameFactValue } from './writer.js'
 import { mentionsHealth } from './healthText.js'
 import { collectHouseholdDaySignals, type HouseholdDaySignals, type SignalMember } from './signals.js'
@@ -292,7 +293,7 @@ Tipos y formato de "valueJson" (JSON válido):
 - fixed_dish: {"dish":"pizza","days":["viernes"],"meal":"dinner"}
 - skipped_meal: {"days":["sabado","domingo"],"meal":"lunch","reason":"comen fuera"}
 - dish_frequency: {"dish":"coliflor gratinada","minWeeks":6,"maxWeeks":10}
-- affinity: {"kind":"ingredient"|"style","target":"cuchara","score":2} (de -2 a 2)
+- affinity: {"kind":"ingredient"|"dish"|"style","target":"cuchara","score":2} (de -2 a 2; dish = un plato concreto)
 - effort: {"days":["lunes"],"meal":"dinner","activeMinutes":15,"totalMinutes":180}
 - temporary_situation: {"description":"Sin horno"}
 - shopping: {"places":["frutería del barrio"],"days":["sabado"],"note":"…"}
@@ -661,10 +662,8 @@ export function safetyItemsOf(f: FactLike): SafetyItem[] {
   } else if (f.type === 'dislikes') {
     for (const d of strings(f.value)) items.push({ key: `${who}|veto|${d}`, kind: 'veto', type: f.type, until })
   } else if (f.type === 'affinity') {
-    const v = (f.value ?? {}) as { kind?: unknown; target?: unknown; score?: unknown }
-    if (v.kind === 'ingredient' && typeof v.target === 'string' && Number(v.score) <= -2) {
-      items.push({ key: `${who}|veto|${normalize(v.target)}`, kind: 'veto', type: f.type, until })
-    }
+    const rejected = rejectedTarget(f.value)
+    if (rejected) items.push({ key: `${who}|veto|${normalize(rejected)}`, kind: 'veto', type: f.type, until })
   }
   const text = JSON.stringify(f.value ?? '')
   if (!isHealthProfileFactType(f.type) && (mentionsHealth(text) || REFERRAL_TEXT.test(normalize(text)))) {

@@ -11,6 +11,8 @@
  *       `E2E durations` notices every shard prints (durations-reporter.ts) in
  *       a CI run of kanedakiTwo/ona: the GitHub API gives annotations without
  *       a token (artifacts and logs need one).
+ *       Behind an HTTP proxy (the HQ office), with NODE_USE_ENV_PROXY=1:
+ *       Node's fetch ignores HTTPS_PROXY otherwise.
  */
 import fs from 'node:fs'
 import path from 'node:path'

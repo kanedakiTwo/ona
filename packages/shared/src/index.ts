@@ -509,6 +509,12 @@ export {
   founderOfferText,
   founderPriceAmounts,
   euros,
+  MIMO_CREDITS_PER_EUR,
+  MIMO_PLAN_CAP_EUR,
+  MIMO_PLAN_CREDITS,
+  mimoCreditsFromEur,
+  mimoCreditsFromMicros,
+  formatMimoCredits,
 } from './types/plans.js'
 export type {
   PlanKey,
@@ -525,6 +531,7 @@ export type {
   CheckoutRequest,
   SubscriptionStatus,
   BillingState,
+  MimoCredits,
   SubscriptionSummary,
   AccessState,
   AccountAccess,

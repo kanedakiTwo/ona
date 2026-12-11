@@ -26,7 +26,7 @@ const FAQS = [
   },
   {
     q: "¿Cuánto cuesta?",
-    a: `Esencial, ${priceLine("esencial")}, para todo tu hogar; Plus, ${priceLine("plus")}, añade la voz y los avisos de Mimo por WhatsApp. Empiezas con 14 días gratis con todo, sin tarjeta. Lo tienes todo en Precios.`,
+    a: `Esencial, ${priceLine("esencial")}, para todo tu hogar; Plus, ${priceLine("plus")}, es lo mismo con más créditos de Mimo al mes. Empiezas con 14 días gratis con todo, sin tarjeta. Lo tienes todo en Precios.`,
   },
   {
     q: "¿Puedo cambiar platos del menú generado?",

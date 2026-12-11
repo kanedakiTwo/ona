@@ -41,14 +41,23 @@ test('pricing page: Gratis, Esencial recommended and Plus, monthly/yearly, what 
   // Logged out → the waitlist.
   await expect(page.getByTestId('cta-esencial')).toHaveAttribute('href', '/#lista-de-espera')
 
-  // Everything each plan includes: voice and Mimo writing to you are Plus only.
+  // Miguel, 2026-12-11: the plans differ only in Mimo's credits (voice in both), never euros of the cap.
+  await expect(esencial).toContainText('6.000 créditos al mes')
+  await expect(plus).toContainText('15.000 créditos de Mimo al mes: dos veces y media más')
+  await expect(plus).not.toContainText('voz')
   const table = page.getByTestId('pricing-comparison')
   await expect(table).toBeVisible()
+  const credits = table.getByRole('row', { name: /Créditos de Mimo al mes/ })
+  await expect(credits).toContainText('6.000')
+  await expect(credits).toContainText('15.000')
+  await expect(credits.getByLabel('No incluido en Gratis')).toBeVisible()
   const voice = table.getByRole('row', { name: /Hablar con Mimo por voz/ })
-  await expect(voice.getByLabel('No incluido en Esencial')).toBeVisible()
+  await expect(voice.getByLabel('Incluido en Esencial')).toBeVisible()
   await expect(voice.getByLabel('Incluido en Plus')).toBeVisible()
   const whatsappChat = table.getByRole('row', { name: /Chat con Mimo por WhatsApp/ })
-  await expect(whatsappChat).toContainText('Con tope mensual')
+  await expect(whatsappChat.getByLabel('Incluido en Esencial')).toBeVisible()
+  await expect(table).not.toContainText('tope')
+  await expect(page.getByText(/Se renuevan el día 1/).first()).toBeVisible()
   // Gratis: the week and the list, not Mimo.
   await expect(table.getByRole('columnheader', { name: 'Gratis' })).toBeVisible()
   await expect(whatsappChat.getByLabel('No incluido en Gratis')).toBeVisible()

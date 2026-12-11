@@ -16,6 +16,7 @@ import { eq, sql } from 'drizzle-orm'
 import { db as defaultDb } from '../db/connection.js'
 import { users } from '../db/schema.js'
 import { env } from '../config/env.js'
+import { mimoCapsFor } from './householdMimoCap.js'
 import { capOverrideEur } from './capOverrides.js'
 import { householdMimoCapEur } from './householdMimoCap.js'
 import { ACTIVE_PRICES } from '../config/pricing.js'
@@ -125,19 +126,22 @@ export function budgetMicros(userId?: string): number {
 }
 
 /**
- * The monthly budget in micro-euros with the household's own cap (PRO-1290,
- * householdMimoCap.ts): the person's cap, else their household's, else the
- * configured one.
+ * The monthly budget in micro-euros (householdMimoCap.ts): the person's own
+ * cap, else their household's set by hand (PRO-1290), else their plan's
+ * (Miguel, 2026-12-11: Plus 15 euros, anything else 6 euros). One read for the
+ * household's cap and plan; a failed read gives the 6 €.
  */
 export async function budgetMicrosFor(userId: string, db: Db = defaultDb): Promise<number> {
-  const own = capOverrideEur(userId) ?? (await householdMimoCapEur(userId, db))
-  return Math.round((own ?? env.ADVISOR_MONTHLY_BUDGET_EUR) * 1_000_000)
+  const own = capOverrideEur(userId)
+  if (own != null) return Math.round(own * 1_000_000)
+  const caps = await mimoCapsFor(userId, db)
+  return Math.round((caps.householdEur ?? caps.planEur) * 1_000_000)
 }
 
 /** 18-nov: the share of the month's cap at which Mimo says it's running low. */
 export const BUDGET_WARNING_SHARE = 0.8
-/** The line added, once a month, to the reply that crosses it (no euros: the reply doesn't show them). */
-export const BUDGET_WARNING_LINE = 'Te queda poco de Mimo este mes; se renueva el día 1.'
+/** The line added, once a month, to the reply that crosses it (credits, never euros). */
+export const BUDGET_WARNING_LINE = 'Te quedan pocos créditos de Mimo este mes; se renuevan el día 1.'
 
 /**
  * Pure: this turn (`addedMicros`) takes the month's spend from under 80 % of

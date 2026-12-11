@@ -138,10 +138,6 @@ test('pegar 5 ingredientes y 4 pasos en /recipes/new los guarda; el editor sin t
   await expect(page.getByTestId('step-line')).toHaveCount(4)
   const save = page.getByRole('button', { name: /^guardar cambios$/i })
   await save.click()
-  await Promise.race([
-    page.waitForURL(new RegExp(`/recipes/${id}$`), { timeout: 20_000 }),
-    anyway.waitFor({ timeout: 20_000 }).then(() => anyway.click()),
-  ])
   await expect(page).toHaveURL(new RegExp(`/recipes/${id}$`), { timeout: 20_000 })
 
   const after: SavedRecipe = await (await page.request.get(`${API_URL}/recipes/${id}`, { headers: auth })).json()

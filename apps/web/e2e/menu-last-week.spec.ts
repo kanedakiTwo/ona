@@ -31,6 +31,14 @@ for (const [name, viewport] of [
     test.beforeEach(async ({ page }) => {
       test.setTimeout(90_000)
       await pinClock(page)
+      // The Next dev badge sits bottom-left, over «Menú» of the mobile bar.
+      await page.addInitScript(() => {
+        document.addEventListener('DOMContentLoaded', () => {
+          const style = document.createElement('style')
+          style.textContent = 'nextjs-portal { display: none !important; }'
+          document.head.appendChild(style)
+        })
+      })
       await registerFreshUser(page)
       if (page.url().includes('/onboarding')) await completeOnboarding(page)
     })

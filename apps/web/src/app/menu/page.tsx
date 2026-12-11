@@ -192,6 +192,14 @@ export default function MenuPage() {
     window.history.replaceState(null, "", url.toString())
   }, [])
 
+  // On a client navigation (the sidebar's «Menú» → `/menu?week=…`) the page
+  // renders before the router pushes the URL, so the initializer above read
+  // the old one. After mount the URL is the new one: take its week.
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get("week")
+    if (isValidWeekStart(raw)) setWeekStartState(raw)
+  }, [])
+
   // PRO-1143: «Menú» in the navigation comes back to this week during the session.
   useEffect(() => saveLastMenuWeek(weekStart), [weekStart])
 

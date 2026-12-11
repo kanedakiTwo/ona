@@ -7,9 +7,10 @@
  * Puro, sin React ni alias `@/`: lo prueba la suite de la API
  * (`apps/api/src/tests/mealSheetOptions.test.ts`) por ruta relativa.
  *
- * - Primer nivel: Ver receta, Cambiar plato, Añadir plato, Marcar como
- *   cocinada (solo hoy y días pasados), «No la pongas más esta semana»
- *   (vetar), Más opciones y, aparte, Quitar comida.
+ * - Primer nivel: «Cámbialo por otro» (elige Mimoia sin preguntar, como
+ *   «Que elija Mimoia» sin chip), «Elegir yo» (el buscador), Ver receta,
+ *   Añadir plato, Marcar como cocinada (solo hoy y días pasados), «No la
+ *   pongas más esta semana» (vetar), Más opciones y, aparte, Quitar comida.
  * - Más opciones: Comensales, «Ya está hecho / táper…», «Que no cambie si
  *   rehago la semana» y, cuando la conecte la fase 5 de la semana tipo
  *   (PRO-1186), «Guardar en mi semana tipo».
@@ -27,7 +28,10 @@ import { dishTypeInfo, isBatchCooked, isTaperDish, type Dish, type MealSlot, typ
 export type MealWhen = "past" | "today" | "future"
 
 export type MealSheetFirst =
+  /** «Cámbialo por otro»: Mimoia elige otra sin preguntar (un toque). */
+  | "cambiar_otro"
   | "ver_receta"
+  /** «Elegir yo»: el buscador, con chips de tipo y «Que elija Mimoia». */
   | "cambiar_plato"
   | "anadir_plato"
   | "cocinada"
@@ -79,9 +83,10 @@ export function mealSheetOptions({ slot, when, canTaper, feedsLeftovers = false,
   else if (isSingleRecipe && canBatch && !isLeftover && !taperDish && !slot.eaten) done.push("lote_si")
 
   const top: MealSheetFirst[] = []
+  // Cambiar va primero: un toque y Mimoia pone otra; «Elegir yo» abre el buscador.
+  if (canReshape) top.push("cambiar_otro", "cambiar_plato")
   // Con varios platos, «Ver receta» va en la fila de cada plato (PRO-1176).
   if (isSingleRecipe) top.push("ver_receta")
-  if (canReshape) top.push("cambiar_plato")
   top.push("anadir_plato")
   if (first) {
     if (slot.eaten) top.push("desmarcar_cocinada")
@@ -158,10 +163,11 @@ export function mealSheetHeading(p: { slot: MealSlot; mealLabel: string; dayLabe
 }
 
 /** Lo que ofrece el «···» de cada plato de la lista. */
-export type DishSheetOption = "ver_receta" | "cambiar_plato" | "ya_hecho" | "no_hecho" | "vetar" | "quitar_plato" | "editar_nota"
+export type DishSheetOption = "cambiar_otro" | "ver_receta" | "cambiar_plato" | "ya_hecho" | "no_hecho" | "vetar" | "quitar_plato" | "editar_nota"
 
 /**
- * Puro: la hoja de un plato. Una receta: Ver receta, «Cambiar este plato»,
+ * Puro: la hoja de un plato. Una receta: «Cámbialo por otro» (un toque),
+ * «Elegir yo» (el buscador, solo en ese plato), Ver receta,
  * «Ya está hecho / táper», «No lo pongas más esta semana» y «Quitar este
  * plato». Unas sobras no se cambian, no se vetan ni se dan por hechas; un
  * táper (nevera, congelador, ya hecho) solo puede volver a la compra. La
@@ -172,7 +178,7 @@ export function dishSheetOptions(dish: Dish, opts: { feedsLeftovers?: boolean } 
   if (dish.kind === "note") return ["editar_nota", "quitar_plato"]
   if (dish.variant === "leftover") return ["ver_receta", "quitar_plato"]
   if (isTaperDish(dish)) return ["ver_receta", "no_hecho", "quitar_plato"]
-  return ["ver_receta", "cambiar_plato", ...(opts.feedsLeftovers ? [] : (["ya_hecho"] as const)), "vetar", "quitar_plato"]
+  return ["cambiar_otro", "cambiar_plato", "ver_receta", ...(opts.feedsLeftovers ? [] : (["ya_hecho"] as const)), "vetar", "quitar_plato"]
 }
 
 /** Puro: las recetas que apunta «Marcar la comida como cocinada», una vez cada una y en su orden. */
@@ -194,6 +200,24 @@ export function mealWhen(weeksFromNow: number, day: number, todayIndex: number):
   if (weeksFromNow > 0) return "future"
   if (todayIndex < 0) return "future"
   return day < todayIndex ? "past" : day === todayIndex ? "today" : "future"
+}
+
+/** Lo que dice el buscador cuando «Cámbialo por otro» no encuentra otra receta. */
+export const NO_OTHER_FITS = "No encuentro otro que encaje. Elige tú:"
+
+/**
+ * Puro: si «Cámbialo por otro» de una comida puso otra receta. La ruta (`PUT
+ * …/meal/:meal` sin cuerpo) deja el plato como estaba cuando nada encaja, así
+ * que se compara con lo que había. Sin `days` (sin conexión: queda en cola)
+ * se da por cambiado, porque aún no se sabe.
+ */
+export function mealSwapFound(before: MealSlot, after: unknown, day: number, meal: string): boolean {
+  const days = (after as { days?: Array<Record<string, MealSlot | undefined>> } | null)?.days
+  if (!Array.isArray(days)) return true
+  const ids = (s: MealSlot | undefined) => (s?.dishes ?? []).filter((d): d is RecipeDish => d.kind === "recipe").map((d) => d.recipeId)
+  const was = ids(before)
+  const now = ids(days[day]?.[meal])
+  return now.length > 0 && now.some((id, i) => id !== was[i])
 }
 
 /** 409 de «Que elija Mimoia» cuando ninguna receta del tipo elegido encaja (`PUT …/meal/:meal { dishType }`). */

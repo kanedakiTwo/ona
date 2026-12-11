@@ -1,6 +1,6 @@
 # Roles & Authorization
 
-Two-role system (`user` and `admin`) for Mimoia. Admin role gates the catalog management page (`/admin`, ex `/curator`), the user management page, and the audit log. Bootstrap is via the `ADMIN_EMAILS` environment variable.
+Two-role system (`user` and `admin`) for Mimoia, plus `reviewer` («revisora», D-1045): the account that says yes or no to catalogue drafts from [La mesa de la Yaya](./mesa-yaya.md), bootstrapped from `REVIEWER_EMAILS` the same way, with no admin powers. Admin role gates the catalog management page (`/admin`, ex `/curator`), the user management page, and the audit log. Bootstrap is via the `ADMIN_EMAILS` environment variable.
 
 ## Why this exists
 
@@ -18,7 +18,7 @@ The two-role split is intentional: most decisions today are binary (system vs. s
 
 ## Constraints
 
-- `users.role` is an enum (`'user' | 'admin'`) with default `'user'`. Migrations leave existing users on `'user'`; admins are picked up at next login from `ADMIN_EMAILS`
+- `users.role` is an enum (`'user' | 'admin' | 'reviewer'`) with default `'user'`. `REVIEWER_EMAILS` follows the same rules as `ADMIN_EMAILS`; an email in both is admin. `requireReviewer` lets in `reviewer` and `admin` (403 `NOT_REVIEWER`). Migrations leave existing users on `'user'`; admins are picked up at next login from `ADMIN_EMAILS`
 - `ADMIN_EMAILS` is a comma-separated env var. Whitespace tolerated. Case-insensitive comparison against `users.email`
 - `requireAdmin` runs after `authMiddleware`: that one validates the JWT, loads the user row and rejects a suspended account (401 `SUSPENDED`); `requireAdmin` then checks `role === 'admin'`. Failure returns 403 `NOT_ADMIN`
 - One exception to JWT-only admin access: `GET /admin/metrics` (plus the read-only `GET /admin/usage`, `GET /admin/errors`, `GET /admin/waitlist`, `GET /admin/price-survey`, `GET /admin/feedback`, `GET /admin/assistant-reviews/flags`, `GET /admin/catalog-wishes`, `GET /admin/extension-gaps`, `GET /admin/extension-sends`, `GET /admin/feature-usage`, `GET /admin/newsletter/stats`, `GET /admin/menu-planner/comparison`, `GET /admin/menu-planner/gemelos` and `GET /notices/afina/stats`) also accepts the read-only header `x-metrics-token` (= `METRICS_READ_TOKEN`, disabled when unset) so an agent can read aggregates. It opens those fifteen GETs only (`tokenRoutes.test.ts` pins them) (any other method with the token is 405 `METRICS_TOKEN_READ_ONLY`); every admin mutation (e.g. `POST /admin/waitlist/invite`) still needs the admin JWT — see [Business Metrics](./metrics.md), [Waitlist](./waitlist.md)

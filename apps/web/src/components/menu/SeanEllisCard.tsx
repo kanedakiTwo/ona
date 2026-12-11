@@ -10,6 +10,7 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
+import { useMenuNoticeTurn } from "@/components/menu/MenuNoticeSlot"
 
 type Answer = "muy" | "algo" | "nada" | "ya_no"
 type Survey =
@@ -38,7 +39,9 @@ export function SeanEllisCard() {
   })
 
   const data = survey.data
-  if (!data?.show || dismiss.isPending) return null
+  // One notice at a time on /menu (`lib/menuNotices.ts`).
+  const turn = useMenuNoticeTurn("sean-ellis", Boolean(data?.show) && !dismiss.isPending)
+  if (!data?.show || dismiss.isPending || !turn) return null
 
   if (thanks) {
     return (

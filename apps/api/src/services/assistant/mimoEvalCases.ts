@@ -90,19 +90,16 @@
  *   from «Dónde está cada botón en la app» (kb/sobre-mimoia.md): «en Compra,
  *   el botón negro "Mandar la lista", lo primero debajo del título»; never «no sé decirte
  *   dónde está» nor «tu hija te lo enseña».
-<<<<<<< 5e37f87de7c809a480631d69138b15ae9d96bfba
  * - `tienda-sin-guardar` (PRO-1414, Carmen y Antonio 2026-12-08): with no
  *   shop saved (manage_shops), Mimo never offers «hazme la compra» nor an
  *   order or a link per shop, even for the shops it knows of from the
  *   household's memory; named one, it says from the start that it isn't
  *   saved and that it needs its WhatsApp.
-=======
  * - `turno-rapido` (PRO-1330, Mimo's reviewer 2026-11-23 and 2026-12-05):
  *   a request with several preferences is one recipe search with all of
  *   them (never one per condition), independent actions (notices off, a meal
  *   moved, a recipe explained; a dish changed and a week-type habit) go in
  *   the same model round, and the live turn takes under 20 s.
->>>>>>> ab5c7c3ad9aef086e137df2095654b920fa69e50
  */
 import { SIGNUP_FORBIDDEN_PHRASES } from '../whatsapp/signupReply.js'
 import { shopsContextLine } from './shopsContext.js'
@@ -111,11 +108,7 @@ import { HEALTH_DISCLAIMER, hasDisclaimer, MILK_ALLERGY_CONTEXT, talksHealthEffe
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-<<<<<<< 5e37f87de7c809a480631d69138b15ae9d96bfba
-export type MimoEvalCheck = 'comida-improvisada' | 'menu-guardado' | 'bebe-aparta' | 'bebe-cocina' | 'bebe-salud' | 'plato-hecho' | 'leche-alergia' | 'alergeno-sin-mirar' | 'aviso-afina' | 'menu-comensales' | 'menu-un-mensaje' | 'receta-minutos' | 'pregunta-nueva' | 'semana-tipo' | 'soy-ia' | 'preferencia-menu' | 'primer-menu' | 'despensa-una-llamada' | 'bebe-semana' | 'cocina-rapida' | 'despensa-pasada' | 'despensa-fecha' | 'donde-boton' | 'tienda-sin-guardar'
-=======
-export type MimoEvalCheck = 'comida-improvisada' | 'menu-guardado' | 'bebe-aparta' | 'bebe-cocina' | 'bebe-salud' | 'plato-hecho' | 'leche-alergia' | 'alergeno-sin-mirar' | 'aviso-afina' | 'menu-comensales' | 'menu-un-mensaje' | 'receta-minutos' | 'pregunta-nueva' | 'semana-tipo' | 'soy-ia' | 'preferencia-menu' | 'primer-menu' | 'despensa-una-llamada' | 'bebe-semana' | 'cocina-rapida' | 'despensa-pasada' | 'despensa-fecha' | 'donde-boton' | 'turno-rapido'
->>>>>>> ab5c7c3ad9aef086e137df2095654b920fa69e50
+export type MimoEvalCheck = 'comida-improvisada' | 'menu-guardado' | 'bebe-aparta' | 'bebe-cocina' | 'bebe-salud' | 'plato-hecho' | 'leche-alergia' | 'alergeno-sin-mirar' | 'aviso-afina' | 'menu-comensales' | 'menu-un-mensaje' | 'receta-minutos' | 'pregunta-nueva' | 'semana-tipo' | 'soy-ia' | 'preferencia-menu' | 'primer-menu' | 'despensa-una-llamada' | 'bebe-semana' | 'cocina-rapida' | 'despensa-pasada' | 'despensa-fecha' | 'donde-boton' | 'turno-rapido' | 'tienda-sin-guardar'
 
 export interface MimoEvalCase {
   id: string

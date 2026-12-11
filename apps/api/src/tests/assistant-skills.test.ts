@@ -1287,14 +1287,64 @@ describe('get_menu_history', () => {
     const rows = [
       {
         id: 'm-1',
-        weekStart: '2026-04-21',
-        days: [{ lunch: { recipeName: 'Pollo' } }, { lunch: { recipeName: 'Lentejas' } }],
+        weekStart: '2026-04-20',
+        days: [
+          { lunch: { dishes: [{ kind: 'recipe', recipeId: 'r-1', recipeName: 'Pollo' }] } },
+          { lunch: { dishes: [{ kind: 'recipe', recipeId: 'r-2', recipeName: 'Lentejas' }] } },
+        ],
       },
     ]
     const db = makeDb(rows)
     const r = await skill.handler({ weeks: 2 }, ctx(db))
     expect(r.summary).toContain('Pollo')
     expect(r.summary).toContain('Lentejas')
+  })
+
+  // PRO-1384: weeks with dishes and a dinner marked as eaten came back empty.
+  it('lists the planned dishes of a week and the dinner marked as eaten', async () => {
+    const rows = [
+      {
+        id: 'm-1',
+        weekStart: '2026-11-23',
+        days: [
+          {
+            lunch: { dishes: [{ kind: 'recipe', recipeId: 'r-1', recipeName: 'Lentejas estofadas' }, { kind: 'note', text: 'Ensalada' }] },
+            dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-2', recipeName: 'Tortilla de patatas' }], eaten: true, eatenAt: '2026-11-23T21:00:00Z' },
+          },
+          {},
+          { dinner: { dishes: [{ kind: 'note', text: 'Pizza pedida' }], eaten: true } },
+        ],
+      },
+    ]
+    const r = await skill.handler({ weeks: 1 }, ctx(makeDb(rows)))
+    expect(r.summary).toContain('Semana del 2026-11-23')
+    expect(r.summary).toContain('lunes 11-23 comida: Lentejas estofadas + Ensalada;')
+    expect(r.summary).toContain('lunes 11-23 cena: Tortilla de patatas (comida)')
+    expect(r.summary).toContain('miércoles 11-25 cena: Pizza pedida (comida)')
+    expect(r.data[0].meals).toEqual([
+      { date: '2026-11-23', weekday: 'lunes', meal: 'lunch', label: 'comida', dishes: ['Lentejas estofadas', 'Ensalada'], eaten: false },
+      { date: '2026-11-23', weekday: 'lunes', meal: 'dinner', label: 'cena', dishes: ['Tortilla de patatas'], eaten: true },
+      { date: '2026-11-25', weekday: 'miércoles', meal: 'dinner', label: 'cena', dishes: ['Pizza pedida'], eaten: true },
+    ])
+  })
+
+  it('names a recipe dish saved without its name from the recipe', async () => {
+    const rows = [{ id: 'm-1', weekStart: '2026-11-23', days: [{ dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-9' }] } }] }]
+    const r = await skill.handler({}, ctx(makeDb(rows, [{ id: 'r-9', name: 'Crema de calabaza' }])))
+    expect(r.summary).toContain('cena: Crema de calabaza')
+  })
+
+  it('says a week with no dishes has none instead of an empty date', async () => {
+    const r = await skill.handler({}, ctx(makeDb([{ id: 'm-1', weekStart: '2026-11-30', days: [{}, {}] }])))
+    expect(r.summary).toContain('Semana del 2026-11-30: sin platos en el menu.')
+  })
+
+  it('reports an explicit failure when the read fails', async () => {
+    const db = makeDb(Promise.reject(new Error('connection lost')))
+    const r = await skill.handler({ weeks: 2 }, ctx(db))
+    expect(r.summary).toMatch(/^ERROR: no he podido leer el historial/)
+    expect(r.summary).not.toContain('No tienes historial')
+    expect(r.data).toEqual({ error: 'read_failed' })
   })
 
   it('clamps weeks to a sensible range', async () => {

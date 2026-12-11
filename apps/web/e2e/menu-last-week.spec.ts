@@ -11,7 +11,8 @@ import { madridMondayIn, pinClock } from './_clock'
 
 test.use({ timezoneId: 'Europe/Madrid' })
 
-const nav = (page: Page) => page.getByRole('navigation', { name: 'Navegación principal' })
+// The mobile bar is a <nav>, the desktop sidebar an <aside>; same label, only one visible.
+const nav = (page: Page) => page.locator('[aria-label="Navegación principal"]')
 
 async function goToRecipesAndBack(page: Page) {
   await nav(page).getByRole('link', { name: 'Recetas' }).click()
@@ -25,7 +26,7 @@ for (const [name, viewport] of [
   ['desktop', { width: 1440, height: 900 }],
 ] as const) {
   test.describe(name, () => {
-    test.use({ viewport })
+    test.use(viewport.width > 1000 ? { viewport, isMobile: false, hasTouch: false } : { viewport })
 
     test.beforeEach(async ({ page }) => {
       test.setTimeout(90_000)
@@ -53,9 +54,9 @@ for (const [name, viewport] of [
       await nav(page).getByRole('link', { name: 'Recetas' }).click()
       await expect(page).toHaveURL(/\/recipes/, { timeout: 15_000 })
       await page.evaluate(() => {
-        const raw = JSON.parse(sessionStorage.getItem('ona:lastMenuWeek') ?? '{}')
-        sessionStorage.setItem('ona:lastMenuWeek', JSON.stringify({ ...raw, seenOn: '2000-01-01' }))
-        window.dispatchEvent(new Event('ona:lastMenuWeek'))
+        const raw = JSON.parse(sessionStorage.getItem('ona.lastMenuWeek') ?? '{}')
+        sessionStorage.setItem('ona.lastMenuWeek', JSON.stringify({ ...raw, seenOn: '2000-01-01' }))
+        window.dispatchEvent(new Event('ona.lastMenuWeek'))
       })
       await nav(page).getByRole('link', { name: 'Menú' }).click()
       await expect(page).toHaveURL(/\/menu/, { timeout: 15_000 })

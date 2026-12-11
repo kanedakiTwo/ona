@@ -13,8 +13,8 @@
 
 import { useSyncExternalStore } from "react"
 
-const SLOT = "ona:lastMenuWeek"
-const CHANGED = "ona:lastMenuWeek"
+const SLOT = "ona.lastMenuWeek"
+const CHANGED = "ona.lastMenuWeek"
 
 /** Local `YYYY-MM-DD` of `d`. */
 function isoOf(d: Date): string {

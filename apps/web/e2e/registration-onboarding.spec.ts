@@ -39,9 +39,9 @@ test('the onboarding answers produce a real first menu (not an empty week)', asy
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click() // 2 adults (default)
   await answerShopper(page) // PRO-383
-  // PRO-217: «¿Cómo cocináis en casa?»
+  // «¿Cómo cocináis en casa?» (PRO-217): how they organise and the time, one screen.
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
+  // Same screen since 2026-12-11: the weekday time.
   await page.getByRole('button', { name: /sin prisa/i }).click()
   await next.click()
   // Restrictions are health data: the separate consent box comes first (PRO-21).
@@ -72,7 +72,7 @@ test('reaching /menu before finishing the sign-up: after it, /menu stays (no bou
   await next.click()
   await answerShopper(page) // PRO-383: two adults (the default)
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
+  // Same screen since 2026-12-11: the weekday time.
   await page.getByRole('button', { name: /sin prisa/i }).click()
   await next.click()
   await page.getByRole('button', { name: /empezar/i }).click()

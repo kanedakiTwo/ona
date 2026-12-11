@@ -136,7 +136,7 @@ export interface AdminUserRow {
   id: string
   username: string
   email: string
-  role: "user" | "admin"
+  role: "user" | "admin" | "reviewer"
   suspendedAt: string | null
   createdAt: string
   lastLoginAt: string | null
@@ -179,7 +179,7 @@ export interface AdminUserDetail {
   id: string
   username: string
   email: string
-  role: "user" | "admin"
+  role: "user" | "admin" | "reviewer"
   suspendedAt: string | null
   createdAt: string
   lastLoginAt: string | null

@@ -12,7 +12,7 @@ import { api } from "@/lib/api"
 import { clearSessionData } from "@/lib/pwa/sessionData"
 import type { SignupAttribution } from "@/lib/signupAttribution"
 
-type Role = 'user' | 'admin'
+import type { Role } from "@ona/shared"
 
 interface User {
   id: string

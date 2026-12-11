@@ -212,9 +212,22 @@ function Suscripcion() {
                 </p>
               )}
               <PlanCards period={period} onPeriodChange={setPeriod} selected={plan} onSelect={setPlan} testIdPrefix="subscribe" />
+              {/* Pre-contract information (Legal, launch review E-153 §B1), right above the button. */}
+              <p className="mt-6 text-[13px] leading-relaxed text-ink-mid" data-testid="subscribe-legal">
+                Al suscribirte aceptas los{' '}
+                <Link href="/terminos" className="underline underline-offset-4">
+                  Términos
+                </Link>{' '}
+                y la{' '}
+                <Link href="/privacidad" className="underline underline-offset-4">
+                  Privacidad
+                </Link>
+                . No hay permanencia: cancelas cuando quieras en dos clics. Tienes 14 días para desistir sin dar razones
+                y, como no se cobra nada hasta el {fmt(state.firstChargeAt)}, cancelar antes no te cuesta nada.
+              </p>
               <button
                 type="button"
-                className={`${PILL_INK} mt-6 w-full sm:w-auto`}
+                className={`${PILL_INK} mt-4 w-full sm:w-auto`}
                 disabled={checkout.isPending}
                 onClick={() => checkout.mutate({ plan, period })}
                 data-testid="subscribe-cta"

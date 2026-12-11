@@ -218,7 +218,7 @@ describe('legal notice 15 days before the first charge', () => {
   it('the text: date, amount, what happens if they do not cancel, a direct link to cancel', () => {
     const m = chargeNoticeEmail({ ...candidate, chargeAt, publicUrl: 'https://mimoia.com/' })
     expect(m.subject).toBe('Tu primer cobro de Mimoia: 2 de febrero de 2027')
-    expect(m.text).toContain('el 2 de febrero de 2027 te cobraremos 4,99 € (IVA incluido) por Mimoia Esencial (mensual)')
+    expect(m.text).toContain('el 2 de febrero de 2027 se te cobrarán 4,99 € (IVA incluido) por Mimoia Esencial (mensual)')
     expect(m.text).toContain('Si no cancelas, la suscripción sigue y se renueva cada mes por 4,99 €')
     expect(m.text).toContain('cancela antes de esa fecha y no se te cobrará nada')
     expect(m.text).toContain('Tienes el precio de fundador')

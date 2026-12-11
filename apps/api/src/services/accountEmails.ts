@@ -1,6 +1,7 @@
 import { ASSISTANT_NAME, BRAND_NAME } from '@ona/shared'
 import { renderBrandEmail, type EmailMessage } from './email.js'
 import { MIGUEL, brandAssets } from './emailBrand.js'
+import { isBeta } from './billing.js'
 
 /**
  * The account emails (specs/email.md): the welcome when an account is
@@ -10,14 +11,18 @@ import { MIGUEL, brandAssets } from './emailBrand.js'
 
 /**
  * Which welcome: `beta` = came in through the closed beta (waitlist link,
- * a beta invitation link or an admin email); `household` = joining someone
- * else's home with their invitation; `general` = open registration.
+ * a beta invitation link or an admin email) before the launch; `household` =
+ * joining someone else's home with their invitation; `general` = open
+ * registration, and every other way in from the launch on (00:00 Madrid of
+ * `LAUNCH_DATE`, `isBeta`): «Beta privada» is no longer true (reenfoque,
+ * 2026-12-11).
  */
 export type WelcomeKind = 'beta' | 'household' | 'general'
 
-export function welcomeKind(i: { access: string | null; joiningHousehold: boolean }): WelcomeKind {
+export function welcomeKind(i: { access: string | null; joiningHousehold: boolean; now?: Date }): WelcomeKind {
   if (i.joiningHousehold) return 'household'
-  if (i.access === 'waitlist' || i.access === 'campaign' || i.access === 'admin') return 'beta'
+  const betaAccess = i.access === 'waitlist' || i.access === 'campaign' || i.access === 'admin'
+  if (betaAccess && isBeta(i.now ?? new Date())) return 'beta'
   return 'general'
 }
 

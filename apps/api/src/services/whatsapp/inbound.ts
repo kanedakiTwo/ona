@@ -98,6 +98,12 @@ export interface InboundDeps {
   /** Where to reach a human (env SUPPORT_EMAIL). Empty → hola@mimoia.com (PRO-179). */
   supportEmail?: string
   /**
+   * Reenfoque (2026-12-11): the household already has dishes of its own (it
+   * answered «Lo que ya cocináis» on the web, or has sign-up dishes), so the
+   * WhatsApp welcome doesn't ask for three. Absent or failing → asked.
+   */
+  hasSignupDishes?: (userId: string) => Promise<boolean>
+  /**
    * PRO-248: the avisos answer. `markDeclined` records a «No, gracias» or a
    * BAJA; `claimReoffer` is true only the one time the extra offer is due
    * (optInOffer.ts). Absent → no record, no extra offer.
@@ -487,21 +493,31 @@ export const humanContact = (email?: string) => `escribe a ${email?.trim() || BR
 
 /**
  * PRO-245 (D-064, Miguel 2026-10-19): the WhatsApp sign-up asks exactly these,
- * and its first message announces as many as it lists. Since 19-nov (Miguel)
- * four, and all of them go to the ficha (complete_onboarding): who they are;
- * which meals they cook («6 cenas y 1 comida» → the «semana tipo»); three
- * dishes they make often (into the first menu); what doesn't go in (dislikes).
- * `complete_onboarding` needs the first two.
+ * and its first message announces as many as it lists. Reenfoque (2026-12-11,
+ * Miguel): two, the ones `complete_onboarding` needs — who they are and which
+ * meals they cook («6 cenas y 1 comida» → the «semana tipo»). What doesn't go
+ * in is one optional line under them, and the time to cook isn't asked (the
+ * tool saves «Lo mínimo» when they don't say it).
  */
 export const WHATSAPP_ONBOARDING_QUESTIONS = [
-  '¿Quiénes sois en casa? Dime adultos y niños de 2 a 10 años.',
-  '¿Qué comidas cocináis en casa a la semana? Por ejemplo: «6 cenas y 1 comida».',
-  'Tres platos que hacéis a menudo.',
-  '¿Hay algo que no entre en casa? Un alimento o un plato que no os guste.',
+  '¿Cuántos sois en casa? (adultos y niños de 2 a 10 años)',
+  '¿Qué cocináis a la semana? Por ejemplo: «6 cenas y 1 comida».',
 ] as const
+
+/**
+ * The third question, only for a household with none of its dishes yet
+ * (it skipped «Lo que ya cocináis» on the web): without them we don't know
+ * what the house cooks (Miguel, 2026-12-11).
+ */
+export const WHATSAPP_DISHES_QUESTION = 'Dime tres platos que hagáis a menudo.'
 
 const COUNT_WORDS = ['cero', 'una', 'dos', 'tres', 'cuatro', 'cinco']
 export const countWord = (n: number) => COUNT_WORDS[n] ?? String(n)
+
+/** The sign-up's questions: the two of always, plus the dishes when the household has none. */
+export function signupQuestions(askDishes: boolean): string[] {
+  return askDishes ? [...WHATSAPP_ONBOARDING_QUESTIONS, WHATSAPP_DISHES_QUESTION] : [...WHATSAPP_ONBOARDING_QUESTIONS]
+}
 
 export const COPY = {
   /**
@@ -510,14 +526,18 @@ export const COPY = {
    * messages waits until the first menu is ready.
    */
   /**
-   * First message of the WhatsApp sign-up, in Miguel's words (2026-10-15). It
-   * keeps the three parts of the AI disclosure (AI, can be wrong, not a health
-   * professional; AI Act art. 50) and announces and lists exactly the questions
-   * of the sign-up (`WHATSAPP_ONBOARDING_QUESTIONS`, PRO-245; four since
-   * 19-nov).
+   * First message of the WhatsApp sign-up, in Miguel's words (reenfoque,
+   * 2026-12-11; about 12 phone lines, it was 27). It keeps the AI disclosure
+   * as the product says it (`AI_DISCLOSURE_FIRST_PERSON`: AI, can be wrong,
+   * not a health professional; AI Act art. 50) and announces and lists
+   * exactly the questions of the sign-up (`signupQuestions`, PRO-245): two,
+   * and the dishes as a third only when the household has none
+   * (`askDishes`; absent = asked, the safe side).
    */
-  linkedOnboarding: (name: string | null) =>
-    `¡Hola${name ? `, ${name}` : ''}! Ya estás conectado: soy Mimo, de Mimoia. Soy un asistente de inteligencia artificial (IA): puedo equivocarme y no sustituyo a un profesional sanitario, pero puedo pensarte el menú de la semana con lo que ya cocináis en casa y hacerte la lista de la compra. No hace falta saber cocinar.\n\nPuedes escribirme o mandarme notas de voz, como te sea más cómodo.\n\nPara entrar en calor te propongo preparar tu primer menú en un momento: solo necesito saber ${countWord(WHATSAPP_ONBOARDING_QUESTIONS.length)} cosas.\n\n${WHATSAPP_ONBOARDING_QUESTIONS.map((q, i) => `*${i + 1}.* ${q}`).join('\n')}`,
+  linkedOnboarding: (name: string | null, opts: { askDishes?: boolean } = {}) => {
+    const questions = signupQuestions(opts.askDishes !== false)
+    return `¡Hola${name ? `, ${name}` : ''}! Soy Mimo, de Mimoia. Te hago el menú de la semana y la lista de la compra con lo que ya coméis en casa. No hace falta saber cocinar.\n\n${AI_DISCLOSURE_FIRST_PERSON}\n\nPara tu primer menú me faltan ${countWord(questions.length)} cosas:\n${questions.map((q, i) => `*${i + 1}.* ${q}`).join('\n')}\n\nSi hay algo que no os guste, dímelo y no lo pongo. Puedes contestar con una nota de voz.`
+  },
   /**
    * ~10 min after the first menu (signupFollowUps.ts), when no allergy was
    * said in the sign-up (PRO-1305: then the one-time permission question goes instead).
@@ -526,9 +546,15 @@ export const COPY = {
     `Si en casa hay alergias, intolerancias o algo que no podáis comer, dímelo por aquí y lo apunto (te pediré permiso una sola vez), o añádelo en tu perfil: ${url}`,
   linked: (name: string | null) =>
     `¡Listo${name ? `, ${name}` : ''}! Tu WhatsApp ya está conectado con Mimoia. Pregúntame qué toca hoy, pídeme la lista de la compra, dime «hoy no llego, algo rápido» o mándame un audio.\n\n${AI_DISCLOSURE_FIRST_PERSON}`,
-  /** Explicit opt-in for proactive messages: right after linking an account; ~10 min after the WhatsApp sign-up's first menu, after the health link (signupFollowUps.ts). */
+  /**
+   * Explicit opt-in for proactive messages: right after linking an account;
+   * ~10 min after the WhatsApp sign-up's first menu, after the health link
+   * (signupFollowUps.ts). Reenfoque (2026-12-11): it promises only what
+   * arrives — the prep and «hora de empezar» avisos and the dinner check-in —,
+   * no longer the defrosting nor a Saturday list.
+   */
   optInPrompt:
-    '¿Quieres que también te escriba yo? No escribo mucho, solo lo importante: un aviso antes de cocinar (congelados, tiempos) y la lista de la compra los sábados. Si quieres el menú cada mañana, pídemelo. Puedes cambiarlo cuando quieras simplemente pidiéndomelo.',
+    '¿Quieres que también te escriba yo? Poco y solo lo útil: si una cena necesita empezar pronto o dejar algo en remojo, te aviso, y por la noche te pregunto qué tal salió. Puedes cambiarlo cuando quieras, pídemelo.',
   optInDeclined: 'Vale, no te escribiré por mi cuenta. Si cambias de idea, escribe ALTA.',
   /**
    * Last message of the WhatsApp-first sign-up (PRO-07): once the opt-in
@@ -547,8 +573,7 @@ export const COPY = {
     'Hecho: no te enviaré más avisos por WhatsApp. Puedes seguir escribiéndome cuando quieras. Para volver a recibirlos, escribe ALTA.',
   stoppedEn: "Done: I won't send you any more notifications on WhatsApp. You can still write to me whenever you like. To get them back, write START.",
   stoppedUnlinked: 'De acuerdo, no te volveré a escribir.',
-  started:
-    'Hecho: vuelvo a enviarte avisos (aviso antes de cocinar, lista de la compra). Escribe BAJA para dejar de recibirlos.',
+  started: 'Hecho: vuelvo a escribirte lo justo. Escribe BAJA si quieres que pare.',
   human: (email?: string) =>
     `Soy un asistente con IA. Para hablar con una persona del equipo de Mimoia, ${humanContact(email)}. Si es sobre tu menú, la compra o una receta, cuéntamelo y lo hago.`,
   badCode: 'Ese código no es válido o ha caducado. Genera uno nuevo en Mimoia → Perfil → Mimo en WhatsApp.',
@@ -559,10 +584,10 @@ export const COPY = {
   notAllowed: 'WhatsApp todavía no está disponible para tu cuenta de Mimoia.',
   /** PRO-248: the one extra offer of the avisos, in one line, with the same two buttons. */
   optInReoffer:
-    'Por cierto, ¿quieres que también te escriba yo? Solo lo importante: un aviso antes de cocinar y la lista de la compra los sábados. Solo te lo pregunto esta vez.',
-  /** PRO-248: the first «sí» to the avisos: `started` saying «te enviaré», not «vuelvo a enviarte». */
+    'Por cierto, ¿quieres que también te escriba yo? Poco y solo lo útil: si una cena necesita empezar pronto o dejar algo en remojo, te aviso, y por la noche te pregunto qué tal salió. Solo te lo pregunto esta vez.',
+  /** PRO-248: the first «sí» to the avisos: `started` saying «te escribiré», not «vuelvo a escribirte» (reenfoque, 2026-12-11). */
   get startedFirst(): string {
-    return this.started.replace('vuelvo a enviarte', 'te enviaré')
+    return this.started.replace('vuelvo a escribirte', 'te escribiré')
   },
   /** PRO-385 (D-158): the Gratis plan has no Mimo. What it hears, once a day, with the link to Suscripción (Legal reviews it). */
   gratis: (url: string) => `${PLAN_GRATIS_MESSAGE}\n\nElige tu plan aquí:\n${url}`,
@@ -822,6 +847,11 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
       },
     ])
   const sendText = (userId: string | null, kind: string, text: string) => send(userId, kind, renderPlainText(text))
+  /** The sign-up's first message; the dishes only for a household that has none yet. */
+  const signupWelcome = async (userId: string) => {
+    const hasDishes = deps.hasSignupDishes ? await deps.hasSignupDishes(userId).catch(() => false) : false
+    return COPY.linkedOnboarding(msg.profileName, { askDishes: !hasDishes })
+  }
   /**
    * PRO-07: the WhatsApp-first sign-up ends with three suggestions, right
    * after the person answers the opt-in question. Only for numbers that did
@@ -947,7 +977,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
       trackEvent('whatsapp_linked', { userId: linked.userId, channel: 'whatsapp' })
       await sendText(linked.userId, 'system', COPY.movedAccount)
       if (linked.onboardingDone === false) {
-        await sendText(linked.userId, 'onboarding', COPY.linkedOnboarding(msg.profileName))
+        await sendText(linked.userId, 'onboarding', await signupWelcome(linked.userId))
         return
       }
       await sendText(linked.userId, 'system', COPY.linked(msg.profileName))
@@ -970,7 +1000,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
         if (linked.onboardingDone === false) {
           // WhatsApp-first sign-up: the first steps happen here; the opt-in
           // comes after the first menu (see the end of the turn).
-          await sendText(linked.userId, 'onboarding', COPY.linkedOnboarding(msg.profileName))
+          await sendText(linked.userId, 'onboarding', await signupWelcome(linked.userId))
           return
         }
         await sendText(linked.userId, 'system', COPY.linked(msg.profileName))

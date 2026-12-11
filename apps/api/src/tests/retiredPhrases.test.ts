@@ -19,6 +19,13 @@ const RETIRED: RegExp[] = [
   /va a ser un refugio/i,
   /ser[aá] nuestro refugio/i,
   /men[uú]s semanales saludables/i,
+  // Reenfoque, 2026-12-11: the WhatsApp welcome and the avisos offer.
+  /entrar en calor/i,
+  /tres platos que hac[eé]is a menudo/i,
+  /lista de la compra los s[aá]bados/i,
+  /los s[aá]bados por la ma[nñ]ana/i,
+  /congelados, tiempos/i,
+  /solo necesito saber cuatro cosas/i,
 ]
 
 const SKIP_DIRS = new Set(['node_modules', '.next', 'dist', 'build', '.turbo', 'coverage', 'test-results', 'playwright-report'])

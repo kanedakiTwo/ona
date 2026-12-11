@@ -23,8 +23,12 @@ test('pricing page: Gratis, Esencial recommended and Plus, monthly/yearly, what 
 
   await expect(page.getByRole('heading', { level: 1 })).toContainText('todo tu hogar')
   // D-055/D-057: launch 15 December; the beta, like everyone, then has 14 days → first charge 29 December.
-  await expect(page.getByText(/Abrimos el 15 de diciembre, con 14 días gratis/)).toBeVisible()
-  await expect(page.getByText(/no\s+se cobra nada hasta el 29 de diciembre/)).toBeVisible()
+  // Reenfoque (2026-12-11): a line true before and after the launch, no «Abrimos el…».
+  const trial = page.getByTestId('pricing-trial')
+  await expect(trial).toContainText('14 días gratis con todo, sin tarjeta')
+  await expect(trial).toContainText(/su prueba empieza el 15 de diciembre/)
+  await expect(trial).toContainText(/no\s+se cobra nada hasta el 29 de diciembre/)
+  await expect(page.getByText(/Abrimos el/)).toHaveCount(0)
   const esencial = page.getByTestId('pricing-esencial')
   const plus = page.getByTestId('pricing-plus')
   await expect(esencial).toContainText('Recomendado')

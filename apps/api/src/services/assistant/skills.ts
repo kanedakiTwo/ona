@@ -21,7 +21,7 @@ import { nutrientsToPercentages, TARGET_MACROS, detectSeason, recipeDishesOf, is
 import type { DayMenu, Meal, NutrientBalance, WeekPlan } from '@ona/shared'
 import { fridgeTextOf, parseWeekPlanAnswer, weekPlanIsEmpty, weekPlanSchema } from '@ona/shared'
 import { describeWeekPlan } from '../weekPlan.js'
-import { COOKING_STYLES, householdMultiplier, isCookingStyle } from '@ona/shared'
+import { COOKING_STYLES, MINIMAL_ACTIVE_MINUTES, WEEKDAY_COOKING_CHOICES, householdMultiplier, isCookingStyle } from '@ona/shared'
 import { generateMenu } from '../menuGenerator.js'
 import { loadSlotPickContext, pickForSlot, slotPickOptions } from '../menuSlotPick.js'
 import { isCapricho } from '../menuCaprichos.js'
@@ -88,6 +88,7 @@ import type { SkillDefinition, SkillContext, SkillResult } from './types.js'
 import { HEALTH_CONSENT_SKILL_REPLY, RELIGION_CONSENT_SKILL_REPLY, WHATSAPP_HEALTH_DATA_REPLY, hasHealthConsent, saidAllergyReply, whatsappHealthReply } from '../healthConsent.js'
 import { divertDietFacts } from './dietFacts.js'
 import { saveOnboarding } from '../onboarding.js'
+import { signupTimeChoice } from '../onboardingPreferences.js'
 import { ingredientMarksOf } from '../ingredientRoles.js'
 import { shopperInviteForSignUp } from '../shopperInvite.js'
 import { SHOPPERS, asksShopper, isShopper, shopperInvites } from '@ona/shared'
@@ -1413,11 +1414,15 @@ const PRIORITIES = ['quick', 'varied', 'healthy', 'cheap'] as const
  * doesn't go in (the dislikes, families included). The first menu starts with
  * the next meal that hasn't gone by. `cookingStyle` / `cookingFreq` stay for
  * an answer that says how they cook.
+ *
+ * Reenfoque (2026-12-11): the time to cook (`weekdayCooking`, the web's
+ * answers) only when they say it; without it «Lo mínimo» is saved, before
+ * the first menu, unless a time is already saved (`signupTimeChoice`).
  */
 const completeOnboarding: SkillDefinition = {
   name: 'complete_onboarding',
   description:
-    'Solo durante los primeros pasos de un hogar nuevo por WhatsApp: guarda cuantos son en casa, que comidas cocinan, los platos que hacen a menudo y lo que no quieren en el menu, marca los primeros pasos como hechos y genera su primer menu (empieza en la siguiente comida que no ha pasado y lleva sus platos; no hace falta llamar ademas a generate_weekly_menu). Llamalo una sola vez, cuando tengas adultos, niños y que comidas cocinan.',
+    'Solo durante los primeros pasos de un hogar nuevo por WhatsApp: guarda cuantos son en casa, que comidas cocinan, los platos que hacen a menudo, lo que no quieren en el menu y el rato que tienen para cocinar (si no lo dicen, «Lo mínimo»), marca los primeros pasos como hechos y genera su primer menu (empieza en la siguiente comida que no ha pasado y lleva sus platos; no hace falta llamar ademas a generate_weekly_menu). Llamalo una sola vez, cuando tengas adultos, niños y que comidas cocinan.',
   parameters: {
     type: 'object',
     properties: {
@@ -1452,6 +1457,11 @@ const completeOnboarding: SkillDefinition = {
         enum: [...PRIORITIES],
         description: 'Solo si dice lo que mas le importa (quick = rapido, varied = variado, healthy = sano, cheap = barato). No lo preguntes; si no lo ha dicho, omitelo.',
       },
+      weekdayCooking: {
+        type: 'string',
+        enum: [...WEEKDAY_COOKING_CHOICES],
+        description: `Solo si dice cuanto rato tiene para cocinar (no lo preguntes): lo_minimo = muy poco, cosas sencillas (${MINIMAL_ACTIVE_MINUTES} min de trabajo como mucho, todos los dias); rapido = en media hora a la mesa; poco_trabajo = poco rato delante aunque luego tarde; sin_prisa = le da igual lo que tarde. Si no lo ha dicho, omitelo: se guarda lo_minimo.`,
+      },
       shopper: {
         type: 'string',
         enum: [...SHOPPERS],
@@ -1462,7 +1472,7 @@ const completeOnboarding: SkillDefinition = {
     required: ['adults', 'kidsCount'],
   },
   async handler(
-    params: { adults?: number; kidsCount?: number; lunches?: number; dinners?: number; cookingStyle?: string; cookingFreq?: string; favoriteDishes?: string[]; dislikes?: string[]; priority?: string; shopper?: string; restrictions_said?: string[] },
+    params: { adults?: number; kidsCount?: number; lunches?: number; dinners?: number; cookingStyle?: string; cookingFreq?: string; favoriteDishes?: string[]; dislikes?: string[]; priority?: string; weekdayCooking?: string; shopper?: string; restrictions_said?: string[] },
     ctx: SkillContext,
   ): Promise<SkillResult> {
     const { userId, db } = ctx
@@ -1493,8 +1503,17 @@ const completeOnboarding: SkillDefinition = {
     }
     // PRO-383: who does the shopping is only kept with 2 adults or more.
     const shopper = asksShopper(adults) && isShopper(params?.shopper) ? params.shopper : undefined
+    // Reenfoque (2026-12-11): the time to cook isn't asked here. Said → that;
+    // nothing said and nothing saved → «Lo mínimo»; a time Mimo already saved stays.
+    const savedTime = (WEEKDAY_COOKING_CHOICES as readonly unknown[]).includes(params?.weekdayCooking)
+      ? undefined
+      : await import('../userMemoryStore.js')
+          .then((m) => m.getMemoryForUser(userId))
+          .then((mem) => mem?.time_available?.value)
+          .catch(() => 'unknown')
+    const time = signupTimeChoice(params?.weekdayCooking, savedTime)
     // No restrictions or consent here: health data never goes through WhatsApp.
-    await saveOnboarding(userId, { adults, kidsCount, cookingStyle, cookingFreq, favoriteDishes, priority, shopper, via: 'whatsapp' }, db)
+    await saveOnboarding(userId, { adults, kidsCount, cookingStyle, cookingFreq, favoriteDishes, priority, shopper, weekdayCooking: time.choice, via: 'whatsapp' }, db)
     // 19-nov: the meals they cook → the «semana tipo»; what doesn't go in →
     // the dislikes (families included). Before the first menu, which reads both.
     const weekTypeChanges = weekTypeForMealCounts(lunches, dinners)
@@ -1562,10 +1581,15 @@ const completeOnboarding: SkillDefinition = {
     const menu = results[0] ?? (await generateWeeklyMenu.handler({ restrictions_said: params?.restrictions_said }, { ...ctx, button: undefined }))
     const nextLine = results.length > 1 ? ` Tambien he generado la semana que viene (${results[1].summary})` : ''
     const saidLine = said && results.length > 0 ? `\n${saidRestrictionsLine(said, ctx.surface === 'telegram' ? 'telegram' : ctx.channel)}${ownVersionLine}` : ''
+    const timeLine = time.byDefault
+      ? `\nNo ha dicho cuanto rato tiene para cocinar: he guardado «Lo mínimo» (platos de ${MINIMAL_ACTIVE_MINUTES} min de trabajo como mucho, todos los dias). No lo preguntes ni lo menciones salvo que pregunte.`
+      : ''
+    // The time saved goes with the data (usage event `onboarding_completed`: weekdayCooking, timeDefault).
+    const data = menu.data && typeof menu.data === 'object' ? { ...(menu.data as object), weekdayCooking: time.choice ?? null, timeDefault: time.byDefault } : menu.data
     return {
-      data: menu.data,
+      data,
       uiHint: menu.uiHint,
-      summary: `Primeros pasos guardados (${adults} adultos, ${kidsCount} niños).${inviteLine} ${menu.summary}${nextLine}${blockedLine}${saidLine}`,
+      summary: `Primeros pasos guardados (${adults} adultos, ${kidsCount} niños).${inviteLine} ${menu.summary}${nextLine}${blockedLine}${saidLine}${timeLine}`,
     }
   },
 }

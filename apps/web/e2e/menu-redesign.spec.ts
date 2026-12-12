@@ -153,7 +153,9 @@ test("today's first meal is the hero; meal and week actions live in sheets; the 
   await expect(mealSheet.getByRole('button', { name: /^más$/i })).toHaveCount(0)
   await mealSheet.getByRole('button', { name: /^añadir otro plato$/i }).click()
   await expect(page.locator('[data-testid^="add-dish-"]')).toHaveCount(3)
+  // Esc closes it, backdrop included (it used to stay open over the page).
   await page.keyboard.press('Escape')
+  await expect(page.locator('[data-testid^="add-dish-"]')).toHaveCount(0)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
   // The week's "···" holds the week actions.

@@ -101,6 +101,6 @@ test.describe('móvil · vista semana', () => {
       .click()
     const sheet = page.getByRole('dialog')
     await expect(sheet.getByRole('heading', { name: 'Sin plato todavía' })).toBeVisible()
-    await expect(sheet.getByRole('button', { name: 'Quitar cena de este día', exact: true })).toBeVisible()
+    await expect(sheet.getByRole('button', { name: 'Esta noche no cenamos en casa', exact: true })).toBeVisible()
   })
 })

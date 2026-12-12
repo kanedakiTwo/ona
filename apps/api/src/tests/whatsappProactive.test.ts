@@ -181,7 +181,7 @@ describe('planProactive', () => {
         messages: [
           {
             type: 'buttons',
-            text: 'Un toque y lo apunto: ¿qué tal ha salido hoy la cena (*Carrilleras de ternera*)?',
+            text: 'Basta un toque: ¿qué tal ha salido hoy la cena (*Carrilleras de ternera*)?',
             buttons: [{ id: 'checkin:up', title: '👍' }, { id: 'checkin:down', title: '👎' }, { id: 'checkin:no', title: 'No la hice' }],
           },
         ],

@@ -13,6 +13,7 @@ import { useIsDesktop } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/lib/auth"
 import { FavoriteButton } from "@/components/recipes/FavoriteButton"
 import { ShoppingIssues } from "@/components/recipes/ShoppingIssues"
+import { ReviewNotes } from "@/components/recipes/ReviewNotes"
 import { DietNotices } from "@/components/recipes/DietNotices"
 import { StorageSeals, hasStorageSeals } from "@/components/recipes/StorageSeals"
 import { CookedBadge } from "@/components/recipes/CookedBadge"
@@ -342,6 +343,8 @@ export default function RecipeDetailPage() {
         <RecipeBasesBlock bases={recipe.bases} signedIn={!!user} />
         {/* "Para hacer la compra" — only sent to the author / admins. */}
         <ShoppingIssues issues={recipe.shoppingIssues} editHref={`/recipes/${recipe.id}/edit`} />
+        {/* PRO-1116: «Revisa» — what the reviewer found and didn't stop the save. */}
+        <ReviewNotes notes={recipe.reviewNotes} editHref={`/recipes/${recipe.id}/edit`} />
       </>
     ) : (
       <EmptyLine>Esta receta aún no tiene ingredientes.</EmptyLine>

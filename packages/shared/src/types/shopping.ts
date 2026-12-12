@@ -59,8 +59,21 @@ export interface ShoppingItem {
    * known conversion). Ticking or un-ticking the line clears it.
    */
   haveQuantity?: number
-  /** What `haveQuantity` came from: marked bought or marked at home. */
-  haveSource?: 'checked' | 'inStock'
+  /**
+   * What `haveQuantity` came from: marked bought, marked at home, or the
+   * pantry (PRO-1417: a line nobody marked shows what the pantry holds of it,
+   * «Te faltan 200 g · ya tienes 800 g»; recomputed on every rebuild, never
+   * remembered as a mark).
+   */
+  haveSource?: 'checked' | 'inStock' | 'pantry'
+  /**
+   * Menu lines nobody marked «en casa» whose pantry rows don't come to less
+   * than the line (PRO-1417): the pantry's amount in `unit` when it covers the
+   * line (it stays to buy: the pantry never marks a line «en casa» by itself),
+   * or `null` when the pantry has it in an amount that doesn't compare («medio
+   * calabacín» in «u» for a line in g) — the row reads «ya tienes algo».
+   */
+  pantryHave?: number | null
   /**
    * Menu items: how much of the line each week's dishes ask for (PRO-270),
    * `{ <Monday YYYY-MM-DD>: amount }` in `unit`, each as that week's own list

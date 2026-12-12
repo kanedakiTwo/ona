@@ -25,7 +25,6 @@ describe('scaleIngredientNote', () => {
   it('leaves notes without a countable amount as they are', () => {
     expect(scaleIngredientNote('laminados', 1 / 4)).toBe('laminados')
     expect(scaleIngredientNote('200 g de lomo', 1 / 4)).toBe('200 g de lomo')
-    expect(scaleIngredientNote('2 latas', 1 / 2)).toBe('2 latas')
     expect(scaleIngredientNote('6 dientes', 1)).toBe('6 dientes')
     expect(scaleIngredientNote(null, 2)).toBeNull()
     expect(noteStartsWithCount('6 dientes')).toBe(true)

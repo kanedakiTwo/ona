@@ -177,6 +177,7 @@ export function toggleChecked(item: ShoppingItem): ShoppingItem {
   const prev = item.mark
   delete item.haveQuantity
   delete item.haveSource
+  delete item.pantryHave
   delete item.mark
   if (item.checked && !item.inStock && item.weeks && prev?.source === 'checked' && prev.weeks) {
     const weeks: Record<string, number> = { ...prev.weeks }
@@ -217,7 +218,8 @@ export function applyEdit(it: ShoppingItem, edit: LineEdit | undefined, rangeTo:
  * without `quantity` goes back to the menu's amount. The edit stays under
  * the menu's key; bought / «en casa» stay on the row and follow its unit on
  * the next rebuild. Throws `UnitChangeError` when the ingredient can't be
- * converted to that unit.
+ * converted to that unit. A new amount never ticks nor unticks the line
+ * (PRO-1418).
  */
 export function editMenuLine(
   item: ShoppingItem,
@@ -292,6 +294,11 @@ export function editMenuLine(
     // The amount changed: the partial «ya tienes» no longer adds up.
     delete item.haveQuantity
     delete item.haveSource
+    // Nor the mark behind it: carried to the next rebuild, it covered the new
+    // amount and ticked a line nobody ticked (PRO-1418, Familia Ruiz
+    // 2026-12-09: ajo «ya tienes 7» set to 7 → «comprado»). A ticked line
+    // keeps its mark and stays ticked.
+    if (!item.checked && !item.inStock) delete item.mark
   }
   const has = edit.skipped || edit.quantity != null
   const { edit: _old, ...rest } = prev
@@ -319,6 +326,12 @@ function stateOfRow(it: ShoppingItem): ItemState {
   // Only while the row still shows that mark: a flag changed by a path that
   // doesn't know about `mark` (an old client, Mimo's «en casa») wins.
   const m = it.mark
+  // What the pantry said (PRO-1417) is not a mark; part bought that it hid is.
+  if (it.haveSource === 'pantry' || (it.pantryHave !== undefined && !it.haveQuantity)) {
+    return m?.source === 'checked' && !it.checked && !it.inStock
+      ? { checked: true, inStock: false, pricePerUnit, quantity: m.quantity, ...(m.weeks ? { weeks: m.weeks } : {}) }
+      : { checked: false, inStock: false, pricePerUnit }
+  }
   const carried =
     m &&
     (it.haveQuantity
@@ -426,6 +439,7 @@ function applyState(
 export function setHaveAtHome(item: ShoppingItem, have: number): ShoppingItem {
   delete item.haveQuantity
   delete item.haveSource
+  delete item.pantryHave
   delete item.mark
   item.checked = false
   if (!(have > 0)) {

@@ -16,6 +16,13 @@ import { BREAKDOWN_EVENTS, USAGE_DEFINITIONS, buildMenuSheetActions, buildPropBr
 const MENU_DIR = join(__dirname, '../../../web/src/components/menu')
 const read = (f: string) => readFileSync(join(MENU_DIR, f), 'utf8')
 
+/**
+ * Opciones que salieron de la hoja y siguen en la lista para no partir la
+ * serie de /admin/usage: el lote del domingo (fuera de las hojas desde el
+ * 2026-12-12; se le pide a Mimo con `set_batch_day`).
+ */
+const RETIRED = new Set(['lote_si', 'lote_no'])
+
 /** Dónde vive cada hoja en la web. */
 const SHEET_FILES: Record<MenuSheetName, string[]> = {
   comida: ['MealOptions.tsx'],
@@ -45,7 +52,7 @@ describe('PRO-1174 · menu_sheet_action', () => {
       for (const action of MENU_SHEET_ACTIONS[sheet]) {
         expect(clientEventProps('menu_sheet_action', { sheet, action })).toEqual({ name: 'menu_sheet_action', props: { sheet, action } })
         // Y la web la manda: la opción está escrita en el componente de la hoja.
-        expect(src, `${sheet}.${action} no se manda`).toMatch(new RegExp(`["']${action}["']`))
+        if (!RETIRED.has(action)) expect(src, `${sheet}.${action} no se manda`).toMatch(new RegExp(`["']${action}["']`))
         // Pasa también el filtro general de props (slugs cortos).
         expect(sanitizeProps({ sheet, action })).toEqual({ sheet, action })
       }

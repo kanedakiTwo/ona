@@ -1,9 +1,5 @@
 {
-<<<<<<< 52f789d3ae23e4ea1123a4a1d9d738fa995ebb90
-  "id": "9153c68c-3bc8-41ee-929c-2659755302b4",
-=======
   "id": "a130b925-c690-4df9-a598-e3bb17159951",
->>>>>>> 32dd695ed5a0f52dbcad1210c700f78bd74d7a31
   "prevId": "9c42de86-8805-49aa-950b-c662aa426fe1",
   "version": "7",
   "dialect": "postgresql",
@@ -2732,15 +2728,6 @@
           "primaryKey": false,
           "notNull": true
         },
-<<<<<<< 52f789d3ae23e4ea1123a4a1d9d738fa995ebb90
-        "birth_month": {
-          "name": "birth_month",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-=======
->>>>>>> 32dd695ed5a0f52dbcad1210c700f78bd74d7a31
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -10562,11 +10549,7 @@
       "checkConstraints": {
         "users_role_check": {
           "name": "users_role_check",
-<<<<<<< 52f789d3ae23e4ea1123a4a1d9d738fa995ebb90
-          "value": "role IN ('user','admin')"
-=======
           "value": "role IN ('user','admin','reviewer')"
->>>>>>> 32dd695ed5a0f52dbcad1210c700f78bd74d7a31
         }
       },
       "isRLSEnabled": false

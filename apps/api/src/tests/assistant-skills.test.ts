@@ -1720,12 +1720,9 @@ describe('skill export coverage', () => {
     // and 97 with set_batch_day (PRO-1046, batchDay.test.ts).
     // and 98 with check_menu_for_baby (PRO-1035, mimoBabyWeek.test.ts).
     // and 100 with forget_allergy + withdraw_health_permission (PRO-1305, chatAllergies tests).
-<<<<<<< 52f789d3ae23e4ea1123a4a1d9d738fa995ebb90
-    // and 101 with save_household_person (PRO-1089, fichaMimo.test.ts).
-=======
     // and 101 with change_recipe_ingredients (PRO-1415, recipeIngredientEdit tests).
->>>>>>> 32dd695ed5a0f52dbcad1210c700f78bd74d7a31
-    expect(skills.length).toBe(101)
+    // and 102 with save_household_person (PRO-1089, fichaMimo.test.ts).
+    expect(skills.length).toBe(102)
   })
 
   it('every skill has a unique name', () => {

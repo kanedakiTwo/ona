@@ -502,17 +502,9 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
   const canAdvance = () => {
     switch (step) {
       case 1:
-<<<<<<< 52f789d3ae23e4ea1123a4a1d9d738fa995ebb90
         return data.adults >= 1 && data.kidsCount >= 0 && (data.babyMonths === null || babyMonthsValue(data.babyMonths) !== false)
-      case 3:
-        return data.cookingStyle !== null
-      case 4:
-        return data.weekdayCooking !== null
-=======
-        return data.adults >= 1 && data.kidsCount >= 0
       case COOKING_STEP:
         return data.weekdayCooking !== null && data.cookingStyle !== null
->>>>>>> 32dd695ed5a0f52dbcad1210c700f78bd74d7a31
       case SHOPPER_STEP:
         return data.shopper !== null
       case SHOPPER_INVITE_STEP:

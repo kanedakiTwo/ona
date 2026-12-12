@@ -46,12 +46,12 @@ async function freeSaturdayDinner(page: Page) {
     ? await page.request.put(path, { headers, data: { recipeId: other!.id } })
     : await page.request.post(path, { headers, data: { recipeId: other!.id } })
   expect(put.ok(), `cena del sábado: ${put.status()}`).toBeTruthy()
-  // Elegida a mano queda fijada (PRO-1175): se suelta, como una que hubiera puesto Mimoia.
-  const unlock = await page.request.put(`${path}/lock`, { headers, data: { locked: false } })
-  expect(unlock.ok(), `soltar: ${unlock.status()}`).toBeTruthy()
   // Dos platos: la hoja de un plato es un único menú sin la semana tipo (2026-12-12).
   const note = await page.request.post(`${path}/dish`, { headers, data: { kind: 'note', text: 'Ensalada' } })
   expect(note.ok(), `segundo plato: ${note.status()}`).toBeTruthy()
+  // Elegida a mano (y con un plato añadido) queda fijada (PRO-1175): se suelta, como una que hubiera puesto Mimoia.
+  const unlock = await page.request.put(`${path}/lock`, { headers, data: { locked: false } })
+  expect(unlock.ok(), `soltar: ${unlock.status()}`).toBeTruthy()
   const dinnerNow = async () => (await (await page.request.get(`${API}/menu/${userId}/${weekStart}`, { headers })).json()).days?.[SATURDAY]?.dinner
   return { legumes, dinnerNow }
 }

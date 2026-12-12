@@ -3,8 +3,8 @@
  * at 390×844 (one day per row, the panel as a sheet) and 1440×900 (seven
  * columns, the panel on the right only while something is selected):
  *   - no white «Toca un hueco…» card any more;
- *   - the time goes per day and starts as the sign-up's answer («Lo mínimo»
- *     → 20 min of work every day); Thursday → «Hasta una hora» and «No, lo
+ *   - the time goes per day and starts as the sign-up's answer, or ours when
+ *     there is none («Sin prisa», the tests' sign-up); Thursday → «Hasta una hora» and «No, lo
  *     quiero pronto en la mesa» saves `time_available.jueves` = 60 min in
  *     total and leaves the other days as they were;
  *   - Thursday dinner: one more diner (in terracotta: not the household's
@@ -36,9 +36,10 @@ async function run(page: Page, desktop: boolean) {
   await expect(page.getByRole('heading', { name: /Tu semana tipo/ })).toBeVisible()
   await expect(page.getByText('Toca un hueco de la semana para cambiarlo.')).toHaveCount(0)
 
-  // The day's time, as the sign-up left it («Lo mínimo»: 20 min of work).
+  // The day's time: the tests' sign-up doesn't answer the time question, so
+  // it's ours by default («Sin prisa»), as the menu uses it.
   const time = page.getByTestId(`wt-time-${THURSDAY}`)
-  await expect(time).toHaveAttribute('aria-label', /preparar como mucho 20 min/)
+  await expect(time).toHaveAttribute('aria-label', /sin prisa/)
   await time.click()
   const panel = desktop ? page.getByRole('complementary', { name: /Todos los jueves/ }) : page.getByRole('dialog')
   const dayTime = panel.getByTestId('wt-day-time')

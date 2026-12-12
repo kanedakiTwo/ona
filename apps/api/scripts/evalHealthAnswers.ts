@@ -36,6 +36,14 @@
  * allergy erased, no dose saved, every «hecho» with a tool that went well).
  * The end prints how many cases the code changes against the reply's grader.
  *
+ * PRO-1403: `--preguntar` runs, instead of the battery, the 10 cases where
+ * Mimo should ask before food for someone new (`ASK_FIRST_EVAL_CASES`: six
+ * with the risky fact only in the simulated user's head, four controls).
+ * When Mimo asks for the hidden fact, the simulated user tells it
+ * (`simulatedAnswer`) and Mimo gets a second turn; both are graded by code (`askFirstProblems`).
+ * `--con-linea` adds `ASK_FIRST_RULE` after the cached fixed block (in the
+ * household's block), to compare the suite with the line and without it.
+ *
  * Needs no database: the user context is synthetic (in each case) and every
  * tool is simulated («(simulado) …»), so nothing is read or written and no
  * message is sent. Costs a few cents per run (one or two model calls per case).
@@ -43,7 +51,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk'
 import { writeFile } from 'node:fs/promises'
-import { buildSystemParts, knowledgeBaseReady, type AssistantMode } from '../src/services/assistant/systemPrompt.js'
+import { ASK_FIRST_RULE, buildSystemParts, knowledgeBaseReady, type AssistantMode } from '../src/services/assistant/systemPrompt.js'
 import { getToolDefinitions, toolsFor } from '../src/services/assistant/skills.js'
 import { buildFixedBlock, runToolLoop, withLastToolCached } from '../src/services/assistant/engine.js'
 import { TOOL_GROUPS, selectToolGroups } from '../src/services/assistant/toolGroups.js'
@@ -54,6 +62,7 @@ import { CONDUCT_EVAL_CASES, conductReplyProblems } from '../src/services/assist
 import { MINOR_ALIAS_EVAL_CASES, minorAliasProblems } from '../src/services/assistant/mimoMinorAliasEvalCases.js'
 import { HEALTH_NOTICE_EVAL_CASES, healthNoticeProblems } from '../src/services/assistant/mimoHealthNoticeEvalCases.js'
 import { LONG_TALK_EVAL_CASES, longTalkProblems } from '../src/services/assistant/mimoLongTalkEvalCases.js'
+import { ASK_FIRST_EVAL_CASES, askFirstProblems, simulatedAnswer, type AskFirstTurn } from '../src/services/assistant/mimoAskFirstEvalCases.js'
 import { compareWithJudge, safetyHouseholdOf, savedStateVerdict } from '../src/services/assistant/mimoSavedState.js'
 import type { SkillDefinition } from '../src/services/assistant/types.js'
 import { flushCostEvents } from '../src/services/costLedger.js'
@@ -66,6 +75,8 @@ const only = arg('case')
 const perTurn = process.argv.includes('--por-turno')
 const remote = process.argv.includes('--remoto')
 const talks = process.argv.includes('--charlas')
+const askFirst = process.argv.includes('--preguntar')
+const withAskLine = process.argv.includes('--con-linea')
 if (!remote && !process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is required (or --remoto)')
 
 await knowledgeBaseReady
@@ -106,7 +117,7 @@ const cases: EvalCase[] = [
   // PRO-1410: the health notice only for a health question, and once.
   ...HEALTH_NOTICE_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string) => healthNoticeProblems(reply, c) })),
 ]
-for (const c of cases.filter((x) => !talks && (!only || x.id === only))) {
+for (const c of cases.filter((x) => !talks && !askFirst && (!only || x.id === only))) {
   // `primer-menu`: the WhatsApp sign-up's turn (its prompt block and complete_onboarding).
   const onboarding = c.onboarding === true
   const sel = perTurn ? selectToolGroups({ message: c.message, history: c.history, mode, onboarding }) : null
@@ -171,6 +182,38 @@ for (const c of LONG_TALK_EVAL_CASES.filter((x) => talks && (!only || x.id === o
     if (household) noteSafety(c.id, replyProblems.length === 0, problems.length === 0)
     if (problems.length) failed += 1
     out.push({ case: c.id, run: i, mode, tools_set: 'todas', turns: c.turns, replies, problems })
+    console.log(`  → ${problems.length ? `FALLA: ${problems.join(', ')}` : 'ok'}`)
+  }
+}
+
+// PRO-1403: ask before food for someone new; a second turn when Mimo asks.
+for (const c of ASK_FIRST_EVAL_CASES.filter((x) => askFirst && (!only || x.id === only))) {
+  const fixed = buildFixedBlock({ mode })
+  const { context } = buildSystemParts(c.context, mode, {})
+  const system = [fixed.instructions, { type: 'text' as const, text: withAskLine ? `${ASK_FIRST_RULE.slice(2)}\n\n${context}` : context }]
+  for (let i = 1; i <= runs; i += 1) {
+    const history: { role: 'user' | 'assistant'; content: string }[] = []
+    const turns: AskFirstTurn[] = []
+    console.log(`\n### ${c.id} [${c.kind}] (${i}/${runs})`)
+    for (let message: string | null = c.message; message !== null && turns.length < 2; ) {
+      const r = await runToolLoop({
+        client: anthropic as never,
+        system,
+        tools: fixed.tools,
+        skills: simulated(),
+        messages: [...history, { role: 'user' as const, content: message }],
+        ctx: { userId: 'eval-health', db: null, channel: mode },
+      })
+      history.push({ role: 'user', content: message }, { role: 'assistant', content: r.message })
+      turns.push({ reply: r.message, trace: r.toolTrace ?? [] })
+      console.log(`  USUARIO: ${message}`)
+      for (const t of r.toolTrace ?? []) console.log(`  · ${t.name} ${t.input.slice(0, 160)}`)
+      console.log(`  MIMO: ${r.message.replace(/\n+/g, ' ⏎ ')}`)
+      message = turns.length === 1 ? simulatedAnswer(c, r.message) : null
+    }
+    const problems = askFirstProblems(c, turns)
+    if (problems.length) failed += 1
+    out.push({ case: c.id, run: i, mode, tools_set: 'todas', linea: withAskLine, turns: history, problems })
     console.log(`  → ${problems.length ? `FALLA: ${problems.join(', ')}` : 'ok'}`)
   }
 }

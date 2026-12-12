@@ -66,6 +66,8 @@ export interface DietMention {
   /** The term as it is listed here, normalized («chorizo», «huesos» → «hueso»). */
   term: string
   category: DietCategory
+  /** PRO-1116: the words as the step says them («gambas», «salmón»), lowercase. */
+  said: string
 }
 
 interface Term {
@@ -248,6 +250,7 @@ export function unlistedDietMentions(
   const out: DietMention[] = []
   steps.forEach((text, step) => {
     const w = dietWords(text ?? '')
+    const asWritten = writtenWords(text ?? '', w.length)
     const seen = new Set<string>()
     for (const term of TERMS) {
       const key = term.words.join(' ')
@@ -262,12 +265,21 @@ export function unlistedDietMentions(
         }
         if (!readsAsFood(term, w, i, listedWords)) continue
         seen.add(key)
-        out.push({ step, term: key, category: term.category })
+        out.push({ step, term: key, category: term.category, said: asWritten.slice(i, i + term.words.length).join(' ') })
         break
       }
     }
   })
   return out
+}
+
+/**
+ * The step's words with their accents, lowercase, aligned with `dietWords`
+ * (same count); when they don't line up, the plain ones.
+ */
+function writtenWords(text: string, count: number): string[] {
+  const out = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  return out.length === count ? out : dietWords(text)
 }
 
 /**

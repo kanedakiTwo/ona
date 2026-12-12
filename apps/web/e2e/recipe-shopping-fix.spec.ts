@@ -53,12 +53,8 @@ async function setup(page: Page) {
 }
 
 async function save(page: Page, id: string) {
+  // A finding never stops the save (PRO-1116).
   await page.getByRole('button', { name: /Guardar cambios/ }).click()
-  const anyway = page.getByRole('button', { name: /Guardar igualmente/ })
-  await Promise.race([
-    page.waitForURL(new RegExp(`/recipes/${id}$`), { timeout: 15_000 }),
-    anyway.waitFor({ timeout: 15_000 }).then(() => anyway.click()),
-  ])
   await expect(page).toHaveURL(new RegExp(`/recipes/${id}$`), { timeout: 15_000 })
 }
 

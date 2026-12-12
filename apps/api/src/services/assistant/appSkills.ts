@@ -1361,7 +1361,7 @@ const logCooked: SkillDefinition = {
 const updateRecipeNotes: SkillDefinition = {
   name: 'update_recipe_notes',
   description:
-    'Valora o anota una receta para el hogar: rating 1-5 estrellas, notas ("le va bien un toque de comino"), sustituciones, etiquetas propias, y minServings: "las lentejas siempre las hago para 6 y congelo" → minServings 6 (la compra comprara al menos para 6 cada vez; 0 lo quita). Las notas se añaden a las existentes salvo notesMode=replace. Si el hogar tiene su propia copia de la receta, la nota va a su copia. Si hay dos recetas con el mismo nombre, no guarda nada y te da las dos: pregunta cual y vuelve a llamar con recipeId.',
+    'Valora o anota una receta para el hogar: rating 1-5 estrellas, notas ("le va bien un toque de comino"), sustituciones, etiquetas propias, y minServings: "las lentejas siempre las hago para 6 y congelo" → minServings 6 (la compra comprara al menos para 6 cada vez; 0 lo quita). Las notas se añaden a las existentes salvo notesMode=replace. Si el hogar tiene su propia copia de la receta, la nota va a su copia. Si hay dos recetas con el mismo nombre, no guarda nada y te da las dos: pregunta cual y vuelve a llamar con recipeId. Una cantidad o un ingrediente nuevo no van en la nota (la lista y la nutricion no la leen): eso es change_recipe_ingredients.',
   parameters: {
     type: 'object',
     properties: {

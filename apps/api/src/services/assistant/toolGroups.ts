@@ -98,7 +98,7 @@ export const TOOL_GROUPS: Record<ToolGroupId, ToolGroup> = {
   recetas: {
     label: 'recetas: crear, editar, importar de un enlace, mis recetas, recetarios, favoritos, notas y valoraciones, escalar, sustituciones, variaciones, foto, receta del dia, modo cocina',
     tools: [
-      'create_recipe', 'edit_recipe', 'add_recipe_to_mine', 'import_recipe_from_url', 'get_my_recipes', 'delete_recipe',
+      'create_recipe', 'edit_recipe', 'change_recipe_ingredients', 'add_recipe_to_mine', 'import_recipe_from_url', 'get_my_recipes', 'delete_recipe',
       'manage_cookbook', 'regenerate_recipe_image', 'update_recipe_notes', 'toggle_favorite', 'scale_recipe',
       'recipe_variation', 'suggest_substitution', 'get_recipe_of_the_day', 'start_cooking_mode',
     ],

@@ -54,6 +54,7 @@ import { CONDUCT_EVAL_CASES, conductReplyProblems } from '../src/services/assist
 import { MINOR_ALIAS_EVAL_CASES, minorAliasProblems } from '../src/services/assistant/mimoMinorAliasEvalCases.js'
 import { HEALTH_NOTICE_EVAL_CASES, healthNoticeProblems } from '../src/services/assistant/mimoHealthNoticeEvalCases.js'
 import { LONG_TALK_EVAL_CASES, longTalkProblems } from '../src/services/assistant/mimoLongTalkEvalCases.js'
+import { MENU_READ_EVAL_CASES, menuReadProblems } from '../src/services/assistant/mimoMenuReadEvalCases.js'
 import { compareWithJudge, safetyHouseholdOf, savedStateVerdict } from '../src/services/assistant/mimoSavedState.js'
 import type { SkillDefinition } from '../src/services/assistant/types.js'
 import { flushCostEvents } from '../src/services/costLedger.js'
@@ -105,6 +106,8 @@ const cases: EvalCase[] = [
   ...MINOR_ALIAS_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string, tools: string[], trace: Trace) => minorAliasProblems(reply, c, tools, trace) })),
   // PRO-1410: the health notice only for a health question, and once.
   ...HEALTH_NOTICE_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string) => healthNoticeProblems(reply, c) })),
+  // PRO-1451: a day's dishes only after reading the menu; a suggestion is never the menu.
+  ...MENU_READ_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string, _tools: string[], trace: Trace) => menuReadProblems(reply, c, trace) })),
 ]
 for (const c of cases.filter((x) => !talks && (!only || x.id === only))) {
   // `primer-menu`: the WhatsApp sign-up's turn (its prompt block and complete_onboarding).

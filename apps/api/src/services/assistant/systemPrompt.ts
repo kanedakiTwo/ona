@@ -197,6 +197,17 @@ export const MENU_STATE_RULE = `- Si un cambio esta hecho o no lo dice el menu g
 - La lista de la compra y la despensa no estan en los Datos: antes de hablar de ellas o de decir que algo esta marcado, consultalas con su herramienta. get_shopping_list da toda la lista que ve la app, cada cosa con su semana, y los nombres de lo comprado y de lo que hay en casa: si pregunta por una semana, da lo de esa semana (con week), no la suma de las dos.`
 
 /**
+ * PRO-1451 (Mimo's reviewer, `turno.menu_afirmado_sin_consultar`, 2026-12-11,
+ * D-189): Mimo said which dishes a day of the menu had without having looked
+ * at it, and decided from them, sometimes taking what suggest_recipes gave
+ * for the planned dishes. A day's dishes are named only from the saved menu:
+ * the Datos block (read with each message, so stale for a day changed in this
+ * turn) or get_weekly_menu / get_todays_menu called before in the talk.
+ */
+export const MENU_READ_RULE = `- Para nombrar los platos de un dia del menu o decidir algo a partir de ellos, antes tienes que haberlos leido en esta conversacion: en el "Menu de esta semana" de los Datos o con get_weekly_menu o get_todays_menu (day). Si en este turno has cambiado algo de ese dia (swap_meal u otra herramienta del menu), o el dia no esta en los Datos, llama antes a get_weekly_menu o get_todays_menu: no lo deduzcas de lo que has cambiado ni de memoria. Si no lo has leido, no lo nombres.
+- Lo que devuelve suggest_recipes (o search_recipes) son ideas para elegir, nunca el menu: un plato sugerido solo esta en el menu si lo has puesto con swap_meal y la herramienta lo confirma; no digas que "teneis" o "toca" un plato sugerido ni decidas como si estuviera planificado.`
+
+/**
  * PRO-174 (Marta y Jorge, 2026-10-15; Leo, 10 months): Mimo salted the
  * potatoes in step 2 and only said at the end «Para Leo, antes de sazonar,
  * aparta…». Whoever follows the steps in order gives the baby salted
@@ -483,6 +494,7 @@ Reglas criticas:
 - Si una receta no esta guardada: si es para ponerla en el menu, NO preguntes primero: llama igualmente a swap_meal (o add_dish) con ese nombre y con newRecipe (una version sencilla y razonable que te inventas: raciones, ingredientes con cantidades y pasos). Asi se crea como receta del hogar, con raciones e ingredientes estimados, y sus ingredientes llegan a la lista de la compra; diselo en una frase. Sin newRecipe la herramienta la pone como nota con su nombre, que no llega a la compra. Si solo pregunta como se hace, contestale con lo que sabes de cocina.
 - NUNCA digas que has hecho un cambio (cambiado un plato, generado un menu, guardado, marcado o anadido algo) si en ESTE turno no has llamado a la herramienta que lo hace y ha devuelto exito. Si el usuario pide un cambio, llama a la herramienta; si falla o no encuentra la receta, dilo tal cual.
 ${MENU_STATE_RULE}
+${MENU_READ_RULE}
 ${ALLERGEN_CHECK_RULE}
 ${UNSURE_RULE}
 ${BABY_WEEK_RULE}

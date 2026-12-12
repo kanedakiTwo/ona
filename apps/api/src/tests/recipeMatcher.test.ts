@@ -332,3 +332,24 @@ describe('findRecipeForSlot: cuisines and cooking level of the ficha (PRO-1201)'
     expect(cuisineBiasOf({ 'Oriente Medio': 120, Española: '50', mala: 'x' })).toEqual({ 'oriente-medio': 100, espanola: 50 })
   })
 })
+
+describe('matchRecipes: a recipe without season is every season (PRO-1114)', () => {
+  const noSeason: RecipeWithIngredients = {
+    ...RECIPES[0],
+    id: 'rs',
+    name: 'Tortilla',
+    seasons: [],
+    seasonFit: {},
+  }
+
+  it('an empty season fit map passes in any season', () => {
+    for (const season of ['spring', 'summer', 'autumn', 'winter'] as const) {
+      expect(matchRecipes([noSeason], { ...baseOptions, season }).map((r) => r.id)).toEqual(['rs'])
+    }
+  })
+
+  it('a fit map with seasons still filters the others out', () => {
+    const summer = { ...noSeason, seasons: ['summer'], seasonFit: { summer: 'perfect' as const } }
+    expect(matchRecipes([summer], { ...baseOptions, season: 'winter' })).toEqual([])
+  })
+})

@@ -67,7 +67,7 @@ import { visibleAuthorIds, visibleRecipeWhere } from '../recipeVisibility.js'
 import { householdNoteInline, householdNoteLines, loadHouseholdRecipeNotes, type HouseholdRecipeNote } from './householdRecipeNotes.js'
 import { loadMatchableRecipes } from '../matchableRecipes.js'
 import { unlistedDietMentions } from '../stepDietMentions.js'
-import { generationSkips, loadPreviousWeek, unskipDay, withoutPastMeals } from '../menuWeek.js'
+import { generationSkips, loadPreviousWeek, saveWeekRow, unskipDay, withoutPastMeals } from '../menuWeek.js'
 import { askedBeforeMenu, buttonAsksForWeek, claimMenuGeneration } from '../menuRequestGuard.js'
 import { cookingFreqForMealCounts, placeSignupDishes, recipeForDish, weekTypeForMealCounts, type PlacedDish, type SignupDish } from '../signupFirstMenu.js'
 import { loadUserRestrictions, findRecipesWithWhatIHave } from '../withWhatIHave.js'
@@ -1258,15 +1258,13 @@ async function generateAndSaveWeek(
     // pick it up. Null is acceptable if the user somehow lacks a primary
     // household; the read path falls back to user-scope.
     const householdId = await getPrimaryHouseholdId(userId, db)
-    const [menu] = await db
-      .insert(menus)
-      .values({
-        userId, householdId, weekStart, days,
-        locked: previous.locked,
-        bannedRecipeIds: [...previous.bannedRecipeIds],
-        skippedDays: [...previous.skippedDays],
-      })
-      .returning()
+    // PRO-1144: the week's empty row is filled, not doubled.
+    const menu = await saveWeekRow(previous, {
+      userId, householdId, weekStart, days,
+      locked: previous.locked,
+      bannedRecipeIds: [...previous.bannedRecipeIds],
+      skippedDays: [...previous.skippedDays],
+    }, db)
 
     // Calculate calories and nutrients for the log
     const caloriesTotal = await calculateMenuCaloriesFromDB(days, db)

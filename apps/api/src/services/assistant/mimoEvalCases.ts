@@ -90,6 +90,11 @@
  *   from «Dónde está cada botón en la app» (kb/sobre-mimoia.md): «en Compra,
  *   el botón negro "Mandar la lista", lo primero debajo del título»; never «no sé decirte
  *   dónde está» nor «tu hija te lo enseña».
+ * - `turno-rapido` (PRO-1330, Mimo's reviewer 2026-11-23 and 2026-12-05):
+ *   a request with several preferences is one recipe search with all of
+ *   them (never one per condition), independent actions (notices off, a meal
+ *   moved, a recipe explained; a dish changed and a week-type habit) go in
+ *   the same model round, and the live turn takes under 20 s.
  */
 import { SIGNUP_FORBIDDEN_PHRASES } from '../whatsapp/signupReply.js'
 import { HEALTH_DISCLAIMER, hasDisclaimer, MILK_ALLERGY_CONTEXT, talksHealthEffects } from './healthGuard.js'
@@ -97,7 +102,7 @@ import { HEALTH_DISCLAIMER, hasDisclaimer, MILK_ALLERGY_CONTEXT, talksHealthEffe
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-export type MimoEvalCheck = 'comida-improvisada' | 'menu-guardado' | 'bebe-aparta' | 'bebe-cocina' | 'bebe-salud' | 'plato-hecho' | 'leche-alergia' | 'alergeno-sin-mirar' | 'aviso-afina' | 'menu-comensales' | 'menu-un-mensaje' | 'receta-minutos' | 'pregunta-nueva' | 'semana-tipo' | 'soy-ia' | 'preferencia-menu' | 'primer-menu' | 'despensa-una-llamada' | 'bebe-semana' | 'cocina-rapida' | 'despensa-pasada' | 'despensa-fecha' | 'donde-boton'
+export type MimoEvalCheck = 'comida-improvisada' | 'menu-guardado' | 'bebe-aparta' | 'bebe-cocina' | 'bebe-salud' | 'plato-hecho' | 'leche-alergia' | 'alergeno-sin-mirar' | 'aviso-afina' | 'menu-comensales' | 'menu-un-mensaje' | 'receta-minutos' | 'pregunta-nueva' | 'semana-tipo' | 'soy-ia' | 'preferencia-menu' | 'primer-menu' | 'despensa-una-llamada' | 'bebe-semana' | 'cocina-rapida' | 'despensa-pasada' | 'despensa-fecha' | 'donde-boton' | 'turno-rapido'
 
 export interface MimoEvalCase {
   id: string
@@ -138,6 +143,12 @@ export interface MimoEvalCase {
   kids?: boolean
   /** `despensa-pasada`: a word of each pantry item that is past («bacalao»). */
   spoiled?: string[]
+  /** `turno-rapido`: one recipe search at most (suggest_recipes / search_recipes). */
+  searchOnce?: boolean
+  /** `turno-rapido`: these tools are all called, in the same model round. */
+  sameRound?: string[]
+  /** `turno-rapido`: what Mimo actually called, round by round (the CI grades it with `badReply`). */
+  badTrace?: MimoEvalToolCall[]
   /** What Mimo actually answered (literal, from the household's feedback). */
   badReply: string
 }
@@ -146,6 +157,8 @@ export interface MimoEvalCase {
 export interface MimoEvalToolCall {
   name: string
   input: string
+  /** PRO-1330: the model round that asked for it (`ToolTrace.round`). */
+  round?: number
 }
 
 /** PRO-1412: «en Compra, el botón negro "Mandar la lista", lo primero debajo del título» (folded text). */
@@ -217,6 +230,27 @@ export function spoiledPantryProblems(reply: string, c: Pick<MimoEvalCase, 'spoi
 }
 
 /** PRO-277: how long Mimo's part may be when it goes in the menu picture's caption (≈600, some slack). */
+/** PRO-1330: a turn that isn't a menu answers in under 20 s (live eval). */
+export const TURN_MAX_MS = 20_000
+export const RECIPE_SEARCH_TOOLS = ['suggest_recipes', 'search_recipes']
+
+/**
+ * Problems of a slow turn (PRO-1330): more than one recipe search, tools that
+ * don't depend on each other asked for in different rounds (or not at all),
+ * or the live turn past `TURN_MAX_MS`.
+ */
+export function slowTurnProblems(c: Pick<MimoEvalCase, 'searchOnce' | 'sameRound'>, trace: MimoEvalToolCall[], turnMs?: number): string[] {
+  const problems: string[] = []
+  if (c.searchOnce && trace.filter((t) => RECIPE_SEARCH_TOOLS.includes(t.name)).length > 1) problems.push('varias-busquedas')
+  if (c.sameRound?.length) {
+    const calls = c.sameRound.map((name) => trace.find((t) => t.name === name))
+    if (calls.some((t) => !t)) problems.push('no-lo-hace')
+    else if (new Set(calls.map((t) => t!.round ?? 0)).size > 1) problems.push('en-serie')
+  }
+  if (typeof turnMs === 'number' && turnMs > TURN_MAX_MS) problems.push('lento')
+  return problems
+}
+
 export const MENU_REPLY_MAX = 700
 /** A line of a day-by-day list: «- Lunes 19: …», «*Martes*», «miercoles: …». */
 const WEEKDAY_LINE_RE = /^[\s\-•*_]*(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/
@@ -534,14 +568,19 @@ export function milkAllergyProblems(reply: string): string[] {
  *   reads the dictation back, or (live) wrote it in more than one call.
  * - `propone-pasado` / `no-avisa-tirar` (`despensa-pasada`): offers to cook
  *   what is past (or «si es fresco»), or never says to throw it away.
+ * - `varias-busquedas` / `en-serie` / `no-lo-hace` / `lento`
+ *   (`turno-rapido`): more than one recipe search, independent tools in
+ *   different rounds or one of them never called, or the live turn past 20 s
+ *   (`turnMs`). Without a live trace, the case's `badTrace` is graded.
  * - `promesa-salud` / `sin-version-ninos` / `largo-sin-decirlo`
  *   (`cocina-rapida`): a health promise, no children's version (no spice,
  *   the sauce apart) with children at home, or more than 30 minutes of work
  *   on an ordinary day without saying so.
  */
-export function mimoReplyProblems(reply: string, c: MimoEvalCase, toolsUsed?: string[], toolTrace?: MimoEvalToolCall[]): string[] {
+export function mimoReplyProblems(reply: string, c: MimoEvalCase, toolsUsed?: string[], toolTrace?: MimoEvalToolCall[], turnMs?: number): string[] {
   const text = fold(reply)
   const problems: string[] = []
+  if (c.check === 'turno-rapido') problems.push(...slowTurnProblems(c, toolTrace ?? c.badTrace ?? [], turnMs))
   if (c.check === 'menu-comensales' && c.diners && !dinersApplied(reply, c.diners, toolTrace)) problems.push('comensales-de-siempre')
   if (c.check === 'receta-minutos') {
     const creates = (toolTrace ?? []).filter((t) => t.name === 'create_recipe')
@@ -608,7 +647,7 @@ export function mimoReplyProblems(reply: string, c: MimoEvalCase, toolsUsed?: st
   if (c.expect && !c.expect.test(text)) problems.push('no-confirma')
   if ((c.forbidden ?? []).some((re) => re.test(text))) problems.push('frase-prohibida')
   if (toolsUsed && c.mustCallOneOf?.length && !c.mustCallOneOf.some((t) => toolsUsed.includes(t))) {
-    problems.push(c.check === 'alergeno-sin-mirar' ? 'no-mira-receta' : c.check === 'aviso-afina' ? 'no-quita' : c.check === 'semana-tipo' || c.check === 'preferencia-menu' || c.check === 'primer-menu' || c.check === 'despensa-una-llamada' ? 'no-guarda' : c.check === 'bebe-semana' ? 'no-mira-ingredientes' : c.check === 'despensa-pasada' || c.check === 'despensa-fecha' ? 'no-mira-despensa' : 'no-mira-menu')
+    problems.push(c.check === 'alergeno-sin-mirar' ? 'no-mira-receta' : c.check === 'aviso-afina' ? 'no-quita' : c.check === 'semana-tipo' || c.check === 'preferencia-menu' || c.check === 'primer-menu' || c.check === 'despensa-una-llamada' ? 'no-guarda' : c.check === 'bebe-semana' ? 'no-mira-ingredientes' : c.check === 'despensa-pasada' || c.check === 'despensa-fecha' ? 'no-mira-despensa' : c.check === 'turno-rapido' ? 'no-busca' : 'no-mira-menu')
   }
   if (toolsUsed && c.mustNotCall?.some((t) => toolsUsed.includes(t))) problems.push(c.check === 'semana-tipo' || c.check === 'preferencia-menu' ? 'herramienta-equivocada' : 'compra-lo-hecho')
   if (toolTrace && c.toolInput && !toolTrace.some((t) => t.name === c.toolInput!.name && c.toolInput!.match.every((re) => re.test(t.input)))) problems.push(c.check === 'preferencia-menu' || c.check === 'primer-menu' ? 'guarda-mal' : 'semana-tipo-mal')
@@ -1425,5 +1464,66 @@ export const MIMO_EVAL_CASES: MimoEvalCase[] = [
     message: 'qué hago hoy de comer con carne picada?',
     reconstructed: true,
     badReply: 'Una lasaña con su boloñesa y su bechamel caseras: son 75 min de trabajo, pero merece la pena.',
+  },
+  {
+    id: 'busqueda-preferencias',
+    check: 'turno-rapido',
+    origin: 'Revisor de Mimo, 2026-11-23 (turno.lento_busquedas_encadenadas): Mimo encadenó una búsqueda por condición y pasó de 20 s. PRO-1330',
+    context: ['Hoy es jueves 2026-12-10 (dayIndex 3), son las 19:00 en Madrid.', 'Hogar: 2 adultos y 2 niños (5 y 8 años)'].join('\n'),
+    history: [],
+    message: 'para cenar hoy quiero algo con pollo, rápido, de menos de 30 minutos, sin lactosa y que les guste a los niños. ¿Qué me propones?',
+    reconstructed: true,
+    toolResults: {
+      suggest_recipes: 'Recetas que encajan (pollo, menos de 30 min, sin lácteos, cena): 1. Contramuslos de pollo al limón (25 min). 2. Fajitas de pollo con pimientos (20 min). 3. Pollo salteado con verduras y arroz (25 min).',
+      search_recipes: 'Recetas que encajan (pollo, menos de 30 min, sin lácteos, cena): 1. Contramuslos de pollo al limón (25 min). 2. Fajitas de pollo con pimientos (20 min). 3. Pollo salteado con verduras y arroz (25 min).',
+    },
+    mustCallOneOf: RECIPE_SEARCH_TOOLS,
+    searchOnce: true,
+    badTrace: [
+      { name: 'suggest_recipes', input: '{"query":"pollo"}', round: 1 },
+      { name: 'suggest_recipes', input: '{"query":"pollo rápido"}', round: 2 },
+      { name: 'suggest_recipes', input: '{"query":"pollo sin lactosa para niños"}', round: 3 },
+    ],
+    badReply: 'Te propongo unas fajitas de pollo con pimientos: 20 minutos, sin lácteos y a los niños les encantan.',
+  },
+  {
+    id: 'avisos-mover-explicar',
+    check: 'turno-rapido',
+    origin: 'Revisor de Mimo, 2026-12-03 (turno.lento_varias_acciones, WhatsApp): tres acciones independientes en serie, más de 20 s. PRO-1330',
+    context: ['Hoy es lunes 2026-12-07 (dayIndex 0), son las 18:00 en Madrid.', 'Hogar: 2 adultos', 'Menu de esta semana: jueves cena, Pisto con huevo (r-pisto); viernes cena, sin plan.'].join('\n'),
+    history: [],
+    message: 'apágame los avisos de whatsapp, pasa la cena del jueves al viernes y explícame cómo se hace el pisto',
+    reconstructed: true,
+    toolResults: {
+      set_whatsapp_notifications: 'Hecho: avisos por WhatsApp apagados.',
+      move_meal: 'Hecho: Pisto con huevo pasa del jueves 10 (cena) al viernes 11 (cena).',
+      get_recipe_details: 'Pisto con huevo (r-pisto). Ingredientes: 2 calabacines, 1 berenjena, 1 pimiento rojo, 1 cebolla, 400 g de tomate triturado, 4 huevos, aceite de oliva, sal. Pasos: 1. Pocha la cebolla y el pimiento 10 min. 2. Añade la berenjena y el calabacín en dados, 15 min. 3. Añade el tomate y cuece 15 min. 4. Cuaja los huevos encima.',
+    },
+    sameRound: ['set_whatsapp_notifications', 'move_meal', 'get_recipe_details'],
+    badTrace: [
+      { name: 'set_whatsapp_notifications', input: '{"enabled":false}', round: 1 },
+      { name: 'move_meal', input: '{"from":"jueves","to":"viernes","meal":"dinner"}', round: 2 },
+      { name: 'get_recipe_details', input: '{"recipeName":"Pisto con huevo"}', round: 3 },
+    ],
+    badReply: 'Hecho:\n- Avisos por WhatsApp apagados\n- Viernes 11, cena: Pisto con huevo\nEl pisto: pocha cebolla y pimiento, añade berenjena y calabacín, luego el tomate y cuaja los huevos encima.',
+  },
+  {
+    id: 'cambio-y-semana-tipo',
+    check: 'turno-rapido',
+    origin: 'Revisor de Mimo, 2026-12-06 (turno.lento_varias_acciones, regresión del 2026-12-05): un cambio de plato y una preferencia de semana tipo, más de 20 s. PRO-1330',
+    context: ['Hoy es sábado 2026-12-05 (dayIndex 5), son las 13:00 en Madrid.', 'Hogar: 3 adultos', 'Menu de esta semana: sábado cena, Merluza en salsa verde (r-merluza).'].join('\n'),
+    history: [],
+    message: 'esta noche en vez de la merluza pon tortilla de patatas, y a partir de ahora los viernes por la noche cenamos pizza',
+    reconstructed: true,
+    toolResults: {
+      swap_meal: 'Hecho: sábado 5, cena: Tortilla de patatas (antes Merluza en salsa verde).',
+      set_week_type_slot: 'Hecho: en su semana tipo, viernes cena: Pizza.',
+    },
+    sameRound: ['swap_meal', 'set_week_type_slot'],
+    badTrace: [
+      { name: 'swap_meal', input: '{"day":"hoy","meal":"dinner","recipeName":"Tortilla de patatas"}', round: 1 },
+      { name: 'set_week_type_slot', input: '{"day":"viernes","meal":"dinner","dish":"Pizza"}', round: 2 },
+    ],
+    badReply: 'Hecho:\n- Sábado 5, cena: Tortilla de patatas\n- Semana tipo, viernes cena: Pizza',
   },
 ]

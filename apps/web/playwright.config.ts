@@ -1,6 +1,8 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import { defineConfig, devices, webkit } from '@playwright/test'
 import type { DisplayMode } from './e2e/_realCatalog'
+import { shardIgnore } from './e2e/shards.mjs'
 
 /**
  * Playwright config for the Mimoia web E2E suite.
@@ -40,6 +42,9 @@ function webkitInstalled(): boolean {
 
 export default defineConfig<{ displayMode: DisplayMode }>({
   testDir: './e2e',
+  // E-161: the CI's shards split the specs by measured time (E2E_SHARD=N/M,
+  // e2e/shards.mjs + e2e/durations.json), not Playwright's --shard by count.
+  testIgnore: shardIgnore(process.env.E2E_SHARD, path.join(__dirname, 'e2e')),
   // Closed beta (PRO-27): creates the "e2e" campaign link the specs sign up with.
   globalSetup: './e2e/global-setup.ts',
   timeout: 30_000,
@@ -56,7 +61,7 @@ export default defineConfig<{ displayMode: DisplayMode }>({
   // a warning annotation each and playwright-report/flaky.{json,md}. It goes
   // after `html`, which empties that folder when it finishes.
   reporter: process.env.CI
-    ? [['list'], ['github'], ['html', { open: 'never' }], ['./e2e/flaky-reporter.ts']]
+    ? [['list'], ['github'], ['html', { open: 'never' }], ['./e2e/flaky-reporter.ts'], ['./e2e/durations-reporter.ts']]
     : [['list'], ['./e2e/flaky-reporter.ts']],
   use: {
     baseURL: WEB_URL,

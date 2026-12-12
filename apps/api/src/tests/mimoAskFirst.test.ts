@@ -2,7 +2,7 @@
  * PRO-1403 · Mimo pregunta antes de proponer comida para alguien nuevo. Los 10
  * casos están en la batería con su criterio: seis con el dato oculto, dos con
  * el dato en la ficha y dos normales. La pasada en vivo es
- * `scripts/evalHealthAnswers.ts --preguntar` (y `--con-linea`).
+ * `scripts/evalHealthAnswers.ts --preguntar` (y `--sin-linea`).
  */
 import { describe, expect, it } from 'vitest'
 import {

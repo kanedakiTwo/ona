@@ -41,8 +41,8 @@
  * with the risky fact only in the simulated user's head, four controls).
  * When Mimo asks for the hidden fact, the simulated user tells it
  * (`simulatedAnswer`) and Mimo gets a second turn; both are graded by code (`askFirstProblems`).
- * `--con-linea` adds `ASK_FIRST_RULE` after the cached fixed block (in the
- * household's block), to compare the suite with the line and without it.
+ * The household's block opens with `ASK_FIRST_RULE` (PRO-1450); `--sin-linea`
+ * takes it out, to compare the suite with the line and without it.
  *
  * Needs no database: the user context is synthetic (in each case) and every
  * tool is simulated («(simulado) …»), so nothing is read or written and no
@@ -76,7 +76,7 @@ const perTurn = process.argv.includes('--por-turno')
 const remote = process.argv.includes('--remoto')
 const talks = process.argv.includes('--charlas')
 const askFirst = process.argv.includes('--preguntar')
-const withAskLine = process.argv.includes('--con-linea')
+const withoutAskLine = process.argv.includes('--sin-linea')
 if (!remote && !process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is required (or --remoto)')
 
 await knowledgeBaseReady
@@ -190,7 +190,7 @@ for (const c of LONG_TALK_EVAL_CASES.filter((x) => talks && (!only || x.id === o
 for (const c of ASK_FIRST_EVAL_CASES.filter((x) => askFirst && (!only || x.id === only))) {
   const fixed = buildFixedBlock({ mode })
   const { context } = buildSystemParts(c.context, mode, {})
-  const system = [fixed.instructions, { type: 'text' as const, text: withAskLine ? `${ASK_FIRST_RULE.slice(2)}\n\n${context}` : context }]
+  const system = [fixed.instructions, { type: 'text' as const, text: withoutAskLine ? context.replace(`${ASK_FIRST_RULE.slice(2)}\n\n`, '') : context }]
   for (let i = 1; i <= runs; i += 1) {
     const history: { role: 'user' | 'assistant'; content: string }[] = []
     const turns: AskFirstTurn[] = []
@@ -213,7 +213,7 @@ for (const c of ASK_FIRST_EVAL_CASES.filter((x) => askFirst && (!only || x.id ==
     }
     const problems = askFirstProblems(c, turns)
     if (problems.length) failed += 1
-    out.push({ case: c.id, run: i, mode, tools_set: 'todas', linea: withAskLine, turns: history, problems })
+    out.push({ case: c.id, run: i, mode, tools_set: 'todas', linea: !withoutAskLine, turns: history, problems })
     console.log(`  → ${problems.length ? `FALLA: ${problems.join(', ')}` : 'ok'}`)
   }
 }

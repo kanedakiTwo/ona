@@ -22,7 +22,7 @@ import {
   type PersonRow,
 } from "@/hooks/useHouseholdPeople"
 import { ApiError } from "@/lib/api"
-import { ageBandPill } from "@/lib/ficha"
+import { personAgePill } from "@/lib/ficha"
 import { GroupLabel } from "@/app/profile/sections/ProfileCards"
 import { SUB_LIST } from "@/components/profile/SubPage"
 
@@ -31,7 +31,7 @@ export function personAgeLine(p: PersonRow): string {
   if (p.kind === "me") return p.role === "child" ? "Niñ@ · tú" : "Adulto · tú"
   if (p.kind === "member") return p.role === "child" ? "Niñ@ · con cuenta" : "Adulto · con cuenta"
   if (p.kind === "extra") return "Sin describir · cuenta para la compra"
-  return p.ageBand ? ageBandPill(p.ageBand) : ""
+  return p.ageBand ? personAgePill(p.ageBand, p.ageMonths) : ""
 }
 
 /** «2 adultos y 1 niño»: what the shopping list and the menu count. */

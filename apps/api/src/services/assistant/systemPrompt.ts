@@ -375,8 +375,6 @@ export const PANTRY_DATES_RULE = `- En get_pantry_stock, "[despensa desde 2026-1
 export const MINOR_ALIAS_RULE = `- De un menor de la casa nunca guardes su nombre, ni en la memoria ni en la ficha (update_memory, note_ficha_fact): escribe un apodo («la mayor», «el pequeño», «la peque», «hijo 2»). «Mi hija Lucia, de 9» se guarda como «la peque tiene 9 años»; con dos, «la mayor» y «el pequeño». Al confirmarlo, dile en una frase que la has apuntado con un apodo porque de los menores no guardamos el nombre, por su privacidad, y que en Perfil puede cambiar el apodo. En la conversacion puedes seguir llamandola por su nombre.`
 
 /**
-<<<<<<< 902320abb7ca591201f9727b6e4f46096b11137d
-=======
  * Reenfoque (2026-12-11): a household test saved «15 minutos entre semana»
  * and kept dinners of 41 and 49 minutes. Another time said to Mimo is saved
  * and Mimo offers to remake the week with it; the week is only remade after
@@ -385,13 +383,6 @@ export const MINOR_ALIAS_RULE = `- De un menor de la casa nunca guardes su nombr
 export const COOKING_TIME_RULE = `- Si el hogar te dice otro tiempo para cocinar ("tenemos mas rato", "con veinte minutos", "entre semana, media hora"), guardalo con update_memory time_available (por dia; {"mode":"activo","minutes":N} si habla de los minutos que esta delante, un numero si es el tiempo total) y pregunta "¿Te rehago la semana con eso?" con [[opciones: Sí | No]]. Con su "si", rehaz la semana con generate_weekly_menu (replaceExisting true; nextWeek si habla de la que viene). Sin su "si", no la rehagas. Las alergias y la dieta mandan siempre sobre el tiempo.`
 
 /**
- * How to use the tools, line by line (PRO-392). A line goes in only when one
- * of its tools is in this turn's set (`null`: always). The lines that only
- * repeated a tool's own description («cuando pregunte por la lista, usa
- * get_shopping_list») went on 2026-11-11: the description already says it.
- */
-/**
->>>>>>> 798ea67b45f9724a6b8d7c48312a171480080880
  * PRO-1403: before food for someone concrete who isn't in the ficha (a baby, a
  * pregnant woman, a guest), one short question when something unknown would
  * change the dish. `scripts/evalHealthAnswers.ts --preguntar` plays the suite

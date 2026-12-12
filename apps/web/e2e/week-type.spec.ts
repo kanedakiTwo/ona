@@ -84,10 +84,10 @@ test('«Tu semana tipo», end to end: a type, «cada 2», turns, together, remov
   // Sunday: no dinner.
   await page.keyboard.press('Escape')
   await page.getByTestId('wt-cell-6-dinner').click()
-  await page.getByTestId('wt-panel').getByRole('button', { name: 'No hay cena este día' }).click()
+  await page.getByTestId('wt-panel').getByRole('group', { name: '¿Cenáis en casa?' }).getByRole('button', { name: 'Este día no' }).click()
   await expect.poll(async () => (await weekType())[6].dinner.off).toBe(true)
   await page.keyboard.press('Escape')
-  await expect(page.getByTestId('wt-cell-6-dinner')).toHaveAttribute('aria-label', 'Domingo, cena: no hay')
+  await expect(page.getByTestId('wt-cell-6-dinner')).toHaveAttribute('aria-label', 'Domingo, cena: no cenamos en casa')
   await expect(page.getByTestId('wt-cell-4-dinner')).toHaveAttribute('aria-label', 'Viernes, cena: Pizza')
 
   // The next week follows it.

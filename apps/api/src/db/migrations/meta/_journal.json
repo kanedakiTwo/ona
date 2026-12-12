@@ -813,6 +813,20 @@
       "when": 1796120793137,
       "tag": "0120_telegram_avisos",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1796940535620,
+      "tag": "0121_reviewer_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1797030699129,
+      "tag": "0122_recipe_review_notes",
+      "breakpoints": true
     }
   ]
 }

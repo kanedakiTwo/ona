@@ -103,8 +103,9 @@ import { loadFichaMenuConstraints, withFichaFilters } from '../services/profile/
 import { loadMatchableRecipes } from '../services/matchableRecipes.js'
 import { recipeIdsBreakingRestrictions } from '../services/dietaryRestrictions.js'
 import { isCoeliacHousehold, recipeDietNotices } from '../services/glutenFreeCharcuterie.js'
+import { isVegetarianHousehold, rennetNotices } from '../services/animalRennetCheese.js'
 import { effectiveAllergens, recipeAllergenDoubts } from '../services/nutrition/allergens.js'
-import { canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisibility.js'
+import { canOpenDrafts, canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisibility.js'
 import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
 import { catalogSourceCredit } from '../services/catalogImport.js'
 import { isBookRecipe, loadSitemapRecipes } from '../services/recipeSeo.js'
@@ -113,6 +114,8 @@ import { loadBaseInfo, loadRecipeBaseUses, setBaseChoice } from '../services/rec
 import { recheckMenusForRecipe } from '../services/menuRecipeRecheck.js'
 import { ingredientMarksOf } from '../services/ingredientRoles.js'
 import { z } from 'zod'
+import { estimateRecipeTimes } from '../services/catalogRecipeTimes.js'
+import { TIMES_ESTIMATED_TAG } from '../services/householdRecipeTimes.js'
 import { requireSpendCapacity } from '../middleware/spendCap.js'
 import { requireRecipeId } from '../middleware/recipeId.js'
 import { ingredientIdsNamed, loadSeasonalProduce, madridMonth } from '../services/seasonalProduce.js'
@@ -195,6 +198,8 @@ interface RecipeRow {
   fridgeDays?: number | null
   /** PRO-220 (migration 0071); absent on pre-migration rows. */
   advancePrep?: Array<{ text: string; hoursBefore: number }> | null
+  /** PRO-1116: the reviewer's findings kept on the last save (home recipes). */
+  reviewNotes?: Array<{ code: string; message: string; path?: string }> | null
   nutritionPerServing: Recipe['nutritionPerServing']
   /** PRO-176 (migration 0065); absent on pre-migration rows. */
   nutritionIncomplete?: boolean | null
@@ -463,6 +468,8 @@ function withEditorFields(recipe: Recipe, row: RecipeRow): Recipe {
   if (row.tips != null) out.tips = row.tips
   if (row.substitutions != null) out.substitutions = row.substitutions
   if (row.storage != null) out.storage = row.storage
+  // PRO-1116: what the reviewer found on the last save («Revisa: …»).
+  if (row.reviewNotes?.length) out.reviewNotes = row.reviewNotes
   return out
 }
 
@@ -757,8 +764,9 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
       res.status(404).json({ error: 'Recipe not found' })
       return
     }
-    // A catalogue draft (PRO-154) opens only for an admin (the review sample).
-    if (isHiddenDraft(row, req.user?.role === 'admin')) {
+    // A catalogue draft (PRO-154) opens only for an admin (the review sample)
+    // or the «revisora» of La mesa de la Yaya (D-1045).
+    if (isHiddenDraft(row, canOpenDrafts(req.user?.role))) {
       res.status(404).json({ error: 'Recipe not found' })
       return
     }
@@ -801,11 +809,14 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
 
     // PRO-196: a coeliac household is told to pick gluten-free cured meats.
     // PRO-1362: and a stock offered in a line's note («Agua · o caldo de pollo»).
+    // PRO-1072: a vegetarian household is told to check the rennet of a parmesano.
     if (req.userId) {
-      const notices = recipeDietNotices(
-        ings.map((i) => ({ name: i.ingredientName, note: i.note })),
-        isCoeliacHousehold((await loadUserRestrictions(req.userId, db)).restrictions),
-      )
+      const { restrictions } = await loadUserRestrictions(req.userId, db)
+      const lines = ings.map((i) => ({ name: i.ingredientName, note: i.note }))
+      const notices = [
+        ...recipeDietNotices(lines, isCoeliacHousehold(restrictions)),
+        ...rennetNotices(lines, isVegetarianHousehold(restrictions)),
+      ]
       if (notices.length > 0) recipe.dietNotices = notices
     }
 
@@ -1075,20 +1086,46 @@ router.post(
 
 // POST /recipes — create user recipe (auth required, lint-validated).
 // `?force=1` (or body `force: true`) downgrades lint errors to warnings,
-// persists the recipe, and returns it with `warnings` on the response. The
-// `/recipes/new` form uses this two-step: first attempt strict so the user
-// sees inline hints, then "Guardar igualmente" re-submits with force=1.
+// persists the recipe, and returns it with `warnings` on the response; they
+// stay on the recipe as `reviewNotes`. The web always sends it (PRO-1116: a
+// finding never stops the save) with `?askDiet=1` on the first try: a step
+// naming meat, fish, shellfish or an allergen not listed answers 422 with
+// those questions only; «Guardar así» sends it again without `askDiet`.
+/**
+ * PRO-1114: a recipe written without times gets them from its steps, like
+ * Mimo's `create_recipe` (PRO-308), marked as estimated — without minutes
+ * the menu can't respect the time a household has to cook. A time given
+ * (preparación or cocción) is kept as it is.
+ */
+export function withEstimatedTimes<T extends Pick<RecipeWriteInput, 'prepTime' | 'cookTime' | 'activeTime' | 'steps' | 'internalTags'>>(
+  body: T,
+): T {
+  const given = [body.prepTime, body.cookTime].some((n) => typeof n === 'number' && n > 0)
+  if (given) return body
+  const t = estimateRecipeTimes({}, (body.steps ?? []).map((s) => s.text))
+  if (t.totalTime == null) return body
+  const tags = body.internalTags ?? []
+  return {
+    ...body,
+    prepTime: t.prepTime,
+    cookTime: t.cookTime,
+    activeTime: t.activeTime,
+    internalTags: tags.includes(TIMES_ESTIMATED_TAG) ? tags : [...tags, TIMES_ESTIMATED_TAG],
+  }
+}
+
 router.post(
   '/recipes',
   authMiddleware,
   validate(createRecipeSchema),
   async (req: AuthRequest, res) => {
     try {
-      const body = req.body as RecipeWriteInput
+      const body = withEstimatedTimes(req.body as RecipeWriteInput)
       const force = req.query.force === '1' || (req.body && (req.body as { force?: unknown }).force === true)
       const result = await persistRecipe(body, {
         authorId: req.userId!,
         softLint: force,
+        askDiet: req.query.askDiet === '1',
       })
       if (!result.ok) {
         res.status(422).json({ errors: result.errors, warnings: result.warnings })
@@ -1211,6 +1248,8 @@ router.put(
         authorId: existing.authorId,
         recipeId,
         softLint: force,
+        // PRO-1116: the edit form asks too (see POST /recipes).
+        askDiet: req.query.askDiet === '1',
         // The edit form doesn't carry the hero image URL — that field is
         // managed out-of-band by the "Regenerar imagen" button (which writes
         // directly to `recipes.image_url`). Without this flag a regular
@@ -1243,7 +1282,7 @@ router.put(
 )
 
 // POST /recipes/:id/copy — copy a recipe into the user's catalog (auth required).
-// Used to "Añadir a mis recetas" from the Mimoia system catalog. Creates a new
+// Used to "Hacer mi versión" from the Mimoia system catalog. Creates a new
 // `recipes` row with `authorId = req.userId` and clones every
 // `recipe_ingredients` and `recipe_steps` row. `step.ingredientRefs` UUIDs
 // are remapped from the source rows to the freshly-minted ones so step → ingredient

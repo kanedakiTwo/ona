@@ -177,7 +177,7 @@ export function WhoEatsSection() {
             )}
           </ul>
           <p className="mt-2 text-[12.5px] leading-snug text-ink-muted">
-            En cada persona: alergias y dieta, lo que no le gusta y, con su permiso, salud y objetivos. La compra y el
+            En cada persona: alergias y dieta, lo que no le gusta y, con su permiso, sus datos de salud. La compra y el
             menú, para {countsLine(view.counts)}.
           </p>
         </>

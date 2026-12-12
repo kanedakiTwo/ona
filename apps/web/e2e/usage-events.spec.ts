@@ -30,7 +30,7 @@ test('the web sign-up records every step, seen and done', async ({ page }) => {
   await next.click()
   await answerShopper(page) // PRO-383: two adults (the default)
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
+  // Same screen since 2026-12-11: the weekday time.
   await page.getByRole('button', { name: /sin prisa/i }).click()
   await next.click()
   await page.getByRole('button', { name: /empezar/i }).click() // no restrictions

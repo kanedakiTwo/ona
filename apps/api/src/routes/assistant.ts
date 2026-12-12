@@ -8,7 +8,7 @@ import type { ChatMessage } from '../services/assistant/types.js'
 import { BUDGET_WARNING_LINE, checkAdvisorBudget, crossesBudgetWarning, recordAdvisorUsage } from '../services/advisorBudget.js'
 import { spendCapStatus } from '../services/spendCap.js'
 import { capHitThisMonth, recordCapHit, type CapKind } from '../services/capHits.js'
-import { asksSomething, capNoticeApp, capNoticeAppShort, reachesCap } from '../services/capNotice.js'
+import { asksSomething, capCredits, capNoticeApp, capNoticeAppShort, reachesCap } from '../services/capNotice.js'
 import { API_SALDO_REPLY, API_SALDO_TYPE, noteApiBalanceError } from '../services/apiSaldo.js'
 import { requirePaidPlan } from '../services/accountAccess.js'
 import { asc, eq } from 'drizzle-orm'
@@ -23,6 +23,7 @@ import { listCodeReply, menuCodeReply, recognizeCodeIntent, stepCodeReply, type 
 import { channelOfMode, trackEvent } from '../services/usageEvents.js'
 import type { AssistantResponse } from '../services/assistant/types.js'
 import { randomUUID } from 'node:crypto'
+import { voiceDoubtfulReply, voiceEmptyReply, voiceNoteClarity, withUnderstoodLine, withVoiceNoteNote } from '../services/assistant/voiceNote.js'
 import { answerConsentButton, finishChatTurn, parseConsentButton, withChatAllergyOutbox } from '../services/chatAllergies.js'
 import { answerDeps, noteSaidByCode } from '../services/chatAllergySave.js'
 import { runWithCostUser } from '../services/costLedger.js'
@@ -159,6 +160,24 @@ async function chatTurn(req: AuthRequest, res: import('express').Response): Prom
 
     const chatHistory: ChatMessage[] = Array.isArray(history) ? history : []
 
+    // PRO-1336: the mic's words that are nothing (an STT ghost), only fillers or
+    // one loose word: what was heard and a question, before any change (no model).
+    const voiceNote = mode === 'voice' && !attachment
+    if (voiceNote) {
+      const lastWords = [...chatHistory].reverse().find((m) => m?.role === 'assistant')?.content
+      const clarity = voiceNoteClarity(message, asksSomething(lastWords) || /\[\[opciones:/.test(lastWords ?? ''))
+      if (clarity !== 'clear') {
+        const response = { message: clarity === 'empty' ? voiceEmptyReply() : voiceDoubtfulReply(message), actionTaken: false }
+        try {
+          await recordWebChatTurn({ userId, userMessage: message, response, mode, path, ms: 0 }, db)
+        } catch (e) {
+          console.warn('[assistant] recordWebChatTurn failed (continuing):', e)
+        }
+        res.json(response)
+        return
+      }
+    }
+
     // Monthly caps, before spending any tokens: the one on all paid AI
     // (spendCap.ts, admins exempt) and Mimo's own € budget. Reset next month.
     const budget = await checkAdvisorBudget(userId, db)
@@ -174,7 +193,7 @@ async function chatTurn(req: AuthRequest, res: import('express').Response): Prom
         // excluded) — PRO-1302: and the whole notice; after that, one line.
         const first = await recordCapHit({ userId, cap: capped.cap, spentEur: capped.spentEur, capEur: capped.capEur, channel: 'app' })
         res.status(429).json({
-          error: first ? capNoticeApp(capped.capEur) : capNoticeAppShort(capped.capEur),
+          error: first ? capNoticeApp(capCredits(capped.cap, capped.capEur)) : capNoticeAppShort(capCredits(capped.cap, capped.capEur)),
           code: capped.code,
           spentEur: Math.round(capped.spentEur * 100) / 100,
           capEur: capped.capEur,
@@ -191,7 +210,8 @@ async function chatTurn(req: AuthRequest, res: import('express').Response): Prom
       // Only recipes this user may see: someone else's private recipe stays unnamed.
       recipeName = r && (await canViewRecipe(userId, r.authorId)) ? r.name : null
     }
-    const modelMessage = mode === 'onboarding' ? message : withPageContext(message, pageContextNote(page, recipeName, page.kind === 'cooking' ? cookStep : null))
+    const modelMessage =
+      mode === 'onboarding' ? message : withPageContext(voiceNote ? withVoiceNoteNote(message) : message, pageContextNote(page, recipeName, page.kind === 'cooking' ? cookStep : null))
 
     const chatOpts = { mode, page: page.kind, ...(attachment ? { images: [attachment] } : {}) }
     // Growth gate (2026-11-26): the nutritionist's diet reached Mimo.
@@ -212,6 +232,8 @@ async function chatTurn(req: AuthRequest, res: import('express').Response): Prom
     const { usage, ...response }: Awaited<ReturnType<typeof chat>> & { healthMessages?: WebHealthMessage[] } = turn
       ? await turn.run
       : await chat(userId, modelMessage, chatHistory, db, chatOpts)
+    // PRO-1336: a voice turn that changed something says first what was understood.
+    if (voiceNote) response.message = withUnderstoodLine(response.message, message, response.toolTrace)
     if (turn) {
       const healthMessages: WebHealthMessage[] = []
       try {
@@ -262,8 +284,9 @@ async function chatTurn(req: AuthRequest, res: import('express').Response): Prom
       if (grace || (reachesCap(budget.spentMicros, added, budget.budgetMicros) && !asksSomething(response.message))) {
         const capEur = capped?.capEur ?? budget.budgetMicros / 1_000_000
         const spentEur = capped?.spentEur ?? (budget.spentMicros + added) / 1_000_000
-        if (await recordCapHit({ userId, cap: capped?.cap ?? 'asistente', spentEur, capEur, channel: 'app' }, db)) {
-          response.message = `${response.message}\n\n${capNoticeApp(capEur)}`
+        const cap = capped?.cap ?? 'asistente'
+        if (await recordCapHit({ userId, cap, spentEur, capEur, channel: 'app' }, db)) {
+          response.message = `${response.message}\n\n${capNoticeApp(capCredits(cap, capEur))}`
         }
       } else if (crossesBudgetWarning(budget.spentMicros, added, budget.budgetMicros)) {
         // 18-nov: the turn that takes the month past 80 % of the cap says so, once.

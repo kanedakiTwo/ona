@@ -247,8 +247,9 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
       return
     }
 
-    // Reconcile role from ADMIN_EMAILS on every login. Source of truth is
-    // the env var; admin status survives only if the email is still listed.
+    // Reconcile role from ADMIN_EMAILS / REVIEWER_EMAILS on every login.
+    // Source of truth is the env vars; the role survives only if the email
+    // is still listed.
     // Exact match (PRO-1271): an account whose email differs from a listed
     // one only in its capitals never becomes admin.
     const desiredRole = roleForEmail(user.email)

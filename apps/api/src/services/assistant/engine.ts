@@ -8,7 +8,7 @@ import type { PageKind } from './pageContext.js'
 import type { AssistantResponse, ChatMessage, SkillContext, SkillDefinition, SkillResult, ToolTrace } from './types.js'
 import { recordSkillActivity } from '../activityEvents.js'
 import { recordSkillUsage } from '../usageEvents.js'
-import { admitsNotDone, claimsAction, PARTLY_DONE_NOTE, toolMadeChange, unconfirmedCalls, withoutUnbackedClaims } from './claims.js'
+import { admitsNotDone, asksOnlyToKnow, claimsAction, lastUserText, partlyDoneNote, READ_ONLY_TOOLS, toolMadeChange, unconfirmedCalls, withoutUnbackedClaims } from './claims.js'
 import { ensureHealthDisclaimer, talksHealthEffects } from './healthGuard.js'
 import { withPromisedAppLink } from './promisedLink.js'
 import { maybeAppendInviteOffer, recordInviteOfferAnswer } from '../inviteOffer.js'
@@ -240,6 +240,15 @@ export const UNBACKED_CLAIM_NOTE =
   '[Nota del sistema, no la menciones] En este turno no has hecho ningun cambio: no ha corrido ninguna herramienta que cambie algo. Si el ultimo mensaje del usuario te pide un cambio, hazlo ahora con la herramienta; si no puedes hacerlo, o ya estaba asi de antes y lo has comprobado, dilo con claridad sin afirmar que acabas de hacerlo. Si su ultimo mensaje es una pregunta o no pide ningun cambio, contesta solo a esa pregunta: sin decir que no has cambiado nada y sin repetir lo hecho en turnos anteriores. No pidas perdon por esta nota ni hables de herramientas.'
 
 /**
+ * PRO-1427: the same extra round when the user only asked to know something
+ * («¿Qué cenamos hoy?», «hazme la compra de la frutería y de la pescadería»):
+ * the whole answer again, without the claim. The general note made Mimo answer
+ * Carmen «La receta y el menú siguen como estaban» instead of her two lists.
+ */
+export const QUESTION_CLAIM_NOTE =
+  '[Nota del sistema, no la menciones] El ultimo mensaje del usuario solo pide saber algo (una pregunta, una lista, una receta) y en este turno no has cambiado nada. Si su ultimo mensaje es una pregunta o no pide ningun cambio, contesta solo a esa pregunta: vuelve a darle tu respuesta entera, con lo que pide (el plato, la lista, las cantidades), pero sin decir que has cambiado, puesto, guardado o dejado nada, sin decir que no has cambiado nada y sin hablar del menu ni de la receta si no lo pregunta. No pidas perdon por esta nota ni hables de herramientas.'
+
+/**
  * PRO-349: the reply says it changed things, something did change, but a tool
  * that changes things failed or changed nothing (and wasn't fixed later in
  * the turn). Same extra round, naming what wasn't confirmed.
@@ -412,6 +421,8 @@ export async function runToolLoop(params: {
   let retriedClaim = false
   const flags: string[] = []
   let tools = params.tools
+  // PRO-1427: «¿Qué cenamos hoy?», «hazme la compra de la frutería»: nothing to change.
+  const onlyToKnow = asksOnlyToKnow(lastUserText(params.messages))
 
   for (let round = 0; ; round += 1) {
     const response = await params.client.messages.create(
@@ -479,19 +490,30 @@ export async function runToolLoop(params: {
       const unconfirmed = unconfirmedCalls(executed.map((e) => ({ name: e.name, summary: e.result.summary, error: e.isError })))
       const halfTrue = changed && unconfirmed.length > 0 && !admitsNotDone(text)
       if ((!changed || halfTrue) && claimsAction(text)) {
+        // PRO-1427: the user only asked to know something and Mimo tried no
+        // change. The extra round asks for the whole answer again, and what
+        // comes back goes out as it is (the review still sees it,
+        // `claim_on_question`): the rewrite cut Ruiz's dinner and Carmen's
+        // lists out of the answer, with «Eso no lo he podido hacer».
+        const question = onlyToKnow && !executed.some((e) => !READ_ONLY_TOOLS.has(e.name))
         if (!retriedClaim && round < maxRounds) {
           retriedClaim = true
           flags.push('claim_retry')
           console.warn(changed ? '[assistant] claimed a change a tool did not confirm; one more round' : '[assistant] claimed a change without a changing tool; one more round')
           messages.push({ role: 'assistant', content: content as any })
-          messages.push({ role: 'user', content: changed ? partialClaimNote(unconfirmed.map((u) => String(u.summary ?? ''))) : UNBACKED_CLAIM_NOTE })
+          messages.push({ role: 'user', content: question ? QUESTION_CLAIM_NOTE : changed ? partialClaimNote(unconfirmed.map((u) => String(u.summary ?? ''))) : UNBACKED_CLAIM_NOTE })
           continue
+        }
+        if (question) {
+          flags.push('claim_on_question')
+          return buildResponse(text, executed, usage, flags)
         }
         flags.push(changed ? 'partial_claim' : 'unverified_claim')
         // PRO-1320: the claim never goes out as it is. With nothing changed,
-        // its sentences go and Mimo says it couldn't; half true, it adds that
+        // its sentences go and Mimo says it isn't done; half true, it adds that
         // a part didn't happen.
-        return buildResponse(changed ? `${text}\n\n${PARTLY_DONE_NOTE}` : withoutUnbackedClaims(text), executed, usage, flags)
+        // PRO-1427: «no lo he podido hacer» only when a tool failed, saying what.
+        return buildResponse(changed ? `${text}\n\n${partlyDoneNote(unconfirmed)}` : withoutUnbackedClaims(text, unconfirmed), executed, usage, flags)
       }
       return buildResponse(text, executed, usage, flags)
     }
@@ -529,7 +551,7 @@ export async function runToolLoop(params: {
           isError = true
         }
       }
-      executed.push({ name: toolUse.name, input: toolUse.input, result, isError, ms: Date.now() - started })
+      executed.push({ name: toolUse.name, input: toolUse.input, result, isError, ms: Date.now() - started, round: round + 1 })
       results.push({
         type: 'tool_result',
         tool_use_id: toolUse.id,
@@ -550,6 +572,8 @@ interface ExecutedTool {
   isError: boolean
   /** PRO-1298: how long the tool took. */
   ms?: number
+  /** PRO-1330: the model round (1, 2…) that asked for it; same round = asked together. */
+  round?: number
 }
 
 // claimsAction lives in claims.ts (no imports) so the conversation flags can use it without the engine.
@@ -564,6 +588,7 @@ export function traceOf(executed: ExecutedTool[]): ToolTrace[] {
     ...(e.isError ? { error: true } : {}),
     ...((e.result.data as { replaced?: unknown } | null | undefined)?.replaced === false ? { unchanged: true } : {}),
     ...(typeof e.ms === 'number' ? { ms: e.ms } : {}),
+    ...(typeof e.round === 'number' ? { round: e.round } : {}),
   }))
 }
 

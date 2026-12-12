@@ -1,6 +1,6 @@
 import express, { Router, type RequestHandler } from 'express'
 import { eq } from 'drizzle-orm'
-import { checkoutRequestSchema, founderPriceIfSubscribing, trialDaysFor } from '@ona/shared'
+import { checkoutRequestSchema, founderPriceIfSubscribing, mimoCreditsFromMicros, trialDaysFor, type BillingState, type MimoCredits } from '@ona/shared'
 import { env } from '../config/env.js'
 import { db } from '../db/connection.js'
 import { households, users } from '../db/schema.js'
@@ -18,6 +18,7 @@ import {
   type PaymentFailure,
   type SubscriptionRepo,
 } from '../services/billing.js'
+import { budgetMicrosFor, getMonthlySpendMicros } from '../services/advisorBudget.js'
 import { creatorRefsSql } from '../services/creatorTrial.js'
 import { householdWeekResolved, trialFirstDay } from '../services/founderOffer.js'
 import { createPaymentFailedNotifier } from '../services/paymentFailures.js'
@@ -54,6 +55,24 @@ export interface BillingDeps {
   auth: RequestHandler
   /** PRO-384: what the founder offer needs (resolved week, already sent). Only asked in the trial. */
   offerSignals: (payer: Payer) => Promise<{ weekResolved: boolean; founderOfferAt: Date | null }>
+  /** The caller's Mimo spend this month and their real cap, in micro-euros (shown as credits). */
+  mimoSpend: (userId: string) => Promise<{ spentMicros: number; budgetMicros: number }>
+}
+
+/**
+ * Pure: the caller's Mimo credits (Miguel, 2026-12-11), from their real cap
+ * (their own, their household's set by hand, or their plan's). Null on Gratis.
+ */
+export function mimoCreditsOf(access: BillingState['access'], spend: { spentMicros: number; budgetMicros: number } | null): MimoCredits | null {
+  if (access.state === 'gratis' || !spend) return null
+  const total = mimoCreditsFromMicros(spend.budgetMicros)
+  const spent = spend.spentMicros >= spend.budgetMicros
+  return { used: spent ? total : Math.min(total, mimoCreditsFromMicros(spend.spentMicros)), total, spent }
+}
+
+async function loadMimoSpend(userId: string): Promise<{ spentMicros: number; budgetMicros: number }> {
+  const [budgetMicros, spentMicros] = await Promise.all([budgetMicrosFor(userId), getMonthlySpendMicros(userId)])
+  return { spentMicros, budgetMicros }
 }
 
 async function loadOfferSignals(payer: Payer): Promise<{ weekResolved: boolean; founderOfferAt: Date | null }> {
@@ -100,6 +119,7 @@ function defaults(): BillingDeps {
     webUrl: env.WEB_PUBLIC_URL,
     auth: authMiddleware as RequestHandler,
     offerSignals: loadOfferSignals,
+    mimoSpend: loadMimoSpend,
   }
 }
 
@@ -123,13 +143,21 @@ export function createBillingRouter(overrides: Partial<BillingDeps> = {}): Route
       householdCreatedAt: payer?.householdCreatedAt ?? null,
       trialDays: payer?.trialDays,
     }
-    const state = billingStateFor(row, opts)
+    let state = billingStateFor(row, opts)
     // PRO-384: before day 10 the offer depends on the resolved week; ask only then.
     if (payer && state.access.state === 'trial' && !state.subscription && !state.founder.offer) {
-      res.json(billingStateFor(row, { ...opts, ...(await d.offerSignals(payer)) }))
-      return
+      state = billingStateFor(row, { ...opts, ...(await d.offerSignals(payer)) })
     }
-    res.json(state)
+    // Miguel, 2026-12-11: the caller's own Mimo credits; a failed read hides them, never the page.
+    let mimoCredits: MimoCredits | null = null
+    if (state.access.state !== 'gratis') {
+      try {
+        mimoCredits = mimoCreditsOf(state.access, await d.mimoSpend(req.userId!))
+      } catch (err) {
+        console.warn('[billing] Mimo credits not read:', (err as Error)?.message ?? err)
+      }
+    }
+    res.json({ ...state, mimoCredits })
   })
 
   router.post('/billing/checkout', d.auth, async (req: AuthRequest, res) => {

@@ -68,6 +68,8 @@ import {
   type IngredientCatalogEntry,
 } from './nutrition/aggregate.js'
 import { allergenUnion } from './nutrition/allergens.js'
+import { stepMentionAllergens } from './dietaryRestrictions.js'
+import { unlistedDietMentions, type DietMention } from './stepDietMentions.js'
 import { refreshRecipeDishTypes } from './dishTypes.js'
 import { carryIngredientMarks, ingredientMarksOf, type IngredientMarks } from './ingredientRoles.js'
 import { isDayBeforeStep, totalWithWaits, waitFloor } from './recipeWaitTime.js'
@@ -190,6 +192,14 @@ export interface PersistOptions {
    */
   softLint?: boolean
   /**
+   * PRO-1116: before saving a home recipe, stop when a step names meat,
+   * fish, shellfish or an allergen the ingredients don't list, so the web
+   * can ask «El paso N dice X. ¿Lo añado a los ingredientes?». Returns only
+   * those, as STEP_DIET_INGREDIENT_NOT_LISTED with their `term`. Without it
+   * («Guardar así») the recipe is saved and its allergens count them too.
+   */
+  askDiet?: boolean
+  /**
    * PRO-1290: runs inside the write's transaction, once the rows are written
    * (the admin audit row of a catalogue fix). A throw rolls the save back.
    */
@@ -210,9 +220,16 @@ export interface PersistOk {
   totalTime: number | null
 }
 
+/** PRO-1116: the question the web asks for a step's unlisted meat, fish or allergen. */
+export interface DietQuestionIssue extends LintIssue {
+  code: 'STEP_DIET_INGREDIENT_NOT_LISTED'
+  /** The words as the step says them («gambas»): the line «Añadir» writes. */
+  term: string
+}
+
 export interface PersistErr {
   ok: false
-  errors: LintIssue[]
+  errors: Array<LintIssue | DietQuestionIssue>
   warnings: LintIssue[]
 }
 
@@ -234,6 +251,7 @@ interface BuiltCatalog {
   full: FullCatalogRow[]
   lint: CatalogIngredient[]
   nutrition: Map<string, IngredientCatalogEntry>
+  names: Map<string, string>
   allergens: Map<string, { allergenTags?: string[] | null }>
   ids: Set<string>
   loadedAt: number
@@ -313,7 +331,7 @@ async function loadCatalog(requiredIds: readonly string[] = []): Promise<BuiltCa
     allergens.set(c.id, { allergenTags: c.allergenTags ?? [] })
   }
 
-  cached = { full, lint, nutrition, allergens, ids: new Set(full.map((c) => c.id)), loadedAt: now }
+  cached = { full, lint, nutrition, names: new Map(full.map((c) => [c.id, c.name])), allergens, ids: new Set(full.map((c) => c.id)), loadedAt: now }
   return cached
 }
 
@@ -454,6 +472,20 @@ function resolveSteps(
   return { steps: resolved, errors }
 }
 
+/** «El paso 2 dice gambas. ¿Lo añado a los ingredientes?» */
+function dietQuestion(m: DietMention): DietQuestionIssue {
+  return {
+    code: 'STEP_DIET_INGREDIENT_NOT_LISTED',
+    message: `El paso ${m.step + 1} dice «${m.said}». ¿Lo añado a los ingredientes?`,
+    path: `steps[${m.step}].text`,
+    term: m.said,
+  }
+}
+
+function reviewNote(issue: LintIssue): LintIssue {
+  return { code: issue.code, message: issue.message, ...(issue.path ? { path: issue.path } : {}) }
+}
+
 // ─── totalTime ──────────────────────────────────────────────────
 
 /**
@@ -533,6 +565,18 @@ export async function persistRecipe(
     }
     // softLint: errors become warnings, recipe is persisted for user review.
   }
+  // PRO-1116: on a home recipe, what the steps name that changes the diet
+  // or the allergens and the ingredients don't list.
+  const dietMentions: DietMention[] = opts.authorId !== null
+    ? unlistedDietMentions(
+        refResolution.steps.map((s) => s.text ?? ''),
+        input.ingredients.map((ing) => catalog.names.get(ing.ingredientId)).filter((n): n is string => !!n),
+        input.name,
+      )
+    : []
+  if (opts.askDiet && dietMentions.length > 0) {
+    return { ok: false, errors: dietMentions.map(dietQuestion), warnings: [] }
+  }
   // Whether soft or strict, surface every finding (errors+warnings) as warnings
   // on the response; soft mode just doesn't block.
   const allWarnings: LintIssue[] = opts.softLint && !lintResult.ok
@@ -551,10 +595,14 @@ export async function persistRecipe(
     })) as any,
     catalog: catalog.nutrition,
   })
-  const allergens = allergenUnion(
+  const ingredientAllergens = allergenUnion(
     input.ingredients.map((ing) => ({ ingredientId: ing.ingredientId })),
     catalog.allergens,
   )
+  // «Guardar así» (PRO-1116): the recipe's allergens count what the steps name too.
+  const allergens = dietMentions.length > 0
+    ? [...new Set([...ingredientAllergens, ...stepMentionAllergens(dietMentions)])].sort() as typeof ingredientAllergens
+    : ingredientAllergens
   const totalTime = computeTotalTime(input)
 
   // Write inside a transaction.
@@ -604,6 +652,9 @@ export async function persistRecipe(
       frequency: input.frequency ?? null,
       // Course classification (entrante/principal/postre). Null = versatile.
       course: input.course ?? null,
+      // PRO-1116: a home recipe keeps what the reviewer found and no longer
+      // stops the save; the ficha shows it to the author («Revisa: …»).
+      ...(opts.authorId !== null ? { reviewNotes: lintResult.ok ? [] : lintResult.errors.map(reviewNote) } : {}),
       updatedAt: new Date(),
     }
 

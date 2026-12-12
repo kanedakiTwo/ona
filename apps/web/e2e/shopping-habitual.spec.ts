@@ -1,6 +1,7 @@
 /**
  * PRO-293: «Habitual» on a line of /shopping. A product added by hand and a
- * menu line (cebolla) are marked habitual with their star; the list of the
+ * menu line (cebolla) are marked habitual with the switch of their sheet
+ * (tap the name; the line itself has no star); the list of the
  * week after (no menu there) brings both by themselves; switching one off
  * pauses it and it no longer comes.
  */
@@ -44,8 +45,27 @@ test.beforeEach(async ({ page }) => {
 
 const line = (page: Page, name: string) =>
   page.getByTestId('shopping-line').filter({ has: page.getByRole('button', { name: `Cambiar ${name}`, exact: true }) })
-const star = (page: Page, name: string) => page.getByRole('button', { name: `Habitual: ${name}`, exact: true })
 const habitualWrite = (page: Page) => page.waitForResponse((r) => r.url().endsWith('/edit') && r.request().method() === 'PUT' && r.ok())
+
+/** Opens the line's sheet, flips «Habitual» and closes it; returns the switch's state after. */
+async function toggleHabitual(page: Page, name: string, expectOn: boolean) {
+  await page.getByRole('button', { name: `Cambiar ${name}`, exact: true }).click()
+  const sw = page.getByRole('dialog').getByRole('switch', { name: 'Habitual' })
+  await expect(sw).toBeChecked({ checked: !expectOn })
+  const saved = habitualWrite(page)
+  await sw.click()
+  await saved
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+
+/** Whether a line is habitual: the switch of its sheet. */
+async function expectHabitual(page: Page, name: string, on: boolean) {
+  await page.getByRole('button', { name: `Cambiar ${name}`, exact: true }).click()
+  await expect(page.getByRole('dialog').getByRole('switch', { name: 'Habitual' })).toBeChecked({ checked: on })
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
 
 test('a manual product and a menu line marked habitual come back on next week\'s list; switched off, it stops', async ({ page }) => {
   const COOKIES = 'Galletas María'
@@ -57,20 +77,15 @@ test('a manual product and a menu line marked habitual come back on next week\'s
   await field.press('Enter')
   await expect(line(page, COOKIES)).toBeVisible()
 
-  let saved = habitualWrite(page)
-  await star(page, COOKIES).click()
-  await saved
-  await expect(star(page, COOKIES)).toHaveAttribute('aria-pressed', 'true')
+  await toggleHabitual(page, COOKIES, true)
   await expect(line(page, COOKIES).getByTestId('shopping-habitual')).toBeVisible()
 
-  saved = habitualWrite(page)
-  await star(page, ONION).click()
-  await saved
-  await expect(star(page, ONION)).toHaveAttribute('aria-pressed', 'true')
+  await toggleHabitual(page, ONION, true)
+  await expect(line(page, ONION).getByTestId('shopping-habitual')).toBeVisible()
 
   await page.reload()
-  await expect(star(page, ONION)).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 })
-  await expect(star(page, COOKIES)).toHaveAttribute('aria-pressed', 'true')
+  await expect(line(page, ONION).getByTestId('shopping-habitual')).toBeVisible({ timeout: 20_000 })
+  await expect(line(page, COOKIES).getByTestId('shopping-habitual')).toBeVisible()
 
   // The week after: no menu there, the two habituals come by themselves.
   const range = await page.getByTestId('shopping-range').textContent()
@@ -81,9 +96,7 @@ test('a manual product and a menu line marked habitual come back on next week\'s
   await expect(line(page, ONION).getByTestId('shopping-habitual')).toBeVisible()
 
   // Off: it is paused and stops coming.
-  saved = habitualWrite(page)
-  await star(page, ONION).click()
-  await saved
+  await toggleHabitual(page, ONION, false)
   await expect(line(page, ONION)).toHaveCount(0)
   await page.reload()
   await page.getByRole('button', { name: 'Semana siguiente' }).click()
@@ -92,12 +105,15 @@ test('a manual product and a menu line marked habitual come back on next week\'s
 
   // Back on this week: the onion is still on the menu's list, not habitual.
   await page.getByRole('button', { name: 'Semana anterior' }).click()
-  await expect(star(page, ONION)).toHaveAttribute('aria-pressed', 'false', { timeout: 20_000 })
+  await expect(line(page, ONION)).toBeVisible({ timeout: 20_000 })
+  await expect(line(page, ONION).getByTestId('shopping-habitual')).toHaveCount(0)
+  await expectHabitual(page, ONION, false)
 })
 
-test('the line sheet has the «Habitual» switch too', async ({ page }) => {
+test('«Habitual» lives in the line\'s sheet, not on the line', async ({ page }) => {
   await page.goto('/shopping')
   await expect(line(page, ONION)).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: `Habitual: ${ONION}`, exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: `Cambiar ${ONION}`, exact: true }).click()
   const sw = page.getByRole('switch', { name: 'Habitual' })
   await expect(sw).not.toBeChecked()
@@ -106,5 +122,5 @@ test('the line sheet has the «Habitual» switch too', async ({ page }) => {
   await saved
   await expect(sw).toBeChecked()
   await page.keyboard.press('Escape')
-  await expect(star(page, ONION)).toHaveAttribute('aria-pressed', 'true')
+  await expect(line(page, ONION).getByTestId('shopping-habitual')).toBeVisible()
 })

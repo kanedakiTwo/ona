@@ -16,6 +16,7 @@
 import { and, eq, inArray } from 'drizzle-orm'
 import { db as defaultDb } from '../db/connection.js'
 import { householdMembers, profileChanges, profileFacts, recipeNotes, recipeVerdicts, userMemories, users } from '../db/schema.js'
+import { rejectedTarget } from './profile/affinity.js'
 import { compileRestrictions, nameHasTerm, normalizeText, restrictionKey, violatesRestrictions, type RestrictableRecipe } from './dietaryRestrictions.js'
 
 type Db = typeof defaultDb
@@ -47,8 +48,8 @@ export function dislikeDates(input: {
   for (const f of input.facts ?? []) {
     if (f.type === 'dislikes') for (const item of listOf(f.value)) mark(item, time(f.createdAt))
     else if (f.type === 'affinity') {
-      const v = f.value as { kind?: string; target?: string; score?: number }
-      if (v?.kind === 'ingredient' && typeof v.target === 'string' && Number(v.score) <= -2) mark(v.target, time(f.updatedAt))
+      const rejected = rejectedTarget(f.value)
+      if (rejected) mark(rejected, time(f.updatedAt))
     }
   }
   for (const c of input.changes ?? []) {

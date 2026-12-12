@@ -16,6 +16,7 @@ import {
   type RecipeWithIngredients,
 } from '../services/recipeMatcher.js'
 import { cuisineBiasOf, tasteWeight } from '../services/menuTastes.js'
+import { fichaMenuConstraints, withFichaFilters, type ReadableFact } from '../services/profile/reader.js'
 
 // Fixture pool. Every recipe matches the baseline `lunch` + `spring`
 // query so each test can vary only the predicate it exercises.
@@ -330,5 +331,71 @@ describe('findRecipeForSlot: cuisines and cooking level of the ficha (PRO-1201)'
     expect(tasteWeight(dish('asia', 'asiatica'), { cuisineBias: { japonesa: 85 } })).toBe(1.5)
     expect(tasteWeight(espanola, { cuisineBias: { mediterranea: 30 } })).toBe(0.15)
     expect(cuisineBiasOf({ 'Oriente Medio': 120, Española: '50', mala: 'x' })).toEqual({ 'oriente-medio': 100, espanola: 50 })
+  })
+})
+
+// PRO-1419 (Familia Ruiz, 2026-12-09): a dish the household told Mimo it
+// doesn't want is saved as an affinity −2 of kind `dish` and never comes back.
+describe('findRecipeForSlot: a dish the household rejected (PRO-1419)', () => {
+  const dish = (id: string, name: string, ingredientName: string): RecipeWithIngredients => ({
+    id,
+    name,
+    meals: ['lunch'],
+    seasons: ['spring'],
+    tags: [],
+    ingredients: [{ ingredientId: `i-${id}`, ingredientName, quantity: 100, unit: 'g' }],
+  })
+  const vegetal = dish('vegetal', 'Pasta boloñesa vegetal', 'soja texturizada')
+  const conCarne = dish('carne', 'Macarrones con tomate y carne picada', 'carne picada')
+  const tortilla = dish('tortilla', 'Tortilla de patatas', 'patata')
+  const rejected = (value: unknown): ReadableFact => ({
+    id: 'f1', subjectUserId: null, subjectPersonId: null, type: 'affinity', value,
+    origin: 'user', confidence: 1, validUntil: null, sourceMemoryId: null, status: 'active',
+  })
+  const filtersFor = (value: unknown) =>
+    withFichaFilters({ dislikes: [], availableEquipment: undefined }, fichaMenuConstraints({ householdId: 'h1', portrait: null, persons: [], facts: [rejected(value)] }))
+
+  it('1.000 draws (week, autopilot, «Aleatorio» share this pick): the rejected dish never comes out', () => {
+    const filters = filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: -2 })
+    expect(filters.dislikes).toEqual(['pasta boloñesa vegetal'])
+    const count: Record<string, number> = {}
+    for (let i = 0; i < 1000; i++) {
+      const r = findRecipeForSlot([vegetal, conCarne, tortilla], { ...baseOptions, ...filters })!
+      count[r.id] = (count[r.id] ?? 0) + 1
+    }
+    expect(count.vegetal ?? 0).toBe(0)
+    // Only that dish: another pasta and the rest still come out.
+    expect(count.carne).toBeGreaterThan(0)
+    expect(count.tortilla).toBeGreaterThan(0)
+  })
+
+  it('also when Mimo saved it as an ingredient, or with another kind; a style, a −1 or a positive leave it in', () => {
+    expect(filtersFor({ kind: 'ingredient', target: 'Pasta boloñesa vegetal', score: -2 }).dislikes).toEqual(['pasta boloñesa vegetal'])
+    expect(filtersFor({ kind: 'recipe', target: 'Pasta boloñesa vegetal', score: -2 }).dislikes).toEqual(['pasta boloñesa vegetal'])
+    expect(filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: -1 }).dislikes).toEqual([])
+    expect(filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: 2 }).dislikes).toEqual([])
+    const out = matchRecipes([vegetal, conCarne], { ...baseOptions, ...filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: -1 }) })
+    expect(out.map((r) => r.id).sort()).toEqual(['carne', 'vegetal'])
+  })
+})
+
+describe('matchRecipes: a recipe without season is every season (PRO-1114)', () => {
+  const noSeason: RecipeWithIngredients = {
+    ...RECIPES[0],
+    id: 'rs',
+    name: 'Tortilla',
+    seasons: [],
+    seasonFit: {},
+  }
+
+  it('an empty season fit map passes in any season', () => {
+    for (const season of ['spring', 'summer', 'autumn', 'winter'] as const) {
+      expect(matchRecipes([noSeason], { ...baseOptions, season }).map((r) => r.id)).toEqual(['rs'])
+    }
+  })
+
+  it('a fit map with seasons still filters the others out', () => {
+    const summer = { ...noSeason, seasons: ['summer'], seasonFit: { summer: 'perfect' as const } }
+    expect(matchRecipes([summer], { ...baseOptions, season: 'winter' })).toEqual([])
   })
 })

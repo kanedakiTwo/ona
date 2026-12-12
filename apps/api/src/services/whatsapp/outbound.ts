@@ -17,6 +17,7 @@ import {
   WEEKLY_NUDGE_COOLDOWN_MS,
   anyProactiveWindow,
   chooseDelivery,
+  cookingStartOf,
   kindEnabled,
   madridParts,
   mergeMessages,
@@ -41,7 +42,7 @@ import {
 } from './proactive.js'
 import { recordCost } from '../costLedger.js'
 import { recordServiceMessageCost } from './serviceCost.js'
-import { budgetMicrosFor, getMonthlySpendMicros } from '../advisorBudget.js'
+import { advisorBudgetStatus } from '../advisorBudget.js'
 import { spendCapStatus } from '../spendCap.js'
 import { composeGuided, guidedMeta, type GuideSpec, type GuidedContext, type GuidedResult } from './guided.js'
 import { isOnFreePlan } from '../accountAccess.js'
@@ -57,7 +58,7 @@ import { isShoppingReminderWindow } from './proactive.js'
 import { loadHouseholdAlertTimes, loadUserAlertPrefs, mergeAlertPrefs, setAlertPrefs } from '../notifications/alertPrefs.js'
 import { ratingToSave } from './checkinButtons.js'
 import { detectLanguage, type Lang } from './language.js'
-import { DORMANT_SKIPPED_KINDS, FATIGUE_KINDS, FATIGUE_STREAK, PAUSE_ASK_KIND, avisoPauseState, fatigueQuestion, isDormant, type FatigueKind } from './fatigue.js'
+import { DORMANT_SKIPPED_KINDS, FATIGUE_KINDS, FATIGUE_STREAK, PAUSE_ASK_KIND, avisoPauseState, avisosPausedBefore, fatigueQuestion, isDormant, type FatigueKind } from './fatigue.js'
 import { OPT_OUT_REASON_TAG, type OptOutReason } from './optOutReason.js'
 import { fallbackKindsToday, pushFallbackForProactive, type WhatsAppAlertState } from '../notifications/channels.js'
 import { fillRecipeNames } from '../menuNames.js'
@@ -368,6 +369,19 @@ export async function avisosMayGo(link: LinkWithUser, templateKind: string, now:
   }
 }
 
+/**
+ * PRO-1435: were the avisos paused by silence before this inbound message?
+ * Its own row (already stored) is what lifts the pause. Never throws: false.
+ */
+export async function avisosWerePaused(phone: string, wamid: string, now: Date = new Date()): Promise<boolean> {
+  try {
+    return avisosPausedBefore(await store.avisoActivity(phone, new Date(now.getTime() - 180 * 24 * 60 * 60 * 1000)), wamid)
+  } catch (err: any) {
+    console.warn('[whatsapp] aviso pause not read (no line):', err?.message ?? err)
+    return false
+  }
+}
+
 /** PRO-1303: the prep alerts' tick asks the same (by the user's WhatsApp, when linked). */
 export async function prepAlertsMayGo(userId: string, now: Date = new Date()): Promise<boolean> {
   const link = await notifiableLink(userId)
@@ -425,6 +439,40 @@ async function sawMenuThisMorning(userId: string, parts: MadridParts, now: Date)
   return sawTodaysMenu([...wa, ...web].map((r) => ({ tools: r.meta?.tools ?? [] })))
 }
 
+/**
+ * PRO-1327: Madrid minute of today's latest «empiezo a cocinar» — WhatsApp,
+ * the web chat and `extra` (Telegram's history). Never throws: null.
+ */
+async function cookingStartedToday(
+  userId: string,
+  parts: MadridParts,
+  now: Date,
+  extra: ReadonlyArray<{ body: string | null; at: Date }> = [],
+): Promise<number | null> {
+  try {
+    const since = madridMidnightUtc(parts.isoDate)
+    const [wa, web] = await Promise.all([
+      db
+        .select({ body: whatsappMessages.body, at: whatsappMessages.createdAt })
+        .from(whatsappMessages)
+        .where(and(eq(whatsappMessages.userId, userId), eq(whatsappMessages.direction, 'in'), gte(whatsappMessages.createdAt, since), lte(whatsappMessages.createdAt, now))),
+      db
+        .select({ body: chatMessages.body, at: chatMessages.createdAt })
+        .from(chatMessages)
+        .where(and(eq(chatMessages.userId, userId), eq(chatMessages.role, 'user'), gte(chatMessages.createdAt, since), lte(chatMessages.createdAt, now))),
+    ])
+    const rows = [...wa, ...web, ...extra.filter((e) => e.at >= since && e.at <= now)]
+    const minuteOf = (d: Date) => {
+      const p = madridParts(d)
+      return p.hour * 60 + p.minute
+    }
+    return cookingStartOf(rows.map((r) => ({ text: r.body, at: minuteOf(r.at) })))
+  } catch (err: any) {
+    console.warn('[whatsapp] cooking start not read (check-in at its usual time):', err?.message ?? err)
+    return null
+  }
+}
+
 // ─── Guided messages (PRO-156) ───────────────────────────────────
 
 /**
@@ -433,7 +481,7 @@ async function sawMenuThisMorning(userId: string, parts: MadridParts, now: Date)
  * turn checks it. Then the fixed text goes out instead of a guided one.
  */
 export async function guidedOverBudget(userId: string): Promise<boolean> {
-  if ((await getMonthlySpendMicros(userId, db)) >= (await budgetMicrosFor(userId, db))) return true
+  if ((await advisorBudgetStatus(userId, db)).exceeded) return true
   const [row] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1)
   if (row?.role === 'admin') return false
   return (await spendCapStatus(userId)).exceeded
@@ -648,6 +696,8 @@ interface AvisoSubject {
   language: () => Promise<Lang>
   /** PRO-235: did today's menu come up in a conversation this morning? */
   sawMenu: () => Promise<boolean>
+  /** PRO-1327: messages of this channel not in the DB tables (Telegram's history). */
+  inboundToday?: () => Array<{ body: string | null; at: Date }>
 }
 
 /**
@@ -710,6 +760,7 @@ async function plannedAvisosFor(
     hasNextWeekMenu: async () => Boolean(await latestMenuForWeek(s.userId, mondayOf(parts.isoDate, parts.weekday, 1))),
     sawTodaysMenu: s.sawMenu,
     ratedLeftover: (recipeId) => isRatedLeftover(s.userId, recipeId, now),
+    cookingStartedAt: () => cookingStartedToday(s.userId, parts, now, s.inboundToday?.() ?? []),
     language: s.language,
     taperTonight: async () => {
       const menu = await latestMenuForWeek(s.userId, mondayOf(parts.isoDate, parts.weekday))
@@ -808,6 +859,7 @@ export async function runProactiveTick(now: Date = new Date()): Promise<void> {
           recentSent: (since) => recentNoticeKinds(link.userId, since),
           language: async () => detectLanguage((link.history ?? []).filter((e) => e.direction === 'in').map((e) => e.body).slice(-15)),
           sawMenu: async () => telegramSawMenu(link.history ?? [], parts) || (await sawMenuThisMorning(link.userId, parts, now)),
+          inboundToday: () => (link.history ?? []).filter((e) => e.direction === 'in').map((e) => ({ body: e.body, at: new Date(e.createdAt) })),
         },
         link.lastInboundAt,
         household.offFor(link.userId),

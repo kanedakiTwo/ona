@@ -77,7 +77,7 @@ function Hero() {
           Mimoia · Nº 01 · Otoño 2026
         </div>
         <div className="absolute right-8 top-1/2 origin-right -translate-y-1/2 rotate-90 text-[10px] uppercase tracking-[0.3em] text-[#7A7066]">
-          Cocina de casa, sin pensarla
+          Sabe a casa
         </div>
       </div>
 
@@ -101,15 +101,18 @@ function Hero() {
             <span>Para quien piensa la comida de toda la casa</span>
           </motion.div>
 
-          <h1 className="text-editorial-xl">
+          <h1 className="text-editorial-xl" data-testid="hero-title">
             <motion.span variants={fadeUp} className="block">
-              Lo cansado
+              No hace falta
             </motion.span>
             <motion.span variants={fadeUp} className="block">
-              no es <span className="font-italic italic">cocinar.</span>
+              saber <span className="font-italic italic">cocinar</span>
             </motion.span>
-            <motion.span variants={fadeUp} className="block text-[#2D6A4F]">
-              Es decidir.
+            <motion.span variants={fadeUp} className="block">
+              para comer bien
+            </motion.span>
+            <motion.span variants={fadeUp} className="block">
+              en casa.
             </motion.span>
           </h1>
 
@@ -117,7 +120,7 @@ function Hero() {
             variants={fadeUp}
             className="mt-10 max-w-md text-base leading-relaxed text-[#4A4239] md:text-lg"
           >
-            Mimoia piensa vuestra semana: cada jueves te deja hecho el menú de la siguiente, a vuestro gusto y de temporada, con la lista de la compra y un aviso cuando toca descongelar. Si no te apetece algo, le dices «cámbiame el jueves».
+            Una pechuga a la plancha también cuenta. Mimoia os piensa la semana con lo que ya cocináis, para no comer siempre lo mismo, os hace la lista de la compra y os avisa por WhatsApp cuando toca descongelar. Si un día no te apetece algo, le dices «cámbiame el jueves».
           </motion.p>
 
           <motion.div variants={fadeUp} className="mt-10 flex flex-wrap items-center gap-4">
@@ -137,7 +140,7 @@ function Hero() {
             {heroCta.open ? (
               <FreeStartLine testId="hero-plans-link" />
             ) : (
-              "Gratis durante la beta · Entramos por tandas · Te borras con un clic"
+              "Gratis durante la beta · Entramos por tandas · Te das de baja cuando quieras"
             )}
           </motion.p>
         </motion.div>
@@ -245,7 +248,7 @@ function Problem() {
 
   const problems = [
     { num: "01", text: "Las 19:30, la nevera abierta y la misma pregunta: «¿qué cenamos?»", emoji: "🌙" },
-    { num: "02", text: "Doscientas recetas guardadas en Instagram. Cocinadas: tres.", emoji: "📱" },
+    { num: "02", text: "Las ocho y media, todos con hambre y nada pensado.", emoji: "⏰" },
     { num: "03", text: "Cuatro visitas al súper esta semana. Y aun así falta algo.", emoji: "🛒" },
     { num: "04", text: "El calabacín que se pone pocho en el cajón. Otra vez.", emoji: "🥒" },
   ]
@@ -257,12 +260,12 @@ function Problem() {
           <div className="md:col-span-5">
             <div className="text-eyebrow mb-6">Capítulo 01</div>
             <h2 className="text-editorial-lg">
-              No te faltan <span className="font-italic italic">recetas</span>.
+              No te falta saber <span className="font-italic italic">cocinar</span>.
               <br />
-              Te falta <span className="text-[#C65D38]">alguien</span> que se acuerde.
+              Te falta <span className="text-[#C65D38]">alguien</span> que lo piense.
             </h2>
             <p className="mt-8 max-w-md text-base leading-relaxed text-[#4A4239]">
-              Recetas tienes de sobra. Lo que agota es ser quien siempre decide: qué se cena, quién no come qué, qué falta en la despensa y qué se va a estropear si no lo usas hoy. Todos los días. Sin que nadie lo vea.
+              Comer casero no es difícil. Lo que agota es ser quien siempre decide: qué se cena, quién no come qué, qué falta en la despensa y qué se va a estropear si no lo usas hoy. Todos los días. Sin que nadie lo vea.
             </p>
           </div>
 
@@ -438,8 +441,8 @@ function Opinionated() {
     },
     {
       day: "jueves 19:40",
-      user: "Te mando por foto las lentejas de mi abuela.",
-      ona: "Guardadas. ¿Te las pongo el lunes, que viene frío?",
+      user: "Hoy no llego. ¿Algo que se haga en diez minutos?",
+      ona: "Tortilla francesa con ensalada de tomate. Lo tienes todo en casa.",
     },
   ]
 
@@ -451,12 +454,12 @@ function Opinionated() {
           <div className="md:col-span-5">
             <div className="text-eyebrow mb-6">Capítulo 03 · La memoria</div>
             <h2 className="text-editorial-lg">
-              Mimoia tiene <span className="font-italic italic">criterio</span>.
+              Empieza por lo <span className="font-italic italic">vuestro</span>.
               <br />
-              Y aprende el <span className="text-[#C65D38]">vuestro</span>.
+              Y cada semana suma <span className="text-[#C65D38]">algo</span>.
             </h2>
             <p className="mt-8 max-w-md text-base leading-relaxed text-[#4A4239]">
-              Mimoia arranca con una forma de cocinar clara: casera, variada, de temporada y con buen aceite de oliva. Pero no es un dictado: lo que le cuentas, lo recuerda y lo aplica la semana siguiente.
+              Mimoia arranca con los platos que ya hacéis en casa, por sencillos que sean, y los ordena para que la semana salga variada y de temporada. De vez en cuando os propone uno nuevo, cerca de lo que ya os gusta. Lo que le cuentas, lo recuerda y lo aplica la semana siguiente.
             </p>
             <p className="mt-8 font-display text-xl italic text-[#1A1612] md:text-2xl">
               Cuanto más le cuentas, menos tienes que pensar.
@@ -576,9 +579,8 @@ function Differential() {
 }
 
 /* ═══════════════════════════════════════════
-   05 — Manifesto (mission, vision, snowball effect)
-   Mission and vision are Miguel's own words (Mimoia HQ constitution §1, D-031).
-   The snowball promise only claims what the menu learns from today —
+   05 — Manifesto (where we come from, the mission, little by little)
+   The «poco a poco» pillar only claims what the menu learns from today —
    what you tell Mimo, favourites, vetoed recipes — never "every change".
    ═══════════════════════════════════════════ */
 function Manifesto() {
@@ -592,44 +594,42 @@ function Manifesto() {
 
   const pillars = [
     {
-      eyebrow: "01 · La misión",
+      eyebrow: "01 · De dónde venimos",
       body: (
         <>
-          Cocinar debería ser divertido. Lo es cuando sabes qué vas a hacer, tienes los ingredientes y
-          tienes tiempo; entonces cocinas con cariño. Deja de serlo cuando no sabes qué hacer, te falta
-          algo y toca malimprovisar: ahí se pierde el amor.{" "}
+          Mimoia nace de una historia: la de una mujer que no sabía cocinar. Cuando tuvo un hijo aprendió
+          los básicos para que comiera sano y casero, y fue sumando platos poco a poco. Era muy ordenada:
+          guardaba sus recetas, las puntuaba, las retocaba y las hacía suyas.{" "}
           <strong className="font-medium text-[#FAF6EE]">
-            Nuestra misión es quitar de en medio todo lo que no sea divertido
-          </strong>{" "}
-          (decidir el menú, planificar, comprar) para que tu tiempo sea para cocinar.
-        </>
-      ),
-    },
-    {
-      eyebrow: "02 · La visión",
-      body: (
-        <>
-          Con la IA llega una época de abundancia, y no va a tardar. Una de las grandes preguntas será a
-          qué dedicamos el tiempo. Creemos que la mayoría encontrará su refugio en sus aficiones, sobre
-          todo en las que obligan a estar aquí y ahora y a usar los sentidos. Pocas usan tantos como
-          cocinar: el olor al dorar, el tacto al amasar, el crujido de un buen pan.{" "}
-          <strong className="font-medium text-[#FAF6EE]">
-            La cocina va a ser un refugio para quien tenga los medios para disfrutarla. Mimoia quiere
-            ayudar a que los tengas.
+            Hoy es la Yaya, la mejor cocinera que conocemos. Es la madre de quien hizo Mimoia, y sus
+            recetas están dentro.
           </strong>
         </>
       ),
     },
     {
-      eyebrow: "03 · El efecto bola de nieve",
+      eyebrow: "02 · La misión",
+      body: (
+        <>
+          Ella tuvo tiempo. Hoy casi nadie lo tiene.{" "}
+          <strong className="font-medium text-[#FAF6EE]">
+            Nuestra misión es poner el orden que antes ponía quien tenía tiempo:
+          </strong>{" "}
+          pensar la semana, hacer la lista y avisarte cuando toca. Tú solo cocinas platos que ya sabes
+          hacer y, de vez en cuando, uno nuevo.
+        </>
+      ),
+    },
+    {
+      eyebrow: "03 · Poco a poco",
       body: (
         <>
           Las primeras semanas, Mimo acertará menos con los gustos de tu casa. Cada cosa que le cuentas
-          se queda: lo que no gusta en casa, tus favoritos, lo que no quieres volver a ver.{" "}
+          se queda: lo que no gusta, tus favoritos, lo que no quieres volver a ver.{" "}
           <strong className="font-medium text-[#FAF6EE]">
             Y cada semana acierta un poco más.
           </strong>{" "}
-          Hoy no podemos quitarte todo lo que no es divertido; semana a semana, lo iremos consiguiendo.
+          Así se hace el recetario de una casa: pocos platos al principio, cada vez más vuestros.
         </>
       ),
     },
@@ -654,8 +654,8 @@ function Manifesto() {
         <div className="text-center">
           <div className="text-eyebrow mb-8 text-[#95D5B2]!">Manifiesto</div>
           <h2 className="text-editorial-lg mx-auto max-w-4xl text-[#FAF6EE]">
-            Que en casa solo quede la parte{" "}
-            <span className="font-italic italic text-[#52B788]">divertida</span> de cocinar.
+            Que comer <span className="font-italic italic text-[#52B788]">casero</span> no dependa de
+            saber cocinar ni de tener tiempo.
           </h2>
         </div>
 
@@ -675,8 +675,8 @@ function Manifesto() {
         </motion.div>
 
         <p className="mx-auto mt-16 max-w-2xl text-center font-italic text-xl leading-snug text-[#FAF6EE]/85 md:mt-24 md:text-2xl">
-          Mimoia nació en una cocina de casa, como un proyecto personal para no perder tiempo en lo que no
-          es cocinar. Lo usamos en casa cuatro años antes de pensar que podía servirle a más gente.
+          Mimoia nació en una cocina de casa. Lo usamos en la nuestra cuatro años antes de pensar que
+          podía servirle a más gente.
         </p>
       </div>
     </section>
@@ -726,7 +726,8 @@ function Counter() {
           {count.toLocaleString("es-ES")}
         </div>
         <p className="mt-6 text-base text-[#4A4239] md:text-lg">
-          recetas en el catálogo de Mimoia. Más las que tú guardes de Instagram, de TikTok o de tu abuela.
+          platos en el catálogo de Mimoia: desde una pechuga a la plancha hasta las recetas de la Yaya. Y
+          los vuestros, que van primero.
         </p>
       </div>
     </section>
@@ -785,7 +786,7 @@ function PlansLink({ testId }: { testId: string }) {
 function FreeStartLine({ testId }: { testId: string }) {
   return (
     <>
-      Empiezas gratis · Sin tarjeta · Te borras con un clic · <PlansLink testId={testId} />
+      Empiezas gratis · Sin tarjeta · Te das de baja cuando quieras · <PlansLink testId={testId} />
     </>
   )
 }

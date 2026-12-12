@@ -6,6 +6,7 @@ export { PREP_METHODS, PREP_METHOD_HOURS_BEFORE, prepRequirementSchema } from '.
 export type {
   Recipe,
   RecipeShoppingIssue,
+  RecipeReviewNote,
   RecipeBaseUse,
   RecipeBaseInfo,
   RecipeIngredient,
@@ -69,6 +70,8 @@ export {
   timeBudgetsByDay,
   formatDayTimeBudget,
   WEEKDAY_COOKING_CHOICES,
+  WEEKDAY_COOKING_LABELS,
+  MINIMAL_ACTIVE_MINUTES,
   QUICK_TOTAL_MINUTES,
   LITTLE_WORK_ACTIVE_MINUTES,
   timeAvailableForChoice,
@@ -78,6 +81,9 @@ export {
   EVERYDAY_WORK_MINUTES,
   fitsEverydayWork,
   workTimeLabel,
+  WAIT_SLACK_MINUTES,
+  workTotalLabel,
+  dishTimeLabel,
   prepCookShort,
   weekWorkMinutes,
   minutesText,
@@ -509,6 +515,12 @@ export {
   founderOfferText,
   founderPriceAmounts,
   euros,
+  MIMO_CREDITS_PER_EUR,
+  MIMO_PLAN_CAP_EUR,
+  MIMO_PLAN_CREDITS,
+  mimoCreditsFromEur,
+  mimoCreditsFromMicros,
+  formatMimoCredits,
 } from './types/plans.js'
 export type {
   PlanKey,
@@ -525,6 +537,7 @@ export type {
   CheckoutRequest,
   SubscriptionStatus,
   BillingState,
+  MimoCredits,
   SubscriptionSummary,
   AccessState,
   AccountAccess,
@@ -774,6 +787,9 @@ export {
   type AlertRow,
   type AlertsOverview,
   type AutoplanNotice,
+  type AutoplanHighlight,
+  autoplanHighlightOf,
+  autoplanHighlightLine,
 } from './types/alerts.js'
 export type {
   FichaTopic,
@@ -848,3 +864,5 @@ export type { BatchCookItem } from './utils/batchDay.js'
 export { moveSlotInWeek, dishKey, slotKey, MENU_CHANGED_CODE, withLock, swapLocks } from './utils/menuSlots.js'
 export type { MenuSheetName, MenuSheetAction } from './constants/menuSheets.js'
 export { MENU_SHEETS, MENU_SHEET_ACTIONS, isMenuSheetAction } from './constants/menuSheets.js'
+export { MESA_NO_REASONS, MESA_NO_REASON_LABEL, mesaNoSchema, mesaTagsPatchSchema } from './types/mesa.js'
+export type { MesaNoReason, MesaNoInput, MesaTagsPatch, MesaRecipe, MesaQueue } from './types/mesa.js'

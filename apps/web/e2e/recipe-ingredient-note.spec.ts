@@ -14,9 +14,6 @@ test('write a note on an ingredient, save, see it on the detail and in the edit 
 
   await page.goto('/recipes/new')
   await page.locator('input[placeholder*="Tortilla" i]').fill('E2E receta con nota')
-  await page.locator('input[placeholder="30"]').fill('20')
-  await page.getByRole('button', { name: /comida/i }).first().click()
-  await page.getByRole('button', { name: /primavera/i }).first().click()
 
   // The note goes after the comma (PRO-1115) and shows under the line.
   await page.locator('#recipe-ingredients').fill('10 g de ajo, picado fino')
@@ -26,15 +23,15 @@ test('write a note on an ingredient, save, see it on the detail and in the edit 
   await page.locator('#recipe-steps').fill('Pelar y picar el ajo')
 
   await Promise.all([
-    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\/edit/, { timeout: 20_000 }),
-    page.getByRole('button', { name: /^crear receta$/i }).click(),
+    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\?creada=1/, { timeout: 20_000 }),
+    page.getByRole('button', { name: /^guardar receta$/i }).click(),
   ])
 
-  // The edit form loads it back from the API, as the same line.
-  await expect(page.locator('#recipe-ingredients')).toHaveValue('10 g de ajo, picado fino', { timeout: 10_000 })
-
-  // And the detail shows it.
+  // The detail shows it.
   const id = page.url().match(/recipes\/([0-9a-f-]{36})/)![1]
-  await page.goto(`/recipes/${id}`)
   await expect(page.getByText('picado fino')).toBeVisible({ timeout: 15_000 })
+
+  // And the edit form loads it back from the API, as the same line.
+  await page.goto(`/recipes/${id}/edit`)
+  await expect(page.locator('#recipe-ingredients')).toHaveValue('10 g de ajo, picado fino', { timeout: 10_000 })
 })

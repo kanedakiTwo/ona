@@ -11,7 +11,7 @@
  */
 import { useEffect, useRef, type ReactNode } from "react"
 import Link from "next/link"
-import { ChevronLeft, Plus } from "lucide-react"
+import { ChevronDown, ChevronLeft, Plus } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useBack } from "@/hooks/useBack"
 import { humanizeLintKey } from "@/lib/recipeView"
@@ -235,7 +235,7 @@ export function FormErrors({
   errors: Record<string, string>
   title: string
   footnote?: ReactNode
-  /** Extra actions (the "Guardar igualmente" submit). */
+  /** Extra actions under the list. */
   children?: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -276,7 +276,7 @@ export function FormErrors({
   )
 }
 
-/** Outline terracotta pill for "Guardar igualmente". */
+/** Outline terracotta pill («Añadir», «Guardar así» of the diet question, PRO-1116). */
 export const FORCE_PILL =
   "inline-flex h-11 items-center justify-center rounded-full border border-terracotta-deep bg-paper px-5 text-[15px] font-semibold text-terracotta-deep transition-colors hover:bg-terracotta-deep hover:text-cream active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
 
@@ -325,5 +325,57 @@ export function SaveBar({
         </Link>
       </div>
     </div>
+  )
+}
+
+/**
+ * «Más opciones (opcional)» of the recipe forms (PRO-1114): a bar with the
+ * one-line summary of what is filled in by itself; open, the cards with
+ * everything that isn't the name, the ingredients or the steps. Closed, the
+ * cards stay mounted (hidden), so a chosen photo or a typed tag survives.
+ */
+export function MoreOptions({
+  open,
+  onToggle,
+  summary,
+  children,
+}: {
+  open: boolean
+  onToggle: () => void
+  summary: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section id="mas-opciones" data-testid="more-options" className="scroll-mt-4">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="more-options-body"
+        onClick={onToggle}
+        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-[20px] border border-border-soft bg-paper px-4 py-3.5 text-left transition-colors hover:border-ink sm:px-5 lg:px-6"
+      >
+        <span className="min-w-0">
+          <span className={cn(FORM_TITLE, "block text-[20px] leading-tight lg:text-[22px]")}>
+            Más opciones
+            <FieldMark optional />
+          </span>
+          <span data-testid="more-options-summary" className={cn(HINT, "mt-1 block")}>
+            {summary}
+          </span>
+        </span>
+        <ChevronDown
+          size={20}
+          aria-hidden
+          className={cn("shrink-0 text-ink-muted transition-transform", open && "rotate-180")}
+        />
+      </button>
+      <div
+        id="more-options-body"
+        hidden={!open}
+        className={open ? "mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start lg:gap-6" : "hidden"}
+      >
+        {children}
+      </div>
+    </section>
   )
 }

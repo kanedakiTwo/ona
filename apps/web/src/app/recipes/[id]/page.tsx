@@ -13,6 +13,7 @@ import { useIsDesktop } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/lib/auth"
 import { FavoriteButton } from "@/components/recipes/FavoriteButton"
 import { ShoppingIssues } from "@/components/recipes/ShoppingIssues"
+import { ReviewNotes } from "@/components/recipes/ReviewNotes"
 import { DietNotices } from "@/components/recipes/DietNotices"
 import { StorageSeals, hasStorageSeals } from "@/components/recipes/StorageSeals"
 import { CookedBadge } from "@/components/recipes/CookedBadge"
@@ -70,6 +71,7 @@ import { loginHrefFor } from "@/lib/routeAccess"
 import { recipeBackTarget } from "@/lib/menuReturn"
 import { useBack } from "@/hooks/useBack"
 import { RecipeWaitlistCta } from "@/components/recipes/RecipeWaitlistCta"
+import { createdStripText } from "@/lib/recipeQuickSummary"
 import { useReferralLink } from "@/components/referrals/InviteHouseholdButton"
 import { rememberSignupAttribution } from "@/lib/signupAttribution"
 
@@ -113,6 +115,9 @@ export default function RecipeDetailPage() {
   const [parent, setParent] = useState(() => recipeBackTarget(""))
   useEffect(() => setParent(recipeBackTarget(window.location.search)), [])
   const back = useBack({ href: parent.href, label: parent.label })
+  // `?creada=1`: just created in /recipes/new — «Lista. He puesto…» (PRO-1114).
+  const [justCreated, setJustCreated] = useState(false)
+  useEffect(() => setJustCreated(new URLSearchParams(window.location.search).get("creada") === "1"), [])
   // Signed out this page wears the public chrome (RootShell): a fixed
   // PublicNavbar on top, so the photo, sticky tabs and sticky hero start
   // below it, and a waitlist block closes the page (specs/recipes.md).
@@ -342,6 +347,8 @@ export default function RecipeDetailPage() {
         <RecipeBasesBlock bases={recipe.bases} signedIn={!!user} />
         {/* "Para hacer la compra" — only sent to the author / admins. */}
         <ShoppingIssues issues={recipe.shoppingIssues} editHref={`/recipes/${recipe.id}/edit`} />
+        {/* PRO-1116: «Revisa» — what the reviewer found and didn't stop the save. */}
+        <ReviewNotes notes={recipe.reviewNotes} editHref={`/recipes/${recipe.id}/edit`} />
       </>
     ) : (
       <EmptyLine>Esta receta aún no tiene ingredientes.</EmptyLine>
@@ -539,7 +546,10 @@ export default function RecipeDetailPage() {
   )
 
   const header = (
-    <RecipeHeader recipe={timed ?? recipe} tags={tags} isDesktop={isDesktop} />
+    <>
+      <RecipeHeader recipe={timed ?? recipe} tags={tags} isDesktop={isDesktop} />
+      {justCreated && canEdit && <CreatedStrip recipe={recipe} />}
+    </>
   )
 
   // ─── Desktop (lg+): sticky photo left, long-scroll column right ───
@@ -936,6 +946,28 @@ function RecipeExtras({
   }
   if (blocks.length === 0) return null
   return <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:gap-x-8">{blocks}</div>
+}
+
+/**
+ * Right after /recipes/new (PRO-1114): what Mimo filled in by itself, with
+ * «Cambiar» → the editor with «Más opciones» open.
+ */
+function CreatedStrip({ recipe }: { recipe: Recipe }) {
+  return (
+    <div
+      role="status"
+      data-testid="recipe-created-strip"
+      className="mt-4 flex items-start justify-between gap-3 rounded-2xl border border-[#DDD6C5] bg-[#F2EDE0] px-4 py-3"
+    >
+      <p className="min-w-0 text-[14px] leading-snug text-[#1A1612]">{createdStripText(recipe)}</p>
+      <Link
+        href={`/recipes/${recipe.id}/edit?mas=1`}
+        className="-my-1.5 inline-flex min-h-11 shrink-0 items-center px-1 text-[14px] font-semibold text-[#1A1612] underline underline-offset-4"
+      >
+        Cambiar
+      </Link>
+    </div>
+  )
 }
 
 function DesktopSection({

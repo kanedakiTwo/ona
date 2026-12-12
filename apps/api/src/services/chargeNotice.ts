@@ -39,12 +39,12 @@ export function chargeNoticeEmail(i: ChargeNoticeInput): EmailMessage {
   const name = `${BRAND_NAME} ${planByKey(i.plan).name}`
   const every = i.period === 'anual' ? 'cada año' : 'cada mes'
   const { html, text } = renderBrandEmail({
-    preheader: `El ${day} te cobraremos ${amount}. Si no quieres seguir, cancela antes y no pagas nada.`,
+    preheader: `El ${day} se te cobrarán ${amount}. Si no quieres seguir, cancela antes y no pagas nada.`,
     eyebrow: 'Tu suscripción',
     heading: 'Tu primer *cobro*',
     paragraphs: [
       'Hola:',
-      `Te avisamos con tiempo: el ${day} te cobraremos ${amount} (IVA incluido) por ${name} (${i.period}), en la tarjeta que dejaste.`,
+      `Te avisamos con tiempo: el ${day} se te cobrarán ${amount} (IVA incluido) por ${name} (${i.period}), en la tarjeta que dejaste.`,
       `Si no cancelas, la suscripción sigue y se renueva ${every} por ${amount} hasta que la canceles.`,
       'Si no quieres seguir, cancela antes de esa fecha y no se te cobrará nada.',
       ...(i.founderPrice ? ['Tienes el precio de fundador: no te sube mientras sigas suscrito.'] : []),

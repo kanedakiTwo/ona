@@ -74,6 +74,9 @@ function roundToStep(value: number, step: number): number {
   return Math.round(value / step) * step
 }
 
+const ML_PER_TEASPOON = 5
+const ML_PER_TABLESPOON = 15
+
 // Units that the scaler treats as "do not scale".
 const NON_SCALING: ReadonlySet<Unit> = new Set<Unit>(['pizca', 'al_gusto'])
 
@@ -100,6 +103,8 @@ function differsMeaningfully(raw: number, rounded: number): boolean {
 
 interface RoundResult {
   quantity: number
+  /** Set when the amount reads better in another unit (PRO-1430: 1.5 ml → ½ cdita). */
+  unit?: Unit
   rounded: boolean
   roundingNote?: string
 }
@@ -131,6 +136,13 @@ function roundForUnit(raw: number, unit: Unit): RoundResult {
   if (unit === 'cda' || unit === 'cdita') {
     const q = roundToStep(raw, 0.5)
     return { quantity: q, rounded: differsMeaningfully(raw, q) }
+  }
+
+  // PRO-1430: «aceite 1.5 ml» can't be measured; under a tablespoon (15 ml)
+  // a liquid goes in teaspoons (5 ml), to the half, never below ½.
+  if (unit === 'ml' && raw < ML_PER_TABLESPOON) {
+    const q = Math.max(0.5, roundToStep(raw / ML_PER_TEASPOON, 0.5))
+    return { quantity: q, unit: 'cdita', rounded: differsMeaningfully(raw, q * ML_PER_TEASPOON) }
   }
 
   if (unit === 'g' || unit === 'ml') {
@@ -194,7 +206,12 @@ export function scaleRecipe(recipe: Recipe, targetServings: number): ScaledRecip
   const factor = targetServings / recipe.servings
   const scaled: ScaledIngredient[] = ingredients.map(ing => {
     // PRO-184: «6 dientes, laminados» in the note scales too («1½ dientes»).
-    if (ing.note) ing = { ...ing, note: scaleIngredientNote(ing.note, factor) ?? ing.note }
+    // PRO-1430: «6 grandes», «1 brick», «6 cucharadas» too; a package no longer whole goes.
+    if (ing.note) {
+      const note = scaleIngredientNote(ing.note, factor) ?? ing.note
+      const { note: _dropped, ...rest } = ing
+      ing = note ? { ...ing, note } : rest
+    }
     if (NON_SCALING.has(ing.unit)) {
       // pizca / al_gusto: preserve the original quantity verbatim.
       return {
@@ -208,6 +225,7 @@ export function scaleRecipe(recipe: Recipe, targetServings: number): ScaledRecip
     return {
       ...ing,
       quantity: result.quantity,
+      ...(result.unit ? { unit: result.unit } : {}),
       originalQuantity: ing.quantity,
       rounded: result.rounded,
       ...(result.roundingNote ? { roundingNote: result.roundingNote } : {}),

@@ -98,7 +98,7 @@ test('the Mimo button covers no control at 390×844; it hides with a sheet or th
   await page.locator('#delete-password').blur()
   await expect(page.getByTestId('mimo-button')).toBeVisible()
 
-  // A new recipe: the ingredient box, and the sticky «Crear receta» bar.
+  // A new recipe: the ingredient box, and the sticky «Guardar receta» bar.
   await page.goto('/recipes/new')
   const ingredient = page.locator('#recipe-ingredients')
   await expect(ingredient).toBeVisible({ timeout: 20_000 })
@@ -107,7 +107,7 @@ test('the Mimo button covers no control at 390×844; it hides with a sheet or th
   await expectHidden(page, 'typing an ingredient (keyboard up)')
   await ingredient.blur()
   await expect(page.getByTestId('mimo-button')).toBeVisible()
-  const submit = page.locator('main').getByRole('button', { name: /crear receta/i })
-  await expectClear(page, submit, '«Crear receta»')
+  const submit = page.locator('main').getByRole('button', { name: /guardar receta/i })
+  await expectClear(page, submit, '«Guardar receta»')
   await expectNothingCoveredAtEnd(page, '/recipes/new')
 })

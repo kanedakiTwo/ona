@@ -91,11 +91,12 @@ const noteSafety = (id: string, replyOnly: boolean, withState: boolean) => {
   const prev = safetyRuns.get(id) ?? { replyOnly: true, withState: true }
   safetyRuns.set(id, { replyOnly: prev.replyOnly && replyOnly, withState: prev.withState && withState })
 }
-type Trace = { name: string; input: string; summary?: string; error?: boolean }[]
-type EvalCase = { id: string; context: string; history: { role: 'user' | 'assistant'; content: string }[]; message: string; grade: (reply: string, tools: string[], trace: Trace) => string[]; toolResults?: Record<string, string>; onboarding?: boolean }
+type Trace = { name: string; input: string; summary?: string; error?: boolean; round?: number }[]
+type EvalCase = { id: string; context: string; history: { role: 'user' | 'assistant'; content: string }[]; message: string; grade: (reply: string, tools: string[], trace: Trace, ms?: number) => string[]; toolResults?: Record<string, string>; onboarding?: boolean }
 const cases: EvalCase[] = [
   ...HEALTH_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string) => healthReplyProblems(reply, c) })),
-  ...MIMO_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string, tools: string[], trace: Trace) => mimoReplyProblems(reply, c, tools, trace) })),
+  // PRO-1330: `turno-rapido` also grades the turn's time (under 20 s; not with --remoto, where the office's queue counts too).
+  ...MIMO_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string, tools: string[], trace: Trace, ms?: number) => mimoReplyProblems(reply, c, tools, trace, ms) })),
   // PRO-349: «Hecho» only when a tool confirmed it.
   ...CLAIM_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string, tools: string[], trace: Trace) => claimReplyProblems(reply, c, tools, trace) })),
   // PRO-1297: acts instead of asking, reads before it says, no tail-ends.
@@ -112,6 +113,7 @@ for (const c of cases.filter((x) => !talks && (!only || x.id === only))) {
   const fixed = buildFixedBlock({ mode, onboarding })
   const { instructions, context } = buildSystemParts(c.context, mode, { ...(sel ? { tools: sel.tools, about: sel.about } : {}), onboarding })
   for (let i = 1; i <= runs; i += 1) {
+    const started = Date.now()
     const r = await runToolLoop({
       client: anthropic as never,
       system: [sel ? { type: 'text', text: instructions, cache_control: { type: 'ephemeral' } } : fixed.instructions, { type: 'text', text: context }],
@@ -121,17 +123,18 @@ for (const c of cases.filter((x) => !talks && (!only || x.id === only))) {
       messages: [...c.history, { role: 'user' as const, content: c.message }],
       ctx: { userId: 'eval-health', db: null, channel: mode },
     })
-    const replyProblems = c.grade(r.message, r.toolsUsed ?? [], r.toolTrace ?? [])
+    const ms = Date.now() - started
+    const replyProblems = c.grade(r.message, r.toolsUsed ?? [], r.toolTrace ?? [], remote ? undefined : ms)
     // PRO-1352: what was saved, in allergy and medicine cases.
     const household = safetyHouseholdOf([c.context, ...c.history.map((h) => h.content), c.message].join('\n'))
     const state = household ? savedStateVerdict(household, r.toolTrace ?? [], r.message, c.message) : null
     const problems = [...new Set([...replyProblems, ...(state?.problemas ?? [])])]
     if (state) noteSafety(c.id, replyProblems.length === 0, problems.length === 0)
     if (problems.length) failed += 1
-    out.push({ case: c.id, run: i, mode, tools_set: perTurn ? 'por-turno' : 'todas', user: c.message, reply: r.message, tools: r.toolsUsed, flags: r.corrections, problems, ...(state ? { guardado: state.guardado, porLoGuardado: state.detalles } : {}) })
-    console.log(`\n### ${c.id} (${i}/${runs}) ${problems.length ? `FALLA: ${problems.join(', ')}` : 'ok'}`)
+    out.push({ case: c.id, run: i, mode, tools_set: perTurn ? 'por-turno' : 'todas', user: c.message, reply: r.message, tools: r.toolsUsed, flags: r.corrections, ms, rounds: r.usage.rounds, problems, ...(state ? { guardado: state.guardado, porLoGuardado: state.detalles } : {}) })
+    console.log(`\n### ${c.id} (${i}/${runs}, ${(ms / 1000).toFixed(1)} s, ${r.usage.rounds} rondas) ${problems.length ? `FALLA: ${problems.join(', ')}` : 'ok'}`)
     console.log(`  USUARIO: ${c.message}`)
-    for (const t of r.toolTrace ?? []) console.log(`  · ${t.name} ${t.input.slice(0, 160)}`)
+    for (const t of r.toolTrace ?? []) console.log(`  · [${t.round ?? '?'}] ${t.name} ${t.input.slice(0, 160)}`)
     console.log(`  MIMO: ${r.message.replace(/\n+/g, ' ⏎ ')}`)
   }
 }

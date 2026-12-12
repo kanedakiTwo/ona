@@ -6,7 +6,8 @@
  *     opciones que en la vista día (y ya no «Aleatorio», «Bloquear» ni
  *     «Quitar slot»; en «Más», la semana tipo), y la
  *     fila enseña la etiqueta de la semana tipo;
- *   - una fila vacía y una que el día no tiene abren «Sin plato todavía»;
+ *   - el «···» de una fila vacía y de una que el día no tiene abre «Sin
+ *     plato todavía» (tocar la fila abre el buscador, PRO-1145);
  *   - arrastrar una fila a otra sigue cambiando los dos huecos, y tocar el
  *     plato abre la receta con las raciones de la tanda.
  *
@@ -149,15 +150,16 @@ test.describe('móvil · vista semana', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
 
-    // ── Una fila vacía y una que el día no tiene: «Sin plato todavía», como en la vista día.
-    await page.locator(`[data-week-row="${MONDAY}-lunch"]`).click()
+    // ── El «···» de una fila vacía y de una que el día no tiene: «Sin plato todavía», como en
+    // la vista día (tocar la fila abre el buscador, PRO-1145: menu-week-empty-row-picker.spec.ts).
+    await page.locator(`[data-week-row="${MONDAY}-lunch"]`).getByRole('button', { name: 'Más opciones de comida del lunes', exact: true }).click()
     let sheet = page.getByRole('dialog')
     await expect(sheet.getByRole('heading', { name: 'Sin plato todavía' })).toBeVisible()
     await expect(sheet).toContainText(/Comida · lunes/)
     await expect(sheet.getByRole('button', { name: 'Hoy no comemos en casa', exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await page.locator(`[data-week-row="${WEDNESDAY}-dinner"]`).click()
+    await page.locator(`[data-week-row="${WEDNESDAY}-dinner"]`).getByRole('button', { name: 'Más opciones de cena del miércoles', exact: true }).click()
     sheet = page.getByRole('dialog')
     await expect(sheet.getByRole('heading', { name: 'Sin plato todavía' })).toBeVisible()
     await expect(sheet).toContainText(/Cena · miércoles/)

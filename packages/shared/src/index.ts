@@ -6,6 +6,7 @@ export { PREP_METHODS, PREP_METHOD_HOURS_BEFORE, prepRequirementSchema } from '.
 export type {
   Recipe,
   RecipeShoppingIssue,
+  RecipeReviewNote,
   RecipeBaseUse,
   RecipeBaseInfo,
   RecipeIngredient,

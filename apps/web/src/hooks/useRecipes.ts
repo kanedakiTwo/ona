@@ -66,8 +66,8 @@ export function useRecipe(id: string | undefined, servings?: number) {
 
 export interface CreateRecipeResponse extends Recipe {
   /**
-   * Soft-lint warnings surfaced by the server when `force: true` was sent.
-   * Empty on a strict-validated create. The detail page can render these as
+   * Soft-lint warnings surfaced by the server when `force: true` was sent
+   * (always, from the form: PRO-1116). They stay on the recipe as `reviewNotes`. The detail page can render these as
    * advisory notes.
    */
   warnings?: Array<{ code: string; message: string; path?: string }>
@@ -77,12 +77,14 @@ export function useCreateRecipe() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (recipe: CreateRecipeInput & { force?: boolean; ownPhoto?: boolean }) => {
-      const { force, ownPhoto, ...payload } = recipe
+    mutationFn: (recipe: CreateRecipeInput & { force?: boolean; askDiet?: boolean; ownPhoto?: boolean }) => {
+      const { force, askDiet, ownPhoto, ...payload } = recipe
       // `ownPhoto`: the form uploads the user's photo right after — the API
       // then skips the AI photo (PRO-145).
       const params = new URLSearchParams()
       if (force) params.set("force", "1")
+      // PRO-1116: ask first about meat, fish or an allergen a step names unlisted.
+      if (askDiet) params.set("askDiet", "1")
       if (ownPhoto) params.set("ownPhoto", "1")
       const qs = params.toString()
       const url = qs ? `/recipes?${qs}` : "/recipes"
@@ -119,12 +121,17 @@ export function useCopyRecipe() {
 export function useUpdateRecipe(id: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (recipe: CreateRecipeInput & { force?: boolean }) => {
+    mutationFn: (recipe: CreateRecipeInput & { force?: boolean; askDiet?: boolean }) => {
       if (!id) throw new Error("recipe id is required to update")
-      const { force, ...payload } = recipe
+      const { force, askDiet, ...payload } = recipe
       // Mirror the create flow: `?force=1` downgrades lint errors to soft
-      // warnings on the server so the user can save imperfect recipes.
-      const url = force ? `/recipes/${id}?force=1` : `/recipes/${id}`
+      // warnings on the server so the user can save imperfect recipes;
+      // `askDiet=1` asks first about the diet (PRO-1116).
+      const params = new URLSearchParams()
+      if (force) params.set("force", "1")
+      if (askDiet) params.set("askDiet", "1")
+      const qs = params.toString()
+      const url = qs ? `/recipes/${id}?${qs}` : `/recipes/${id}`
       return api.put<Recipe>(url, payload)
     },
     // Awaited so the recipe is refetched before the caller navigates back to

@@ -1003,10 +1003,10 @@ function ItemRow({
         </span>
         <span className="block font-mono text-[13px] tracking-tight text-ink-muted tabular-nums">
           {item.haveQuantity > 0 ? (
-            // Part already bought / at home for an earlier menu (PRO-199).
+            // Part already bought / at home: what the pantry holds (PRO-199, PRO-1417).
             <span data-testid="shopping-missing">
               Te faltan {formatAmount(missingQuantity(item))} {item.unit}
-              <span className="font-sans text-[12px]"> · ya tienes {formatAmount(item.haveQuantity)}</span>
+              <span className="font-sans text-[12px]"> · ya tienes {formatAmount(item.haveQuantity)} {item.unit}</span>
             </span>
           ) : item.amountText ? (
             <span className="font-sans" data-testid="shopping-qty">{item.amountText}</span>
@@ -1018,6 +1018,12 @@ function ItemRow({
             <>
               {item.quantity} {item.unit}
             </>
+          )}
+          {!item.checked && !item.inStock && !(item.haveQuantity > 0) && item.pantryHave !== undefined && (
+            // The pantry has it, and nobody marked it «en casa» (PRO-1417).
+            <span className="font-sans text-[12px]" data-testid="shopping-pantry-have">
+              {' · '}ya tienes {item.pantryHave == null ? 'algo' : `${formatAmount(item.pantryHave)} ${item.unit}`}
+            </span>
           )}
           {item.menuQuantity != null && (
             // The household's own amount or unit (PRO-175, PRO-292).

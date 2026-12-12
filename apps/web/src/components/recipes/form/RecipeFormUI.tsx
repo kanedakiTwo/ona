@@ -228,7 +228,7 @@ export function FormErrors({
   errors: Record<string, string>
   title: string
   footnote?: ReactNode
-  /** Extra actions (the "Guardar igualmente" submit). */
+  /** Extra actions under the list. */
   children?: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -269,7 +269,7 @@ export function FormErrors({
   )
 }
 
-/** Outline terracotta pill for "Guardar igualmente". */
+/** Outline terracotta pill («Añadir», «Guardar así» of the diet question, PRO-1116). */
 export const FORCE_PILL =
   "inline-flex h-11 items-center justify-center rounded-full border border-terracotta-deep bg-paper px-5 text-[15px] font-semibold text-terracotta-deep transition-colors hover:bg-terracotta-deep hover:text-cream active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
 

@@ -586,6 +586,20 @@ const STEP_CATEGORY: Record<DietCategory, { allergens: AllergenTag[]; word?: str
   altramuz: { allergens: ['altramuces'] },
 }
 
+/**
+ * PRO-1116: the allergen tags of what the steps name unlisted, for a home
+ * recipe saved with «Guardar así»: what the name says («gambas» →
+ * crustáceos and marisco), else its category's tags.
+ */
+export function stepMentionAllergens(mentions: ReadonlyArray<Pick<DietMention, 'term' | 'category'>>): AllergenTag[] {
+  const out = new Set<AllergenTag>()
+  for (const m of mentions) {
+    const named = inferAllergenTagsFromName(m.term)
+    for (const tag of named.length > 0 ? named : STEP_CATEGORY[m.category]?.allergens ?? []) out.add(tag)
+  }
+  return [...out].sort()
+}
+
 /** A step mention as an ingredient: «huesos» (carne) → «hueso carne», no allergen tags. */
 function stepMentionIngredients(recipe: RestrictableRecipe): RestrictableRecipe['ingredients'] {
   return (recipe.stepMentions ?? []).map((m) => {

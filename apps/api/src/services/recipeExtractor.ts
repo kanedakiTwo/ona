@@ -87,7 +87,7 @@ const VALID_DIFFICULTIES = new Set<string>(['easy', 'medium', 'hard'])
  * `Unit` enum. Falls back to `'g'` for unknown units (the lint validator will
  * eventually flag any nonsensical resulting quantity).
  */
-function coerceUnit(raw: string): Unit {
+export function coerceUnit(raw: string): Unit {
   const norm = (raw ?? '').trim().toLowerCase()
   if (VALID_UNITS.has(norm)) return norm as Unit
   // Common synonyms surfaced by the LLM prompt.

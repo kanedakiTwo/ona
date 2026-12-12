@@ -13,13 +13,14 @@
  * Spec: specs/advisor.md (suggest_recipes / search_recipes).
  */
 import type { Course, Meal } from '@ona/shared'
+import { recipeActiveMinutes, recipeTotalMinutes, WAIT_SLACK_MINUTES } from '@ona/shared'
 import { compileRestrictions, nameHasTerm, normalizeText, violatesRestrictions, type CompiledRestrictions, type RestrictableRecipe } from './dietaryRestrictions.js'
 import { isLightDish, isSweetDish } from './menuRules.js'
 
 export interface RecipeCriteria {
   /** Words every result must have (name, tags, dish types or ingredients). */
   words: string[]
-  /** Total minutes at most (total time, else prep + cook). */
+  /** Minutes at most, as the app shows them (`shownMinutes`). */
   maxMinutes: number | null
   /** Foods, categories, diets or allergens to leave out («arroz», «legumbres», «gluten», «vegetariano»). */
   exclude: string[]
@@ -109,6 +110,7 @@ export interface CriteriaRecipe extends RestrictableRecipe {
   mealFit?: Partial<Record<string, unknown>> | null
   course?: Course | null
   totalTime?: number | null
+  activeTime?: number | null
   prepTime?: number | null
   cookTime?: number | null
   nutritionPerServing?: { kcal?: number | null } | null
@@ -132,11 +134,25 @@ export function compileExclusions(exclude: readonly string[]): CompiledRestricti
   return compileRestrictions(exclude)
 }
 
+/**
+ * PRO-1431 (Marta y Jorge, 2026-12-10): the minutes the menu and the ficha
+ * show for a recipe (`workTotalLabel` in `@ona/shared`): the cook's own time
+ * when it waits 5 minutes or less on top («15 min»), else the total («5 min
+ * tuyos · 45 en total» is 45). Mimo filtered by the total alone, so a dinner
+ * the menu showed at 15 min (17 in total) wasn't «de 15» for him.
+ */
+export function shownMinutes(recipe: CriteriaRecipe): number | null {
+  const active = recipeActiveMinutes(recipe)
+  const total = recipeTotalMinutes(recipe)
+  if (active != null && (total == null || total - active <= WAIT_SLACK_MINUTES)) return active
+  return total
+}
+
 /** Pure: a recipe meets every condition but the words (time, exclusions, light, meal, course, no sweet for lunch/dinner). */
 export function meetsConditions(recipe: CriteriaRecipe, c: RecipeCriteria, excluded: CompiledRestrictions): boolean {
   if (c.maxMinutes != null) {
-    const total = recipe.totalTime && recipe.totalTime > 0 ? recipe.totalTime : (recipe.prepTime ?? 0) + (recipe.cookTime ?? 0)
-    if (!total || total > c.maxMinutes) return false
+    const minutes = shownMinutes(recipe)
+    if (!minutes || minutes > c.maxMinutes) return false
   }
   if (c.exclude.length && violatesRestrictions(recipe, excluded)) return false
   if (c.light && !isLightDish(recipe)) return false
@@ -158,7 +174,7 @@ export function meetsConditions(recipe: CriteriaRecipe, c: RecipeCriteria, exclu
 export function searchByCriteria<T extends CriteriaRecipe>(recipes: readonly T[], c: RecipeCriteria): { exact: T[]; partial: T[] } {
   const excluded = compileExclusions(c.exclude)
   const ok = recipes.filter((r) => meetsConditions(r, c, excluded))
-  const scored = ok.map((r) => ({ r, n: wordsMatched(r, c.words), inName: wordsMatched({ ...r, tags: [], dishTypes: [], ingredients: [] }, c.words), t: r.totalTime ?? 999 }))
+  const scored = ok.map((r) => ({ r, n: wordsMatched(r, c.words), inName: wordsMatched({ ...r, tags: [], dishTypes: [], ingredients: [] }, c.words), t: shownMinutes(r) ?? 999 }))
   const order = (a: typeof scored[number], b: typeof scored[number]) => b.inName - a.inName || a.t - b.t
   const exact = scored.filter((x) => x.n === c.words.length).sort(order).map((x) => x.r)
   if (exact.length || c.words.length === 0) return { exact, partial: [] }

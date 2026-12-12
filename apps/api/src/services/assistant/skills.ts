@@ -21,7 +21,7 @@ import { nutrientsToPercentages, TARGET_MACROS, detectSeason, recipeDishesOf, is
 import type { DayMenu, Meal, NutrientBalance, WeekPlan } from '@ona/shared'
 import { fridgeTextOf, parseWeekPlanAnswer, weekPlanIsEmpty, weekPlanSchema } from '@ona/shared'
 import { describeWeekPlan } from '../weekPlan.js'
-import { COOKING_STYLES, MINIMAL_ACTIVE_MINUTES, WEEKDAY_COOKING_CHOICES, householdMultiplier, isCookingStyle } from '@ona/shared'
+import { COOKING_STYLES, dishTimeLabel, MINIMAL_ACTIVE_MINUTES, WEEKDAY_COOKING_CHOICES, householdMultiplier, isCookingStyle } from '@ona/shared'
 import { generateMenu } from '../menuGenerator.js'
 import { loadSlotPickContext, pickForSlot, slotPickOptions } from '../menuSlotPick.js'
 import { isCapricho } from '../menuCaprichos.js'
@@ -36,7 +36,7 @@ import { importRecipeFromUrl, createRecipeFromParts, type RecipeParts } from '..
 import { estimateRecipeTimes } from '../catalogRecipeTimes.js'
 import { totalWithWaits } from '../recipeWaitTime.js'
 import { TIMES_ESTIMATED_TAG } from '../householdRecipeTimes.js'
-import { mealLinesForDay } from '../menuText.js'
+import { DAY_NAME_ES, mealLinesForDay } from '../menuText.js'
 import { fillRecipeNames } from '../menuNames.js'
 import { cookedRecipeIds, householdDiners, mealLinesWithFacts, timesLabel, type RecipeTimes } from './menuFacts.js'
 import { repeatNote } from './weekRepeats.js'
@@ -784,8 +784,14 @@ async function searchRecipesByCriteria(ctx: SkillContext, c: RecipeCriteria): Pr
   const dislikes = ficha ? withFichaFilters({ dislikes: own.dislikes, availableEquipment: undefined }, ficha).dislikes : own.dislikes
   const rules = compileRestrictions(restrictions, dislikes)
   const season = detectSeason()
-  const pool = (await loadMatchableRecipes(ctx.userId, ctx.db)).filter(
-    (r: any) => !violatesRestrictions(r, rules) && (!r.seasons?.length || r.seasons.includes(season)),
+  const matchable = await loadMatchableRecipes(ctx.userId, ctx.db)
+  // PRO-1431: this week's menu counts as well, in season or not (it's already planned), and says where it is.
+  const inMenu = new Map<string, string>()
+  for (const d of menuRecipeDishes(await menuOfWeek(ctx, getWeekStart()).catch(() => null))) {
+    if (!inMenu.has(d.recipeId)) inMenu.set(d.recipeId, `${MEAL_LABEL[d.meal] ?? d.meal} del ${DAY_NAME_ES[d.dayIndex]}`)
+  }
+  const pool = matchable.filter(
+    (r: any) => !violatesRestrictions(r, rules) && (inMenu.has(r.id) || !r.seasons?.length || r.seasons.includes(season)),
   )
   const { exact, partial } = searchByCriteria(pool as any[], c)
   const said = [
@@ -795,7 +801,11 @@ async function searchRecipesByCriteria(ctx: SkillContext, c: RecipeCriteria): Pr
     c.maxMinutes != null ? `≤ ${c.maxMinutes} min` : '',
     ...c.exclude.map((x) => `sin ${x}`),
   ].filter(Boolean).join(', ')
-  const line = (r: any) => `${r.name} (${r.totalTime ?? r.prepTime ?? '?'} min)`
+  // The time as the menu and the ficha show it («15 min», «5 min tuyos · 45 en total»), never a different number.
+  const line = (r: any) => {
+    const where = inMenu.has(r.id) ? `; ya está en el menú: ${inMenu.get(r.id)}` : ''
+    return `${r.name} (${dishTimeLabel(r) || 'sin tiempo'}${where})`
+  }
   if (exact.length) {
     const top = exact.slice(0, 5)
     return { data: top, summary: `Recetas que cumplen todo (${said}): ${top.map(line).join(', ')}`, uiHint: 'recipe' }

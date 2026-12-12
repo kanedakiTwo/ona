@@ -695,14 +695,8 @@ router.put('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =>
       }
       const type = await weekTypeDishTypeAt(menu.userId, menu.weekStart, dayIndex, meal, i)
       const currentCourse = type ? null : dish.course ?? null
-<<<<<<< 95e07b2e7eff7d5d5af209e74d623b5851b5ad33
-      // Never the recipe already there (as with a chip): drawing the same dish
-      // again looked like nothing happened.
-      const picked = pickForSlot(pick, currentCourse, (p) => poolOfDishType(p, type).filter((r) => r.id !== dish.recipeId))
-=======
       // Never the dish it has now (2026-12-03: «Que elija Mimoia» sometimes gave the same one back).
       const picked = pickForSlot(pick, currentCourse, (p) => poolForSwap(p, type, [dish.recipeId]))
->>>>>>> b9c4f2f1a1e7f10a37f9c5542c4814f047443abe
       if (!picked) continue  // keep the old recipe if no candidate
       newDishes[i] = {
         kind: 'recipe',

@@ -8,6 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { unlistedDietMentions } from '../services/stepDietMentions.js'
+import { stepMentionAllergens } from '../services/dietaryRestrictions.js'
 import { auditStepMentions, renderStepMentionsReport } from '../services/stepDietMentionsAudit.js'
 import { lintRecipe, type CatalogIngredient, type RecipeInput } from '../services/recipeLint.js'
 import { seedRecipes } from '../seed/recipes.js'
@@ -197,5 +198,21 @@ describe('the catalogue pass (scripts/auditStepDietMentions.ts)', () => {
     const md = renderStepMentionsReport(audit, { date: '2026-10-21', source: 'prueba' })
     expect(md).toContain('| Lentejas guisadas | semilla | 5 | hueso | carne |')
     expect(md).toContain(`Recetas revisadas: **${recipes.length}**`)
+  })
+})
+
+describe('PRO-1116: la pregunta antes de guardar y los alérgenos de «Guardar así»', () => {
+  it('dice la palabra como la escribe el paso, con su acento y su plural', () => {
+    const found = unlistedDietMentions(['Cuece las lentejas.', 'Saltea las Gambas y el salmón.'], ['lentejas'])
+    expect(found.map((m) => [m.step, m.term, m.said])).toEqual([
+      [1, 'salmon', 'salmón'],
+      [1, 'gamba', 'gambas'],
+    ])
+  })
+
+  it('las gambas dan crustáceos y marisco; el chorizo, ningún alérgeno (la dieta la lee el filtro)', () => {
+    expect(stepMentionAllergens([{ term: 'gamba', category: 'marisco' }])).toEqual(['crustaceos', 'marisco'])
+    expect(stepMentionAllergens([{ term: 'pescado', category: 'pescado' }, { term: 'harina', category: 'gluten' }])).toEqual(['gluten', 'pescado'])
+    expect(stepMentionAllergens([{ term: 'chorizo', category: 'carne' }])).toEqual([])
   })
 })

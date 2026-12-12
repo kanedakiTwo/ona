@@ -342,6 +342,14 @@ export const recipes = pgTable('recipes', {
    * alerts come from these without the household's prep habits. Filled by
    * Cocina (COC-12). Empty = none.
    */
+  /**
+   * PRO-1116: what the reviewer (`recipeLint`) found on the last save of a
+   * home recipe and no longer stops it — the salt no step names, a quantity
+   * out of range, a step naming something unlisted. The ficha shows them to
+   * the author as «Revisa: …». Null on catalogue recipes and on rows saved
+   * before; empty = nothing to review.
+   */
+  reviewNotes: jsonb('review_notes').$type<Array<{ code: string; message: string; path?: string }>>(),
   advancePrep: jsonb('advance_prep').notNull().default([]).$type<Array<{ text: string; hoursBefore: number }>>(),
 
   /** Cached nutrition per serving — recomputed on every save. NULL until first compute. */

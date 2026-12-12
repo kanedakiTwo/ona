@@ -125,6 +125,10 @@ describe('skillUsageEvents (Mimo)', () => {
   it('maps the skills that do something to events', () => {
     expect(actionEvents('generate_weekly_menu', { data: {} }, 'whatsapp')).toEqual([{ name: 'menu_generated', props: { mealsOut: 0, guests: 0, fridge: 0 } }])
     expect(actionEvents('complete_onboarding', { data: {} }, 'whatsapp').map((e) => e.name)).toEqual(['onboarding_completed', 'menu_generated'])
+    // Reenfoque (2026-12-11): the WhatsApp sign-up says which time it saved and whether it was the default «Lo mínimo».
+    expect(actionEvents('complete_onboarding', { data: { weekdayCooking: 'lo_minimo', timeDefault: true } }, 'whatsapp')[0]).toEqual({ name: 'onboarding_completed', props: { weekdayCooking: 'lo_minimo', timeDefault: true } })
+    expect(actionEvents('complete_onboarding', { data: { weekdayCooking: 'sin_prisa', timeDefault: false } }, 'whatsapp')[0]).toEqual({ name: 'onboarding_completed', props: { weekdayCooking: 'sin_prisa' } })
+    expect(actionEvents('complete_onboarding', { data: { weekdayCooking: null, timeDefault: false } }, 'whatsapp')[0]).toEqual({ name: 'onboarding_completed' })
     expect(actionEvents('start_cooking_mode', { data: { recipeId: 'r' } }, 'voice')).toEqual([{ name: 'cook_mode_started' }])
     expect(actionEvents('log_cooked', { data: {} }, 'web')).toEqual([{ name: 'meal_cooked' }])
     expect(actionEvents('swap_meal', { data: {} }, 'web', { recipeName: 'lentejas' })).toEqual([{ name: 'meal_swapped', props: { target: 'meal', how: 'picked' } }])

@@ -4,30 +4,35 @@
  * when a household runs out of Mimo before the month ends (one went 11 days
  * without it, waiting for an env change).
  *
- * The cap goes from the plan's up to `MIMO_CAP_MAX_MULTIPLIER` times it.
- * Every plan has the same Mimo cap today (`ADVISOR_MONTHLY_BUDGET_EUR`); the
- * per-plan figures (PRO-15) go in `planMimoCapEur`.
+ * Each plan has its own Mimo cap (Miguel, 2026-12-11; `planMimoCapEur`):
+ * Plus `ADVISOR_MONTHLY_BUDGET_PLUS_EUR` (15 euros), anything else (Esencial, the
+ * trial, the beta, no subscription) `ADVISOR_MONTHLY_BUDGET_EUR` (6 €). The
+ * plan is the one of the household's latest subscription that gives paid
+ * access. Users see it as credits, never euros (`MIMO_CREDITS_PER_EUR`).
+ * An admin's cap goes from above 0 up to `MIMO_CAP_MAX_MULTIPLIER` times the
+ * plan's of THAT household.
  *
  * For every member of the household (their primary household):
- *   - Mimo's cap (advisorBudget.ts) is the household's;
- *   - the cap on all paid AI (spendCap.ts) is at least the household's, so a
- *     raised Mimo cap isn't stopped by the general one.
+ *   - Mimo's cap (advisorBudget.ts) is the household's, else the plan's;
+ *   - the cap on all paid AI (spendCap.ts) is at least that, so Mimo's cap
+ *     isn't stopped by the general one.
  * A person's own cap (`USER_CAP_OVERRIDES_EUR`, capOverrides.ts) wins over
- * both. A lookup that fails falls back to the general caps.
+ * both. A lookup that fails falls back to the general caps (6 €, never none).
  */
-import { eq } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { PAID_ACCESS_STATUSES, PLAN_KEYS, hasPaidAccess, type PlanKey, type SubscriptionStatus } from '@ona/shared'
 import { env } from '../config/env.js'
 import { db as defaultDb } from '../db/connection.js'
-import { households, users } from '../db/schema.js'
+import { households, subscriptions, users } from '../db/schema.js'
 import { record } from './auditLog.js'
 
 type Db = typeof defaultDb
 
 export const MIMO_CAP_MAX_MULTIPLIER = 3
 
-/** The Mimo cap of the household's plan, in euros. The same for every plan until PRO-15. */
-export function planMimoCapEur(): number {
-  return env.ADVISOR_MONTHLY_BUDGET_EUR
+/** The Mimo cap of a plan, in euros: Plus its own, anything else (Esencial, trial, beta, none) the general one. */
+export function planMimoCapEur(plan?: PlanKey | null): number {
+  return plan === 'plus' ? env.ADVISOR_MONTHLY_BUDGET_PLUS_EUR : env.ADVISOR_MONTHLY_BUDGET_EUR
 }
 
 /** The highest cap an admin can give a household. */
@@ -35,20 +40,78 @@ export function maxMimoCapEur(planCap: number = planMimoCapEur()): number {
   return Math.round(planCap * MIMO_CAP_MAX_MULTIPLIER * 100) / 100
 }
 
-/** This user's household cap in euros (their primary household), or undefined. Never throws. */
-export async function householdMimoCapEur(userId: string | null | undefined, db: Db = defaultDb): Promise<number | undefined> {
-  if (!userId) return undefined
+interface SubFacts {
+  plan: string
+  status: string
+  pastDueSince?: string | Date | null
+}
+
+/** Pure: the plan a subscription gives, or null when it gives no paid access (`hasPaidAccess`). */
+export function paidPlanOf(sub: SubFacts | null | undefined, now: Date = new Date()): PlanKey | null {
+  if (!sub || !(PLAN_KEYS as readonly string[]).includes(sub.plan)) return null
+  return hasPaidAccess(sub.status as SubscriptionStatus, sub.pastDueSince ?? null, now) ? (sub.plan as PlanKey) : null
+}
+
+const paidStatuses = () => sql.join(PAID_ACCESS_STATUSES.map((s) => sql`${s}`), sql`, `)
+
+/** The household's latest subscription with a paid status, as JSON, in the same read as its cap. */
+const latestPaidSub = sql<SubFacts | null>`(
+  select json_build_object('plan', s.plan, 'status', s.status, 'pastDueSince', s.past_due_since)
+  from subscriptions s
+  where s.household_id = ${households.id} and s.status in (${paidStatuses()})
+  order by s.updated_at desc
+  limit 1
+)`
+
+export interface MimoCaps {
+  /** The household's cap set by an admin, when there is one. */
+  householdEur: number | undefined
+  /** The Mimo cap of the household's plan. */
+  planEur: number
+}
+
+/**
+ * This user's household cap and their plan's Mimo cap (their primary
+ * household), in one read. Never throws: a failed read gives no household cap
+ * and the general plan cap.
+ */
+export async function mimoCapsFor(userId: string | null | undefined, db: Db = defaultDb, now: Date = new Date()): Promise<MimoCaps> {
+  if (!userId) return { householdEur: undefined, planEur: planMimoCapEur(null) }
   try {
     const [row] = await db
-      .select({ cap: households.mimoCapEur })
+      .select({ cap: households.mimoCapEur, sub: latestPaidSub })
       .from(users)
       .innerJoin(households, eq(households.id, users.primaryHouseholdId))
       .where(eq(users.id, userId))
       .limit(1)
-    return row?.cap != null && row.cap > 0 ? row.cap : undefined
+    return {
+      householdEur: row?.cap != null && row.cap > 0 ? row.cap : undefined,
+      planEur: planMimoCapEur(paidPlanOf(row?.sub, now)),
+    }
   } catch (err) {
     console.warn('[mimo-cap] household cap read failed, general caps apply:', (err as Error)?.message ?? err)
-    return undefined
+    return { householdEur: undefined, planEur: planMimoCapEur(null) }
+  }
+}
+
+/** This user's household cap in euros (their primary household), or undefined. Never throws. */
+export async function householdMimoCapEur(userId: string | null | undefined, db: Db = defaultDb): Promise<number | undefined> {
+  return (await mimoCapsFor(userId, db)).householdEur
+}
+
+/** A household's plan (its latest subscription with paid access), or null. Never throws. */
+export async function householdPlan(householdId: string, db: Db = defaultDb, now: Date = new Date()): Promise<PlanKey | null> {
+  try {
+    const [sub] = await db
+      .select({ plan: subscriptions.plan, status: subscriptions.status, pastDueSince: subscriptions.pastDueSince })
+      .from(subscriptions)
+      .where(and(eq(subscriptions.householdId, householdId), inArray(subscriptions.status, [...PAID_ACCESS_STATUSES])))
+      .orderBy(desc(subscriptions.updatedAt))
+      .limit(1)
+    return paidPlanOf(sub, now)
+  } catch (err) {
+    console.warn('[mimo-cap] household plan read failed, the general cap applies:', (err as Error)?.message ?? err)
+    return null
   }
 }
 
@@ -63,7 +126,7 @@ export type MimoCapResult =
  * written when the cap doesn't change.
  */
 export async function setHouseholdMimoCap(householdId: string, capEur: number | null, adminId: string, db: Db = defaultDb): Promise<MimoCapResult> {
-  const planCapEur = planMimoCapEur()
+  const planCapEur = planMimoCapEur(await householdPlan(householdId, db))
   const maxEur = maxMimoCapEur(planCapEur)
   if (capEur != null && capEur > maxEur) return { ok: false, code: 'TOO_HIGH', maxEur, planCapEur }
   return db.transaction(async (tx) => {

@@ -134,7 +134,8 @@
    scrollIntoView) keeps it above them. */
 @media (width < 48rem) {
   html {
-    scroll-padding-bottom: calc(150px + var(--safe-bottom));
+    /* PRO-1034: plus Mimo's hands-free bar while it's there (MimoProvider). */
+    scroll-padding-bottom: calc(150px + var(--mimo-bar-height, 0px) + var(--safe-bottom));
   }
 }
 

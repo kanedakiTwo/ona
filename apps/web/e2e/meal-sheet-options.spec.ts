@@ -1,10 +1,13 @@
 /**
- * PRO-1175 · Hoja de una comida: cinco opciones y «Más opciones».
+ * PRO-1175 · Hoja de una comida: seis opciones y «Más opciones».
  *
  * Hecho cuando (a 390×844 y a 1440×900):
- *   - la hoja de una cena futura enseña 5 opciones, sin «Marcar como
- *     cocinada», sin «Cambiar al azar» ni «Tipo de comida»;
- *   - «Cambiar plato» → chip «Legumbres» → «Que elija Mimoia» deja en el
+ *   - la hoja de una cena futura enseña 6 opciones, «Cámbialo por otro» la
+ *     primera y «Elegir yo» la segunda, sin «Marcar como cocinada», sin
+ *     «Cambiar al azar» ni «Tipo de comida»;
+ *   - un toque en «Cámbialo por otro» cierra la hoja y cambia el nombre del
+ *     plato (el PUT va sin cuerpo: elige Mimoia);
+ *   - «Elegir yo» → chip «Legumbres» → «Que elija Mimoia» deja en el
  *     hueco una receta de legumbres (el PUT lleva `dishType`);
  *   - «Más opciones» → Comensales 4 deja «Solo hoy: 4».
  *
@@ -47,16 +50,19 @@ async function futureDinner(page: Page) {
 
   const dinnerNow = async () =>
     (await (await page.request.get(`${API}/menu/${userId}/${weekStart}`, { headers })).json()).days?.[SATURDAY]?.dinner
-  return { legumes, dinnerNow }
+  return { legumes, dinnerNow, otherName: other!.name }
 }
 
-async function checkSheet(page: Page, { legumes, dinnerNow }: Awaited<ReturnType<typeof futureDinner>>) {
-  // ── Cinco opciones en el primer nivel, sin «Marcar como cocinada».
+async function checkSheet(page: Page, { legumes, dinnerNow, otherName }: Awaited<ReturnType<typeof futureDinner>>) {
+  // ── Seis opciones en el primer nivel, «Cámbialo por otro» la primera, sin «Marcar como cocinada».
   await page.getByRole('button', { name: /^Más opciones de cena/ }).first().click()
   const sheet = page.getByRole('dialog')
   const first = sheet.getByTestId('meal-sheet-first')
-  await expect(first.getByRole('button').or(first.getByRole('link'))).toHaveCount(5)
-  for (const name of ['Ver receta', 'Cambiar plato', 'Añadir plato', 'No la pongas más esta semana', 'Más opciones']) {
+  const options = first.getByRole('button').or(first.getByRole('link'))
+  await expect(options).toHaveCount(6)
+  await expect(options.nth(0)).toHaveAccessibleName('Cámbialo por otro')
+  await expect(options.nth(1)).toHaveAccessibleName('Elegir yo')
+  for (const name of ['Ver receta', 'Añadir plato', 'No la pongas más esta semana', 'Más opciones']) {
     await expect(first.getByRole(name === 'Ver receta' ? 'link' : 'button', { name, exact: true })).toBeVisible()
   }
   await expect(sheet.getByText('Marcar como cocinada')).toHaveCount(0)
@@ -64,8 +70,19 @@ async function checkSheet(page: Page, { legumes, dinnerNow }: Awaited<ReturnType
   await expect(sheet.getByText('Tipo de comida')).toHaveCount(0)
   await expect(sheet.getByRole('button', { name: 'Quitar cena', exact: true })).toBeVisible()
 
-  // ── «Cambiar plato» → chip «Legumbres» → «Que elija Mimoia».
-  await first.getByRole('button', { name: 'Cambiar plato', exact: true }).click()
+  // ── Un toque en «Cámbialo por otro»: elige Mimoia (PUT sin cuerpo), la hoja se cierra y el plato cambia.
+  const swapped = page.waitForRequest((r) => r.method() === 'PUT' && /\/day\/5\/meal\/dinner$/.test(r.url()))
+  await first.getByRole('button', { name: 'Cámbialo por otro', exact: true }).click()
+  expect((await swapped).postData() ?? '').toBe('')
+  await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15_000 })
+  await expect.poll(async () => (await dinnerNow())?.dishes?.[0]?.recipeName, { timeout: 15_000 }).not.toBe(otherName)
+  const newName = (await dinnerNow())?.dishes?.[0]?.recipeName as string
+  await expect(page.getByRole('main').getByText(newName, { exact: true }).first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('main').getByText(otherName, { exact: true })).toHaveCount(0)
+
+  // ── «Elegir yo» → chip «Legumbres» → «Que elija Mimoia».
+  await page.getByRole('button', { name: /^Más opciones de cena/ }).first().click()
+  await page.getByRole('dialog').getByTestId('meal-sheet-first').getByRole('button', { name: 'Elegir yo', exact: true }).click()
   const picker = page.getByTestId('recipe-picker')
   await expect(picker).toBeVisible()
   const chip = picker.getByRole('button', { name: 'Legumbres', exact: true })
@@ -108,7 +125,7 @@ async function checkSheet(page: Page, { legumes, dinnerNow }: Awaited<ReturnType
 test.describe('móvil', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('la hoja de una cena futura: 5 opciones, «Que elija Mimoia» con «Legumbres» y Comensales 4', async ({ page }) => {
+  test('la hoja de una cena futura: 6 opciones, un toque cambia el plato, «Que elija Mimoia» con «Legumbres» y Comensales 4', async ({ page }) => {
     test.setTimeout(180_000)
     const setup = await futureDinner(page)
     await page.goto('/menu')
@@ -124,7 +141,7 @@ test.describe('móvil', () => {
 test.describe('escritorio', () => {
   test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
 
-  test('la hoja de una cena futura: 5 opciones, «Que elija Mimoia» con «Legumbres» y Comensales 4', async ({ page }) => {
+  test('la hoja de una cena futura: 6 opciones, un toque cambia el plato, «Que elija Mimoia» con «Legumbres» y Comensales 4', async ({ page }) => {
     test.setTimeout(180_000)
     const setup = await futureDinner(page)
     await page.goto('/menu')

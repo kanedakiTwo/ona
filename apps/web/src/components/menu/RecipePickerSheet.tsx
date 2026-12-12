@@ -15,6 +15,8 @@ interface RecipePickerSheetProps {
   title: string
   /** Optional helper line under the title (e.g. "para el lunes · cena"). */
   subtitle?: string
+  /** A line above the list, e.g. «No encuentro otro que encaje. Elige tú:» when «Cámbialo por otro» found nothing. */
+  notice?: string | null
   /** Called with the chosen recipe (and, with `taperChips`, where it is). The sheet closes after the parent confirms. */
   onPick: (recipe: { id: string; name: string; imageUrl?: string | null }, taper?: TaperPlace) => void
   /**
@@ -69,6 +71,7 @@ export function RecipePickerSheet({
   onClose,
   title,
   subtitle,
+  notice,
   onPick,
   onUseText,
   onPickAuto,
@@ -149,6 +152,11 @@ export function RecipePickerSheet({
             <p className="mt-1 text-[11px] text-[#7A7066]" data-testid="picker-restrictions-note">
               Solo salen las recetas que encajan con tus alergias y tu dieta.
             </p>
+            {notice && (
+              <p role="status" data-testid="picker-notice" className="mt-2 text-[14px] font-medium text-[#1A1612]">
+                {notice}
+              </p>
+            )}
           </div>
           <button
             type="button"

@@ -19,6 +19,8 @@ export interface ShoppingItem {
   pricePerUnit?: number | null
   /** Part already bought / at home (PRO-199). */
   haveQuantity?: number
+  /** Line nobody marked: the pantry has as much or more (a number), or some in an amount that doesn't compare (null) (PRO-1417). */
+  pantryHave?: number | null
   /** Menu line left out: «No lo compro esta semana» (PRO-175). */
   skipped?: boolean
   /** Menu line with the household's own amount: what the menu asked (PRO-175). */

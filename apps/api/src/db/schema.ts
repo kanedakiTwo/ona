@@ -178,7 +178,7 @@ export const users = pgTable('users', {
   onboardingDraft: jsonb('onboarding_draft'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 }, (table) => [
-  check('users_role_check', sql.raw("role IN ('user','admin')")),
+  check('users_role_check', sql.raw("role IN ('user','admin','reviewer')")),
   uniqueIndex('uq_users_referral_code').on(table.referralCode),
   index('idx_users_suspended').on(table.suspendedAt),
   // PRO-1271: one account per email whatever its capitals (an admin email with
@@ -342,6 +342,14 @@ export const recipes = pgTable('recipes', {
    * alerts come from these without the household's prep habits. Filled by
    * Cocina (COC-12). Empty = none.
    */
+  /**
+   * PRO-1116: what the reviewer (`recipeLint`) found on the last save of a
+   * home recipe and no longer stops it — the salt no step names, a quantity
+   * out of range, a step naming something unlisted. The ficha shows them to
+   * the author as «Revisa: …». Null on catalogue recipes and on rows saved
+   * before; empty = nothing to review.
+   */
+  reviewNotes: jsonb('review_notes').$type<Array<{ code: string; message: string; path?: string }>>(),
   advancePrep: jsonb('advance_prep').notNull().default([]).$type<Array<{ text: string; hoursBefore: number }>>(),
 
   /** Cached nutrition per serving — recomputed on every save. NULL until first compute. */
@@ -449,6 +457,10 @@ export interface CatalogSourceInfo {
    * publishes it as soon as the photo is saved (if the rule still allows it).
    */
   publishWhenPhoto?: boolean
+  /** The catador's opinion, when the batch brought it (La mesa de la Yaya shows it, D-1045). */
+  catador?: { verdict: string; why?: string | null } | null
+  /** Why the «revisora» said no (La mesa de la Yaya, D-1045): what Cocina and the catador learn from. */
+  rejection?: { reason: string; note?: string | null; by: string; at: string } | null
 }
 
 // ─── 5. recipe_ingredients (M:N join) ───────────────────────

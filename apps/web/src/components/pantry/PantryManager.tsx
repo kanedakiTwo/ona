@@ -2,7 +2,7 @@
 
 /**
  * The household pantry register (PR 11), moved out of /profile/pantry into
- * the «Cocinar» tab (`/cocinar#despensa`, specs/cook-now.md). No page shell:
+ * the «Cocinar» page (`/cocinar#despensa`, specs/cook-now.md). No page shell:
  * the tab puts its own.
  *
  * Quantities auto-decrement when someone in the household marks a recipe

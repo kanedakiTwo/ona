@@ -42,22 +42,6 @@ export function publicTagsOf(recipe: {
   })
 }
 
-// ─── Times → "Prep 25' · Cocción 35' · Total 60'" ──────────────────
-
-export function timelineString(opts: {
-  prepTime?: number | null
-  cookTime?: number | null
-  activeTime?: number | null
-  totalTime?: number | null
-}): string {
-  const parts: string[] = []
-  if (opts.prepTime != null && opts.prepTime > 0) parts.push(`Prep ${opts.prepTime}'`)
-  if (opts.cookTime != null && opts.cookTime > 0) parts.push(`Cocción ${opts.cookTime}'`)
-  if (opts.activeTime != null && opts.activeTime > 0) parts.push(`Activo ${opts.activeTime}'`)
-  if (opts.totalTime != null && opts.totalTime > 0) parts.push(`Total ${opts.totalTime}'`)
-  return parts.join(" · ")
-}
-
 // ─── Recipe detail header ("Comida o cena · Verduras · 41 min · Fácil") ──
 
 /** ['lunch', 'dinner'] → "Comida o cena"; three or more → "Desayuno, comida o cena". */

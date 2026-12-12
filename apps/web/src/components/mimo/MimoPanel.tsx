@@ -15,13 +15,17 @@ import { useBilling } from '@/hooks/useBilling'
 import { AccountAccessNotice, isOnGratis } from '@/components/billing/AccountAccessNotice'
 import { MIMO_ATTACHMENT_ACCEPT, mimoAttachmentProblem } from '@/lib/mimoAttachment'
 
-/** Suggestions for an empty conversation, by page. */
+/**
+ * Suggestions for an empty conversation, by page. Reenfoque (2026-12-11):
+ * what a household that cooks because it has to asks («¿Qué cenamos hoy?»),
+ * like the WhatsApp ones, not «crear una receta».
+ */
 export function suggestionsFor(pathname: string | null): string[] {
   if (isCookPath(pathname)) return ['Siguiente paso', 'Pon un temporizador de 10 minutos', '¿Por qué paso voy?']
   if (isRecipeDetailPath(pathname)) return ['¿Puedo hacerla sin horno?', 'Adáptala para 4 personas', 'Ponla en el menú del jueves']
-  if (/^\/menu/.test(pathname ?? '')) return ['¿Qué toca cocinar hoy?', 'Cambia la cena del jueves', 'Hazme el menú de la semana']
+  if (/^\/menu/.test(pathname ?? '')) return ['¿Qué cenamos hoy?', 'Cambia la cena del jueves', 'Hazme el menú de la semana']
   if (/^\/(shopping|compra)/.test(pathname ?? '')) return ['Añade leche a la lista', 'Hazme la compra', '¿Qué me falta para el lunes?']
-  return ['¿Qué toca cocinar hoy?', 'Quiero crear una receta nueva', 'No tengo mantequilla, ¿qué uso?']
+  return ['¿Qué cenamos hoy?', 'Hoy no llego: algo rápido', 'Hazme la lista de la compra']
 }
 
 const STATUS_TEXT: Record<MimoStatus, string> = {
@@ -69,7 +73,7 @@ export default function MimoPanel() {
     }, 60)
   }, [draft, clearDraft])
 
-  // Esc closes.
+  // Esc closes (in hands-free, folds it into the bar: MimoProvider).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && mimo.close()
     window.addEventListener('keydown', onKey)
@@ -93,7 +97,6 @@ export default function MimoPanel() {
   }
 
   const listening = mimo.status === 'listening'
-  const inCook = isCookPath(pathname)
 
   return (
     <>
@@ -256,6 +259,7 @@ export default function MimoPanel() {
             </div>
           )}
           {mimo.error && <p className="text-center text-[12px] text-[#A3302A]">{mimo.error}</p>}
+          {mimo.notice && <p className="text-center text-[12px] text-[#7A7066]">{mimo.notice}</p>}
           <div ref={bottomRef} />
         </div>
 
@@ -278,6 +282,7 @@ export default function MimoPanel() {
                   if (next && mimo.status === 'idle') mimo.toggleListening()
                 }}
                 aria-pressed={mimo.handsFree}
+                aria-label="Manos libres de Mimo"
                 data-testid="mimo-handsfree"
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] transition-colors ${
                   mimo.handsFree ? 'bg-[#2D6A4F] text-[#FAF6EE]' : 'border border-[#DDD6C5] text-[#4A4239]'
@@ -286,12 +291,12 @@ export default function MimoPanel() {
                 <Headphones size={13} />
                 Manos libres {mimo.handsFree ? 'activado' : ''}
               </button>
-              {(mimo.status === 'speaking' || (inCook && mimo.handsFree)) && (
+              {(mimo.status === 'speaking' || mimo.handsFree) && (
                 <button
                   type="button"
                   onClick={() => {
-                    // In cook mode «Parar» also ends hands-free (it never ends on silence there).
-                    if (inCook) mimo.setHandsFree(false)
+                    // «Parar» also ends hands-free (PRO-55, PRO-1034): closing the panel no longer does.
+                    if (mimo.handsFree) mimo.setHandsFree(false)
                     mimo.stopSpeaking()
                   }}
                   data-testid="mimo-stop"

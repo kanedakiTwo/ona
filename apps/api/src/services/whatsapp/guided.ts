@@ -45,7 +45,6 @@ export const GUIDED_KINDS = [
   'dinner_checkin',
   'shopping_reminder',
   'weekly_nudge',
-  'first_steps',
   'freezer_review',
 ] as const
 export type GuidedKind = (typeof GUIDED_KINDS)[number]
@@ -61,7 +60,21 @@ export interface MessageGuide {
   asks?: boolean
   /** At most one «?» (18-nov: the check-in asked two or three things at once). */
   oneQuestion?: boolean
+  /** PRO-1337: its one action is a link, so no «?» at all. */
+  noQuestion?: boolean
+  /**
+   * PRO-1327: formulas it says at most once in a row — none that one of the
+   * last messages of its kind already said (listed in the prompt, checked in code).
+   */
+  formulas?: ReadonlyArray<readonly [RegExp, string]>
 }
+
+/** PRO-1327 (reviewer: «dejarlo apuntado» in almost every check-in). Folded text. */
+export const NOTE_IT_FORMULAS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b(?:apunt|anot)[a-z]*/, '«apuntar» / «anotar» («lo apunto», «dejarlo apuntado», «para anotarlo»)'],
+  [/\bregistr[a-z]*/, '«registrar»'],
+  [/\bbasta(?:ra)? (?:con )?un toque\b|\bcon un toque\b|\bun toque y\b/, '«basta un toque» / «con un toque»'],
+]
 
 export const MESSAGE_GUIDES: Record<GuidedKind, MessageGuide> = {
   daily_brief: {
@@ -78,27 +91,34 @@ export const MESSAGE_GUIDES: Record<GuidedKind, MessageGuide> = {
     maxChars: 280,
   },
   dinner_checkin: {
-    purpose: 'Preguntar qué tal salió hoy la cena del menú, para apuntarlo. Los botones responden: 👍, 👎 o «No la hice».',
+    // PRO-1327: no «para apuntarlo» here (the writer turned it into a muletilla).
+    purpose: 'Preguntar qué tal salió hoy la cena del menú. Los botones responden: 👍, 👎 o «No la hice».',
     mustCarry: 'El nombre exacto del plato y UNA sola pregunta, con un único «?»: qué tal salió. Nada más que preguntar.',
-    tone: 'Una o dos frases, ligero, sin presionar ni sonar a control.',
+    tone: 'Una o dos frases, ligero, sin presionar ni sonar a control. Sin justificar la pregunta.',
     maxChars: 280,
     asks: true,
     oneQuestion: true,
+    formulas: NOTE_IT_FORMULAS,
   },
   shopping_reminder: {
     purpose: 'Recordar, el día que este hogar suele comprar, que tiene la lista de la compra a mano.',
-    mustCarry: 'Lo fresco que falta, si te lo paso, con sus nombres tal cual, y el enlace a la lista tal cual al final. Nunca cuántas cosas quedan ni el resto de la lista.',
+    // PRO-1337 (D-1029): the day and the fresh things by name; one action (the link), no question.
+    mustCarry:
+      'El día de hoy por su nombre, lo fresco que falta, si te lo paso, con sus nombres tal cual, y al final una sola acción: abrir la lista con su enlace tal cual («es un momento» si cabe). Sin preguntas. Nunca cuántas cosas quedan ni el resto de la lista.',
     tone: 'Práctico y amable; nada de urgencias.',
     maxChars: 500,
+    noQuestion: true,
   },
   weekly_nudge: {
     purpose: 'El domingo, ofrecer preparar el menú de la semana que viene (los botones responden Sí / Ahora no).',
-    // PRO-225: the questions before planning go in this same message.
+    // PRO-225 / PRO-229: what to know before planning goes in this same message;
+    // PRO-1337 (D-1029): as an invitation, and one single question at the end.
     mustCarry:
-      'La pregunta de si le preparas el menú de la semana que viene y, tal cual, las preguntas de antes de planificar («¿Alguna comida fuera de casa esta semana?», «¿Viene alguien?» y «¿Qué te queda en la nevera?»), diciendo que puede contestarlas con sus palabras (o con una foto de la nevera) y que solo cambian esa semana.',
+      'La semana por su lunes (te paso la fecha), la invitación tal cual a contar si comen fuera, si viene alguien o qué queda en la nevera (con sus palabras o una foto; solo cambia esa semana) y, al final, UNA sola pregunta, con un único «?»: si le preparas el menú de esa semana.',
     tone: 'Dos o tres frases, de domingo tranquilo, sin presionar.',
     maxChars: 520,
     asks: true,
+    oneQuestion: true,
   },
   freezer_review: {
     purpose: 'Una vez al mes: contar qué lleva un mes o más en el congelador y ofrecer meterlo en el menú de las dos próximas semanas (los botones responden Sí / Ahora no).',
@@ -106,13 +126,6 @@ export const MESSAGE_GUIDES: Record<GuidedKind, MessageGuide> = {
     tone: 'Práctico y amable, sin reñir por tenerlo olvidado. Una lista corta.',
     maxChars: 600,
     asks: true,
-  },
-  first_steps: {
-    purpose: 'Último mensaje del alta por WhatsApp: tres ejemplos de cosas que puede pedirte ya y la invitación a la web.',
-    mustCarry:
-      'Tres ejemplos: mandar una foto o un enlace de una receta para guardarla, «¿Qué cenamos hoy?» y «Hazme la lista de la compra»; que en la web tiene su menú de la semana y un recorrido rápido; el enlace a la web tal cual al final.',
-    tone: 'Cálido, de bienvenida, con los tres ejemplos en líneas separadas (puede usar un emoji por línea).',
-    maxChars: 600,
   },
 }
 
@@ -264,6 +277,7 @@ export function validateGuided(
   for (const u of t.match(URL_RE) ?? []) if (!allowed.has(trimUrl(u))) return { ok: false, reason: 'unknown_link' }
   if (guide.asks && !t.includes('?')) return { ok: false, reason: 'no_question' }
   if (guide.oneQuestion && (t.match(/\?/g) ?? []).length > 1) return { ok: false, reason: 'too_many_questions' }
+  if (guide.noQuestion && t.includes('?')) return { ok: false, reason: 'question' }
   if (spec.allowedTimes && clockTimesOf(t).some((h) => !spec.allowedTimes!.includes(h))) return { ok: false, reason: 'wrong_time' }
   if (spec.allowedMinutes && minuteCountsOf(t).some((m) => !spec.allowedMinutes!.includes(m))) return { ok: false, reason: 'wrong_minutes' }
   if (/^["«“]|["»”]$/.test(t)) return { ok: false, reason: 'quoted' }
@@ -272,8 +286,17 @@ export function validateGuided(
   const seen = new Set(previous.flatMap(sentencesOf))
   if (sentencesOf(t).some((s) => seen.has(s))) return { ok: false, reason: 'repeats' }
   if (lastAvisos.length > 0 && openingOf(t) && openingOf(t) === openingOf(lastAvisos[0])) return { ok: false, reason: 'same_opening' }
+  if (repeatsFormula(t, guide, previous)) return { ok: false, reason: 'repeated_formula' }
   if (spec.dishes?.length && agreementMismatch(t, spec.dishes)) return { ok: false, reason: 'agreement' }
   return { ok: true }
+}
+
+/** PRO-1327: says one of its kind's formulas that a previous message of the kind already said. */
+export function repeatsFormula(text: string, guide: MessageGuide, previous: readonly string[]): boolean {
+  if (!guide.formulas?.length || previous.length === 0) return false
+  const t = fold(text)
+  const before = previous.map(fold)
+  return guide.formulas.some(([re]) => re.test(t) && before.some((p) => re.test(p)))
 }
 
 // ─── Prompt (pure) ──────────────────────────────────────────────
@@ -284,13 +307,17 @@ export function guidedSystemPrompt(kind: GuidedKind, language: 'es' | 'en' = 'es
     language === 'en'
       ? '\n- Idioma: esta persona escribe en inglés. Escribe el mensaje en inglés natural (los datos te llegan en español: tradúcelos), con los nombres de los platos y los enlaces tal cual.'
       : ''
+  // PRO-1327: the formulas that turn into a muletilla when every message says them.
+  const formulas = g.formulas?.length
+    ? `\n- Fórmulas que no se repiten: si un mensaje anterior de este tipo ya usó una, no la uses:\n${g.formulas.map(([, label]) => `  - ${label}`).join('\n')}`
+    : ''
   return `Escribes un mensaje de WhatsApp que Mimo manda por su cuenta a un hogar. No es una plantilla: es una guía. Escríbelo cada vez con palabras nuevas.
 
 Guía de este mensaje:
 - Para qué sirve: ${g.purpose}
 - Tiene que llevar sí o sí: ${g.mustCarry}
 - Tono: ${g.tone}
-- Largo máximo: ${g.maxChars} caracteres.${g.asks ? '\n- Termina con la pregunta (los botones de debajo la responden).' : ''}${lang}
+- Largo máximo: ${g.maxChars} caracteres.${g.asks ? '\n- Termina con la pregunta (los botones de debajo la responden).' : ''}${formulas}${lang}
 
 ${COMMON_RULES}`
 }

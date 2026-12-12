@@ -199,6 +199,7 @@ const UNIT_WORDS: Record<string, string> = { g: 'gramos', ml: 'mililitros', u: '
 function clearHave(item: ShoppingItem) {
   delete item.haveQuantity
   delete item.haveSource
+  delete item.pantryHave
   delete item.mark
 }
 

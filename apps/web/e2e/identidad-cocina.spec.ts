@@ -53,7 +53,8 @@ test('the ficha: «Preparación · Cocción» and «Y si tienes más tiempo…»
   expect(created.status()).toBe(201)
   const id = (await created.json()).id as string
 
-  await page.goto(`/recipes/${id}/edit`)
+  // «Y si tienes más tiempo…» lives in «Más opciones» (PRO-1114): `?mas=1` opens it.
+  await page.goto(`/recipes/${id}/edit?mas=1`)
   await expect(page.locator('#recipe-steps')).toHaveValue(/Pocha la cebolla/, { timeout: 15_000 })
   const box = page.getByTestId('recipe-more-time-input')
   await expect(box).toHaveValue('')

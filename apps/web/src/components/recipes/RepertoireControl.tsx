@@ -7,8 +7,12 @@
  * `source: 'receta'`); «Quitar» takes it out (`DELETE
  * /taste/repertoire/:recipeId`). The household's mark, whoever set it.
  * The recipe answers at once; the lists and the menu catch up after.
+ * Reenfoque (2026-12-11): a folded line «¿Lo cocináis en casa?» at the end
+ * of the ficha (it was three chips under the title); it opens to the same
+ * answers. The «Lo cocináis» mark under the title stays.
  */
 import { useState } from "react"
+import { ChevronDown } from "lucide-react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import type { Recipe, RepertoireFrequency, RepertoireMarkResponse } from "@ona/shared"
 import { cn } from "@/lib/utils"
@@ -23,7 +27,15 @@ const OPTIONS: Array<{ value: RepertoireFrequency; label: string }> = [
 const CHIP =
   "min-h-[44px] rounded-full border px-4 text-[14px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-60"
 
-export function RepertoireControl({ recipeId, repertoire }: { recipeId: string; repertoire: RepertoireFrequency | null | undefined }) {
+export function RepertoireControl({
+  recipeId,
+  repertoire,
+  className = "",
+}: {
+  recipeId: string
+  repertoire: RepertoireFrequency | null | undefined
+  className?: string
+}) {
   const qc = useQueryClient()
   // Someone at home said «No para mí» to it: the mark doesn't take.
   const [blocked, setBlocked] = useState(false)
@@ -52,11 +64,15 @@ export function RepertoireControl({ recipeId, repertoire }: { recipeId: string; 
   const current = repertoire ?? null
 
   return (
-    <section className="mt-4" aria-labelledby="repertoire-control-title" data-testid="repertoire-control">
-      <h2 id="repertoire-control-title" className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-muted">
-        Lo cocinamos en casa
-      </h2>
-      <div role="group" aria-labelledby="repertoire-control-title" className="flex flex-wrap items-center gap-2">
+    <details className={`group border-t border-border ${className}`} data-testid="repertoire-control">
+      <summary
+        id="repertoire-control-title"
+        className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 text-[15px] font-medium text-ink [&::-webkit-details-marker]:hidden"
+      >
+        ¿Lo cocináis en casa?
+        <ChevronDown size={18} aria-hidden className="shrink-0 text-ink-muted transition-transform group-open:rotate-180" />
+      </summary>
+      <div role="group" aria-labelledby="repertoire-control-title" className="flex flex-wrap items-center gap-2 pb-2 pt-1">
         {OPTIONS.map((o) => {
           const on = current === o.value
           return (
@@ -90,6 +106,6 @@ export function RepertoireControl({ recipeId, repertoire }: { recipeId: string; 
             ? "No se ha podido guardar. Prueba otra vez."
             : ""}
       </p>
-    </section>
+    </details>
   )
 }

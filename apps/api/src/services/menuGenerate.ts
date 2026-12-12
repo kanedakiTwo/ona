@@ -18,7 +18,7 @@ import { startShadowPlan } from './menuPlannerShadow.js'
 import { compileRestrictions, mergeRestrictions, normalizeText, violatesRestrictions } from './dietaryRestrictions.js'
 import { withHouseholdRestrictions } from './householdAllergies.js'
 import { loadMatchableRecipes } from './matchableRecipes.js'
-import { generationSkips, loadPreviousWeek, menuHasDishes, withoutPastMeals, type PreviousWeek } from './menuWeek.js'
+import { generationSkips, loadPreviousWeek, menuHasDishes, saveWeekRow, withoutPastMeals, type PreviousWeek } from './menuWeek.js'
 import { placeSignupDishes, recipeForDish, type SignupDish } from './signupFirstMenu.js'
 import { signupPlacement, trackRepertoireServed } from './menuFavoriteShare.js'
 import { getMemoryForUser } from './userMemoryStore.js'
@@ -76,19 +76,16 @@ export async function generateAndSaveMenu(input: GenerateWeekInput) {
   trackRepertoireServed(userId, days, generated.repertoireIds)
 
   // Save to menus table — carry the lists forward so the matcher honours
-  // them next regeneration too.
-  const [menu] = await db
-    .insert(menus)
-    .values({
-      userId,
-      householdId,
-      weekStart,
-      days,
-      locked: previous.locked,
-      bannedRecipeIds: [...carryBanned],
-      skippedDays: [...carrySkipped],
-    })
-    .returning()
+  // them next regeneration too. PRO-1144: the week's empty row is filled.
+  const menu = await saveWeekRow(previous, {
+    userId,
+    householdId,
+    weekStart,
+    days,
+    locked: previous.locked,
+    bannedRecipeIds: [...carryBanned],
+    skippedDays: [...carrySkipped],
+  })
 
   // Calculate calories and nutrients for the menu log
   const caloriesTotal = await calculateMenuCaloriesFromDB(days, db)

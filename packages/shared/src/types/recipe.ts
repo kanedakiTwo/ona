@@ -281,13 +281,28 @@ export interface Recipe {
    */
   shoppingIssues?: RecipeShoppingIssue[]
   /**
+   * PRO-1116: what the reviewer found when the recipe was saved and didn't
+   * stop the save («El ingrediente "sal" no se menciona en ningún paso.»).
+   * Only sent to the author and admins on GET /recipes/:id; absent when none.
+   */
+  reviewNotes?: RecipeReviewNote[]
+  /**
    * PRO-196: notices for the signed-in household on GET /recipes/:id, e.g.
    * «Elige embutido sin gluten» for a coeliac household when the recipe has a
-   * cured meat whose gluten depends on the brand. Absent when none apply.
+   * cured meat whose gluten depends on the brand, or the rennet of a
+   * parmesano for a vegetarian household (PRO-1072). Absent when none apply.
    */
   dietNotices?: string[]
   createdAt: Date
   updatedAt: Date
+}
+
+/** PRO-1116: one finding of the reviewer kept on the recipe (`recipes.review_notes`). */
+export interface RecipeReviewNote {
+  code: string
+  message: string
+  /** Dot-path into the recipe shape, e.g. 'steps[3].text' or 'ingredients[0]'. */
+  path?: string
 }
 
 // ─── Course (recipe classification) ────────────────────────────

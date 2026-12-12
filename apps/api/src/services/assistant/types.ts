@@ -92,6 +92,8 @@ export interface ToolTrace {
   unchanged?: boolean
   /** PRO-1298: how long the tool took, in ms (the menu's wait in /admin/usage). */
   ms?: number
+  /** PRO-1330: the model round (1, 2…) that asked for it; tools of one round go together. */
+  round?: number
 }
 
 export interface ChatMessage {

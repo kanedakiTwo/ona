@@ -17,6 +17,7 @@ import { api } from "@/lib/api"
 import { isCookPath, isRecipeDetailPath } from "@/components/mimo/MimoButton"
 import { useFloatingButtonsHidden } from "@/hooks/useFloatingButtonsHidden"
 import { useCoversContent } from "@/hooks/useCoversContent"
+import { useOptionalMimo } from "@/components/mimo/MimoProvider"
 
 export function feedbackButtonHidden(pathname: string | null): boolean {
   return !pathname || isCookPath(pathname) || pathname.startsWith("/onboarding") || pathname.startsWith("/afinar") || pathname.startsWith("/repertorio")
@@ -34,7 +35,9 @@ export function FeedbackButton() {
   const [text, setText] = useState("")
   const [thanks, setThanks] = useState(false)
   // PRO-122: out of the way while a sheet is open or the keyboard is up.
-  const floatingHidden = useFloatingButtonsHidden()
+  // PRO-1034: and while Mimo's hands-free bar is there.
+  const mimoHandsFree = !!useOptionalMimo()?.handsFree
+  const floatingHidden = useFloatingButtonsHidden() || mimoHandsFree
   const buttonRef = useRef<HTMLButtonElement>(null)
   const covers = useCoversContent(buttonRef, !floatingHidden && !feedbackButtonHidden(pathname))
   const send = useMutation({

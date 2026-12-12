@@ -80,12 +80,25 @@ export function formatDayTimeBudget(b: DayTimeBudget): string {
 // ─── The onboarding question ─────────────────────────────────────
 
 /**
- * «Entre semana, ¿cómo te gusta cocinar?» — one tap in the onboarding.
- * The weekend is «sin prisa» by default.
+ * «Entre semana, ¿cómo te gusta cocinar?» — one tap in the onboarding, in
+ * this order. The weekend is «sin prisa», except with «Lo mínimo» (every day).
  */
-export const WEEKDAY_COOKING_CHOICES = ['rapido', 'poco_trabajo', 'sin_prisa'] as const
+export const WEEKDAY_COOKING_CHOICES = ['lo_minimo', 'rapido', 'poco_trabajo', 'sin_prisa'] as const
 export type WeekdayCookingChoice = (typeof WEEKDAY_COOKING_CHOICES)[number]
 
+/** The answers as the sign-up shows them (title and the line below). */
+export const WEEKDAY_COOKING_LABELS: Record<WeekdayCookingChoice, { label: string; desc: string }> = {
+  lo_minimo: { label: 'Lo mínimo', desc: 'Cosas sencillas: veinte minutos y a la mesa' },
+  rapido: { label: 'Rápido', desc: 'En media hora, a la mesa' },
+  poco_trabajo: { label: 'Poco rato de trabajo', desc: 'Aunque luego se haga solo' },
+  sin_prisa: { label: 'Sin prisa', desc: 'Me da igual lo que tarde' },
+}
+
+/**
+ * «Lo mínimo» (reenfoque, 2026-12-10): hands-on ≤ 20 min, the seven days
+ * (15 until 2026-12-11; with 20, 330 of the 513 published recipes fit).
+ */
+export const MINIMAL_ACTIVE_MINUTES = 20
 /** «Rápido»: total ≤ 30 min. */
 export const QUICK_TOTAL_MINUTES = 30
 /** «Poco rato de trabajo»: hands-on ≤ 20 min, total free. */
@@ -94,16 +107,20 @@ export const LITTLE_WORK_ACTIVE_MINUTES = 20
 /**
  * The `time_available` value an onboarding answer stores. «Sin prisa» is an
  * empty object: an explicit «no limit» (so the «Rapidez» fallback doesn't
- * cap the week either).
+ * cap the week either). «Lo mínimo» caps the seven days; the others, Monday
+ * to Friday.
  */
 export function timeAvailableForChoice(choice: WeekdayCookingChoice): Partial<Record<CookingWeekday, DayTimeBudget>> {
   if (choice === 'sin_prisa') return {}
   const budget: DayTimeBudget =
-    choice === 'rapido'
-      ? { mode: 'total', minutes: QUICK_TOTAL_MINUTES }
-      : { mode: 'activo', minutes: LITTLE_WORK_ACTIVE_MINUTES }
+    choice === 'lo_minimo'
+      ? { mode: 'activo', minutes: MINIMAL_ACTIVE_MINUTES }
+      : choice === 'rapido'
+        ? { mode: 'total', minutes: QUICK_TOTAL_MINUTES }
+        : { mode: 'activo', minutes: LITTLE_WORK_ACTIVE_MINUTES }
+  const days = choice === 'lo_minimo' ? COOKING_WEEKDAYS : COOKING_WEEKDAYS.slice(0, 5)
   const out: Partial<Record<CookingWeekday, DayTimeBudget>> = {}
-  for (const d of COOKING_WEEKDAYS.slice(0, 5)) out[d] = { ...budget }
+  for (const d of days) out[d] = { ...budget }
   return out
 }
 
@@ -189,6 +206,29 @@ export function prepCookShort(r: RecipeTimes): string {
   const active = recipeActiveMinutes(r)
   const cook = positive(r.cookTime) ? r.cookTime : null
   return [active != null ? `Prep. ${minutesText(active)}` : '', cook != null ? `Cocción ${minutesText(cook)}` : ''].filter(Boolean).join(' · ')
+}
+
+/** Up to this much waiting on top of the work, a dish's card says only one time. */
+export const WAIT_SLACK_MINUTES = 5
+
+/**
+ * A menu dish's time on its card (reenfoque, 2026-12-11), for every
+ * household: the cook's own time first. Total equal to the work, or at most
+ * 5 minutes more → «12 min»; more than that → «5 min tuyos · 45 en total»
+ * (over an hour: «· 1 h 30 min en total»). Without the work: the total, as
+ * before; without either, ''. `active` / `total` as `recipeActiveMinutes` /
+ * `recipeTotalMinutes` give them.
+ */
+export function workTotalLabel(active: number | null, total: number | null): string {
+  if (active == null || !(active > 0)) return total != null && total > 0 ? minutesText(total) : ''
+  if (total == null || total - active <= WAIT_SLACK_MINUTES) return minutesText(active)
+  const totalText = Math.round(total) < 60 ? String(Math.round(total)) : minutesText(total)
+  return `${minutesText(active)} tuyos · ${totalText} en total`
+}
+
+/** The same, from a recipe's times. */
+export function dishTimeLabel(r: RecipeTimes): string {
+  return workTotalLabel(recipeActiveMinutes(r), recipeTotalMinutes(r))
 }
 
 /** 41 → «41 min»; 90 → «1 h 30 min»; 120 → «2 h». */

@@ -4,13 +4,13 @@ import { usePathname } from "next/navigation"
 import { useAuth } from "@/lib/auth"
 import { haptic } from "@/lib/pwa/haptics"
 import { TransitionLink } from "@/components/pwa/TransitionLink"
-import { CalendarDays, ChefHat, ShoppingCart, BookOpen, User, Database, Users, Ticket, ScrollText, Mic, MailPlus, MessageSquareHeart, MessageCircleQuestion, MailQuestion, ClipboardCheck, BarChart3, LogOut, Newspaper } from "lucide-react"
+import { CalendarDays, ShoppingCart, BookOpen, User, Database, Users, Ticket, ScrollText, Mic, MailPlus, MessageSquareHeart, MessageCircleQuestion, MailQuestion, ClipboardCheck, BarChart3, LogOut, Newspaper } from "lucide-react"
 import { ADMIN_MENU, adminAreaFromPath, type AdminArea } from "@/lib/adminNav"
 import { MimoiaLogo } from "@/components/brand/Mimoia"
 
 const NAV_ITEMS = [
   { href: "/menu", label: "Menú", icon: CalendarDays },
-  { href: "/cocinar", label: "Cocinar", icon: ChefHat },
+  // «Cocinar» left the sidebar with the bottom bar (2026-12-11): /cocinar is reached from the menu.
   { href: "/shopping", label: "Compra", icon: ShoppingCart },
   { href: "/recipes", label: "Recetas", icon: BookOpen },
   { href: "/profile", label: "Perfil", icon: User },

@@ -4,7 +4,7 @@
  * Hecho cuando (a 390×844 y a 1440×900), con una comida de hoy con entrante
  * y principal:
  *   - la hoja dice «Comida · <día>» y «2 platos · N comensales»;
- *   - el «···» del segundo plato → «Cambiar este plato» → elegir una receta
+ *   - el «···» del segundo plato → «Elegir yo» → elegir una receta
  *     cambia solo el segundo;
  *   - «Ver receta» del segundo abre la suya;
  *   - arrastrar cambia el orden;
@@ -90,7 +90,8 @@ async function checkMultiDish(page: Page, { dayIdx, starter, main, other, lunchN
   // Nothing of one dish at the meal's level, and no random «Cambiar».
   const first = sheet.getByTestId('meal-sheet-first')
   await expect(first.getByRole('link', { name: 'Ver receta' })).toHaveCount(0)
-  await expect(first.getByRole('button', { name: 'Cambiar plato' })).toHaveCount(0)
+  await expect(first.getByRole('button', { name: 'Elegir yo' })).toHaveCount(0)
+  await expect(first.getByRole('button', { name: 'Cámbialo por otro' })).toHaveCount(0)
   await expect(sheet.getByRole('button', { name: 'Cambiar', exact: true })).toHaveCount(0)
   await expect(first.getByRole('button', { name: 'Añadir plato', exact: true })).toBeVisible()
   await expect(first.getByRole('button', { name: 'Marcar la comida como cocinada', exact: true })).toBeVisible()
@@ -100,7 +101,7 @@ async function checkMultiDish(page: Page, { dayIdx, starter, main, other, lunchN
   let dishSheet = page.getByRole('dialog')
   await expect(dishSheet.getByRole('heading', { name: main.name })).toBeVisible()
   const options = dishSheet.getByTestId('dish-sheet')
-  for (const name of ['Cambiar este plato', 'Ya está hecho / táper', 'No lo pongas más esta semana']) {
+  for (const name of ['Cámbialo por otro', 'Elegir yo', 'Ya está hecho / táper', 'No lo pongas más esta semana']) {
     await expect(options.getByRole('button', { name, exact: true })).toBeVisible()
   }
   await expect(dishSheet.getByRole('button', { name: 'Quitar este plato', exact: true })).toBeVisible()
@@ -112,12 +113,12 @@ async function checkMultiDish(page: Page, { dayIdx, starter, main, other, lunchN
   await page.goBack()
   await expect(page).toHaveURL(/\/menu/)
 
-  // ── «···» of the second → «Cambiar este plato» → a recipe: only the second changes.
+  // ── «···» of the second → «Elegir yo» → a recipe: only the second changes.
   sheet = await openLunchSheet(page)
   await sheet.getByRole('button', { name: `Opciones de ${main.name}` }).click()
   dishSheet = page.getByRole('dialog')
   const sent = page.waitForRequest((r) => r.method() === 'POST' && new RegExp(`/day/${dayIdx}/meal/lunch/dish/1/regenerate$`).test(r.url()))
-  await dishSheet.getByRole('button', { name: 'Cambiar este plato', exact: true }).click()
+  await dishSheet.getByRole('button', { name: 'Elegir yo', exact: true }).click()
   const picker = page.getByTestId('recipe-picker')
   await expect(picker).toBeVisible()
   await picker.locator('input').fill(other.name)

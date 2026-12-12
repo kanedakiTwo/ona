@@ -27,7 +27,7 @@ import { cookHref } from "@/lib/cookHref"
 import { mealLabel } from "@/lib/labels"
 import { menuRecipeHref } from "@/lib/menuReturn"
 import { trackSheetAction } from "@/lib/usageEvents"
-import { DAY_MEAL_ORDER, dishName, firstRecipeDish, mealEyebrow, slotDishParts, slotMinutes, type DaySlot, type MealKey } from "@/lib/menuDay"
+import { DAY_MEAL_ORDER, dishName, firstRecipeDish, mealEyebrow, slotDishParts, slotTimeLabel, type DaySlot, type MealKey } from "@/lib/menuDay"
 import { RecipeCover, mealIconFor } from "./RecipeCover"
 import { RepertoireMark } from "@/components/recipes/RepertoireMark"
 import { ConfirmSheet, MenuSheet, SheetAction } from "./MenuSheet"
@@ -230,7 +230,7 @@ export function MealHero({
   const name = first.recipeName ?? "Receta"
   // PRO-1046: a dish of an earlier batch is a táper here: who eats it, not the whole batch.
   const batchTaper = isBatchCooked(first)
-  const eyebrow = mealEyebrow(mealLabel(ctx.meal), batchTaper ? null : slotMinutes(ctx.slot), batchTaper ? (ctx.slot.servings ?? ctx.defaultDiners) : servingsOf(ctx))
+  const eyebrow = mealEyebrow(mealLabel(ctx.meal), batchTaper ? null : slotTimeLabel(ctx.slot), batchTaper ? (ctx.slot.servings ?? ctx.defaultDiners) : servingsOf(ctx))
   // Remember which URL failed, so swapping to another recipe tries its photo.
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const hasPhoto = Boolean(first.imageUrl) && failedSrc !== first.imageUrl
@@ -280,6 +280,8 @@ export function MealHero({
       ) : (
       <Link
         href={cookHref(first.recipeId, servingsOf(ctx), { menuId: ctx.menuId, day: ctx.day, meal: ctx.meal })}
+        // What the «Primeros pasos» guide lights up first (reenfoque, 2026-12-11).
+        data-first-steps="cook"
         className="flex h-[46px] flex-1 items-center justify-center gap-2 rounded-full bg-ink px-[22px] text-[15px] font-semibold text-cream transition-colors hover:bg-forest focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink lg:flex-none"
       >
         <Play size={15} fill="currentColor" strokeWidth={0} />
@@ -404,7 +406,7 @@ export function MealRow({
   // «Cenamos fuera», shows its first text as the title, PRO-185).
   const { main } = slotDishParts(ctx.slot)
   const title = main ? dishName(main) : ""
-  const eyebrow = mealEyebrow(label, slotMinutes(ctx.slot))
+  const eyebrow = mealEyebrow(label, slotTimeLabel(ctx.slot))
   const body = (
     <>
       <RecipeCover

@@ -5,7 +5,7 @@ import { loadMatchableRecipes } from '../services/matchableRecipes.js'
 import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
 import { mergeRestrictions } from '../services/dietaryRestrictions.js'
 import { withHouseholdRestrictions } from '../services/householdAllergies.js'
-import { keepLockedSlots, loadPreviousWeek, loadWeekIsUnfilled, menuHasDishes, unskipDay } from '../services/menuWeek.js'
+import { keepLockedSlots, loadPreviousWeek, loadWeekIsUnfilled, menuHasDishes, saveWeekRow, unskipDay } from '../services/menuWeek.js'
 import { adjustWeekInPlace } from '../services/weekPlan.js'
 import { eq, and, asc, desc, inArray } from 'drizzle-orm'
 import { db } from '../db/connection.js'
@@ -284,18 +284,16 @@ router.post('/menu/generate', authMiddleware, validate(generateMenuSchema), asyn
       })
       // Locked slots survive "Vaciar semana" too: a lock means "don't touch".
       keepLockedSlots(days as DayMenu[], previous.days, previous.locked)
-      const [menu] = await db
-        .insert(menus)
-        .values({
-          userId,
-          householdId,
-          weekStart,
-          days,
-          locked: previous.locked,
-          bannedRecipeIds: [...carryBanned],
-          skippedDays: [...carrySkipped],
-        })
-        .returning()
+      // PRO-1144: an empty row of this week is filled, not doubled.
+      const menu = await saveWeekRow(previous, {
+        userId,
+        householdId,
+        weekStart,
+        days,
+        locked: previous.locked,
+        bannedRecipeIds: [...carryBanned],
+        skippedDays: [...carrySkipped],
+      })
       const hydrated = await hydrateMenuImages(menu)
       res.status(201).json({ ...hydrated, warnings: [] })
       return

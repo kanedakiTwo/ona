@@ -1,5 +1,4 @@
 import { trackRepertoireServed } from '../menuFavoriteShare.js'
-import crypto from 'crypto'
 import { refreshRecipeDishTypes } from '../dishTypes.js'
 import { fromWeekTypeOf, poolForSwap, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeHasMeal } from '../weekType.js'
 import { unmetRulesLine } from '../weekTypePlan.js'
@@ -89,7 +88,7 @@ import { HEALTH_CONSENT_SKILL_REPLY, RELIGION_CONSENT_SKILL_REPLY, WHATSAPP_HEAL
 import { divertDietFacts } from './dietFacts.js'
 import { saveOnboarding } from '../onboarding.js'
 import { signupTimeChoice } from '../onboardingPreferences.js'
-import { ingredientMarksOf } from '../ingredientRoles.js'
+import { changeRecipeIngredients, cloneRecipeForUser } from './recipeIngredientEdit.js'
 import { shopperInviteForSignUp } from '../shopperInvite.js'
 import { SHOPPERS, asksShopper, isShopper, shopperInvites } from '@ona/shared'
 import { evaluateAndSaveMenuFit, menuFitSummary } from '../menuFit.js'
@@ -3094,7 +3093,7 @@ const cookingStep: SkillDefinition = {
 const editRecipe: SkillDefinition = {
   name: 'edit_recipe',
   description:
-    'Edita una receta del usuario. Sólo el autor puede editar (las recetas del catálogo de Mimoia, con authorId null, no son editables). Útil para cambios de nombre, tiempos, dificultad, notas y trucos por voz. Para editar ingredientes o pasos completos sugiere abrir el editor.',
+    'Edita una receta del usuario. Sólo el autor puede editar (las recetas del catálogo de Mimoia, con authorId null, no son editables). Útil para cambios de nombre, tiempos, dificultad, notas y trucos por voz. Para cambiar cantidades o añadir, quitar o cambiar un ingrediente usa change_recipe_ingredients (también en recetas del catálogo: hace la copia del hogar); para reescribir los pasos, abre el editor.',
   parameters: {
     type: 'object',
     properties: {
@@ -3175,7 +3174,7 @@ const editRecipe: SkillDefinition = {
     if (target.authorId !== userId) {
       return {
         data: { recipeId: target.id, recipeName: target.name },
-        summary: `No he cambiado nada: "${target.name}" es una receta del catálogo de Mimoia, no tuya. Para hacer cambios, primero añádela a sus recetas (add_recipe_to_mine) y edita la copia; para quitar o cambiar un ingrediente, en la copia se abre el editor.`,
+        summary: `No he cambiado nada: "${target.name}" es una receta del catálogo de Mimoia, no tuya. Para cambiar cantidades o ingredientes usa change_recipe_ingredients, que hace la copia del hogar y pasa el menú a usarla; para otros cambios, primero añádela a sus recetas (add_recipe_to_mine) y edita la copia.`,
         uiHint: 'text',
       }
     }
@@ -3374,97 +3373,9 @@ const addRecipeToMine: SkillDefinition = {
       }
     }
 
-    // Load child rows + clone in a transaction (mirrors POST /recipes/:id/copy
-    // semantics; we keep the logic local to the skill so the voice path doesn't
-    // depend on the HTTP route).
-    const sourceIngredients = await db
-      .select()
-      .from(recipeIngredients)
-      .where(eq(recipeIngredients.recipeId, source.id))
-
-    const sourceSteps = await db
-      .select()
-      .from(recipeSteps)
-      .where(eq(recipeSteps.recipeId, source.id))
-
-    const ingRowIdMap = new Map<string, string>()
-    for (const ing of sourceIngredients) {
-      ingRowIdMap.set(ing.id, crypto.randomUUID())
-    }
-
-    const [full] = await db.select().from(recipes).where(eq(recipes.id, source.id)).limit(1)
-    const baseInternalTags = (full.internalTags ?? []).filter(
-      (t: string) => t !== 'compartida' && t !== 'auto-extracted' && t !== 'from-url',
-    )
-    baseInternalTags.push('copied-from-catalog')
-
-    const newId = await db.transaction(async (tx: any) => {
-      const [inserted] = await tx
-        .insert(recipes)
-        .values({
-          name: full.name,
-          authorId: userId,
-          imageUrl: full.imageUrl,
-          servings: full.servings,
-          yieldText: full.yieldText,
-          prepTime: full.prepTime,
-          cookTime: full.cookTime,
-          activeTime: full.activeTime,
-          totalTime: full.totalTime,
-          difficulty: full.difficulty ?? 'medium',
-          meals: full.meals ?? [],
-          seasons: full.seasons ?? [],
-          equipment: full.equipment ?? [],
-          allergens: full.allergens ?? [],
-          notes: full.notes,
-          tips: full.tips,
-          substitutions: full.substitutions,
-          storage: full.storage,
-          moreTime: full.moreTime,
-          nutritionPerServing: full.nutritionPerServing,
-          tags: full.tags ?? [],
-          dishTypes: full.dishTypes ?? null,
-          internalTags: baseInternalTags,
-          sourceUrl: full.sourceUrl,
-          sourceType: 'manual',
-          copiedFromRecipeId: full.id,
-        })
-        .returning({ id: recipes.id })
-
-      if (sourceIngredients.length > 0) {
-        await tx.insert(recipeIngredients).values(
-          sourceIngredients.map((ing: any, i: number) => ({
-            id: ingRowIdMap.get(ing.id)!,
-            recipeId: inserted.id,
-            ingredientId: ing.ingredientId,
-            section: ing.section,
-            quantity: ing.quantity,
-            unit: ing.unit,
-            optional: ing.optional,
-            note: ing.note,
-            displayOrder: ing.displayOrder ?? i,
-            ...ingredientMarksOf(ing),
-          })),
-        )
-      }
-
-      if (sourceSteps.length > 0) {
-        await tx.insert(recipeSteps).values(
-          sourceSteps.map((s: any) => ({
-            recipeId: inserted.id,
-            index: s.index,
-            text: s.text,
-            durationMin: s.durationMin,
-            temperature: s.temperature,
-            technique: s.technique,
-            ingredientRefs: (s.ingredientRefs ?? []).map(
-              (oldId: string) => ingRowIdMap.get(oldId) ?? oldId,
-            ),
-          })),
-        )
-      }
-      return inserted.id
-    })
+    // Same copy as POST /recipes/:id/copy; kept apart from the HTTP route so
+    // the voice path doesn't depend on it (shared with change_recipe_ingredients).
+    const newId = await cloneRecipeForUser(db, userId, source.id)
 
     return {
       data: { recipeId: newId, name: source.name },
@@ -3717,6 +3628,7 @@ export const skills: SkillDefinition[] = [
   cookingStep,
   // Improvements 2026-05:
   editRecipe,
+  changeRecipeIngredients,
   updateHousehold,
   addRecipeToMine,
   updateMemory,

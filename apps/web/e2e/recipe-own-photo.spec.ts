@@ -28,14 +28,13 @@ test('crear una receta con foto propia: no se genera con IA y la ficha la enseñ
   await page.goto('/recipes/new')
   const name = `Ajo con foto propia ${Date.now()}`
   await page.locator('input[placeholder*="Tortilla" i]').fill(name)
-  await page.getByRole('button', { name: /comida/i }).first().click()
-  await page.getByRole('button', { name: /primavera/i }).first().click()
 
   await page.locator('#recipe-ingredients').fill('10 g de ajo')
   await expect(page.getByTestId('ingredient-line').first()).toHaveAttribute('data-status', 'match', { timeout: 10_000 })
   await page.locator('#recipe-steps').fill('Pelar y picar el ajo')
 
-  // Photo card: «Generar con IA» is the default; «Subir mi foto» picks a file.
+  // Photo card, in «Más opciones»: «Generar con IA» is the default; «Subir mi foto» picks a file.
+  await page.getByRole('button', { name: /más opciones/i }).click()
   const card = page.getByTestId('new-recipe-photo')
   await card.scrollIntoViewIfNeeded()
   await expect(card.getByRole('button', { name: 'Generar con IA' })).toHaveAttribute('aria-pressed', 'true')
@@ -47,17 +46,18 @@ test('crear una receta con foto propia: no se genera con IA y la ficha la enseñ
   await expect(card.getByRole('button', { name: 'Generar con IA' })).toHaveAttribute('aria-pressed', 'false')
 
   const upload = page.waitForResponse((r) => r.url().includes('/upload-image') && r.request().method() === 'POST')
-  await page.getByRole('button', { name: /^crear receta$/i }).click()
+  await page.getByRole('button', { name: /^guardar receta$/i }).click()
   const uploaded = await upload
   expect(uploaded.status()).toBe(200)
-  await page.waitForURL(/\/recipes\/[0-9a-f-]{36}\/edit$/, { timeout: 20_000 })
-  const id = page.url().match(/recipes\/([0-9a-f-]{36})\/edit/)![1]
+  await page.waitForURL(/\/recipes\/[0-9a-f-]{36}\?creada=1$/, { timeout: 20_000 })
+  const id = page.url().match(/recipes\/([0-9a-f-]{36})/)![1]
 
   // The create told the API not to make an AI photo, and nobody asked for one.
   expect(createUrls.some((u) => u.includes('ownPhoto=1'))).toBe(true)
   expect(aiCalls).toEqual([])
 
-  // The editor shows it, offering both buttons.
+  // The editor shows it, offering both buttons («Más opciones» open).
+  await page.goto(`/recipes/${id}/edit?mas=1`)
   await expect(page.getByRole('button', { name: 'Subir mi foto' })).toBeVisible({ timeout: 15_000 })
   await expect(page.locator(`img[src*="${id}.jpg"]`).first()).toBeVisible()
 

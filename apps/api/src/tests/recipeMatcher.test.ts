@@ -334,6 +334,7 @@ describe('findRecipeForSlot: cuisines and cooking level of the ficha (PRO-1201)'
   })
 })
 
+<<<<<<< 05f20f46a380d8cc00436bed0526937cb1d02e59
 // PRO-1419 (Familia Ruiz, 2026-12-09): a dish the household told Mimo it
 // doesn't want is saved as an affinity −2 of kind `dish` and never comes back.
 describe('findRecipeForSlot: a dish the household rejected (PRO-1419)', () => {
@@ -376,5 +377,25 @@ describe('findRecipeForSlot: a dish the household rejected (PRO-1419)', () => {
     expect(filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: 2 }).dislikes).toEqual([])
     const out = matchRecipes([vegetal, conCarne], { ...baseOptions, ...filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: -1 }) })
     expect(out.map((r) => r.id).sort()).toEqual(['carne', 'vegetal'])
+=======
+describe('matchRecipes: a recipe without season is every season (PRO-1114)', () => {
+  const noSeason: RecipeWithIngredients = {
+    ...RECIPES[0],
+    id: 'rs',
+    name: 'Tortilla',
+    seasons: [],
+    seasonFit: {},
+  }
+
+  it('an empty season fit map passes in any season', () => {
+    for (const season of ['spring', 'summer', 'autumn', 'winter'] as const) {
+      expect(matchRecipes([noSeason], { ...baseOptions, season }).map((r) => r.id)).toEqual(['rs'])
+    }
+  })
+
+  it('a fit map with seasons still filters the others out', () => {
+    const summer = { ...noSeason, seasons: ['summer'], seasonFit: { summer: 'perfect' as const } }
+    expect(matchRecipes([summer], { ...baseOptions, season: 'winter' })).toEqual([])
+>>>>>>> b9c4f2f1a1e7f10a37f9c5542c4814f047443abe
   })
 })

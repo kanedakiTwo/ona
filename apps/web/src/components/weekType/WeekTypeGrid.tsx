@@ -31,11 +31,11 @@ function cellView(days: WeekTypeDays, d: number, meal: Meal, weekStart?: string)
   return { off: !!slot.off, options: weekTypeOptionsFor(slot, weekStart), together: !!slot.together, every: 1 }
 }
 
-/** Pure: what a cell says to a screen reader («Viernes, cena: Pizza, cada 2 semanas»). */
+/** Pure: what a cell says to a screen reader («Viernes, cena: Pizza, cada 2 semanas»; «Domingo, cena: no cenamos en casa»). */
 export function cellLabel(days: WeekTypeDays, day: number, meal: Meal): string {
   const view = weekTypeSlotView(weekTypeSlotAt(days, day, meal))
   const what = view.off
-    ? "no hay"
+    ? meal === "lunch" ? "no comemos en casa" : meal === "dinner" ? "no cenamos en casa" : "no hay"
     : view.options.length === 0
       ? "cualquier receta"
       : `${view.options.map(weekTypeOptionLabel).join(", ")}${view.options.length > 1 ? (view.together ? " (juntos)" : " (por turnos)") : view.every > 1 ? `, cada ${view.every} semanas` : ""}`

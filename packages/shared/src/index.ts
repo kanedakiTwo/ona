@@ -74,6 +74,8 @@ export {
   QUICK_TOTAL_MINUTES,
   LITTLE_WORK_ACTIVE_MINUTES,
   timeAvailableForChoice,
+  weekTimeBudgets,
+  timeAvailableWithDay,
   recipeTotalMinutes,
   recipeActiveMinutes,
   fitsTimeBudget,

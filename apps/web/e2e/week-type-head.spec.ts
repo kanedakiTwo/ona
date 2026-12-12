@@ -74,5 +74,6 @@ test('el perfil abre con la semana tipo y el menú dice la de cada día', async 
   // Lleva a ese día de «Tu semana tipo».
   await line.click()
   await expect(page).toHaveURL(/\/profile\/semana-tipo\?dia=0$/)
-  await expect(page.getByRole('rowheader', { name: 'L', exact: true })).toHaveAttribute('data-highlight', 'true', { timeout: 20_000 })
+  // The day's own row (2026-12-12: one day per row on the phone; its first cell is the day and its time).
+  await expect(page.getByTestId('wt-time-0')).toHaveAttribute('data-highlight', 'true', { timeout: 20_000 })
 })

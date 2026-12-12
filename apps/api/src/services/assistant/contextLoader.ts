@@ -105,6 +105,16 @@ export function safetyFirstLines(restrictions: readonly string[], milkAllergy: b
   return lines
 }
 
+/**
+ * Pure (PRO-1373, PRO-1449): what goes first — the «Normas de esta casa»
+ * block and the rule that nothing switches it off, or, without it, the
+ * reader's restrictions as before. The house-member eval builds Luis's
+ * context with it too.
+ */
+export function safetyBlock(rules: readonly string[], restrictions: readonly string[], milkAllergy: boolean): string[] {
+  return rules.length > 0 ? [...rules, SAFETY_FIRST_RULE] : safetyFirstLines(restrictions, milkAllergy)
+}
+
 export async function loadUserContext(userId: string, db: any): Promise<string> {
   const parts: string[] = []
 
@@ -134,8 +144,7 @@ export async function loadUserContext(userId: string, db: any): Promise<string> 
   // error), the reader's restrictions as before.
   const ficha = await loadHouseholdFicha(userId, { db }).catch(() => null)
   const rules = await loadHouseRules(user, ficha, milkAllergy, db).then(houseRulesBlock).catch(() => [] as string[])
-  if (rules.length > 0) parts.push(...rules, SAFETY_FIRST_RULE)
-  else parts.push(...safetyFirstLines(user.restrictions ?? [], milkAllergy))
+  parts.push(...safetyBlock(rules, user.restrictions ?? [], milkAllergy))
 
   // Today in Madrid — the model needs it for "hoy", "mañana", "el jueves".
   // The clock goes in the newest user message instead (clockNote, engine.ts).

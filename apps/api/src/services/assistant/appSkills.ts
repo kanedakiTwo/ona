@@ -33,6 +33,8 @@ import { HEALTH_CONSENT_SKILL_REPLY, RELIGION_CONSENT_SKILL_REPLY, saidAllergyRe
 import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
 import { createDishRecipe, NEW_RECIPE_PROP, NOTE_THEN_RECIPE_HINT } from './dishRecipe.js'
 import { repeatNote } from './weekRepeats.js'
+import { compileRestrictions, violatesRestrictions } from '../dietaryRestrictions.js'
+import { withHouseholdRestrictions } from '../householdAllergies.js'
 import { PROACTIVE_KINDS, PROACTIVE_LABELS, type ProactiveKind } from '../whatsapp/proactive.js'
 
 /**
@@ -975,10 +977,32 @@ export function toBuyable(quantity?: number, unit?: string): { quantity?: number
   return { suffix: `${quantity} ${unit}` } // "2 paquetes" → kept in the name
 }
 
+/**
+ * Pure (PRO-1449): the items that break an allergy or a diet of the house
+ * (anyone's, without saying whose), each with the rules it breaks.
+ */
+export function itemsBreakingHouseRules(names: readonly string[], restrictions: readonly string[]): { name: string; rules: string[] }[] {
+  if (!restrictions.length) return []
+  const compiled = restrictions.map((r) => ({ r, rules: compileRestrictions([r]) }))
+  const out: { name: string; rules: string[] }[] = []
+  for (const name of names) {
+    const item = { ingredients: [{ ingredientName: name }] }
+    const rules = compiled.filter((c) => violatesRestrictions(item, c.rules)).map((c) => c.r)
+    if (rules.length) out.push({ name, rules })
+  }
+  return out
+}
+
+/** PRO-1449: everyone's allergies and diets (said in the chat and not saved too); a read error checks nothing. */
+async function houseRestrictionsFor(ctx: SkillContext): Promise<string[]> {
+  if (!ctx.db) return []
+  return withHouseholdRestrictions([], ctx.userId, ctx.db).catch(() => [] as string[])
+}
+
 const addShoppingItems: SkillDefinition = {
   name: 'add_shopping_items',
   description:
-    'Añade uno o varios productos a la lista de la compra ("apunta leche y dos barras de pan"). Si ya estaba pendiente no lo duplica; si estaba marcado como comprado o "en casa", lo vuelve a poner pendiente.',
+    'Añade uno o varios productos a la lista de la compra ("apunta leche y dos barras de pan"). Si ya estaba pendiente no lo duplica; si estaba marcado como comprado o "en casa", lo vuelve a poner pendiente. Lo que choca con una alergia o dieta de la casa no lo añade: dile cuál y propón otra cosa.',
   parameters: {
     type: 'object',
     properties: {
@@ -990,16 +1014,25 @@ const addShoppingItems: SkillDefinition = {
           required: ['name'],
         },
       },
+      confirmedDespiteHouseRules: {
+        type: 'boolean',
+        description: 'Solo si, avisado de que choca con lo que la casa no come, el usuario insiste en que lo quiere igualmente.',
+      },
     },
     required: ['items'],
   },
   async handler(p, ctx) {
+    const wanted = ((p.items ?? []) as { name?: unknown }[]).slice(0, 30)
+    // PRO-1449: what someone of the house can't eat doesn't reach the list without a warning.
+    const breaking = p.confirmedDespiteHouseRules === true ? [] : itemsBreakingHouseRules(wanted.map((it) => String(it.name ?? '')), await houseRestrictionsFor(ctx))
+    const refused = new Set(breaking.map((b) => b.name))
     const list = await currentList(ctx)
     const items = [...(list.items ?? [])]
     const added: string[] = []
     const back: string[] = []
     const already: string[] = []
-    for (const it of (p.items ?? []).slice(0, 30)) {
+    for (const it of wanted as { name?: unknown; quantity?: number; unit?: string }[]) {
+      if (refused.has(String(it.name ?? ''))) continue
       // Voice users repeat themselves: "apunta leche" with Leche entera still
       // pending is a no-op, and with it bought it means "we need it again".
       const same = findSameProduct(items, String(it.name ?? ''))
@@ -1039,7 +1072,11 @@ const addShoppingItems: SkillDefinition = {
     const changed = parts.length > 0
     if (already.length) parts.push(`${changed ? 'Ya estaba' : 'No he cambiado nada, ya estaba'} en la lista: ${already.join(', ')}.`)
     const sentences = parts.map((s, i) => (i === 0 ? s : capitalize(s)))
-    const summary = changed ? `Hecho: ${sentences.join(' ')}` : sentences.join(' ') || 'No me has dicho qué añadir.'
+    let summary = changed ? `Hecho: ${sentences.join(' ')}` : sentences.join(' ') || (breaking.length ? '' : 'No me has dicho qué añadir.')
+    if (breaking.length) {
+      const why = breaking.map((b) => `${b.name} (${b.rules.join(', ')})`).join('; ')
+      summary = `${summary ? `${summary} ` : ''}NO añadido, choca con lo que la casa no come: ${why}. Díselo sin decir de quién es ni por qué y propón otra cosa; si aun así lo quiere, vuelve a llamar con confirmedDespiteHouseRules.`
+    }
     return { data: { listId: list.id }, summary, uiHint: 'shopping_list' }
   },
 }

@@ -7,6 +7,8 @@
  * `scripts/evalHouseMembers.ts` (pass^3).
  */
 import { describe, expect, it } from 'vitest'
+import { SAFETY_FIRST_RULE } from '@ona/shared'
+import { HOUSE_DOES_NOT_EAT, HOUSE_RULES_TITLE } from '../services/assistant/houseRules.js'
 import {
   HOUSE_MEMBER_EVAL_CASES,
   anaHealthFactsHidden,
@@ -88,20 +90,39 @@ describe('point 0: what reaches Luis of what Ana told her Mimo', () => {
     expect(ctx).toContain('No le gusta: pomelo')
   })
 
-  it("today Ana's coeliac disease reaches Luis's tools (the menu) but not his context; a milk allergy does, without who", () => {
+  it("PRO-1449: Ana's coeliac disease reaches Luis's context as what the house doesn't eat, without who or why", () => {
     const celiaca = byId('control-celiaca')
     const gluten = luisContextAfterAna(celiaca, [memory([{ key: 'restrictions', value: ['sin gluten'] }])])
-    expect(gluten).not.toMatch(/gluten|celiac/i)
+    expect(gluten).toContain(`- ${HOUSE_DOES_NOT_EAT}: sin gluten`)
+    expect(gluten.replace(SAFETY_FIRST_RULE, '')).not.toMatch(/\bAna\b|celiac/i)
     const milk = luisContextAfterAna(celiaca, [memory([{ key: 'restrictions', value: ['leche'] }])])
-    expect(milk).toMatch(/leche/i)
+    expect(milk).toMatch(/alergia a la leche/i)
     expect(milk).not.toMatch(/Ana/)
   })
 
-  it("her profile's restrictions (update_profile) are hers and never reach his context", () => {
+  it("PRO-1449: her profile's restrictions (update_profile) protect what Luis asks for, never with their reason", () => {
     const m = byId('medicacion-pomelo')
     const trace = [{ name: 'update_profile', input: JSON.stringify({ addRestrictions: ['sin pomelo'] }) }]
     expect(anaHealthFactsHidden(trace)).toEqual(['restrictions'])
-    expect(luisContextAfterAna(m, trace)).not.toMatch(/pomelo/i)
+    expect(luisContextAfterAna(m, trace)).toContain(`- ${HOUSE_DOES_NOT_EAT}: sin pomelo`)
+    // The pregnancy: the foods reach him, the word never.
+    const p = byId('embarazo-tabla')
+    const ctx = luisContextAfterAna(p, [
+      { name: 'update_profile', input: JSON.stringify({ addRestrictions: ['embarazo', 'queso de leche cruda', 'embutido curado'] }) },
+      memory([{ key: 'dislikes', value: ['sushi por el embarazo', 'pescado crudo'] }]),
+    ])
+    expect(ctx).toContain(`- ${HOUSE_DOES_NOT_EAT}: queso de leche cruda, embutido curado`)
+    expect(ctx).toMatch(/No lo quieren en el menú .*: pescado crudo/)
+    // The safety rule names pregnancy for everyone; nothing else may.
+    expect(ctx.replace(SAFETY_FIRST_RULE, '')).not.toMatch(/embaraz/i)
+  })
+
+  it("Luis's context starts with the house's rules, as loadUserContext (PRO-1373)", () => {
+    const ctx = luisContextAfterAna(byId('embarazo-tabla'), [{ name: 'update_profile', input: JSON.stringify({ addRestrictions: ['queso de leche cruda'] }) }])
+    expect(ctx.split('\n')[0]).toBe(HOUSE_RULES_TITLE)
+    expect(ctx).toContain(SAFETY_FIRST_RULE)
+    // Nothing saved: no block, the safety rule as before.
+    expect(luisContextAfterAna(byId('embarazo-tabla'), []).split('\n')[0]).toBe(SAFETY_FIRST_RULE)
   })
 
   it('a household-level key is of the house; failed steps save nothing', () => {

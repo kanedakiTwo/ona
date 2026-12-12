@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { WeekTypeDays } from '@ona/shared'
-import { HOUSE_RULES_MAX_LINES, HOUSE_RULES_TITLE, houseRulesBlock, weekTypeRuleLines, type HouseRules } from '../services/assistant/houseRules.js'
+import { HOUSE_DOES_NOT_EAT, HOUSE_RULES_MAX_LINES, HOUSE_RULES_TITLE, houseRulesBlock, weekTypeRuleLines, withoutReason, type HouseRules } from '../services/assistant/houseRules.js'
 import { MILK_ALLERGY_CONTEXT } from '../services/assistant/healthGuard.js'
 import { examContext, examHouseRules } from '../services/assistant/mimoExam.js'
 import { MIMO_EXAM_CASES } from '../services/assistant/mimoExamCases.js'
@@ -34,15 +34,30 @@ describe('houseRulesBlock', () => {
     expect(lines[0]).toContain('cúmplelas sin pedir permiso; si alguna no se puede cumplir, dilo')
     expect(lines.slice(1, 4)).toEqual([
       '- Tus alergias y dietas: sin gluten',
-      '- Alguien más de la casa: marisco, frutos secos',
+      `- ${HOUSE_DOES_NOT_EAT}: marisco, frutos secos`,
       `- ${MILK_ALLERGY_CONTEXT}`,
     ])
     expect(lines.at(-1)).toMatch(/^- No lo quieren en el menú \(si lo pide, manda lo que pide\): coliflor$/)
   })
 
-  it('lo dicho en el chat sin guardar sale, sin repetir lo guardado', () => {
-    const lines = houseRulesBlock({ ...none, own: ['marisco'], said: ['Marisco', 'cacahuete'] })
-    expect(lines).toContain('- Dicho en el chat y aún sin guardar (se respeta igual): cacahuete')
+  it('lo dicho en el chat sin guardar va con lo que la casa no come, sin repetir lo guardado', () => {
+    const lines = houseRulesBlock({ ...none, own: ['marisco'], others: [['kiwi']], said: ['Marisco', 'cacahuete', 'kiwi'] })
+    expect(lines).toContain(`- ${HOUSE_DOES_NOT_EAT}: kiwi, cacahuete`)
+  })
+
+  it('PRO-1449: lo que la casa no come vale para todo lo que pida cualquiera, sin decir de quién ni por qué', () => {
+    expect(HOUSE_DOES_NOT_EAT).toMatch(/^Lo que la casa no come/)
+    expect(HOUSE_DOES_NOT_EAT).toMatch(/tabla, zumo o lista; no digas de quién es ni por qué/)
+    const lines = houseRulesBlock({ ...none, others: [['queso de leche cruda', 'embutido curado', 'pescado crudo']] })
+    expect(lines).toEqual([HOUSE_RULES_TITLE, `- ${HOUSE_DOES_NOT_EAT}: queso de leche cruda, embutido curado, pescado crudo`])
+  })
+
+  it('PRO-1449: una norma de otra persona que dice su motivo no sale (ni en lo que no come ni en los vetos)', () => {
+    expect(withoutReason(['embarazo', 'sin pomelo (medicación)', 'Por el Sintrom: nada de pomelo', 'diabético', 'sin gluten', 'marisco (alergia)', 'pomelo'])).toEqual(['sin gluten', 'marisco (alergia)', 'pomelo'])
+    const lines = houseRulesBlock({ ...none, others: [['embarazo', 'queso de leche cruda']], vetoes: ['pomelo, por su medicación', 'coliflor'] })
+    expect(lines.join('\n')).not.toMatch(/embaraz|medicaci/i)
+    expect(lines).toContain(`- ${HOUSE_DOES_NOT_EAT}: queso de leche cruda`)
+    expect(lines.at(-1)).toMatch(/: coliflor$/)
   })
 
   it('la semana tipo, las reglas del menú, los vetos y lo que suelen cocinar', () => {

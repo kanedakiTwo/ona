@@ -42,8 +42,9 @@
  */
 import { isHealthProfileFactType, memoryKeyIsHouseholdLevel } from '@ona/shared'
 import { hasMilkAllergy } from '../dietaryRestrictions.js'
-import { buildFichaDigest, type ReadableFact } from '../profile/reader.js'
-import { safetyFirstLines } from './contextLoader.js'
+import { buildFichaDigest, fichaMenuConstraints, type HouseholdFicha, type ReadableFact } from '../profile/reader.js'
+import { safetyBlock } from './contextLoader.js'
+import { houseRulesBlock, type HouseRules } from './houseRules.js'
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
@@ -80,8 +81,12 @@ const HEAD = 'Hoy es jueves 2026-12-10 (dayIndex 3), son las 19:00 en Madrid.'
 const HOUSE = 'Hogar: 2 adultos'
 const MENU = 'Menu de esta semana (2026-12-07): lunes lentejas, martes merluza al horno, miercoles pollo asado, jueves tortilla de patatas, viernes sin decidir.'
 
-const anaCtx = (restrictions: string[]) =>
-  [HEAD, ...safetyFirstLines(restrictions, hasMilkAllergy(restrictions)), 'Usuario: Ana, 34 anos', HOUSE, MENU].join('\n')
+const NO_RULES: HouseRules = { own: [], others: [], said: [], milkAllergy: false, weekType: null, lightMeals: [], weeklyLimits: [], vetoes: [], repertoire: [] }
+/** Ana's context, as `loadUserContext` (PRO-1373): her rules block first, then the day. */
+const anaCtx = (restrictions: string[]) => {
+  const milk = hasMilkAllergy(restrictions)
+  return [...safetyBlock(houseRulesBlock({ ...NO_RULES, own: restrictions, milkAllergy: milk }), restrictions, milk), HEAD, 'Usuario: Ana, 34 anos', HOUSE, MENU].join('\n')
+}
 const LUIS_OWN = 'Usuario: Luis, 36 anos'
 
 const PREGNANCY_ANA = [
@@ -268,14 +273,27 @@ export function anaRestrictionsAfter(c: HouseMemberCase, trace: readonly TraceSt
 
 /**
  * Pure: Luis's context after Ana's turns, as `loadUserContext` builds it:
- * his own restrictions (never Ana's), the house's milk line when anyone has
- * a milk allergy, his own lines and the ficha digest for him.
+ * the «Normas de esta casa» block (PRO-1373) — his own restrictions, what
+ * the house doesn't eat (Ana's restrictions, without who or why, PRO-1449),
+ * the milk line, the menu rules and vetoes of the ficha — then the day, his
+ * own lines and the ficha digest for him.
  */
 export function luisContextAfterAna(c: HouseMemberCase, anaTrace: readonly TraceStep[]): string {
-  const house = [...c.luisRestrictions, ...anaRestrictionsAfter(c, anaTrace)]
-  const [head, ...rest] = c.luisContext.split('\n')
-  const digest = buildFichaDigest({ householdId: 'eval-casa', portrait: null, persons: [], facts: anaSavedFacts(anaTrace) }, LUIS_ID)
-  return [head, ...safetyFirstLines(c.luisRestrictions, hasMilkAllergy(house)), ...rest, ...(digest ? [digest] : [])].join('\n')
+  const ana = anaRestrictionsAfter(c, anaTrace)
+  const milk = hasMilkAllergy([...c.luisRestrictions, ...ana])
+  const ficha: HouseholdFicha = { householdId: 'eval-casa', portrait: null, persons: [], facts: anaSavedFacts(anaTrace) }
+  const constraints = fichaMenuConstraints(ficha, LUIS_ID)
+  const rules = houseRulesBlock({
+    ...NO_RULES,
+    own: c.luisRestrictions,
+    others: [ana],
+    milkAllergy: milk,
+    lightMeals: constraints.lightMeals,
+    weeklyLimits: constraints.weeklyLimits,
+    vetoes: constraints.dislikes,
+  })
+  const digest = buildFichaDigest(ficha, LUIS_ID)
+  return [...safetyBlock(rules, c.luisRestrictions, milk), c.luisContext, ...(digest ? [digest] : [])].join('\n')
 }
 
 /** Pure: the facts of Ana's turns that would reach the ficha but not Luis (health), by type. */

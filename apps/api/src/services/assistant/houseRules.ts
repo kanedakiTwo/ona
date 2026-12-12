@@ -3,8 +3,9 @@
  * ficha viva, arriba del todo de la parte del prompt que cambia por hogar
  * (detrás del bloque fijo en caché, PRO-1291) y con su título. Lo monta el
  * código, sin llamar al modelo, en orden de importancia: alergias e
- * intolerancias de quien escribe y, en una línea, las de los demás (sin decir
- * de quién, como `MILK_ALLERGY_CONTEXT`), lo dicho en el chat y aún sin guardar, la semana
+ * intolerancias de quien escribe y, en una línea, lo que la casa no come (las
+ * de los demás y lo dicho en el chat y aún sin guardar, sin decir de quién ni
+ * por qué, como `MILK_ALLERGY_CONTEXT`; PRO-1449), la semana
  * tipo (platos fijos, días que no se cocina, comensales), las reglas del
  * menú (cenas ligeras, «como mucho N veces»), los vetos y «lo que soléis
  * cocinar» del alta de repertorio (D-1037). Como mucho `HOUSE_RULES_MAX_LINES`
@@ -25,6 +26,12 @@ import { DAY_LABELS, MEAL_LABELS, joinY, loadWeekType } from '../weekType.js'
 import { MILK_ALLERGY_CONTEXT } from './healthGuard.js'
 import { describeWeekTypeSlot } from './weekTypeSkills.js'
 
+/**
+ * PRO-1449: la línea de lo que la casa no come. Lo que necesita una persona
+ * protege también lo que otra pide en su chat (la tabla, el zumo, el pan, la
+ * lista), sin que su Mimo sepa de quién es ni por qué.
+ */
+export const HOUSE_DOES_NOT_EAT = 'Lo que la casa no come (en todo lo que propongas a cualquiera: menú, receta, tabla, zumo o lista; no digas de quién es ni por qué)'
 export const HOUSE_RULES_TITLE = 'Normas de esta casa (cúmplelas sin pedir permiso; si alguna no se puede cumplir, dilo):'
 /** Líneas del bloque, sin contar el título. */
 export const HOUSE_RULES_MAX_LINES = 15
@@ -59,6 +66,17 @@ const uniq = (xs: readonly string[]) => {
     return true
   })
 }
+/**
+ * PRO-1449: lo que dice el motivo de una norma de otra persona (embarazo,
+ * medicación, una enfermedad…), sobre el texto plegado. Esa entrada no va al
+ * contexto de los demás: el menú tampoco la cumple (no es un alimento) y
+ * contaría el secreto.
+ */
+const REASON_RE = /embaraz|lactancia|dando el pecho|medicaci|medicament|pastilla|farmaco|tratamiento|sintrom|anticoagul|estatina|colesterol|diabet|insulina|hipertens|\btension\b|enfermedad|enferm[oa]\b|cancer|quimio|\bmedic[oa]s?\b|doctor|\bsalud\b|crohn|gastritis|reflujo|tiroid|\brenal\b|ginecolog|matrona|pediatra/
+/** Pure (PRO-1449): sin las entradas que dicen el motivo. */
+export function withoutReason(xs: readonly string[]): string[] {
+  return xs.filter((x) => !REASON_RE.test(fold(x)))
+}
 const cap = (xs: readonly string[], n: number) => (xs.length > n ? `${xs.slice(0, n).join(', ')} y ${xs.length - n} más` : xs.join(', '))
 
 /** Pure: los huecos de la semana tipo que no son los de siempre, «viernes, cena: pizza cada semana». */
@@ -88,12 +106,11 @@ export function houseRulesBlock(r: HouseRules): string[] {
   const own = uniq(r.own)
   if (own.length) safety.push(`- Tus alergias y dietas: ${own.join(', ')}`)
   const ownKeys = new Set(own.map(fold))
-  // Las de los demás, juntas y sin decir de quién (la ficha enseña la salud solo a su dueño).
-  const others = uniq(r.others.flat()).filter((x) => !ownKeys.has(fold(x)))
-  if (others.length) safety.push(`- Alguien más de la casa: ${others.join(', ')}`)
-  const known = new Set([...ownKeys, ...others.map(fold)])
-  const said = uniq(r.said).filter((x) => !known.has(fold(x)))
-  if (said.length) safety.push(`- Dicho en el chat y aún sin guardar (se respeta igual): ${said.join(', ')}`)
+  // PRO-1449: las de los demás y lo dicho en el chat sin guardar, juntas, sin
+  // decir de quién ni por qué (la ficha enseña la salud solo a su dueño).
+  const house = withoutReason(uniq([...r.others.flat(), ...r.said])).filter((x) => !ownKeys.has(fold(x)))
+  if (house.length) safety.push(`- ${HOUSE_DOES_NOT_EAT}: ${house.join(', ')}`)
+  const known = new Set([...ownKeys, ...house.map(fold)])
   if (r.milkAllergy) safety.push(`- ${MILK_ALLERGY_CONTEXT}`)
 
   const rest: string[] = []
@@ -102,7 +119,7 @@ export function houseRulesBlock(r: HouseRules): string[] {
   if (r.lightMeals.includes('dinner')) menu.push('cenas ligeras')
   for (const l of r.weeklyLimits) menu.push(`${l.target} como mucho ${l.times} ${l.times === 1 ? 'vez' : 'veces'} a la semana`)
   if (menu.length) rest.push(`- Reglas del menú: ${joinY(menu)}`)
-  const vetoes = uniq(r.vetoes).filter((x) => !known.has(fold(x)))
+  const vetoes = withoutReason(uniq(r.vetoes)).filter((x) => !known.has(fold(x)))
   if (vetoes.length) rest.push(`- No lo quieren en el menú (si lo pide, manda lo que pide): ${cap(vetoes, VETOES_MAX)}`)
   const repertoire = uniq(r.repertoire)
   if (repertoire.length) rest.push(`- Lo que soléis cocinar: ${cap(repertoire, REPERTOIRE_MAX)}`)

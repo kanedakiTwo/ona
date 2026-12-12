@@ -529,7 +529,7 @@ export async function runToolLoop(params: {
           isError = true
         }
       }
-      executed.push({ name: toolUse.name, input: toolUse.input, result, isError, ms: Date.now() - started })
+      executed.push({ name: toolUse.name, input: toolUse.input, result, isError, ms: Date.now() - started, round: round + 1 })
       results.push({
         type: 'tool_result',
         tool_use_id: toolUse.id,
@@ -550,6 +550,8 @@ interface ExecutedTool {
   isError: boolean
   /** PRO-1298: how long the tool took. */
   ms?: number
+  /** PRO-1330: the model round (1, 2…) that asked for it; same round = asked together. */
+  round?: number
 }
 
 // claimsAction lives in claims.ts (no imports) so the conversation flags can use it without the engine.
@@ -564,6 +566,7 @@ export function traceOf(executed: ExecutedTool[]): ToolTrace[] {
     ...(e.isError ? { error: true } : {}),
     ...((e.result.data as { replaced?: unknown } | null | undefined)?.replaced === false ? { unchanged: true } : {}),
     ...(typeof e.ms === 'number' ? { ms: e.ms } : {}),
+    ...(typeof e.round === 'number' ? { round: e.round } : {}),
   }))
 }
 

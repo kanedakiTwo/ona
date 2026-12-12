@@ -114,6 +114,8 @@ import { loadBaseInfo, loadRecipeBaseUses, setBaseChoice } from '../services/rec
 import { recheckMenusForRecipe } from '../services/menuRecipeRecheck.js'
 import { ingredientMarksOf } from '../services/ingredientRoles.js'
 import { z } from 'zod'
+import { estimateRecipeTimes } from '../services/catalogRecipeTimes.js'
+import { TIMES_ESTIMATED_TAG } from '../services/householdRecipeTimes.js'
 import { requireSpendCapacity } from '../middleware/spendCap.js'
 import { requireRecipeId } from '../middleware/recipeId.js'
 import { ingredientIdsNamed, loadSeasonalProduce, madridMonth } from '../services/seasonalProduce.js'
@@ -1083,13 +1085,36 @@ router.post(
 // persists the recipe, and returns it with `warnings` on the response. The
 // `/recipes/new` form uses this two-step: first attempt strict so the user
 // sees inline hints, then "Guardar igualmente" re-submits with force=1.
+/**
+ * PRO-1114: a recipe written without times gets them from its steps, like
+ * Mimo's `create_recipe` (PRO-308), marked as estimated — without minutes
+ * the menu can't respect the time a household has to cook. A time given
+ * (preparación or cocción) is kept as it is.
+ */
+export function withEstimatedTimes<T extends Pick<RecipeWriteInput, 'prepTime' | 'cookTime' | 'activeTime' | 'steps' | 'internalTags'>>(
+  body: T,
+): T {
+  const given = [body.prepTime, body.cookTime].some((n) => typeof n === 'number' && n > 0)
+  if (given) return body
+  const t = estimateRecipeTimes({}, (body.steps ?? []).map((s) => s.text))
+  if (t.totalTime == null) return body
+  const tags = body.internalTags ?? []
+  return {
+    ...body,
+    prepTime: t.prepTime,
+    cookTime: t.cookTime,
+    activeTime: t.activeTime,
+    internalTags: tags.includes(TIMES_ESTIMATED_TAG) ? tags : [...tags, TIMES_ESTIMATED_TAG],
+  }
+}
+
 router.post(
   '/recipes',
   authMiddleware,
   validate(createRecipeSchema),
   async (req: AuthRequest, res) => {
     try {
-      const body = req.body as RecipeWriteInput
+      const body = withEstimatedTimes(req.body as RecipeWriteInput)
       const force = req.query.force === '1' || (req.body && (req.body as { force?: unknown }).force === true)
       const result = await persistRecipe(body, {
         authorId: req.userId!,

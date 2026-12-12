@@ -149,15 +149,12 @@ test("today's first meal is the hero; meal and week actions live in sheets; the 
   await expect(mealSheet.getByRole('button', { name: /más comensales/i })).toBeVisible()
   await expect(mealSheet.getByText(/no la pongas más esta semana/i)).toHaveCount(0)
 
-  // A sheet action is wired: «Más» → the switch «Que no cambie si rehago la
-  // semana» locks the slot and the hero shows the lock.
-  await mealSheet.getByRole('button', { name: /^más$/i }).click()
-  const keep = page.getByRole('dialog').getByRole('switch', { name: /^que no cambie si rehago la semana$/i })
-  await keep.click()
-  await expect(keep).toHaveAttribute('aria-checked', 'true')
+  // One menu, no «Más» (2026-12-12): «Añadir otro plato» opens its three ways.
+  await expect(mealSheet.getByRole('button', { name: /^más$/i })).toHaveCount(0)
+  await mealSheet.getByRole('button', { name: /^añadir otro plato$/i }).click()
+  await expect(page.locator('[data-testid^="add-dish-"]')).toHaveCount(3)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(hero.getByTestId('meal-kept')).toBeVisible({ timeout: 10_000 })
 
   // The week's "···" holds the week actions.
   await page.getByRole('button', { name: /opciones de la semana/i }).click()
@@ -708,9 +705,8 @@ test('a dish already in the menu can be marked «son sobras de otro día» and b
   await expect(hero.getByText('Sobras de otro día · no suma a la compra')).toHaveCount(0, { timeout: 10_000 })
 })
 
-/** Today's meal sheet → «Más» → «Ya lo tengo en casa» (2026-12-11; «Más opciones» → «Ya está hecho / táper…» until then). */
+/** Today's meal sheet → «Ya lo tengo en casa» (one menu since 2026-12-12; «Más opciones» → «Ya está hecho / táper…» until 2026-12-11). */
 async function openDoneSheet(page: Page, hero: Locator) {
   await hero.getByRole('button', { name: /más opciones/i }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^más$/i }).click()
   await page.getByRole('dialog').getByRole('button', { name: /^ya lo tengo en casa/i }).click()
 }

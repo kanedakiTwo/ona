@@ -133,18 +133,17 @@ export type PlateRow =
   | "comensales"
   /** «Ya lo tengo en casa» (la hoja de antes «Ya está hecho / táper»). */
   | "en_casa"
-  | "mas"
+  /** «Añadir otro plato»: un segundo plato, un postre o una nota. */
+  | "anadir_plato"
+  /** «No nos gusta esta receta»: el «No es para nosotros» del hogar. */
+  | "no_gusta"
   /** Un día que pasó: «Repetirla pronto». */
   | "repetir"
-
-/** Lo que hay en «Más». */
-export type PlateMore = "anadir_plato" | "en_casa" | "fijar" | "semana_tipo" | "lote_si" | "lote_no" | "no_gusta"
 
 export interface PlateSheet {
   top: PlateTop[]
   rows: PlateRow[]
-  more: PlateMore[]
-  /** Lo que ofrece «Ya lo tengo en casa» (el lote va en «Más»). */
+  /** Lo que ofrece «Ya lo tengo en casa». */
   enCasa: MealSheetDone[]
   /** El rojo «Hoy no comemos en casa» (es el «Quitar comida» de antes). */
   notHome: boolean
@@ -156,39 +155,34 @@ export interface PlateSheet {
  * «Que elija Mimo», «Cambiar», «Empezar a cocinar» ni «No nos gusta».
  */
 export function plateSheetOptions(input: MealSheetInput): PlateSheet {
-  const { slot, when, canSaveToWeekType = false } = input
+  const { slot, when } = input
   const dish = (slot.dishes ?? []).find((d): d is RecipeDish => d.kind === "recipe") ?? null
   const done = doneOptions(input)
   const enCasa = done.filter((d) => d !== "lote_si" && d !== "lote_no")
-  const lote = done.filter((d): d is "lote_si" | "lote_no" => d === "lote_si" || d === "lote_no")
   const given = dish?.variant === "leftover" || isTaperDish(dish)
   const canReshape = dish != null && !given
 
   if (when === "past") {
-    return { top: ["cocinamos", "otra_cosa"], rows: ["repetir"], more: [], enCasa: [], notHome: false }
+    return { top: ["cocinamos", "otra_cosa"], rows: ["repetir"], enCasa: [], notHome: false }
   }
 
-  const more: PlateMore[] = ["anadir_plato"]
-  if (when === "today" && enCasa.length > 0) more.push("en_casa")
-  if (dish) more.push("fijar")
-  if (canSaveToWeekType) more.push("semana_tipo")
-  more.push(...lote)
-  if (canReshape) more.push("no_gusta")
+  // Un único menú (Miguel, 12-dic): sin «Más»; lo de fijar, la semana tipo y el lote, por Mimo.
+  const rows: PlateRow[] = when === "today" && canReshape ? ["cambiar", "comensales"] : ["comensales"]
+  if (enCasa.length > 0) rows.push("en_casa")
+  rows.push("anadir_plato")
+  if (canReshape) rows.push("no_gusta")
 
   if (when === "today") {
     const top: PlateTop[] = []
     // El lote del domingo ya lo cocinó: aquí es un táper.
     if (canReshape && !slot.eaten && !isBatchCooked(dish)) top.push("cocinar")
     top.push(slot.eaten ? "desmarcar_cocinada" : "cocinada")
-    return { top, rows: [...(canReshape ? (["cambiar"] as const) : []), "comensales", "mas"], more, enCasa, notHome: true }
+    return { top, rows, enCasa, notHome: true }
   }
 
   const top: PlateTop[] = canReshape ? ["elegir_otro", "que_elija_mimo"] : []
   if (slot.eaten) top.push("desmarcar_cocinada")
-  const rows: PlateRow[] = ["comensales"]
-  if (enCasa.length > 0) rows.push("en_casa")
-  rows.push("mas")
-  return { top, rows, more, enCasa, notHome: true }
+  return { top, rows, enCasa, notHome: true }
 }
 
 /** El rojo de no comer en casa: «Esta noche no cenamos en casa», «Hoy no comemos en casa». */
@@ -197,15 +191,6 @@ export function notHomeLabel(meal: string): string {
   if (meal === "breakfast") return "Hoy no desayunamos en casa"
   if (meal === "snack") return "Hoy no merendamos en casa"
   return "Hoy no comemos en casa"
-}
-
-/** Lo que dice «Más» debajo: «Añadir otro plato · que no cambie · para todos los jueves». */
-export function plateMoreHint(more: readonly PlateMore[], day: number): string {
-  const parts = ["Añadir otro plato"]
-  if (more.includes("en_casa")) parts.push("ya lo tengo en casa")
-  if (more.includes("fijar")) parts.push("que no cambie")
-  if (more.includes("semana_tipo")) parts.push(`para todos ${everyWeekday(day)}`)
-  return parts.join(" · ")
 }
 
 /** «Cambiado: Crema de calabaza en lugar de Lentejas con verduras.» */

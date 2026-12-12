@@ -2,7 +2,8 @@
  * PRO-1186 · Semana tipo, fase 5: en el menú.
  *
  * Hecho cuando (a 390×844 y a 1440×900):
- *   - «Más» → «Que sea así todos los sábados» (antes «Más opciones» → «Guardar en mi semana tipo») → «Otro tipo de plato» →
+ *   - en una cena de dos platos, «Más opciones» → «Guardar en mi semana tipo» (la hoja de un
+ *     plato ya no lo ofrece desde el 2026-12-12) → «Otro tipo de plato» →
  *     «Legumbres» en una cena libre: la cena de esta semana pasa a ser de
  *     legumbres con el chip «Legumbres · semana tipo», y en Perfil → «Tu
  *     semana tipo» el sábado, cena, dice «Legumbres»;
@@ -48,15 +49,18 @@ async function freeSaturdayDinner(page: Page) {
   // Elegida a mano queda fijada (PRO-1175): se suelta, como una que hubiera puesto Mimoia.
   const unlock = await page.request.put(`${path}/lock`, { headers, data: { locked: false } })
   expect(unlock.ok(), `soltar: ${unlock.status()}`).toBeTruthy()
+  // Dos platos: la hoja de un plato es un único menú sin la semana tipo (2026-12-12).
+  const note = await page.request.post(`${path}/dish`, { headers, data: { kind: 'note', text: 'Ensalada' } })
+  expect(note.ok(), `segundo plato: ${note.status()}`).toBeTruthy()
   const dinnerNow = async () => (await (await page.request.get(`${API}/menu/${userId}/${weekStart}`, { headers })).json()).days?.[SATURDAY]?.dinner
   return { legumes, dinnerNow }
 }
 
 async function saveLegumes(page: Page, { legumes, dinnerNow }: Awaited<ReturnType<typeof freeSaturdayDinner>>) {
   await page.getByRole('button', { name: /^Más opciones de cena/ }).first().click()
-  // A one-dish meal (2026-12-11): «Más» → «Que sea así todos los sábados».
-  await page.getByRole('dialog').getByTestId('meal-sheet-first').getByRole('button', { name: 'Más', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Que sea así todos los sábados' }).click()
+  // A two-dish meal: «Más opciones» → «Guardar en mi semana tipo».
+  await page.getByRole('dialog').getByTestId('meal-sheet-first').getByRole('button', { name: /^Más opciones/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Guardar en mi semana tipo/ }).click()
   const sheet = page.getByRole('dialog')
   await expect(sheet.getByRole('heading', { name: 'Guardar en mi semana tipo' })).toBeVisible()
   await expect(sheet.getByText('Los sábados, cena: todas las semanas.')).toBeVisible()

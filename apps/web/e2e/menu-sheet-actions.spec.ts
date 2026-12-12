@@ -1,7 +1,8 @@
 /**
  * PRO-1174: medir cada opción de las hojas «···» del menú. Abrir la hoja de
- * una comida y tocar «Más» manda `menu_sheet_action` con la hoja
- * (`comida`) y la opción (`mas_opciones`), y la API lo cuenta («Ver receta»
+ * una comida y tocar «Añadir otro plato» manda `menu_sheet_action` con la hoja
+ * (`comida`) y la opción (`anadir_plato`), y la API lo cuenta (un único menú,
+ * sin «Más», desde el 2026-12-12) («Ver receta»
  * salió de la hoja el 2026-12-11: tocar el plato ya la abre). A 390×844 y a
  * 1440×900.
  */
@@ -33,7 +34,7 @@ function sheetEvent(page: Page) {
 }
 
 async function expectCounted(req: Request) {
-  expect(req.postDataJSON()).toEqual({ name: 'menu_sheet_action', props: { sheet: 'comida', action: 'mas_opciones' } })
+  expect(req.postDataJSON()).toEqual({ name: 'menu_sheet_action', props: { sheet: 'comida', action: 'anadir_plato' } })
   const res = await req.response()
   expect(res?.status()).toBe(200)
   expect(await res?.json()).toEqual({ counted: true })
@@ -42,7 +43,7 @@ async function expectCounted(req: Request) {
 test.describe('móvil', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('«Más» en la hoja de una comida manda menu_sheet_action comida · mas_opciones', async ({ page }) => {
+  test('«Añadir otro plato» en la hoja de una comida manda menu_sheet_action comida · anadir_plato', async ({ page }) => {
     test.setTimeout(150_000)
     await nextWeekWithLunch(page)
     await page.goto('/menu')
@@ -54,16 +55,16 @@ test.describe('móvil', () => {
 
     await page.getByRole('button', { name: /^Más opciones de comida/ }).first().click()
     const sent = sheetEvent(page)
-    await page.getByRole('dialog').getByRole('button', { name: 'Más', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Añadir otro plato/ }).click()
     await expectCounted(await sent)
-    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Más', exact: true })).toBeVisible()
+    await expect(page.locator('[data-testid^="add-dish-"]')).toHaveCount(3)
   })
 })
 
 test.describe('escritorio', () => {
   test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
 
-  test('«Más» en la hoja de una comida manda menu_sheet_action comida · mas_opciones', async ({ page }) => {
+  test('«Añadir otro plato» en la hoja de una comida manda menu_sheet_action comida · anadir_plato', async ({ page }) => {
     test.setTimeout(150_000)
     await nextWeekWithLunch(page)
     await page.goto('/menu')
@@ -74,8 +75,8 @@ test.describe('escritorio', () => {
 
     await page.getByRole('button', { name: /^Más opciones de comida/ }).first().click()
     const sent = sheetEvent(page)
-    await page.getByRole('dialog').getByRole('button', { name: 'Más', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Añadir otro plato/ }).click()
     await expectCounted(await sent)
-    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Más', exact: true })).toBeVisible()
+    await expect(page.locator('[data-testid^="add-dish-"]')).toHaveCount(3)
   })
 })

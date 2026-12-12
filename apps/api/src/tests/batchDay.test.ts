@@ -140,7 +140,7 @@ describe('setting it on a dish', () => {
   })
 })
 
-describe('«Lo cocino en el lote del domingo» (en «Más» con un plato; en «Ya lo tengo en casa» antes del 2026-12-11)', () => {
+describe('«Lo cocino en el lote del domingo» (fuera de la hoja de un plato desde el 2026-12-12; en «Ya lo tengo en casa» antes del 2026-12-11)', () => {
   const slot = (dish: Partial<RecipeDish> = {}, over: Partial<MealSlot> = {}): MealSlot => ({ dishes: [bowl(dish)], ...over })
 
   it('Monday to Saturday, a recipe to cook: «Lo cocino en el lote del domingo»', () => {
@@ -148,12 +148,11 @@ describe('«Lo cocino en el lote del domingo» (en «Más» con un plato; en «Y
     expect(mealSheetOptions({ slot: slot(), when: 'future', canTaper: false }).done).not.toContain('lote_si')
   })
 
-  it('one dish: it sits in «Más», not in «Ya lo tengo en casa»; only when the household batches', () => {
+  it('one dish: not in its sheet (one menu since 2026-12-12; the batch goes through Mimo), nor in «Ya lo tengo en casa»', () => {
     const o = plateSheetOptions({ slot: slot(), when: 'future', canTaper: false, canBatch: true })
-    expect(o.more).toContain('lote_si')
-    expect(o.enCasa).not.toContain('lote_si')
-    expect(plateSheetOptions({ slot: slot({ batchDate: SUNDAY }), when: 'today', canTaper: false, canBatch: true }).more).toContain('lote_no')
-    expect(plateSheetOptions({ slot: slot(), when: 'future', canTaper: false }).more).not.toContain('lote_si')
+    expect([...o.top, ...o.rows, ...o.enCasa]).not.toContain('lote_si')
+    const enLote = plateSheetOptions({ slot: slot({ batchDate: SUNDAY }), when: 'today', canTaper: false, canBatch: true })
+    expect([...enLote.top, ...enLote.rows, ...enLote.enCasa]).not.toContain('lote_no')
   })
 
   it('already in the batch: «Lo cocino su día»', () => {

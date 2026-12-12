@@ -79,16 +79,14 @@ async function checkDinnerSheet(page: Page, dinnerName: string): Promise<string[
   await expect(first.getByRole('button', { name: 'Que elija Mimo', exact: true })).toBeVisible()
   await expect(first.getByTestId('diners-label')).toBeVisible()
   const options = await sheetOptions(page)
-  for (const name of ['Ya lo tengo en casa', 'Más', 'Esta noche no cenamos en casa']) {
+  for (const name of ['Ya lo tengo en casa', 'Añadir otro plato', 'No nos gusta esta receta', 'Esta noche no cenamos en casa']) {
     expect(options, name).toContain(name)
   }
   for (const old of ['Aleatorio', 'Bloquear', 'Desbloquear', 'Quitar slot', 'Vetar receta', 'Ver receta', 'No la pongas más esta semana']) {
     expect(options, old).not.toContain(old)
   }
-  // «Más»: la semana tipo, que el menú de la fila no tenía.
-  await first.getByRole('button', { name: 'Más', exact: true }).click()
-  const more = page.getByRole('dialog').getByTestId('meal-sheet-more')
-  await expect(more.getByRole('button', { name: 'Que sea así todos los martes', exact: true })).toBeVisible()
+  // Un único menú (2026-12-12): sin «Más».
+  expect(options).not.toContain('Más')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   return options

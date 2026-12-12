@@ -4,9 +4,9 @@
  *
  * - Una comida con un plato (`plateSheetOptions`): qué sale un día que viene,
  *   hoy y un día que pasó, con unas sobras, un táper, una comida ya comida,
- *   el lote del domingo y la semana tipo. Nunca «Ver receta» ni el veto.
- * - Los textos: el rojo de no comer en casa, el aviso tras cambiar el plato
- *   y lo que dice «Más».
+ *   el lote del domingo. Un único menú, sin «Más» (2026-12-12). Nunca «Ver
+ *   receta» ni el veto.
+ * - Los textos: el rojo de no comer en casa y el aviso tras cambiar el plato.
  * - «Que elija Mimoia» con un chip de tipo manda ese tipo a la API.
  * - El bloqueo implícito: elegir a mano deja la comida fijada, y fijar nunca
  *   impide cambiarla (`withLock`, `swapLocks`).
@@ -25,7 +25,6 @@ import {
   mealWhen,
   NO_OTHER_FITS,
   notHomeLabel,
-  plateMoreHint,
   plateSheetOptions,
   regenerateMealBody,
   swapNoticeLine,
@@ -44,29 +43,26 @@ const plate = (slot: MealSlot, when: 'past' | 'today' | 'future', extra: Record<
   plateSheetOptions({ slot, when, canTaper: false, ...extra })
 
 describe('la hoja de un plato, un día que viene', () => {
-  it('arriba «Elegir otro» y «Que elija Mimo»; luego Cuántos sois, Ya lo tengo en casa, Más y el rojo', () => {
+  it('arriba «Elegir otro» y «Que elija Mimo»; luego Cuántos sois, Ya lo tengo en casa, Añadir otro plato, No nos gusta y el rojo', () => {
     const o = plate(one(), 'future')
     expect(o.top).toEqual(['elegir_otro', 'que_elija_mimo'])
-    expect(o.rows).toEqual(['comensales', 'en_casa', 'mas'])
+    expect(o.rows).toEqual(['comensales', 'en_casa', 'anadir_plato', 'no_gusta'])
     expect(o.enCasa).toEqual(['sobras_si'])
     expect(o.notHome).toBe(true)
   })
 
-  it('«Más»: añadir otro plato, que no cambie y «No nos gusta»; la semana tipo y el lote solo cuando tocan', () => {
-    expect(plate(one(), 'future').more).toEqual(['anadir_plato', 'fijar', 'no_gusta'])
-    expect(plate(one(), 'future', { canSaveToWeekType: true, canBatch: true }).more).toEqual([
-      'anadir_plato', 'fijar', 'semana_tipo', 'lote_si', 'no_gusta',
-    ])
-    // Ya en el lote: «Lo cocino su día», en «Más» (no en «Ya lo tengo en casa»).
+  it('un único menú: sin «Más», ni «Que no cambie», ni la semana tipo, ni el lote, aunque tocaran', () => {
+    const o = plate(one(), 'future', { canSaveToWeekType: true, canBatch: true }) as unknown as Record<string, unknown>
+    expect(o.more).toBeUndefined()
+    expect(o.rows).toEqual(['comensales', 'en_casa', 'anadir_plato', 'no_gusta'])
     const enLote = plate(one({}, { batchDate: '2026-12-13' }), 'future', { canBatch: true })
-    expect(enLote.more).toContain('lote_no')
     expect(enLote.enCasa).not.toContain('lote_no')
   })
 
   it('nunca «Ver receta» ni el veto (salen de la hoja)', () => {
     for (const when of ['past', 'today', 'future'] as const) {
       const o = plate(one(), when) as unknown as Record<string, string[]>
-      for (const list of [o.top, o.rows, o.more]) {
+      for (const list of [o.top, o.rows]) {
         expect(list).not.toContain('ver_receta')
         expect(list).not.toContain('vetar')
       }
@@ -80,7 +76,7 @@ describe('la hoja de un plato, un día que viene', () => {
     expect(taper.rows).toContain('en_casa')
     const tanda = plate(one(), 'future', { feedsLeftovers: true })
     expect(tanda.enCasa).toEqual([])
-    expect(tanda.rows).toEqual(['comensales', 'mas'])
+    expect(tanda.rows).toEqual(['comensales', 'anadir_plato', 'no_gusta'])
   })
 
   it('un táper de la nevera o del congelador: ni cambiar ni «No nos gusta»; «No lo tengo hecho» lo devuelve a la compra', () => {
@@ -88,17 +84,16 @@ describe('la hoja de un plato, un día que viene', () => {
       const o = plate(one({}, { variant }), 'future')
       expect(o.top, variant).toEqual([])
       expect(o.enCasa, variant).toEqual(['sobras_no'])
-      expect(o.more, variant).not.toContain('no_gusta')
+      expect(o.rows, variant).not.toContain('no_gusta')
     }
   })
 })
 
 describe('la hoja de un plato, hoy', () => {
-  it('arriba «Empezar a cocinar» y «Ya la hemos hecho»; luego Cambiar, Cuántos sois, Más (con «Ya lo tengo en casa») y el rojo', () => {
+  it('arriba «Empezar a cocinar» y «Ya la hemos hecho»; luego Cambiar, Cuántos sois, Ya lo tengo en casa, Añadir otro plato, No nos gusta y el rojo', () => {
     const o = plate(one(), 'today')
     expect(o.top).toEqual(['cocinar', 'cocinada'])
-    expect(o.rows).toEqual(['cambiar', 'comensales', 'mas'])
-    expect(o.more).toEqual(['anadir_plato', 'en_casa', 'fijar', 'no_gusta'])
+    expect(o.rows).toEqual(['cambiar', 'comensales', 'en_casa', 'anadir_plato', 'no_gusta'])
     expect(o.notHome).toBe(true)
   })
 
@@ -109,7 +104,7 @@ describe('la hoja de un plato, hoy', () => {
   it('unas sobras, un táper o el del lote del domingo: sin «Empezar a cocinar» ni «Cambiar»', () => {
     const sobras = plate(one({}, { variant: 'leftover', leftoverOf: { day: 0, meal: 'dinner' } }), 'today')
     expect(sobras.top).toEqual(['cocinada'])
-    expect(sobras.rows).toEqual(['comensales', 'mas'])
+    expect(sobras.rows).toEqual(['comensales', 'anadir_plato'])
     expect(plate(one({}, { variant: 'freezer' }), 'today').top).toEqual(['cocinada'])
     // Del lote: ya lo cocinó el domingo, pero aún se puede cambiar.
     const lote = plate(one({}, { batchDate: '2026-12-13' }), 'today')
@@ -124,7 +119,6 @@ describe('la hoja de un plato, un día que pasó', () => {
       const o = plate(slot, 'past')
       expect(o.top).toEqual(['cocinamos', 'otra_cosa'])
       expect(o.rows).toEqual(['repetir'])
-      expect(o.more).toEqual([])
       expect(o.notHome).toBe(false)
     }
   })
@@ -159,11 +153,6 @@ describe('los textos de la hoja de un plato', () => {
     expect(notHomeLabel('lunch')).toBe('Hoy no comemos en casa')
     expect(notHomeLabel('breakfast')).toBe('Hoy no desayunamos en casa')
     expect(notHomeLabel('snack')).toBe('Hoy no merendamos en casa')
-  })
-
-  it('«Más» dice lo que tiene dentro', () => {
-    expect(plateMoreHint(['anadir_plato', 'fijar', 'semana_tipo'], 3)).toBe('Añadir otro plato · que no cambie · para todos los jueves')
-    expect(plateMoreHint(['anadir_plato', 'en_casa', 'fijar'], 0)).toBe('Añadir otro plato · ya lo tengo en casa · que no cambie')
   })
 
   it('el aviso tras cambiar: «Cambiado: … en lugar de ….» y el veto con el nombre del de antes', () => {
@@ -207,7 +196,8 @@ describe('la hoja en el código', () => {
     expect(sheet).toMatch(/"Que elija Mimo"/)
     expect(sheet).toMatch(/label="Ya lo tengo en casa"/)
     expect(sheet).toMatch(/Cuántos sois/)
-    expect(sheet).toMatch(/label="Más"/)
+    expect(sheet).not.toMatch(/label="Más"/)
+    expect(sheet).toMatch(/label="Añadir otro plato"/)
     expect(sheet).toMatch(/label="Empezar a cocinar"/)
     expect(sheet).toMatch(/¿Qué tal fue\?/)
     expect(sheet).toMatch(/label="No nos gusta esta receta"/)

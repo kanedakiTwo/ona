@@ -3,12 +3,11 @@
  *
  * Hecho cuando (a 390×844 y a 1440×900), en la cena del sábado de la semana que viene:
  *   - arriba, dos botones: «Elegir otro» y «Que elija Mimo»; debajo «Cuántos
- *     sois» (− número +, en la misma hoja), «Ya lo tengo en casa», «Más» y,
- *     en rojo, «Esta noche no cenamos en casa»; ni «Ver receta» ni «No la
- *     pongas más esta semana»;
- *   - «Más» abre su hoja: «‹ <plato>» para volver, «Añadir otro plato», el
- *     interruptor «Que no cambie si rehago la semana», «Que sea así todos los
- *     sábados» y «No nos gusta esta receta»;
+ *     sois» (− número +, en la misma hoja), «Ya lo tengo en casa», «Añadir
+ *     otro plato», «No nos gusta esta receta» y, en rojo, «Esta noche no
+ *     cenamos en casa»; un único menú (2026-12-12): ni «Más», ni «Que no
+ *     cambie si rehago la semana», ni «Que sea así todos los sábados», ni
+ *     «Ver receta», ni «No la pongas más esta semana»;
  *   - «Que elija Mimo» (PUT sin cuerpo) cierra la hoja, cambia el plato y el
  *     aviso dice «Cambiado: <nuevo> en lugar de <antiguo>.» con «Deshacer» y
  *     «Que <antiguo> no vuelva esta semana»; «Deshacer» devuelve el de antes;
@@ -79,17 +78,12 @@ async function checkSheet(page: Page, { legumes, dinnerNow, otherName }: Awaited
     await expect(sheet.getByText(gone, { exact: true })).toHaveCount(0)
   }
 
-  // ── «Más» → su hoja, y «‹ <plato>» vuelve.
-  await sheet.getByRole('button', { name: 'Más', exact: true }).click()
-  const more = page.getByRole('dialog')
-  await expect(more.getByRole('heading', { name: 'Más', exact: true })).toBeVisible()
-  const list = more.getByTestId('meal-sheet-more')
-  await expect(list.getByRole('button', { name: 'Añadir otro plato', exact: true })).toBeVisible()
-  await expect(list.getByRole('switch', { name: 'Que no cambie si rehago la semana' })).toBeVisible()
-  await expect(list.getByRole('button', { name: 'Que sea así todos los sábados', exact: true })).toBeVisible()
-  await expect(list.getByRole('button', { name: 'No nos gusta esta receta', exact: true })).toBeVisible()
-  await more.getByRole('button', { name: `Volver a ${otherName}` }).click()
-  await expect(page.getByRole('dialog').getByTestId('meal-sheet-top')).toBeVisible()
+  // ── Un único menú: «Añadir otro plato» y «No nos gusta esta receta», sin «Más».
+  await expect(sheet.getByRole('button', { name: 'Añadir otro plato', exact: true })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'No nos gusta esta receta', exact: true })).toBeVisible()
+  for (const gone of ['Más', 'Que no cambie si rehago la semana', 'Que sea así todos los sábados']) {
+    await expect(sheet.getByText(gone, { exact: true })).toHaveCount(0)
+  }
 
   // ── «Que elija Mimo»: PUT sin cuerpo, la hoja se cierra, el plato cambia y sale el aviso.
   const swapped = page.waitForRequest((r) => r.method() === 'PUT' && /\/day\/5\/meal\/dinner$/.test(r.url()))

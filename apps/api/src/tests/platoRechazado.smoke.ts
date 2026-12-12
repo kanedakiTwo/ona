@@ -2,7 +2,8 @@
  * PRO-1419 · Un plato que la casa quitó no vuelve al menú, against a running
  * API + Postgres (Familia Ruiz, 2026-12-09: the «Pasta boloñesa vegetal»
  * changed on the 3rd came back the next week). Mimo's `swap_meal` with
- * `notWanted` saves the dish in the ficha (affinity −2, kind `dish`) and then
+ * `notWanted` saves the dish in the ficha (affinity −2, kind `dish`), says
+ * where the saved week still has it, and then
  * 12 generations (the app's route and the autopilot's `generateAndSaveMenu`)
  * and 12 «Cambiar» never bring it back.
  *
@@ -90,7 +91,11 @@ describe.skipIf(!reachable)('un plato que la casa quitó no vuelve (PRO-1419)', 
     expect(facts).toContainEqual({ value: { kind: 'dish', target: gone.recipeName, score: -2 }, subjectUserId: null })
 
     const now = await call('GET', `/menu/${userId}/${weekStart}`, undefined, auth)
-    expect(placesOf(now.body.days, gone.recipeId, gone.recipeName)).toEqual([])
+    // That dinner changed; if the saved week still has it elsewhere, Mimo is told where.
+    const left = placesOf(now.body.days, gone.recipeId, gone.recipeName)
+    expect(left).not.toContain(`d${day} dinner`)
+    if (left.length) expect(out.summary).toMatch(/todavía sale en .*solo he cambiado esta comida/)
+    else expect(out.summary).not.toMatch(/todavía sale/)
 
     // 12 generations over four weeks: the app's route and the autopilot's path.
     for (let i = 0; i < 12; i++) {

@@ -1611,7 +1611,11 @@ function reactivatedLine(menu: { skippedDays?: number[] | null } | null | undefi
  * generator, the autopilot, «Aleatorio» and every swap leave it out. Returns
  * the line for the summary, true to what was saved.
  */
-async function noteDishesNotWanted(ctx: SkillContext, slot: ReadonlyArray<{ recipeId: string; recipeName?: string }>): Promise<string> {
+async function noteDishesNotWanted(
+  ctx: SkillContext,
+  slot: ReadonlyArray<{ recipeId: string; recipeName?: string }>,
+  week: { days: DayMenu[]; weekStart: string; dayIndex: number; meal: string },
+): Promise<string> {
   // An old menu row may carry the id only: its name from the recipe.
   const unnamed = slot.filter((d) => !d.recipeName?.trim()).map((d) => d.recipeId)
   const byId = new Map<string, string>(
@@ -1629,9 +1633,34 @@ async function noteDishesNotWanted(ctx: SkillContext, slot: ReadonlyArray<{ reci
       failure = err instanceof FichaError ? err.message : 'no he podido guardarlo'
     }
   }
-  const ok = saved.length ? ` Apuntado en la ficha del hogar como plato que no quieren: ${saved.join(', ')}; no vuelve a salir en ningún menú (ni semana nueva, ni piloto automático, ni «Aleatorio»).` : ''
+  const ok = saved.length ? ` Apuntado en la ficha del hogar como plato que no quieren: ${saved.join(', ')}; no vuelve a salir en ningún menú (ni semana nueva, ni piloto automático, ni «Aleatorio»).${stillThisWeek(week, slot, dishes)}` : ''
   const ko = failure ? ` No he podido apuntar en la ficha que no lo quieren (${failure}): no digas que ha quedado apuntado.` : ''
   return ok + ko
+}
+
+/**
+ * PRO-1419: the menu already saved can carry the rejected dish on other days
+ * (also as leftovers or táper). Only this slot changes: the line tells Mimo
+ * where it still is, so it offers to change those too instead of saying it's gone.
+ */
+function stillThisWeek(
+  week: { days: DayMenu[]; weekStart: string; dayIndex: number; meal: string },
+  slot: ReadonlyArray<{ recipeId: string }>,
+  names: string[],
+): string {
+  const ids = new Set(slot.map((d) => d.recipeId))
+  const norm = new Set(names.map((n) => normalizeText(n).trim()))
+  const where: string[] = []
+  week.days.forEach((day, d) => {
+    for (const [m, s] of Object.entries(day ?? {})) {
+      if (d === week.dayIndex && m === week.meal) continue
+      const hit = recipeDishesOf(s?.dishes ?? []).some((x) => ids.has(x.recipeId) || norm.has(normalizeText(x.recipeName ?? '').trim()))
+      if (hit) where.push(`la ${MEAL_LABEL[m] ?? m} del ${menuDayOf(week.weekStart, d).label}`)
+    }
+  })
+  if (where.length === 0) return ''
+  const list = where.length === 1 ? where[0] : `${where.slice(0, -1).join(', ')} y ${where[where.length - 1]}`
+  return ` Ojo: en el menú ya guardado de esta semana todavía sale en ${list}; solo he cambiado esta comida. Díselo y ofrece cambiarlo también ahí.`
 }
 
 const swapMeal: SkillDefinition = {
@@ -1692,7 +1721,7 @@ const swapMeal: SkillDefinition = {
 
     // PRO-1419: «no la queremos» goes to the ficha before the pick, so neither
     // this swap nor any later week, autopilot or «Aleatorio» brings it back.
-    const notWantedLine = params.notWanted ? await noteDishesNotWanted(ctx, recipeDishesOf(days[dayIndex]?.[meal]?.dishes ?? [])) : ''
+    const notWantedLine = params.notWanted ? await noteDishesNotWanted(ctx, recipeDishesOf(days[dayIndex]?.[meal]?.dishes ?? []), { days, weekStart: t.weekStart, dayIndex, meal }) : ''
 
     // Manual override path: if the user (or the model) named a specific
     // recipe, look it up and place it directly. Prefer recipes the user

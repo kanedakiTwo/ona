@@ -160,6 +160,7 @@ Migration `0032_assistant_reviews.sql` (new table + nullable `meta` column; idem
 7. Replies are cut to WhatsApp's 4096-character limit, splitting on paragraph boundaries first.
 8. Each reply is stored as an outbound row (`kind='reply'`). The inbound row becomes `processed`, with its final text. Images (the week picture) go in two Graph calls: `POST /{phone-number-id}/media` (multipart upload of the JPG) and a `type: 'image'` message with that media id and the caption (`client.ts` `uploadMedia`).
 9. If anything fails, the user gets "Vaya, algo ha fallado…" and the inbound row becomes `failed` with the error.
+10. **No message stays unanswered (PRO-1452, D-189, `unanswered.ts`):** every stored inbound message is looked at again one minute after it arrived. Still `received` while a turn of that number runs → it waits (checked each minute, 5 min at most). Still `received` with nothing running (the process died, a lost turn) or the queue stuck past those 5 min → its turn is retried **once** (through the queue if it's free, on its own if stuck), the row marked `reintento`. If the retry ends `failed` or still `received`, the row becomes `failed` / `sin_respuesta` and it lands in Admin → Errores (`app_errors`, «WhatsApp: mensaje sin respuesta», no phone nor text). A `failed` turn already sent its error line and isn't retried. On start-up (`sweepUnanswered`), the texts still `received` from the last 30 min get the same watch (media need Meta's ids and aren't picked up).
 
 ## Data model
 

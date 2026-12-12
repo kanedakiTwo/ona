@@ -10,6 +10,7 @@ import { verifySignature } from '../services/whatsapp/signature.js'
 import { parseWebhookPayload } from '../services/whatsapp/webhookParser.js'
 import { enqueueInbound } from '../services/whatsapp/inbound.js'
 import { buildInboundDeps, initialInboundBody } from '../services/whatsapp/wiring.js'
+import { watchUnanswered } from '../services/whatsapp/unansweredWatch.js'
 import * as store from '../services/whatsapp/store.js'
 import { setAlertPrefs } from '../services/notifications/alertPrefs.js'
 import { buildWaLink, linkMessageText, maskPhone } from '../services/whatsapp/linking.js'
@@ -77,6 +78,8 @@ whatsappWebhookRouter.post(
           // context; the user is filled in once the phone resolves.
           const turnDeps = deps
           void runWithCostUser(null, () => enqueueInbound(msg, turnDeps), 'whatsapp')
+          // PRO-1452: no answer within a minute → its turn once more (unanswered.ts).
+          watchUnanswered(msg)
         }
       } catch (err: any) {
         failed = true

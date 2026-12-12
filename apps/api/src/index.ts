@@ -78,6 +78,7 @@ import { trackShoppingActivity } from './services/activityEvents.js'
 import { trackUsageRoutes } from './services/usageEvents.js'
 import { warnDroppedExtraRefSources } from './services/agentView.js'
 import { startScheduler } from './services/notificationScheduler.js'
+import { sweepUnanswered } from './services/whatsapp/unansweredWatch.js'
 
 // In-house error tracker (specs/errors.md): remember what handlers log with
 // console.error while serving a request, and record unhandled rejections.
@@ -251,6 +252,8 @@ app.listen(env.PORT, () => {
   startAfinaNotice()
   // A catalogue import left «running» died with the previous process (a deploy).
   void interruptStaleCatalogImports()
+  // PRO-1452: WhatsApp texts left unanswered by the previous process get their turn.
+  void sweepUnanswered().catch((err) => console.error('[whatsapp] unanswered sweep failed:', err?.message ?? err))
   // Catalogue photos are made before a recipe goes out (and for any published without one).
   startCatalogPhotos()
   // PRO-1318: recipes whose photo file is gone from the volume get it again.

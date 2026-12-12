@@ -1686,3 +1686,16 @@ export function enqueueInbound(msg: InboundMessage, deps: InboundDeps): Promise<
   turnDeps.set(msg.from, deps)
   return coalescer.push(msg)
 }
+
+/** PRO-1452: a turn of this number is running or queued (unanswered.ts waits for it). */
+export function turnBusy(phone: string): boolean {
+  return queues.has(phone)
+}
+
+/**
+ * PRO-1452: a message still unanswered after its minute, its turn once more.
+ * Nothing running → through the queue as usual; the queue stuck → on its own.
+ */
+export function retryTurn(msg: InboundMessage, deps: InboundDeps): Promise<void> {
+  return turnBusy(msg.from) ? processInbound(msg, deps) : queueTurn(msg, [], deps)
+}

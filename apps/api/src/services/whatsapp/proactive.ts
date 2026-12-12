@@ -102,9 +102,14 @@ export function isCookingReminderWindow(p: MadridParts, dinnerTime: string | nul
  * a late dinner moves it to 22:00–22:30, as long as that's at least 1 h
  * after dinner (dinner after 21:00 → no check-in that day).
  */
-export function isDinnerCheckinWindow(p: MadridParts, dinnerTime: string | null, householdTime?: string | null): boolean {
-  const w = dinnerCheckinWindow(dinnerTime, householdTime)
+export function isDinnerCheckinWindow(p: MadridParts, dinnerTime: string | null, householdTime?: string | null, readyAt?: number | null): boolean {
+  const w = dinnerCheckinWindow(dinnerTime, householdTime, readyAt)
   return w !== null && nowMinutes(p) >= w.start && nowMinutes(p) < w.end
+}
+/** Cheap pre-check: from the window's start until 22:30 (PRO-1327: a start to cook can move it later). */
+export function couldNeedDinnerCheckin(p: MadridParts, dinnerTime: string | null, householdTime?: string | null): boolean {
+  const w = dinnerCheckinWindow(dinnerTime, householdTime)
+  return w !== null && nowMinutes(p) >= w.start && nowMinutes(p) < Math.max(w.end, AWAKE_END_MIN)
 }
 
 /**
@@ -112,7 +117,19 @@ export function isDinnerCheckinWindow(p: MadridParts, dinnerTime: string | null,
  * no check-in). Also read by the weekly budget, which keeps a seat for the
  * check-ins still to come (`budgetStore.ts`, reenfoque 2026-12-11).
  */
-export function dinnerCheckinWindow(dinnerTime: string | null, householdTime?: string | null): { start: number; end: number } | null {
+export function dinnerCheckinWindow(
+  dinnerTime: string | null,
+  householdTime?: string | null,
+  readyAt?: number | null,
+): { start: number; end: number } | null {
+  const w = baseDinnerCheckinWindow(dinnerTime, householdTime)
+  // PRO-1327: they said they were starting to cook → not before the dish is ready.
+  if (!w || readyAt == null || readyAt <= w.start) return w
+  const end = Math.max(w.end, Math.min(readyAt + 60, AWAKE_END_MIN))
+  return readyAt < end ? { start: readyAt, end } : null
+}
+
+function baseDinnerCheckinWindow(dinnerTime: string | null, householdTime?: string | null): { start: number; end: number } | null {
   // PRO-1301: a time the household chose wins: that hour, for an hour.
   if (minutesOf(householdTime, -1) >= 0) {
     const t = minutesOf(householdTime, 0)
@@ -120,8 +137,42 @@ export function dinnerCheckinWindow(dinnerTime: string | null, householdTime?: s
   }
   const d = minutesOf(dinnerTime, DEFAULT_DINNER_MIN)
   const start = Math.min(d + 120, 22 * 60)
-  const end = Math.min(d + 180, 22 * 60 + 30)
+  const end = Math.min(d + 180, AWAKE_END_MIN)
   return start < d + 60 ? null : { start, end }
+}
+
+/** PRO-236: no aviso after 22:30 Madrid. */
+const AWAKE_END_MIN = 22 * 60 + 30
+
+/**
+ * PRO-1327 (reviewer, 23-nov: «¿qué tal la cena?» while they were still
+ * cooking, right after saying they were starting): minutes between the dish
+ * being ready (start + its total time) and the check-in.
+ */
+export const CHECKIN_AFTER_READY_MIN = 30
+
+/**
+ * Pure: a message saying they start cooking now — «Lo hago» under «hora de
+ * cocinar» (its button title, Spanish or English) or written («empiezo con
+ * la cena», «me pongo a cocinar», «ya estoy cocinando»).
+ */
+const COOKING_START_RE =
+  /^(?:lo hago|i'?m on it)[.!]*$|\b(?:empiezo|empezamos|me pongo|nos ponemos|voy a empezar|vamos a empezar|ya estoy cocinando|estoy empezando|manos a la obra|starting (?:to cook|dinner|now)|i'?m starting)\b/
+export function saysCookingStart(text: string | null | undefined): boolean {
+  const t = (text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+  return t.length > 0 && t.length <= 200 && COOKING_START_RE.test(t)
+}
+
+/** Pure: Madrid minute of the latest «empiezo a cocinar» today (`at` in Madrid minutes since 00:00), null if none. */
+export function cookingStartOf(rows: ReadonlyArray<{ text: string | null | undefined; at: number }>): number | null {
+  const starts = rows.filter((r) => saysCookingStart(r.text)).map((r) => r.at)
+  return starts.length ? Math.max(...starts) : null
+}
+
+/** Pure: when tonight's dish is ready, from the start and its minutes (null: unknown). */
+export function checkinReadyAt(startedAt: number | null | undefined, totalMinutes: number | null | undefined): number | null {
+  if (startedAt == null || !totalMinutes) return null
+  return startedAt + totalMinutes + CHECKIN_AFTER_READY_MIN
 }
 /**
  * 19-nov: how a household uses the shopping list, from its ticks on it
@@ -344,7 +395,9 @@ export function dinnerCheckinGuide(name: string): GuideSpec {
       'Una sola pregunta, con un único «?»: qué tal salió hoy esa cena. Los botones de debajo dicen si gustó, si no, o si no la hicieron: no preguntes nada más.',
       'Habla de «la cena» (el botón dice «No la hice»), con el nombre del plato al lado.',
       // PRO-1337 (D-1029): the dish by its name, and it ends in that one question (a tap answers it).
-      'Termina con esa pregunta; si cabe, di que basta un toque.',
+      'Termina con esa pregunta; si cabe (y el último no lo dijo), di que basta un toque.',
+      // PRO-1327: no reason for asking («para apuntarlo»): the question is enough.
+      'No expliques para qué preguntas (nada de «para dejarlo apuntado» ni «para anotarlo»).',
       `Botones debajo: «${CHECKIN_BUTTONS[0].title}» / «${CHECKIN_BUTTONS[1].title}» / «${CHECKIN_BUTTONS[2].title}»`,
     ],
     required: [name],
@@ -356,7 +409,8 @@ export function formatDinnerCheckin(name: string, lang: Lang = 'es'): OutboundMe
   return {
     type: 'buttons',
     // PRO-1337 (D-1029): the dish, and it ends in the one question the buttons answer.
-    text: lang === 'en' ? `One tap and I'll note it down: how did tonight's dinner go (*${name}*)?` : `Un toque y lo apunto: ¿qué tal ha salido hoy la cena (*${name}*)?`,
+    // PRO-1327: without «lo apunto» (the writer copied it from here, day after day).
+    text: lang === 'en' ? `Just one tap: how did tonight's dinner go (*${name}*)?` : `Basta un toque: ¿qué tal ha salido hoy la cena (*${name}*)?`,
     buttons: CHECKIN_BUTTONS.map((b) => ({ ...b })),
   }
 }
@@ -499,6 +553,8 @@ export interface ProactiveInput {
   hasNextWeekMenu: () => Promise<boolean>
   /** PRO-235: the person already saw today's menu this morning in a conversation. */
   sawTodaysMenu?: () => Promise<boolean>
+  /** PRO-1327: Madrid minute of today's latest «empiezo a cocinar» (`cookingStartOf`), null if none. */
+  cookingStartedAt?: () => Promise<number | null>
   /** 19-nov: tonight's dish is leftovers of one already cooked and rated → no check-in. */
   ratedLeftover?: (recipeId: string) => Promise<boolean>
   /** 19-nov: the person's language (lazy: only read when something goes out). Absent → Spanish. */
@@ -545,11 +601,20 @@ export async function planProactive(input: ProactiveInput): Promise<PlannedMessa
     }
   }
 
-  if (can('dinner_checkin') && isDinnerCheckinWindow(p, input.dinnerTime, input.alertTimes?.dinner_checkin)) {
-    const dinner = await input.todayDinner()
+  if (can('dinner_checkin') && couldNeedDinnerCheckin(p, input.dinnerTime, input.alertTimes?.dinner_checkin)) {
+    // PRO-1327: they said today they were starting to cook → wait for the dish.
+    const startedAt = (await input.cookingStartedAt?.()) ?? null
+    const inBase = isDinnerCheckinWindow(p, input.dinnerTime, input.alertTimes?.dinner_checkin)
+    const dinner = inBase || startedAt !== null ? await input.todayDinner() : null
+    const readyAt = checkinReadyAt(startedAt, dinner?.totalMinutes)
     const recipeId = dinner?.recipeIds?.[0]
     // 19-nov: never about leftovers already rated (the check-in asked about them again).
-    if (dinner?.names.length && !(await input.cookedToday()) && !(recipeId && (await input.ratedLeftover?.(recipeId)))) {
+    if (
+      dinner?.names.length &&
+      isDinnerCheckinWindow(p, input.dinnerTime, input.alertTimes?.dinner_checkin, readyAt) &&
+      !(await input.cookedToday()) &&
+      !(recipeId && (await input.ratedLeftover?.(recipeId)))
+    ) {
       out.push({
         kind: 'dinner_checkin',
         messages: [formatDinnerCheckin(dinner.names[0], await lang())],
@@ -659,7 +724,7 @@ export function anyProactiveWindow(
   return (
     isDailyBriefWindow(p, breakfastTime, alertTimes?.daily_brief) ||
     couldNeedCookingReminder(p, dinnerTime) ||
-    isDinnerCheckinWindow(p, dinnerTime, alertTimes?.dinner_checkin) ||
+    couldNeedDinnerCheckin(p, dinnerTime, alertTimes?.dinner_checkin) ||
     isShoppingReminderWindow(p, shoppingUse) ||
     isWeeklyNudgeWindow(p) ||
     isFreezerReviewWindow(p)

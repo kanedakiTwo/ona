@@ -17,6 +17,7 @@ import {
   WEEKLY_NUDGE_COOLDOWN_MS,
   anyProactiveWindow,
   chooseDelivery,
+  cookingStartOf,
   kindEnabled,
   madridParts,
   mergeMessages,
@@ -438,6 +439,40 @@ async function sawMenuThisMorning(userId: string, parts: MadridParts, now: Date)
   return sawTodaysMenu([...wa, ...web].map((r) => ({ tools: r.meta?.tools ?? [] })))
 }
 
+/**
+ * PRO-1327: Madrid minute of today's latest «empiezo a cocinar» — WhatsApp,
+ * the web chat and `extra` (Telegram's history). Never throws: null.
+ */
+async function cookingStartedToday(
+  userId: string,
+  parts: MadridParts,
+  now: Date,
+  extra: ReadonlyArray<{ body: string | null; at: Date }> = [],
+): Promise<number | null> {
+  try {
+    const since = madridMidnightUtc(parts.isoDate)
+    const [wa, web] = await Promise.all([
+      db
+        .select({ body: whatsappMessages.body, at: whatsappMessages.createdAt })
+        .from(whatsappMessages)
+        .where(and(eq(whatsappMessages.userId, userId), eq(whatsappMessages.direction, 'in'), gte(whatsappMessages.createdAt, since), lte(whatsappMessages.createdAt, now))),
+      db
+        .select({ body: chatMessages.body, at: chatMessages.createdAt })
+        .from(chatMessages)
+        .where(and(eq(chatMessages.userId, userId), eq(chatMessages.role, 'user'), gte(chatMessages.createdAt, since), lte(chatMessages.createdAt, now))),
+    ])
+    const rows = [...wa, ...web, ...extra.filter((e) => e.at >= since && e.at <= now)]
+    const minuteOf = (d: Date) => {
+      const p = madridParts(d)
+      return p.hour * 60 + p.minute
+    }
+    return cookingStartOf(rows.map((r) => ({ text: r.body, at: minuteOf(r.at) })))
+  } catch (err: any) {
+    console.warn('[whatsapp] cooking start not read (check-in at its usual time):', err?.message ?? err)
+    return null
+  }
+}
+
 // ─── Guided messages (PRO-156) ───────────────────────────────────
 
 /**
@@ -661,6 +696,8 @@ interface AvisoSubject {
   language: () => Promise<Lang>
   /** PRO-235: did today's menu come up in a conversation this morning? */
   sawMenu: () => Promise<boolean>
+  /** PRO-1327: messages of this channel not in the DB tables (Telegram's history). */
+  inboundToday?: () => Array<{ body: string | null; at: Date }>
 }
 
 /**
@@ -723,6 +760,7 @@ async function plannedAvisosFor(
     hasNextWeekMenu: async () => Boolean(await latestMenuForWeek(s.userId, mondayOf(parts.isoDate, parts.weekday, 1))),
     sawTodaysMenu: s.sawMenu,
     ratedLeftover: (recipeId) => isRatedLeftover(s.userId, recipeId, now),
+    cookingStartedAt: () => cookingStartedToday(s.userId, parts, now, s.inboundToday?.() ?? []),
     language: s.language,
     taperTonight: async () => {
       const menu = await latestMenuForWeek(s.userId, mondayOf(parts.isoDate, parts.weekday))
@@ -821,6 +859,7 @@ export async function runProactiveTick(now: Date = new Date()): Promise<void> {
           recentSent: (since) => recentNoticeKinds(link.userId, since),
           language: async () => detectLanguage((link.history ?? []).filter((e) => e.direction === 'in').map((e) => e.body).slice(-15)),
           sawMenu: async () => telegramSawMenu(link.history ?? [], parts) || (await sawMenuThisMorning(link.userId, parts, now)),
+          inboundToday: () => (link.history ?? []).filter((e) => e.direction === 'in').map((e) => ({ body: e.body, at: new Date(e.createdAt) })),
         },
         link.lastInboundAt,
         household.offFor(link.userId),

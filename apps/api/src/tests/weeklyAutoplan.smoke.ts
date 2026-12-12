@@ -109,7 +109,12 @@ describe.skipIf(!reachable)('piloto automático del jueves (PRO-381)', () => {
 
     // The card: until this person opens that week.
     const later = new Date(now.getTime() + 60 * 60_000)
-    expect(await autoplanNoticeFor(auto.userId, later)).toEqual({ weekStart: nextMonday, weekEnd: expect.any(String) })
+    // PRO-1337: with one real dish of that week, by its name.
+    expect(await autoplanNoticeFor(auto.userId, later)).toEqual({
+      weekStart: nextMonday,
+      weekEnd: expect.any(String),
+      highlight: expect.objectContaining({ day: expect.any(Number), meal: expect.stringMatching(/^(lunch|dinner)$/), recipeId: expect.any(String), name: expect.any(String) }),
+    })
     expect(await autoplanNoticeFor(hand.userId, later)).toBeNull()
     expect(await markAutoplanViewed(auto.userId, nextMonday)).toBe(true)
     expect(await markAutoplanViewed(auto.userId, nextMonday)).toBe(false)
@@ -154,7 +159,11 @@ describe.skipIf(!reachable)('piloto automático del jueves (PRO-381)', () => {
     expect(r).toMatchObject({ generated: 2, failed: 0 })
 
     const [favWeek] = await weekRows(fav.userId, nextMonday)
-    expect(favoriteShareOf([favWeek.days as DayMenu[]], chosen)).toBeGreaterThanOrEqual(share)
+    // At least their share — or every one of their favourites, when the week has more dishes than theirs
+    // (since 2026-12-01 no lunch or dinner is left empty, so 4 favourites can be 4 of 8 instead of 4 of 7).
+    const favIds = new Set((favWeek.days as DayMenu[]).flatMap((d) => Object.values(d ?? {}).flatMap((slot: any) => (slot?.dishes ?? []).filter((x: any) => x.kind === 'recipe').map((x: any) => x.recipeId as string))))
+    const allThere = [...chosen].every((id) => favIds.has(id))
+    expect(allThere || favoriteShareOf([favWeek.days as DayMenu[]], chosen) >= share, `share ${favoriteShareOf([favWeek.days as DayMenu[]], chosen)} < ${share} and not every favourite`).toBe(true)
 
     const [batchWeek] = await weekRows(batch.userId, nextMonday)
     const days = batchWeek.days as DayMenu[]

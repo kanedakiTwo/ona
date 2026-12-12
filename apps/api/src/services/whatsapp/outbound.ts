@@ -17,6 +17,7 @@ import {
   WEEKLY_NUDGE_COOLDOWN_MS,
   anyProactiveWindow,
   chooseDelivery,
+  cookingStartOf,
   kindEnabled,
   madridParts,
   mergeMessages,
@@ -41,7 +42,7 @@ import {
 } from './proactive.js'
 import { recordCost } from '../costLedger.js'
 import { recordServiceMessageCost } from './serviceCost.js'
-import { budgetMicrosFor, getMonthlySpendMicros } from '../advisorBudget.js'
+import { advisorBudgetStatus } from '../advisorBudget.js'
 import { spendCapStatus } from '../spendCap.js'
 import { composeGuided, guidedMeta, type GuideSpec, type GuidedContext, type GuidedResult } from './guided.js'
 import { isOnFreePlan } from '../accountAccess.js'
@@ -62,6 +63,10 @@ import { OPT_OUT_REASON_TAG, type OptOutReason } from './optOutReason.js'
 import { fallbackKindsToday, pushFallbackForProactive, type WhatsAppAlertState } from '../notifications/channels.js'
 import { fillRecipeNames } from '../menuNames.js'
 import { stripAiSignature, withAiSignature } from './aiNotice.js'
+import { isTelegramConfigured } from '../telegram/config.js'
+import * as tgStore from '../telegram/store.js'
+import { sendTelegramAviso } from '../telegram/avisos.js'
+import type { TelegramHistoryEntry } from '../telegram/history.js'
 
 /** Per-kind templates (WHATSAPP_TEMPLATES), parsed once. */
 const TEMPLATES = parseTemplateMap(env.WHATSAPP_TEMPLATES)
@@ -374,7 +379,7 @@ export async function prepAlertsMayGo(userId: string, now: Date = new Date()): P
  * PRO-1303: a household that hasn't opened this week's menu in the app nor
  * written to Mimo in 14 days (fatigue.ts `isDormant`). Never throws: false.
  */
-async function isDormantHousehold(link: LinkWithUser, parts: MadridParts, now: Date): Promise<boolean> {
+async function isDormantHousehold(link: Pick<LinkWithUser, 'userId' | 'lastInboundAt'>, parts: MadridParts, now: Date): Promise<boolean> {
   try {
     const [u] = await db.select({ householdId: users.primaryHouseholdId }).from(users).where(eq(users.id, link.userId)).limit(1)
     const who = u?.householdId ? eq(usageEvents.householdId, u.householdId) : eq(usageEvents.userId, link.userId)
@@ -421,6 +426,40 @@ async function sawMenuThisMorning(userId: string, parts: MadridParts, now: Date)
   return sawTodaysMenu([...wa, ...web].map((r) => ({ tools: r.meta?.tools ?? [] })))
 }
 
+/**
+ * PRO-1327: Madrid minute of today's latest «empiezo a cocinar» — WhatsApp,
+ * the web chat and `extra` (Telegram's history). Never throws: null.
+ */
+async function cookingStartedToday(
+  userId: string,
+  parts: MadridParts,
+  now: Date,
+  extra: ReadonlyArray<{ body: string | null; at: Date }> = [],
+): Promise<number | null> {
+  try {
+    const since = madridMidnightUtc(parts.isoDate)
+    const [wa, web] = await Promise.all([
+      db
+        .select({ body: whatsappMessages.body, at: whatsappMessages.createdAt })
+        .from(whatsappMessages)
+        .where(and(eq(whatsappMessages.userId, userId), eq(whatsappMessages.direction, 'in'), gte(whatsappMessages.createdAt, since), lte(whatsappMessages.createdAt, now))),
+      db
+        .select({ body: chatMessages.body, at: chatMessages.createdAt })
+        .from(chatMessages)
+        .where(and(eq(chatMessages.userId, userId), eq(chatMessages.role, 'user'), gte(chatMessages.createdAt, since), lte(chatMessages.createdAt, now))),
+    ])
+    const rows = [...wa, ...web, ...extra.filter((e) => e.at >= since && e.at <= now)]
+    const minuteOf = (d: Date) => {
+      const p = madridParts(d)
+      return p.hour * 60 + p.minute
+    }
+    return cookingStartOf(rows.map((r) => ({ text: r.body, at: minuteOf(r.at) })))
+  } catch (err: any) {
+    console.warn('[whatsapp] cooking start not read (check-in at its usual time):', err?.message ?? err)
+    return null
+  }
+}
+
 // ─── Guided messages (PRO-156) ───────────────────────────────────
 
 /**
@@ -429,7 +468,7 @@ async function sawMenuThisMorning(userId: string, parts: MadridParts, now: Date)
  * turn checks it. Then the fixed text goes out instead of a guided one.
  */
 export async function guidedOverBudget(userId: string): Promise<boolean> {
-  if ((await getMonthlySpendMicros(userId, db)) >= (await budgetMicrosFor(userId, db))) return true
+  if ((await advisorBudgetStatus(userId, db)).exceeded) return true
   const [row] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1)
   if (row?.role === 'admin') return false
   return (await spendCapStatus(userId)).exceeded
@@ -438,10 +477,19 @@ export async function guidedOverBudget(userId: string): Promise<boolean> {
 const NOT_CONVERSATION = new Set(['system', 'link', 'ack', 'review', 'optout', 'optin', 'optin_prompt', 'image_failed'])
 const GUIDE_MEMORY_SKIP = new Set(['meal_times', 'time_available'])
 
+/** The household's memory as the writer reads it: never health keys nor meal times, 20 lines at most. */
+async function guideMemory(userId: string): Promise<string[]> {
+  const memRows = await db.select({ key: userMemories.key, value: userMemories.value }).from(userMemories).where(eq(userMemories.userId, userId))
+  return memRows
+    .filter((r) => !isHealthMemoryKey(r.key) && !GUIDE_MEMORY_SKIP.has(r.key) && !r.key.startsWith('physical.'))
+    .map((r) => `${r.key}: ${typeof r.value === 'string' ? r.value : JSON.stringify(r.value)}`)
+    .slice(0, 20)
+}
+
 /** What the writer knows of the house: memory (never health keys), the last 12 h of chat, earlier messages of the kind. */
 export async function guidedContextFor(link: Pick<LinkWithUser, 'userId' | 'phone'>, kind: string, now: Date = new Date()): Promise<GuidedContext> {
-  const [memRows, history, previous, lastAvisos] = await Promise.all([
-    db.select({ key: userMemories.key, value: userMemories.value }).from(userMemories).where(eq(userMemories.userId, link.userId)),
+  const [memory, history, previous, lastAvisos] = await Promise.all([
+    guideMemory(link.userId),
     store.loadHistoryRows(link.phone, new Date(now.getTime() - 12 * 60 * 60 * 1000), link.userId),
     store.recentOutboundBodies(link.phone, kind, 5),
     // PRO-274: the last avisos of any kind, so two in a row don't open the same.
@@ -449,10 +497,6 @@ export async function guidedContextFor(link: Pick<LinkWithUser, 'userId' | 'phon
   ])
   // PRO-1169: the AI line is the code's, not something for the writer to copy.
   const unsigned = (bodies: string[]) => bodies.map(stripAiSignature)
-  const memory = memRows
-    .filter((r) => !isHealthMemoryKey(r.key) && !GUIDE_MEMORY_SKIP.has(r.key) && !r.key.startsWith('physical.'))
-    .map((r) => `${r.key}: ${typeof r.value === 'string' ? r.value : JSON.stringify(r.value)}`)
-    .slice(0, 20)
   const recent = history
     .filter((r) => r.body && !NOT_CONVERSATION.has(r.kind ?? '') && (r.direction === 'in' ? r.status === 'processed' : r.status === 'sent'))
     .slice(-8)
@@ -470,17 +514,72 @@ export function writeGuided(link: Pick<LinkWithUser, 'userId' | 'phone'>, spec: 
 }
 
 /**
+ * Pure: what the writer of an aviso by Telegram knows of the chat (PRO-313,
+ * piece 3): the last 12 h kept on the link, the earlier messages of the kind
+ * and the openings of the last avisos (newest first), as WhatsApp's.
+ */
+export function telegramGuidedContext(
+  history: readonly TelegramHistoryEntry[],
+  kind: string,
+  memory: string[],
+): GuidedContext {
+  const out = [...history].filter((e) => e.direction === 'out' && e.status === 'sent' && e.body).reverse()
+  const avisoKinds = new Set<string>([...PROACTIVE_KINDS, 'alert'])
+  return {
+    memory,
+    recent: history
+      .filter((e) => e.body && (e.direction === 'in' ? e.status === 'processed' : e.status === 'sent'))
+      .slice(-8)
+      .map((e) => ({ who: e.direction === 'in' ? ('usuario' as const) : ('mimo' as const), text: stripAiSignature(e.body) })),
+    previous: out.filter((e) => e.kind === kind).slice(0, 5).map((e) => stripAiSignature(e.body)),
+    lastAvisos: out.filter((e) => avisoKinds.has(e.kind)).slice(0, 3).map((e) => stripAiSignature(e.body)),
+  }
+}
+
+/** Where one moment of avisos goes (PRO-313): how its messages are written and sent. */
+interface AvisoSender {
+  channel: 'whatsapp' | 'telegram'
+  userId: string
+  write: (spec: GuideSpec, fixed: string) => Promise<GuidedResult>
+  send: (messages: OutboundMessage[], kind: string, meta: ReturnType<typeof guidedMeta> | undefined) => Promise<ChannelOutcome>
+}
+
+function whatsAppSender(link: LinkWithUser, now: Date): AvisoSender {
+  return {
+    channel: 'whatsapp',
+    userId: link.userId,
+    write: (spec, fixed) => writeGuided(link, spec, fixed, now),
+    send: (messages, kind, meta) => sendProactive(link, messages, kind, now, { meta }),
+  }
+}
+
+function telegramSender(link: tgStore.TelegramAvisoLink, now: Date): AvisoSender {
+  return {
+    channel: 'telegram',
+    userId: link.userId,
+    write: (spec, fixed) =>
+      composeGuided(spec, fixed, {
+        userId: link.userId,
+        overBudget: () => guidedOverBudget(link.userId),
+        context: async () => telegramGuidedContext(link.history ?? [], spec.kind, await guideMemory(link.userId)),
+      }),
+    send: (messages, kind) => sendTelegramAviso(link, messages, kind, now),
+  }
+}
+
+/**
  * PRO-215: the avisos planned for one person in one tick are one moment.
  * The weekly budget decides which go (`planMoment`); those go out as ONE
  * message (each written from its guide, then merged) that spends at most
- * one unit; every candidate is logged with its outcome.
+ * one unit; every candidate is logged with its outcome. By WhatsApp or,
+ * for whoever has «Avisos por Telegram» on, by Telegram (PRO-313).
  */
-async function sendMoment(link: LinkWithUser, planned: PlannedMessage[], isoDate: string, now: Date): Promise<void> {
-  const budgetKey = await budgetKeyFor(link.userId)
+async function sendMoment(sender: AvisoSender, planned: PlannedMessage[], isoDate: string, now: Date): Promise<void> {
+  const budgetKey = await budgetKeyFor(sender.userId)
   const needReserve = !planned.some((p) => countsAgainstBudget(p.kind) && noticePriority(p.kind) === 1)
   const plan = planMoment(planned, await loadFullBudgetState(budgetKey, now, needReserve))
   let delivery: DeliveryResult | null = null
-  let channel: 'whatsapp' | 'push' | null = null
+  let channel: 'whatsapp' | 'telegram' | 'push' | null = null
   if (plan.send.length > 0) {
     const written: OutboundMessage[][] = []
     let meta: ReturnType<typeof guidedMeta> | undefined
@@ -490,22 +589,23 @@ async function sendMoment(link: LinkWithUser, planned: PlannedMessage[], isoDate
         written.push(p.messages)
         continue
       }
-      const w = await writeGuided(link, p.guide, fixed, now)
+      const w = await sender.write(p.guide, fixed)
       written.push(withText(p.messages, w.text))
       meta ??= guidedMeta(w)
     }
     const merged = mergeMessages(written)
-    const outcome = await sendProactive(link, merged, plan.send[0].kind, now, { meta })
+    const outcome = await sender.send(merged, plan.send[0].kind, meta)
     // PRO-234 (D-080): WhatsApp couldn't (outside the 24 h window without a
-    // template, or a Meta error) → the same merged message as a phone
-    // notification, once a day per kind. Still ONE message: one unit at most.
+    // template, or a Meta error) — or Telegram failed — → the same merged
+    // message as a phone notification, once a day per kind. Still ONE
+    // message: one unit at most.
     const fallback =
       outcome.status === 'ok'
         ? null
-        : await pushFallbackForProactive(link.userId, plan.send[0].kind, merged.map((m) => m.text).join('\n'), isoDate, now)
-    ;({ delivery, channel } = momentDelivery(outcome, fallback))
+        : await pushFallbackForProactive(sender.userId, plan.send[0].kind, merged.map((m) => m.text).join('\n'), isoDate, now)
+    ;({ delivery, channel } = momentDelivery(outcome, fallback, sender.channel))
   }
-  await recordNotices({ budgetKey, userId: link.userId, entries: logEntriesFor(plan, delivery), channel, now })
+  await recordNotices({ budgetKey, userId: sender.userId, entries: logEntriesFor(plan, delivery), channel, now })
 }
 
 /**
@@ -516,8 +616,9 @@ async function sendMoment(link: LinkWithUser, planned: PlannedMessage[], isoDate
 export function momentDelivery(
   whatsapp: ChannelOutcome,
   fallback: ChannelOutcome | null,
-): { delivery: DeliveryResult; channel: 'whatsapp' | 'push' | null } {
-  if (whatsapp.status === 'ok') return { delivery: 'ok', channel: 'whatsapp' }
+  first: 'whatsapp' | 'telegram' = 'whatsapp',
+): { delivery: DeliveryResult; channel: 'whatsapp' | 'telegram' | 'push' | null } {
+  if (whatsapp.status === 'ok') return { delivery: 'ok', channel: first }
   if (fallback?.status === 'ok') return { delivery: 'ok', channel: 'push' }
   return { delivery: whatsapp.error === 'outside-24h-window' ? 'outside-window' : 'error', channel: null }
 }
@@ -528,7 +629,7 @@ export function momentDelivery(
  * (`SHARED_HOUSEHOLD_SCOPE`). `offFor(userId)` = the household kinds that
  * person doesn't get (to merge into their prefs for this tick).
  */
-async function householdNoticeRecipients(links: LinkWithUser[]): Promise<{ offFor: (userId: string) => Record<string, boolean> }> {
+async function householdNoticeRecipients(links: Array<Pick<LinkWithUser, 'userId' | 'prefs'>>): Promise<{ offFor: (userId: string) => Record<string, boolean> }> {
   const none = { offFor: () => ({}) }
   if (!env.SHARED_HOUSEHOLD_SCOPE || links.length < 2) return none
   const rows = await db
@@ -572,98 +673,190 @@ const COOLDOWN_MS: Record<ProactiveKind, number> = {
   freezer_review: 0,
 }
 
+/** One person whose avisos are planned this tick, whatever the channel (PRO-313). */
+interface AvisoSubject {
+  userId: string
+  /** The channel's own switches (`whatsapp_links.prefs`); none on Telegram. */
+  prefs: Record<string, boolean> | null
+  /** Kinds this channel sent since then (WhatsApp: its outbound rows). */
+  recentSent: (since: Date) => Promise<Map<string, Date>>
+  language: () => Promise<Lang>
+  /** PRO-235: did today's menu come up in a conversation this morning? */
+  sawMenu: () => Promise<boolean>
+  /** PRO-1327: messages of this channel not in the DB tables (Telegram's history). */
+  inboundToday?: () => Array<{ body: string | null; at: Date }>
+}
+
+/**
+ * The avisos one person gets this tick (empty when none): windows, cooldowns,
+ * Perfil → Avisos, the household recipient, the monthly cap and the
+ * households not cooking from the menu. Shared by WhatsApp and Telegram.
+ */
+async function plannedAvisosFor(
+  s: AvisoSubject,
+  lastInboundAt: Date | null,
+  householdOff: Record<string, boolean>,
+  parts: MadridParts,
+  now: Date,
+): Promise<PlannedMessage[]> {
+  // PRO-385 (D-158): Mimo writing first isn't in the Gratis plan (never before launch day).
+  if (await isOnFreePlan(s.userId, now)) return []
+  const times = await loadMealTimes(s.userId)
+  // PRO-1301: the household's own time for the morning menu and the dinner question.
+  const alertTimes = await loadHouseholdAlertTimes(s.userId)
+  const shoppingUse = await shoppingUseFor(s.userId, parts, now)
+  // Only touch the DB for cooldowns inside a window that could fire.
+  if (!anyProactiveWindow(parts, times.breakfast, times.dinner, shoppingUse, alertTimes)) return []
+  const since = new Date(now.getTime() - WEEKLY_NUDGE_COOLDOWN_MS)
+  const [recent, noticed, fellBack, userPrefs] = await Promise.all([
+    s.recentSent(since),
+    recentNoticeKinds(s.userId, since),
+    // PRO-234: a kind that already went out today as a phone notification
+    // (WhatsApp couldn't) counts as sent too.
+    fallbackKindsToday(s.userId, parts.isoDate),
+    // PRO-237: the «Avisos» switches (users.alert_prefs).
+    loadUserAlertPrefs(s.userId),
+  ])
+  const sentRecently: Partial<Record<ProactiveKind, boolean>> = {}
+  for (const k of PROACTIVE_KINDS) {
+    // PRO-215: an aviso merged into another message or dropped by the
+    // weekly budget is in its cooldown too (logged in notice_candidates).
+    const at = [recent.get(k), noticed.get(k)].filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0]
+    sentRecently[k] = Boolean(at && now.getTime() - at.getTime() < COOLDOWN_MS[k]) || fellBack.has(k)
+  }
+  // PRO-244: no shopping reminder in the first hours after the sign-up.
+  if (isShoppingReminderWindow(parts, shoppingUse) && !sentRecently.shopping_reminder) {
+    const [u] = await db.select({ at: users.onboardingCompletedAt }).from(users).where(eq(users.id, s.userId)).limit(1)
+    if (quietAfterSignUp('shopping_reminder', u?.at ?? null, now)) sentRecently.shopping_reminder = true
+  }
+  let dinnerCache: Promise<TodayDinner | null> | null = null
+  const planned = await planProactive({
+    parts,
+    breakfastTime: times.breakfast,
+    dinnerTime: times.dinner,
+    alertTimes,
+    // A kind is off if WhatsApp's prefs, «Avisos» (PRO-237) or the household
+    // recipient rule (PRO-236: shopping/Sunday to one person) say so.
+    prefs: mergeAlertPrefs(s.prefs, userPrefs, householdOff),
+    sentRecently,
+    todayDay: () => loadTodayDay(s.userId, parts),
+    todayDinner: () => (dinnerCache ??= loadTodayDinner(s.userId, parts)),
+    cookedToday: () => cookedToday(s.userId, parts),
+    pendingShopping: () => pendingShopping(s.userId),
+    shoppingUse,
+    hasNextWeekMenu: async () => Boolean(await latestMenuForWeek(s.userId, mondayOf(parts.isoDate, parts.weekday, 1))),
+    sawTodaysMenu: s.sawMenu,
+    ratedLeftover: (recipeId) => isRatedLeftover(s.userId, recipeId, now),
+    cookingStartedAt: () => cookingStartedToday(s.userId, parts, now, s.inboundToday?.() ?? []),
+    language: s.language,
+    taperTonight: async () => {
+      const menu = await latestMenuForWeek(s.userId, mondayOf(parts.isoDate, parts.weekday))
+      return menu ? taperTomorrow(menu.days as DayMenu[], parts.weekday) : null
+    },
+    lastFreezerReviewAt: async () => (await s.recentSent(new Date(now.getTime() - 40 * 24 * 60 * 60 * 1000))).get('freezer_review') ?? null,
+    freezerItemsDue: async () => freezerItemsDue(await listPantryForUser(s.userId, undefined, { location: 'congelador' }), now),
+    webUrl: env.WEB_PUBLIC_URL,
+  })
+  // 18-nov: over the monthly cap, no avisos whose buttons need Mimo.
+  const capped = planned.some((p) => BUTTONS_NEED_MIMO.has(p.kind) || p.kind === 'cooking_reminder')
+    ? withoutMimoButtonAvisos(planned, await guidedOverBudget(s.userId))
+    : planned
+  if (capped.length === 0) return []
+  // PRO-1303: no «hora de cocinar» nor «¿qué tal la cena?» to a household
+  // that hasn't opened this week's menu nor written in 14 days.
+  return capped.some((p) => DORMANT_SKIPPED_KINDS.has(p.kind)) && (await isDormantHousehold({ userId: s.userId, lastInboundAt }, parts, now))
+    ? capped.filter((p) => !DORMANT_SKIPPED_KINDS.has(p.kind))
+    : capped
+}
+
+/**
+ * Pure (PRO-313, piece 3): one alert, one channel. Whoever has «Avisos por
+ * Telegram» on gets the avisos there, so their WhatsApp link leaves the
+ * WhatsApp round.
+ */
+export function splitAvisoChannels<W extends { userId: string }, T extends { userId: string }>(
+  whatsapp: readonly W[],
+  telegram: readonly T[],
+): { whatsapp: W[]; telegram: T[] } {
+  const byTelegram = new Set(telegram.map((t) => t.userId))
+  return { whatsapp: whatsapp.filter((l) => !byTelegram.has(l.userId)), telegram: [...telegram] }
+}
+
+/** PRO-235 for a Telegram chat: a turn since midnight that showed today's menu (its tool trace). */
+function telegramSawMenu(history: readonly TelegramHistoryEntry[], parts: MadridParts): boolean {
+  const since = madridMidnightUtc(parts.isoDate).getTime()
+  return sawTodaysMenu(
+    history
+      .filter((e) => e.direction === 'in' && new Date(e.createdAt).getTime() >= since)
+      .map((e) => ({ tools: (e.meta?.toolTrace ?? []).map((t) => t.name) })),
+  )
+}
+
 /**
  * Proactive messages for every linked user who opted in: daily brief,
  * cooking reminder for long dinners, "¿hiciste la cena?", Saturday shopping
  * reminder, Sunday menu nudge. Called from the notification scheduler tick
- * (every 5 min); per-kind cooldowns (stored as outbound rows) make it
- * idempotent across ticks. Per-kind switches live in `whatsapp_links.prefs`.
+ * (every 5 min); per-kind cooldowns (stored as outbound rows and
+ * notice_candidates) make it idempotent across ticks. Per-kind switches live
+ * in `users.alert_prefs` and `whatsapp_links.prefs`. By WhatsApp, or by
+ * Telegram for whoever has «Avisos por Telegram» on (PRO-313, piece 3).
  */
 export async function runProactiveTick(now: Date = new Date()): Promise<void> {
-  if (!isWhatsAppConfigured()) return
+  const waOn = isWhatsAppConfigured()
+  const tgOn = isTelegramConfigured()
+  if (!waOn && !tgOn) return
   const parts = madridParts(now)
   // PRO-236: never before 08:00 nor after 22:30 (Madrid).
   if (!isAwakeTime(parts)) return
-  const links = (await store.listNotifiableLinks()).filter((l) => isUserAllowed(l.email))
-  const household = await householdNoticeRecipients(links)
-  for (const link of links) {
+  const split = splitAvisoChannels(
+    waOn ? (await store.listNotifiableLinks()).filter((l) => isUserAllowed(l.email)) : [],
+    tgOn ? await tgStore.listAvisoLinks() : [],
+  )
+  const household = await householdNoticeRecipients([...split.whatsapp, ...split.telegram.map((t) => ({ userId: t.userId, prefs: {} }))])
+  for (const link of split.whatsapp) {
     try {
-      // PRO-385 (D-158): Mimo writing first isn't in the Gratis plan (never before launch day).
-      if (await isOnFreePlan(link.userId, now)) continue
-      const times = await loadMealTimes(link.userId)
-      // PRO-1301: the household's own time for the morning menu and the dinner question.
-      const alertTimes = await loadHouseholdAlertTimes(link.userId)
-      const shoppingUse = await shoppingUseFor(link.userId, parts, now)
-      // Only touch the DB for cooldowns inside a window that could fire.
-      if (!anyProactiveWindow(parts, times.breakfast, times.dinner, shoppingUse, alertTimes)) continue
-      const since = new Date(now.getTime() - WEEKLY_NUDGE_COOLDOWN_MS)
-      const [recent, noticed, fellBack, userPrefs] = await Promise.all([
-        store.recentOutboundKinds(link.phone, since),
-        recentNoticeKinds(link.userId, since),
-        // PRO-234: a kind that already went out today as a phone notification
-        // (WhatsApp couldn't) counts as sent too.
-        fallbackKindsToday(link.userId, parts.isoDate),
-        // PRO-237: the «Avisos» switches (users.alert_prefs).
-        loadUserAlertPrefs(link.userId),
-      ])
-      const sentRecently: Partial<Record<ProactiveKind, boolean>> = {}
-      for (const k of PROACTIVE_KINDS) {
-        // PRO-215: an aviso merged into another message or dropped by the
-        // weekly budget is in its cooldown too (logged in notice_candidates).
-        const at = [recent.get(k), noticed.get(k)].filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0]
-        sentRecently[k] = Boolean(at && now.getTime() - at.getTime() < COOLDOWN_MS[k]) || fellBack.has(k)
-      }
-      // PRO-244: no shopping reminder in the first hours after the sign-up.
-      if (isShoppingReminderWindow(parts, shoppingUse) && !sentRecently.shopping_reminder) {
-        const [u] = await db.select({ at: users.onboardingCompletedAt }).from(users).where(eq(users.id, link.userId)).limit(1)
-        if (quietAfterSignUp('shopping_reminder', u?.at ?? null, now)) sentRecently.shopping_reminder = true
-      }
-      let dinnerCache: Promise<TodayDinner | null> | null = null
-      const planned = await planProactive({
-        parts,
-        breakfastTime: times.breakfast,
-        dinnerTime: times.dinner,
-        alertTimes,
-        // A kind is off if WhatsApp's prefs, «Avisos» (PRO-237) or the household
-        // recipient rule (PRO-236: shopping/Sunday to one person) say so.
-        prefs: mergeAlertPrefs(link.prefs, userPrefs, household.offFor(link.userId)),
-        sentRecently,
-        todayDay: () => loadTodayDay(link.userId, parts),
-        todayDinner: () => (dinnerCache ??= loadTodayDinner(link.userId, parts)),
-        cookedToday: () => cookedToday(link.userId, parts),
-        pendingShopping: () => pendingShopping(link.userId),
-        shoppingUse,
-        hasNextWeekMenu: async () =>
-          Boolean(await latestMenuForWeek(link.userId, mondayOf(parts.isoDate, parts.weekday, 1))),
-        sawTodaysMenu: () => sawMenuThisMorning(link.userId, parts, now),
-        ratedLeftover: (recipeId) => isRatedLeftover(link.userId, recipeId, now),
-        language: () => languageForPhone(link.phone),
-        taperTonight: async () => {
-          const menu = await latestMenuForWeek(link.userId, mondayOf(parts.isoDate, parts.weekday))
-          return menu ? taperTomorrow(menu.days as DayMenu[], parts.weekday) : null
+      const toSend = await plannedAvisosFor(
+        {
+          userId: link.userId,
+          prefs: link.prefs,
+          recentSent: (since) => store.recentOutboundKinds(link.phone, since),
+          language: () => languageForPhone(link.phone),
+          sawMenu: () => sawMenuThisMorning(link.userId, parts, now),
         },
-        lastFreezerReviewAt: async () =>
-          (await store.recentOutboundKinds(link.phone, new Date(now.getTime() - 40 * 24 * 60 * 60 * 1000))).get('freezer_review') ?? null,
-        freezerItemsDue: async () =>
-          freezerItemsDue(await listPantryForUser(link.userId, undefined, { location: 'congelador' }), now),
-        webUrl: env.WEB_PUBLIC_URL,
-      })
-      // 18-nov: over the monthly cap, no avisos whose buttons need Mimo.
-      const capped = planned.some((p) => BUTTONS_NEED_MIMO.has(p.kind) || p.kind === 'cooking_reminder')
-        ? withoutMimoButtonAvisos(planned, await guidedOverBudget(link.userId))
-        : planned
-      if (capped.length === 0) continue
-      // PRO-1303: no «hora de cocinar» nor «¿qué tal la cena?» to a household
-      // that hasn't opened this week's menu nor written in 14 days.
-      const toSend = capped.some((p) => DORMANT_SKIPPED_KINDS.has(p.kind)) && (await isDormantHousehold(link, parts, now))
-        ? capped.filter((p) => !DORMANT_SKIPPED_KINDS.has(p.kind))
-        : capped
+        link.lastInboundAt,
+        household.offFor(link.userId),
+        parts,
+        now,
+      )
       if (toSend.length === 0) continue
       // PRO-1303: 3 avisos of any kind unanswered → one question, and all wait.
       if (!(await avisosMayGo(link, toSend[0].kind, now))) continue
-      await sendMoment(link, toSend, parts.isoDate, now)
+      await sendMoment(whatsAppSender(link, now), toSend, parts.isoDate, now)
     } catch (err: any) {
       console.error(`[whatsapp] proactive tick failed for ${link.userId}:`, err?.message ?? err)
+    }
+  }
+  for (const link of split.telegram) {
+    try {
+      const toSend = await plannedAvisosFor(
+        {
+          userId: link.userId,
+          prefs: null,
+          // Telegram keeps no outbound rows: its cooldowns are notice_candidates'.
+          recentSent: (since) => recentNoticeKinds(link.userId, since),
+          language: async () => detectLanguage((link.history ?? []).filter((e) => e.direction === 'in').map((e) => e.body).slice(-15)),
+          sawMenu: async () => telegramSawMenu(link.history ?? [], parts) || (await sawMenuThisMorning(link.userId, parts, now)),
+          inboundToday: () => (link.history ?? []).filter((e) => e.direction === 'in').map((e) => ({ body: e.body, at: new Date(e.createdAt) })),
+        },
+        link.lastInboundAt,
+        household.offFor(link.userId),
+        parts,
+        now,
+      )
+      if (toSend.length === 0) continue
+      await sendMoment(telegramSender(link, now), toSend, parts.isoDate, now)
+    } catch (err: any) {
+      console.error(`[telegram] avisos tick failed for ${link.userId}:`, err?.message ?? err)
     }
   }
 }

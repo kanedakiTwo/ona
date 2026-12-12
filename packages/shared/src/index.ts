@@ -7,6 +7,7 @@ export type {
   Recipe,
   RecipeShoppingIssue,
   RecipeBaseUse,
+  RecipeBaseInfo,
   RecipeIngredient,
   RecipeIngredientInput,
   RecipeStep,
@@ -68,6 +69,8 @@ export {
   timeBudgetsByDay,
   formatDayTimeBudget,
   WEEKDAY_COOKING_CHOICES,
+  WEEKDAY_COOKING_LABELS,
+  MINIMAL_ACTIVE_MINUTES,
   QUICK_TOTAL_MINUTES,
   LITTLE_WORK_ACTIVE_MINUTES,
   timeAvailableForChoice,
@@ -77,6 +80,10 @@ export {
   EVERYDAY_WORK_MINUTES,
   fitsEverydayWork,
   workTimeLabel,
+  WAIT_SLACK_MINUTES,
+  workTotalLabel,
+  dishTimeLabel,
+  prepCookShort,
   weekWorkMinutes,
   minutesText,
   advancePrepLabel,
@@ -242,7 +249,7 @@ export {
 export { generateMenuSchema, lockMealSchema } from './types/menu.js'
 export { PANTRY_LOCATIONS, PANTRY_LOCATION_LABELS, isPantryLocation, groupPantryByLocation, freezerItemsDue, FREEZER_REVIEW_MIN_DAYS } from './types/pantry.js'
 export type { PantryLocation } from './types/pantry.js'
-export { weekPlanSchema, weekPlanIsEmpty, parseWeekPlanAnswer, splitFridgeAnswer, fridgeTerm, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE } from './types/weekPlan.js'
+export { weekPlanSchema, weekPlanAdjustSchema, weekPlanIsEmpty, parseWeekPlanAnswer, splitFridgeAnswer, fridgeTerm, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE } from './types/weekPlan.js'
 export type { WeekPlan, WeekPlanMealOut, WeekPlanGuests, FridgeItem, FridgeHealthAnswer, FridgeHealthQuestion } from './types/weekPlan.js'
 
 // Constants
@@ -316,6 +323,7 @@ export {
   RELIGION_CONSENT_NOTE,
 } from './constants/healthConsent.js'
 export type { HealthConsentState } from './constants/healthConsent.js'
+export { silencesSafety, stripSilencing, SAFETY_FIRST_RULE } from './constants/safetyFirst.js'
 export { RESTRICTION_PRESETS, saysNone, unionRestrictions } from './constants/restrictions.js'
 export type { RestrictionPreset } from './constants/restrictions.js'
 
@@ -380,6 +388,10 @@ export { buildRecipePayload, moreTimePayload } from './recipeFormPayload.js'
 export type { IngredientRowState, RecipeFormState } from './recipeFormPayload.js'
 export { RATING_PROMPT_CHOICES, RATING_PROMPT_COOLDOWN_DAYS, shouldAskRating } from './ratingPrompt.js'
 export { FEATURED_RECIPES, RETIRED_RECIPE_TAG, BASE_RECIPE_TAG, isBaseRecipe, EVERYDAY_RECIPE_TAG, isEverydayRecipe } from './featuredRecipes.js'
+export { SIDE_RECIPE_TAG, SIDE_SKIP_CHOICE, isSideRecipe, sideSkipPrefKey, withSideTimes } from './recipeSides.js'
+export type { RecipeSideUse } from './recipeSides.js'
+export { BASE_CHOICES, BASE_CHOICE_SOURCES, BASE_SERVING_AMOUNT, isBaseChoice, baseChoicePrefKey, baseIdOfPrefKey, canBuyBase, baseChoiceProblem, effectiveBaseChoice, baseSlug, formatBaseAmount } from './recipeBases.js'
+export type { BaseChoice, BaseChoiceSource, BaseBuyability } from './recipeBases.js'
 
 // Units
 export { normalizeTerm } from './units/normalize.js'
@@ -502,6 +514,12 @@ export {
   founderOfferText,
   founderPriceAmounts,
   euros,
+  MIMO_CREDITS_PER_EUR,
+  MIMO_PLAN_CAP_EUR,
+  MIMO_PLAN_CREDITS,
+  mimoCreditsFromEur,
+  mimoCreditsFromMicros,
+  formatMimoCredits,
 } from './types/plans.js'
 export type {
   PlanKey,
@@ -518,6 +536,7 @@ export type {
   CheckoutRequest,
   SubscriptionStatus,
   BillingState,
+  MimoCredits,
   SubscriptionSummary,
   AccessState,
   AccountAccess,
@@ -608,6 +627,36 @@ export type {
   TasteStatus,
   TasteVerdictRow,
 } from './types/taste.js'
+export {
+  REPERTOIRE_SOURCES,
+  REPERTOIRE_ANSWERS,
+  REPERTOIRE_FREQUENCIES,
+  isRepertoireFrequency,
+  REPERTOIRE_ANSWER_LABELS,
+  REPERTOIRE_ANSWER_VERDICT,
+  COOKING_FORMATS,
+  COOKING_FORMAT_LABELS,
+  REPERTOIRE_REASON_KIND,
+  repertoireDeckRequestSchema,
+  repertoireAnswerSchema,
+  repertoireFormatsSchema,
+  repertoireDismissSchema,
+  repertoireAnswerOf,
+} from './types/repertoire.js'
+export type {
+  RepertoireSource,
+  RepertoireAnswer,
+  CookingFormat,
+  RepertoireDeckRequest,
+  RepertoireCard,
+  RepertoireDeckResponse,
+  RepertoireAnswerInput,
+  RepertoireFormatsInput,
+  RepertoireStatus,
+  RepertoireVerdictReason,
+  RepertoireFrequency,
+  RepertoireMarkResponse,
+} from './types/repertoire.js'
 export type {
   ProfileFactOrigin,
   ProfileFactStatus,
@@ -737,6 +786,9 @@ export {
   type AlertRow,
   type AlertsOverview,
   type AutoplanNotice,
+  type AutoplanHighlight,
+  autoplanHighlightOf,
+  autoplanHighlightLine,
 } from './types/alerts.js'
 export type {
   FichaTopic,
@@ -811,3 +863,5 @@ export type { BatchCookItem } from './utils/batchDay.js'
 export { moveSlotInWeek, dishKey, slotKey, MENU_CHANGED_CODE, withLock, swapLocks } from './utils/menuSlots.js'
 export type { MenuSheetName, MenuSheetAction } from './constants/menuSheets.js'
 export { MENU_SHEETS, MENU_SHEET_ACTIONS, isMenuSheetAction } from './constants/menuSheets.js'
+export { MESA_NO_REASONS, MESA_NO_REASON_LABEL, mesaNoSchema, mesaTagsPatchSchema } from './types/mesa.js'
+export type { MesaNoReason, MesaNoInput, MesaTagsPatch, MesaRecipe, MesaQueue } from './types/mesa.js'

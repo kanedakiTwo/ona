@@ -142,7 +142,8 @@ test("today's first meal is the hero; meal and week actions live in sheets; the 
   await hero.getByRole('button', { name: /más opciones/i }).click()
   const mealSheet = page.getByRole('dialog')
   await expect(mealSheet.getByRole('button', { name: /^no la pongas más esta semana$/i })).toBeVisible()
-  await expect(mealSheet.getByRole('button', { name: /^cambiar plato$/i })).toBeVisible()
+  await expect(mealSheet.getByRole('button', { name: /^cámbialo por otro$/i })).toBeVisible()
+  await expect(mealSheet.getByRole('button', { name: /^elegir yo$/i })).toBeVisible()
 
   // A sheet action is wired (PRO-1175: in «Más opciones»): «Que no cambie si
   // rehago la semana» locks the slot and the hero shows the lock.
@@ -164,11 +165,13 @@ test("today's first meal is the hero; meal and week actions live in sheets; the 
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  // Bottom tab bar: visible text labels, active tab marked.
+  // Bottom tab bar: four tabs with visible text labels, active tab marked; «Cocinar» left it (2026-12-11).
   const nav = page.getByRole('navigation', { name: 'Navegación principal' })
-  for (const label of ['Menú', 'Cocinar', 'Compra', 'Recetas', 'Perfil']) {
+  await expect(nav.getByRole('link')).toHaveCount(4)
+  for (const label of ['Menú', 'Compra', 'Recetas', 'Perfil']) {
     await expect(nav.getByText(label, { exact: true })).toBeVisible()
   }
+  await expect(nav.getByText('Cocinar', { exact: true })).toHaveCount(0)
   // Mimo is the floating button, not a tab (D-023).
   await expect(nav.getByText('Asesor', { exact: true })).toHaveCount(0)
   await expect(nav.getByRole('link', { name: 'Menú' })).toHaveAttribute('aria-current', 'page')

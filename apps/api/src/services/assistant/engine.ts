@@ -8,7 +8,7 @@ import type { PageKind } from './pageContext.js'
 import type { AssistantResponse, ChatMessage, SkillContext, SkillDefinition, SkillResult, ToolTrace } from './types.js'
 import { recordSkillActivity } from '../activityEvents.js'
 import { recordSkillUsage } from '../usageEvents.js'
-import { admitsNotDone, claimsAction, toolMadeChange, unconfirmedCalls } from './claims.js'
+import { admitsNotDone, claimsAction, PARTLY_DONE_NOTE, toolMadeChange, unconfirmedCalls, withoutUnbackedClaims } from './claims.js'
 import { ensureHealthDisclaimer, talksHealthEffects } from './healthGuard.js'
 import { withPromisedAppLink } from './promisedLink.js'
 import { maybeAppendInviteOffer, recordInviteOfferAnswer } from '../inviteOffer.js'
@@ -141,6 +141,7 @@ export async function chat(
     skills: opts.withoutTools?.length ? skills.filter((s) => !opts.withoutTools!.includes(s.name)) : skills,
     ctx: {
       userId, db, channel: mode, surface: opts.surface,
+      said: [...history.filter((h) => h.role === 'user').map((h) => h.content), message].join('\n'),
       ...(opts.requestedAt ? { requestedAt: opts.requestedAt } : {}),
       ...(opts.button ? { button: opts.button } : {}),
     },
@@ -487,6 +488,10 @@ export async function runToolLoop(params: {
           continue
         }
         flags.push(changed ? 'partial_claim' : 'unverified_claim')
+        // PRO-1320: the claim never goes out as it is. With nothing changed,
+        // its sentences go and Mimo says it couldn't; half true, it adds that
+        // a part didn't happen.
+        return buildResponse(changed ? `${text}\n\n${PARTLY_DONE_NOTE}` : withoutUnbackedClaims(text), executed, usage, flags)
       }
       return buildResponse(text, executed, usage, flags)
     }
@@ -524,7 +529,7 @@ export async function runToolLoop(params: {
           isError = true
         }
       }
-      executed.push({ name: toolUse.name, input: toolUse.input, result, isError, ms: Date.now() - started })
+      executed.push({ name: toolUse.name, input: toolUse.input, result, isError, ms: Date.now() - started, round: round + 1 })
       results.push({
         type: 'tool_result',
         tool_use_id: toolUse.id,
@@ -545,6 +550,8 @@ interface ExecutedTool {
   isError: boolean
   /** PRO-1298: how long the tool took. */
   ms?: number
+  /** PRO-1330: the model round (1, 2…) that asked for it; same round = asked together. */
+  round?: number
 }
 
 // claimsAction lives in claims.ts (no imports) so the conversation flags can use it without the engine.
@@ -559,6 +566,7 @@ export function traceOf(executed: ExecutedTool[]): ToolTrace[] {
     ...(e.isError ? { error: true } : {}),
     ...((e.result.data as { replaced?: unknown } | null | undefined)?.replaced === false ? { unchanged: true } : {}),
     ...(typeof e.ms === 'number' ? { ms: e.ms } : {}),
+    ...(typeof e.round === 'number' ? { round: e.round } : {}),
   }))
 }
 

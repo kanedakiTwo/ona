@@ -5,10 +5,12 @@
  * Hecho cuando (a 390×844 y a 1440×900):
  *   - la semana en blanco no tiene «Generar mi menú» ni el icono de
  *     destellos: sin semana tipo dice «Hacer mi menú» y «Primero, cuéntame
- *     cómo coméis»; con ella, su resumen, «Editar» y «Llenar con mi semana
- *     tipo», que genera la semana;
+ *     cómo coméis»; con ella (y la semana vaciada a propósito: sin llenar
+ *     se abre ya hecha, 2026-12-09), su resumen, «Editar» y «Llenar con mi
+ *     semana tipo», que genera la semana;
  *   - en «Añadir plato», «Que elija Mimoia» es la última opción;
- *   - «Cambiar algo» del piloto abre `/menu?week=` de esa semana.
+ *   - el botón del piloto (PRO-1337: «Ver la semana, es un momento», el único)
+ *     abre `/menu?week=` de esa semana.
  *
  * Las líneas y el orden, en apps/api/src/tests/blankWeekCopy.test.ts.
  */
@@ -42,12 +44,20 @@ async function blankWeekAndAddDish(page: Page) {
   await expect(page.getByText('Generar mi menú')).toHaveCount(0)
   await expect(blankCard(page).locator('svg.lucide-sparkles')).toHaveCount(0)
 
-  // ── Con semana tipo (los viernes, pizza para cenar): su resumen y «Llenar con mi semana tipo».
+  // ── Con semana tipo (los viernes, pizza para cenar): la semana que nadie había llenado se abre ya
+  // hecha con ella (2026-12-09, week-type-applied.spec.ts). Vaciada a propósito, su resumen y
+  // «Llenar con mi semana tipo».
   const put = await page.request.put(`${API}/households/me/week-type/${FRIDAY}/dinner`, {
     headers,
     data: { options: [{ kind: 'type', type: 'pizza' }] },
   })
   expect(put.ok(), `semana tipo: ${put.status()}`).toBeTruthy()
+  await page.reload()
+  await expect(page.getByTestId('week-adjust-card')).toBeVisible({ timeout: 60_000 })
+  await expect(blankCard(page)).toHaveCount(0)
+  const userId = await page.evaluate(() => JSON.parse(localStorage.getItem('ona_user') ?? '{}').id as string)
+  const emptied = await page.request.post(`${API}/menu/generate`, { headers, data: { userId, weekStart, empty: true, force: true } })
+  expect(emptied.ok(), `vaciar: ${emptied.status()}`).toBeTruthy()
   await page.reload()
   const fill = page.getByRole('button', { name: 'Llenar con mi semana tipo', exact: true })
   await expect(fill).toBeVisible({ timeout: 20_000 })
@@ -92,6 +102,9 @@ async function autoplanChange(page: Page) {
   await expect(card).toBeVisible({ timeout: 20_000 })
   // Sin semana tipo no dice que la haya usado.
   await expect(card.getByTestId('autoplan-week-type')).toHaveCount(0)
+  // PRO-1337: one action only.
+  await expect(card.getByRole('button')).toHaveCount(1)
+  await expect(card.getByTestId('autoplan-change')).toHaveText('Ver la semana, es un momento')
   await card.getByTestId('autoplan-change').click()
   await expect(page).toHaveURL(new RegExp(`/menu\\?week=${weekStart}`))
   await expect(page.getByTestId('menu-week-range').first()).toBeVisible()
@@ -105,7 +118,7 @@ test.describe('móvil', () => {
     await blankWeekAndAddDish(page)
   })
 
-  test('«Cambiar algo» del piloto abre esa semana', async ({ page }) => {
+  test('el botón del piloto abre esa semana', async ({ page }) => {
     test.setTimeout(90_000)
     await autoplanChange(page)
   })
@@ -119,7 +132,7 @@ test.describe('escritorio', () => {
     await blankWeekAndAddDish(page)
   })
 
-  test('«Cambiar algo» del piloto abre esa semana', async ({ page }) => {
+  test('el botón del piloto abre esa semana', async ({ page }) => {
     test.setTimeout(90_000)
     await autoplanChange(page)
   })

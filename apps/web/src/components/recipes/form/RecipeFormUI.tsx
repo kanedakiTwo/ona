@@ -11,7 +11,7 @@
  */
 import { useEffect, useRef, type ReactNode } from "react"
 import Link from "next/link"
-import { ChevronLeft, Plus } from "lucide-react"
+import { ChevronDown, ChevronLeft, Plus } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { humanizeLintKey } from "@/lib/recipeView"
 import { FieldLabel, FieldMark, type FieldMarkProps } from "@/components/FieldLabel"
@@ -318,5 +318,57 @@ export function SaveBar({
         </Link>
       </div>
     </div>
+  )
+}
+
+/**
+ * «Más opciones (opcional)» of the recipe forms (PRO-1114): a bar with the
+ * one-line summary of what is filled in by itself; open, the cards with
+ * everything that isn't the name, the ingredients or the steps. Closed, the
+ * cards stay mounted (hidden), so a chosen photo or a typed tag survives.
+ */
+export function MoreOptions({
+  open,
+  onToggle,
+  summary,
+  children,
+}: {
+  open: boolean
+  onToggle: () => void
+  summary: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section id="mas-opciones" data-testid="more-options" className="scroll-mt-4">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="more-options-body"
+        onClick={onToggle}
+        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-[20px] border border-border-soft bg-paper px-4 py-3.5 text-left transition-colors hover:border-ink sm:px-5 lg:px-6"
+      >
+        <span className="min-w-0">
+          <span className={cn(FORM_TITLE, "block text-[20px] leading-tight lg:text-[22px]")}>
+            Más opciones
+            <FieldMark optional />
+          </span>
+          <span data-testid="more-options-summary" className={cn(HINT, "mt-1 block")}>
+            {summary}
+          </span>
+        </span>
+        <ChevronDown
+          size={20}
+          aria-hidden
+          className={cn("shrink-0 text-ink-muted transition-transform", open && "rotate-180")}
+        />
+      </button>
+      <div
+        id="more-options-body"
+        hidden={!open}
+        className={open ? "mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start lg:gap-6" : "hidden"}
+      >
+        {children}
+      </div>
+    </section>
   )
 }

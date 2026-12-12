@@ -74,7 +74,7 @@ async function checkDinnerSheet(page: Page, dinnerName: string): Promise<string[
   await expect(sheet).toContainText(/Cena · martes \d+/)
   await expect(sheet.getByRole('heading', { name: dinnerName })).toBeVisible()
   const options = await sheetOptions(page)
-  for (const name of ['Ver receta', 'Cambiar plato', 'Añadir plato', 'No la pongas más esta semana', 'Más opciones', 'Quitar cena']) {
+  for (const name of ['Cámbialo por otro', 'Elegir yo', 'Ver receta', 'Añadir plato', 'No la pongas más esta semana', 'Más opciones', 'Quitar cena']) {
     expect(options, name).toContain(name)
   }
   for (const old of ['Aleatorio', 'Bloquear', 'Desbloquear', 'Quitar slot', 'Vetar receta']) expect(options, old).not.toContain(old)

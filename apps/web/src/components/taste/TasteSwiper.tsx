@@ -14,16 +14,22 @@
  * 10 más» (PRO-200). `mode="onboarding"` is the sign-up step: 10 cards,
  * «Saltar» always visible, then `onDone`.
  *
+ * `mode="repertoire"` (D-1037) is the repertoire intake's cards: a deck
+ * already given and six buttons (see `RepertoireSwiper` below).
+ *
  * The session adapts: after 3 «No para mí» to meat (or fish) it stops
  * showing that group and flags it for the profile («¿No coméis carne?»).
  * A «No para mí» answered «Es muy largo» doesn't count for that (PRO-200).
  */
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import {
+  REPERTOIRE_ANSWER_LABELS,
   TASTE_BATCH_SIZE,
   TASTE_PREFETCH_AT,
   TASTE_PROTEIN_STREAK,
   TASTE_WHY_EVERY,
+  type RepertoireAnswer,
+  type RepertoireCard,
   type TasteCard,
   type TasteProteinGroup,
   type TasteReason,
@@ -131,13 +137,7 @@ export function TasteIntro({ onStart, onSkip, startLabel = "Empezar", compact = 
   )
 }
 
-export function TasteSwiper({
-  mode,
-  onDone,
-  onViewMenu,
-  startAtCards = false,
-  compactTop = false,
-}: {
+interface AfinaProps {
   mode: "page" | "onboarding"
   /** /afinar: the page puts its «‹ Perfil» link on top, so the screens start higher. */
   compactTop?: boolean
@@ -147,7 +147,159 @@ export function TasteSwiper({
   onViewMenu?: () => void
   /** Skip the intro (e.g. arriving from «Empezar» on the menu). */
   startAtCards?: boolean
-}) {
+}
+
+interface RepertoireProps {
+  /** «Lo que ya cocináis» (D-1037): a deck already given, four answers per card. */
+  mode: "repertoire"
+  deck: RepertoireCard[]
+  /** One answer (the caller saves it). */
+  onAnswer: (card: RepertoireCard, answer: RepertoireAnswer) => void
+  /** After the last card or «Ya está», with how many were answered. */
+  onDone: (answered: number) => void
+}
+
+/**
+ * The swipe cards. `mode="page"` / `"onboarding"` are «Afina tu menú»;
+ * `mode="repertoire"` is «¿Cocináis algo parecido a esto?» of the
+ * repertoire intake (D-1037): the deck comes ready from the API, the dishes
+ * they named first, and each card has six buttons in two groups («Sí, lo
+ * cocinamos»: a menudo / a veces / mejor en finde; «No lo cocinamos»: podría
+ * comerlo a menudo / me apetece de vez en cuando / no es para nosotros; the
+ * full wording in `REPERTOIRE_ANSWER_LABELS` is each button's accessible name)
+ * instead of the gestures and «Me apetece / No para mí / Me encanta», plus
+ * «Deshacer» back to the previous card. «Lo has dicho tú» only on cards the
+ * API marks `named` (exact matches of what they said).
+ */
+export function TasteSwiper(props: AfinaProps | RepertoireProps) {
+  return props.mode === "repertoire" ? <RepertoireSwiper {...props} /> : <AfinaSwiper {...props} />
+}
+
+const ANSWER_STYLE: Record<RepertoireAnswer, string> = {
+  often: "bg-ink text-cream hover:bg-ink-mid",
+  sometimes: "border border-border bg-paper text-ink hover:border-ink",
+  weekend: "border border-border bg-paper text-ink hover:border-ink",
+  want: "border border-border bg-paper text-terracotta-deep hover:border-ink",
+  wantSometimes: "border border-border bg-paper text-terracotta-deep hover:border-ink",
+  notForUs: "border border-border bg-paper text-ink-mid hover:border-ink",
+}
+
+/** The buttons' short text: the group says «Sí, lo cocinamos» / «No lo cocinamos». */
+const ANSWER_SHORT: Record<RepertoireAnswer, string> = {
+  often: "A menudo",
+  sometimes: "A veces",
+  weekend: "En finde",
+  want: "Pero podría a menudo",
+  wantSometimes: "Pero de vez en cuando",
+  notForUs: "No es para nosotros",
+}
+
+const ANSWER_GROUPS: Array<{ title: string; answers: RepertoireAnswer[] }> = [
+  { title: "Sí, lo cocinamos", answers: ["often", "sometimes", "weekend"] },
+  { title: "No lo cocinamos", answers: ["want", "wantSometimes", "notForUs"] },
+]
+
+/** Pure: the dishes they named first, the rest after, each group in the API's order. */
+export function repertoireOrder<T extends { named: boolean }>(deck: T[]): T[] {
+  return [...deck.filter((c) => c.named), ...deck.filter((c) => !c.named)]
+}
+
+function RepertoireSwiper({ deck, onAnswer, onDone }: RepertoireProps) {
+  const [cards] = useState(() => repertoireOrder(deck))
+  const [idx, setIdx] = useState(0)
+  const card = cards[idx]
+  const next = cards[idx + 1]
+  const total = cards.length
+  const position = Math.min(total, idx + 1)
+
+  const answer = (a: RepertoireAnswer) => {
+    if (!card) return
+    onAnswer(card, a)
+    if (idx + 1 >= total) onDone(idx + 1)
+    else setIdx(idx + 1)
+  }
+
+  if (!card) return null
+  return (
+    <div className="flex flex-1 flex-col gap-4 px-5 pt-5 pb-[calc(var(--safe-bottom)+20px)]" data-testid="repertoire-cards">
+      <div className="flex items-center justify-between gap-3">
+        <button type="button" onClick={() => onDone(idx)} className="min-h-[44px] p-0 text-[14px] font-medium text-ink-mid">
+          Ya está
+        </button>
+        <div className="flex items-center gap-4">
+          {/* Back to the previous card; answering it again re-sends its answer (the last one wins). */}
+          {idx > 0 && (
+            <button type="button" onClick={() => setIdx(idx - 1)} className="min-h-[44px] p-0 text-[14px] text-ink-mid underline underline-offset-[3px]">
+              Deshacer
+            </button>
+          )}
+          <span className="text-[14px] text-ink-muted" data-testid="repertoire-counter">
+            {position} de {total}
+          </span>
+        </div>
+      </div>
+      <div className="h-1 overflow-hidden rounded-full bg-bone" role="progressbar" aria-label="Platos contestados" aria-valuemin={0} aria-valuemax={total} aria-valuenow={position}>
+        <div className="h-1 rounded-full bg-terracotta" style={{ width: `${total ? (position / total) * 100 : 0}%` }} />
+      </div>
+      <h2 className="m-0 font-display text-[26px] font-normal leading-[1.1] tracking-[-0.02em] text-ink">
+        ¿Cocináis algo <span className="font-italic italic text-terracotta">parecido</span> a esto?
+      </h2>
+
+      <div className="relative min-h-[280px] flex-1">
+        {next && (
+          <div aria-hidden="true" className="absolute inset-x-[10px] top-[14px] bottom-0 scale-95 overflow-hidden rounded-[18px] border border-border-soft bg-paper">
+            {next.imageUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={next.imageUrl} alt="" className="h-full w-full object-cover opacity-55" />
+            )}
+          </div>
+        )}
+        <div key={card.recipeId} data-testid="repertoire-card" aria-live="polite" className="absolute inset-0 overflow-hidden rounded-[18px] border border-border-soft bg-paper">
+          <CardPhoto key={card.recipeId} card={card} />
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col gap-1 rounded-[14px] bg-paper px-4 py-3.5">
+            {card.named && (
+              <span className="text-[12px] font-medium text-forest" data-testid="repertoire-named">
+                Lo has dicho tú
+              </span>
+            )}
+            <span className="text-[11.2px] font-medium uppercase tracking-[0.18em] text-terracotta-deep">{card.meta}</span>
+            <h3 className="m-0 font-display text-[24px] font-[650] leading-[1.12] tracking-[-0.01em] text-ink">{card.name}</h3>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2.5" data-testid="repertoire-answers">
+        {ANSWER_GROUPS.map((g) => (
+          <div key={g.title} role="group" aria-label={g.title} className="flex flex-col gap-1.5">
+            <span className="text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-muted">{g.title}</span>
+            <div className="grid grid-cols-3 gap-2">
+              {g.answers.map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  onClick={() => answer(a)}
+                  aria-label={REPERTOIRE_ANSWER_LABELS[a]}
+                  data-answer={a}
+                  className={`min-h-[52px] rounded-[16px] px-2 text-[14px] font-medium leading-tight transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${ANSWER_STYLE[a]}`}
+                >
+                  {ANSWER_SHORT[a]}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function AfinaSwiper({
+  mode,
+  onDone,
+  onViewMenu,
+  startAtCards = false,
+  compactTop = false,
+}: AfinaProps) {
   const qc = useQueryClient()
   const [screen, setScreen] = useState<Screen>(startAtCards ? "loading" : "intro")
   const [queue, setQueue] = useState<TasteCard[]>([])

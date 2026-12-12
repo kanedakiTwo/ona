@@ -39,7 +39,7 @@ import { CalendarX, ChevronRight, Lock, Moon, RotateCcw, Sun, Sunrise, Sunset, U
 import { weekTypeChipOf, type DayMenu, type Dish, type MealSlot, type RecipeDish } from "@ona/shared"
 import { trackSheetAction } from "@/lib/usageEvents"
 import { shortRecipeName } from "@/lib/recipeView"
-import { slotMinutes } from "@/lib/menuDay"
+import { slotTimeLabel } from "@/lib/menuDay"
 import { NoteEditor } from "@/components/menu/NoteEditor"
 import { RecipeCover } from "@/components/menu/RecipeCover"
 import type { NoDishSheet } from "@/components/menu/NoDishSheets"
@@ -96,7 +96,8 @@ interface CellData {
   recipeName: string
   imageUrl: string | null
   isLeftover: boolean
-  totalMinutes: number | null
+  /** «12 min» / «5 min tuyos · 45 en total» (`slotTimeLabel`). */
+  timeText: string | null
 }
 
 export function WeekGridView({
@@ -398,7 +399,7 @@ function SlotRow({
         recipeName: firstRecipe.recipeName ?? "Receta",
         imageUrl: firstRecipe.imageUrl ?? null,
         isLeftover: firstRecipe.variant === "leftover",
-        totalMinutes: slotMinutes(slot),
+        timeText: slotTimeLabel(slot),
       }
     : null
 
@@ -608,8 +609,8 @@ function FilledRow({
           </p>
         )}
 
-        {cellData?.totalMinutes != null && cellData.totalMinutes > 0 && (
-          <p className="mt-0.5 text-[11px] text-[#7A7066]">{cellData.totalMinutes} min</p>
+        {cellData?.timeText && (
+          <p className="mt-0.5 text-[11px] text-[#7A7066]">{cellData.timeText}</p>
         )}
       </div>
     </div>

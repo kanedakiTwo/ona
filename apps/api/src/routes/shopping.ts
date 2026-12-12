@@ -22,7 +22,8 @@ import { setPantryAmountForLine, syncPantryForLine } from '../services/shoppingP
 import { listPantryForUser } from '../services/pantryStore.js'
 import { isCoeliacHousehold, withGlutenFreeCharcuterieNames } from '../services/glutenFreeCharcuterie.js'
 import { loadUserRestrictions } from '../services/withWhatIHave.js'
-import { INTERNAL_CALL_HEADER, trackEvent } from '../services/usageEvents.js'
+import { INTERNAL_CALL_HEADER, setRouteUsageProps, trackEvent } from '../services/usageEvents.js'
+import { skippedLineFromRepertoire } from '../services/shoppingRepertoire.js'
 import { setActivityDetail } from '../services/activityEvents.js'
 import {
   AISLES,
@@ -198,6 +199,7 @@ const UNIT_WORDS: Record<string, string> = { g: 'gramos', ml: 'mililitros', u: '
 function clearHave(item: ShoppingItem) {
   delete item.haveQuantity
   delete item.haveSource
+  delete item.pantryHave
   delete item.mark
 }
 
@@ -665,6 +667,11 @@ router.put('/shopping-list/:listId/item/:itemId/edit', async (req: AuthRequest, 
       .set({ items, itemState })
       .where(eq(shoppingLists.id, list.id))
       .returning()
+    // «No lo compro» (skip alone): whether a dish the household already cooks asks for it (`shopping_line_edited.fromRepertoire`).
+    if (parsed.data.skipped === true && parsed.data.quantity === undefined && parsed.data.unit === undefined) {
+      const fromRepertoire = await skippedLineFromRepertoire(req.userId!, item, { from: list.rangeStartDate ?? null, to: list.rangeEndDate ?? null })
+      setRouteUsageProps(res, 'shopping_line_edited', { fromRepertoire })
+    }
     res.json(updated)
   } catch (err) {
     if (err instanceof NoHouseholdError) {

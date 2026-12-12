@@ -33,6 +33,12 @@ export interface SkillContext {
    * them asks for it.
    */
   button?: { title: string; asked?: string | null }
+  /**
+   * PRO-1381: what the person said this turn and in the turns before (their
+   * messages only), so a minor's name they gave never reaches the memory or
+   * the ficha (`aliasMinorNames`).
+   */
+  said?: string
 }
 
 export interface SkillResult {
@@ -86,6 +92,8 @@ export interface ToolTrace {
   unchanged?: boolean
   /** PRO-1298: how long the tool took, in ms (the menu's wait in /admin/usage). */
   ms?: number
+  /** PRO-1330: the model round (1, 2…) that asked for it; tools of one round go together. */
+  round?: number
 }
 
 export interface ChatMessage {

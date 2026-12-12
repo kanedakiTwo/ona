@@ -53,7 +53,7 @@ export function OnboardingChannelChoice({ onWhatsApp, onWeb }: { onWhatsApp: () 
               Por WhatsApp <span className="ml-1 align-middle text-[11px] font-semibold uppercase tracking-[0.12em] text-terracotta-deep">Recomendado</span>
             </span>
             <span className="text-[13px] leading-snug text-ink-muted">
-              Mimo te hace tres preguntas en el chat y te deja ahí tu primer menú. Luego te escribe cuando toca.
+              Mimo te pregunta en el chat cuántos sois y qué cocináis a la semana, y te deja ahí tu primer menú.
             </span>
           </span>
         </button>
@@ -129,7 +129,7 @@ export function OnboardingWhatsAppLink({
           Mimo te está <Accent>escribiendo</Accent>
         </OnboardingHeader>
         <p className={LEAD}>
-          Contesta en WhatsApp sus tres preguntas y te preparará el menú de esta semana. Cuando esté, lo verás también aquí.
+          Dile a Mimo en WhatsApp cuántos sois y qué cocináis a la semana, y te preparará el menú. Cuando esté, lo verás también aquí.
         </p>
         <div className="mt-6 flex flex-col items-center gap-2">
           {status.data?.chatLink && (
@@ -154,7 +154,7 @@ export function OnboardingWhatsAppLink({
         Conecta tu <Accent>WhatsApp</Accent>
       </OnboardingHeader>
       <p className={LEAD}>
-        Toca el botón: se abre WhatsApp con un mensaje ya escrito. Envíalo y Mimo te hará tres preguntas para tu primer menú.
+        Toca el botón: se abre WhatsApp con un mensaje ya escrito. Envíalo y Mimo te preguntará cuántos sois y qué cocináis para tu primer menú.
       </p>
       {linkCode.error ? (
         <div className="mt-6 flex flex-col gap-2">

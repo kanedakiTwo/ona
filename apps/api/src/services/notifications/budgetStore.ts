@@ -12,9 +12,10 @@
 import { and, desc, eq, gt, inArray, lt, or, sql } from 'drizzle-orm'
 import type { DayMenu } from '@ona/shared'
 import { db } from '../../db/connection.js'
-import { menus, noticeCandidates, notificationSchedule, recipes, userMemories, users, whatsappLinks } from '../../db/schema.js'
+import { households, menus, noticeCandidates, notificationSchedule, recipes, userMemories, users, whatsappLinks } from '../../db/schema.js'
 import { addDays, madridMidnightUtc, madridWallTimeUtc, madridWeekStart } from '../madridTime.js'
 import { resolveScope, scopeWhere } from '../scopeResolver.js'
+import { dinnerCheckinWindow } from '../whatsapp/proactive.js'
 import {
   WEEKLY_NOTICE_BUDGET,
   upcomingMoments,
@@ -54,12 +55,39 @@ export function cookingReminderTimes(
   return out
 }
 
-/** Priority-1 moments still to come this week for the household (the reserve). */
-export async function reservedP1For(budgetKey: string, now: Date): Promise<number> {
+/**
+ * Pure: the dinner check-in instants of the rest of the week (reenfoque,
+ * 2026-12-11): one per day whose dinner has a recipe, at the start of that
+ * day's check-in window (`dinnerCheckinWindow`). Approximate on purpose: a
+ * dinner already cooked or a leftover already rated gets no check-in, but
+ * that is only known on the night.
+ */
+export function dinnerCheckinTimes(
+  weekStart: string,
+  hasDinnerByDay: ReadonlyArray<boolean>,
+  dinnerTime: string | null,
+  householdTime?: string | null,
+): Date[] {
+  const w = dinnerCheckinWindow(dinnerTime, householdTime)
+  if (!w) return []
+  const out: Date[] = []
+  hasDinnerByDay.forEach((has, i) => {
+    if (has) out.push(madridWallTimeUtc(addDays(weekStart, i), Math.floor(w.start / 60), w.start % 60))
+  })
+  return out
+}
+
+/**
+ * The moments still to come this week for the household (the reserves):
+ * priority 1 (pending prep alerts, the cooking reminders of long dinners)
+ * and priority 2 (the dinner check-ins), each only when someone in the
+ * house gets them by WhatsApp.
+ */
+export async function reservedMomentsFor(budgetKey: string, now: Date): Promise<{ p1: number; p2: number }> {
   const weekStart = madridWeekStart(now)
   const weekEnd = madridMidnightUtc(addDays(weekStart, 7))
   const members = await usersOfKey(budgetKey)
-  if (members.length === 0) return 0
+  if (members.length === 0) return { p1: 0, p2: 0 }
   const prep = await db
     .select({ fireAt: notificationSchedule.fireAt })
     .from(notificationSchedule)
@@ -71,19 +99,22 @@ export async function reservedP1For(budgetKey: string, now: Date): Promise<numbe
         lt(notificationSchedule.fireAt, weekEnd),
       ),
     )
-  const times: Date[] = prep.map((r) => r.fireAt)
+  const p1Times: Date[] = prep.map((r) => r.fireAt)
+  const p2Times: Date[] = []
 
-  // Cooking reminders: only when someone in the house gets them by WhatsApp.
+  // Cooking reminders and dinner check-ins: only when someone in the house gets them by WhatsApp.
   const links = await db
     .select({ userId: whatsappLinks.userId, notify: whatsappLinks.notify, prefs: whatsappLinks.prefs })
     .from(whatsappLinks)
     .where(inArray(whatsappLinks.userId, members))
   const reminded = links.find((l) => l.notify && l.prefs?.cooking_reminder !== false)
-  if (reminded) {
+  const checked = links.find((l) => l.notify && l.prefs?.dinner_checkin !== false)
+  const reader = reminded ?? checked
+  if (reader) {
     const [menu] = await db
       .select({ days: menus.days })
       .from(menus)
-      .where(and(scopeWhere(menus.userId, menus.householdId, await resolveScope(reminded.userId)), eq(menus.weekStart, weekStart)))
+      .where(and(scopeWhere(menus.userId, menus.householdId, await resolveScope(reader.userId)), eq(menus.weekStart, weekStart)))
       .orderBy(desc(menus.createdAt))
       .limit(1)
     const days = (menu?.days as DayMenu[] | undefined) ?? []
@@ -94,25 +125,32 @@ export async function reservedP1For(budgetKey: string, now: Date): Promise<numbe
     )
     const ids = [...new Set(idsByDay.flat())]
     if (ids.length) {
-      const rows = await db
-        .select({ id: recipes.id, totalTime: recipes.totalTime, prepTime: recipes.prepTime, cookTime: recipes.cookTime })
-        .from(recipes)
-        .where(inArray(recipes.id, ids))
-      const minutes = new Map(rows.map((r) => [r.id, r.totalTime ?? ((r.prepTime ?? 0) + (r.cookTime ?? 0) || null)]))
-      const perDay = idsByDay.map((dayIds) => {
-        const ms = dayIds.map((id) => minutes.get(id)).filter((x): x is number => typeof x === 'number' && x > 0)
-        return ms.length ? Math.max(...ms) : null
-      })
       const [mt] = await db
         .select({ value: userMemories.value })
         .from(userMemories)
-        .where(and(eq(userMemories.userId, reminded.userId), eq(userMemories.key, 'meal_times')))
+        .where(and(eq(userMemories.userId, reader.userId), eq(userMemories.key, 'meal_times')))
         .limit(1)
-      const dinnerTime = (mt?.value as { dinner?: unknown } | undefined)?.dinner
-      times.push(...cookingReminderTimes(weekStart, perDay, typeof dinnerTime === 'string' ? dinnerTime : null))
+      const dinner = (mt?.value as { dinner?: unknown } | undefined)?.dinner
+      const dinnerTime = typeof dinner === 'string' ? dinner : null
+      if (reminded) {
+        const rows = await db
+          .select({ id: recipes.id, totalTime: recipes.totalTime, prepTime: recipes.prepTime, cookTime: recipes.cookTime })
+          .from(recipes)
+          .where(inArray(recipes.id, ids))
+        const minutes = new Map(rows.map((r) => [r.id, r.totalTime ?? ((r.prepTime ?? 0) + (r.cookTime ?? 0) || null)]))
+        const perDay = idsByDay.map((dayIds) => {
+          const ms = dayIds.map((id) => minutes.get(id)).filter((x): x is number => typeof x === 'number' && x > 0)
+          return ms.length ? Math.max(...ms) : null
+        })
+        p1Times.push(...cookingReminderTimes(weekStart, perDay, dinnerTime))
+      }
+      if (checked) {
+        const [home] = await db.select({ t: households.dinnerCheckinTime }).from(households).where(eq(households.id, budgetKey)).limit(1)
+        p2Times.push(...dinnerCheckinTimes(weekStart, idsByDay.map((x) => x.length > 0), dinnerTime, home?.t ?? null))
+      }
     }
   }
-  return upcomingMoments(times, now, weekEnd)
+  return { p1: upcomingMoments(p1Times, now, weekEnd), p2: upcomingMoments(p2Times, now, weekEnd) }
 }
 
 /**
@@ -129,11 +167,11 @@ export async function loadBudgetState(budgetKey: string, now: Date): Promise<Omi
   return { budget: WEEKLY_NOTICE_BUDGET, used: moments.size, momentAlreadyCounted: moments.has(now.getTime()) }
 }
 
-/** `loadBudgetState` + the priority-1 reserve. */
+/** `loadBudgetState` + the priority-1 and priority-2 reserves. */
 export async function loadFullBudgetState(budgetKey: string, now: Date, needReserve: boolean): Promise<BudgetState> {
   const base = await loadBudgetState(budgetKey, now)
-  const reservedP1 = needReserve && !base.momentAlreadyCounted ? await reservedP1For(budgetKey, now) : 0
-  return { ...base, reservedP1 }
+  const reserved = needReserve && !base.momentAlreadyCounted ? await reservedMomentsFor(budgetKey, now) : { p1: 0, p2: 0 }
+  return { ...base, reservedP1: reserved.p1, reservedP2: reserved.p2 }
 }
 
 /** Log the moment's candidates (PRO-216 reads them). Never throws. */
@@ -141,7 +179,7 @@ export async function recordNotices(row: {
   budgetKey: string
   userId: string
   entries: readonly NoticeLogEntry[]
-  channel: 'whatsapp' | 'push' | 'both' | null
+  channel: 'whatsapp' | 'telegram' | 'push' | 'both' | null
   now: Date
 }): Promise<void> {
   if (row.entries.length === 0) return

@@ -1,8 +1,9 @@
 import type { DayTimeBudget, FitLevel, Meal, RecipeFrequency, Season } from '@ona/shared'
 import { FIT_WEIGHT, FREQUENCY_WEIGHT, appliancesIn, classifyEquipment, fitsEverydayWork, fitsTimeBudget, isInSeason } from '@ona/shared'
-import { compileRestrictions, violatesRestrictions } from './dietaryRestrictions.js'
+import { compileRestrictions, violatesRestrictions, type CompiledRestrictions } from './dietaryRestrictions.js'
 import type { DietCategory } from './stepDietMentions.js'
 import { tasteWeight, type MenuTastes } from './menuTastes.js'
+import { isCapricho } from './menuCaprichos.js'
 
 export interface RecipeWithIngredients {
   id: string
@@ -163,6 +164,25 @@ export interface MatcherOptions {
   /** D-1028: recipes the household chose itself («mis favoritas»): the cap never takes them out. */
   workCapExempt?: ReadonlySet<string>
   /**
+   * D-1037 (simulación del alta, 2026-12-01): the household's repertoire keeps
+   * its own time — the day's limit (`timeBudget`, «rápido» entre semana) never
+   * takes them out, as the work cap doesn't.
+   */
+  timeBudgetExempt?: ReadonlySet<string>
+  /**
+   * Last resort so a meal is never left empty (`relaxedFind`): the season is
+   * not checked. Allergies and diets always are.
+   */
+  anySeason?: boolean
+  /**
+   * PRO-1340 (`menuCaprichos.ts`): the week has no room for another
+   * `precio:capricho` dish (or it is a weekday and the weekend has room).
+   * Searched first with it, then without it (`withWorkCapFallback`).
+   */
+  noCaprichos?: boolean
+  /** PRO-1340: what the household chose (its favourites): `noCaprichos` never takes them out. */
+  caprichoExempt?: ReadonlySet<string>
+  /**
    * PRO-1201: the ficha's cuisines and the cook's level, as weights of the
    * draw (`menuTastes.ts`); they never filter. Absent = as before.
    */
@@ -185,6 +205,31 @@ export interface MatcherOptions {
  *
  * Favorites appear with higher probability (duplicated in pool).
  */
+/**
+ * The generator calls `matchRecipes` hundreds of times per week (every slot,
+ * every relaxed pass) with the same restrictions over the same recipe
+ * objects: the compiled rules are kept by their text, and each recipe's
+ * verdict by recipe object (a WeakMap, so it goes with the request's recipes).
+ */
+const compiledRules = new Map<string, CompiledRestrictions>()
+const violationsByRules = new WeakMap<CompiledRestrictions, WeakMap<object, boolean>>()
+
+function compiledRulesFor(restrictions: readonly string[], dislikes: readonly string[]): CompiledRestrictions {
+  const key = JSON.stringify([restrictions, dislikes])
+  let rules = compiledRules.get(key)
+  if (!rules) {
+    if (compiledRules.size >= 2000) compiledRules.clear()
+    compiledRules.set(key, (rules = compileRestrictions(restrictions, dislikes)))
+  }
+  return rules
+}
+
+function violationsFor(rules: CompiledRestrictions): WeakMap<object, boolean> {
+  let m = violationsByRules.get(rules)
+  if (!m) violationsByRules.set(rules, (m = new WeakMap()))
+  return m
+}
+
 export function matchRecipes(
   recipes: RecipeWithIngredients[],
   options: MatcherOptions,
@@ -210,7 +255,8 @@ export function matchRecipes(
   // call into allergen tags + whole-word ingredient terms
   // (dietaryRestrictions.ts). Before 2026-10-07 this was an exact-name
   // match, so "sin gluten" or "vegetariano" excluded nothing.
-  const rules = compileRestrictions(restrictions, dislikes ?? [])
+  const rules = compiledRulesFor(restrictions, dislikes ?? [])
+  const violations = violationsFor(rules)
   const ownedAppliances = availableEquipment && availableEquipment.size > 0 ? new Set(appliancesIn([...availableEquipment])) : null
 
   return recipes.filter((recipe) => {
@@ -231,9 +277,9 @@ export function matchRecipes(
     if (mealFitFor(recipe, meal) == null) return false
 
     // 2. Season match (fit-aware, same shape as the meal check).
-    if (recipe.seasonFit) {
-      if (!recipe.seasonFit[season]) return false
-    } else if (!isInSeason(recipe.seasons as Season[], season)) return false
+    if (options.anySeason) {
+      // relaxedFind's last steps: any season.
+    } else if (seasonFitFor(recipe, season) == null) return false
 
     // 3. No repeats in the week
     if (usedRecipeIds.has(recipe.id)) return false
@@ -241,7 +287,9 @@ export function matchRecipes(
     // 4. Restrictions + dislikes: allergen tags (recipe union, ingredient
     //    catalogue tags, name inference) and ingredient terms; dislikes also
     //    against the recipe's name (PRO-1142).
-    if (violatesRestrictions(recipe, rules)) return false
+    let violates = violations.get(recipe)
+    if (violates === undefined) violations.set(recipe, (violates = violatesRestrictions(recipe, rules)))
+    if (violates) return false
 
     // 5. Equipment check (PRO-1140) — every appliance the recipe needs must
     //    be among the user's. Utensils (sartén, cazuela, bol, olla…) are
@@ -255,9 +303,11 @@ export function matchRecipes(
     // 6. Time budget (PRO-138): a «total» day compares totalTime (else
     //    prep + cook), a «trabajo» day activeTime (else prepTime). With a
     //    limit, a recipe without that time does not pass.
-    if (!fitsTimeBudget(recipe, budget)) return false
+    if (!options.timeBudgetExempt?.has(recipe.id) && !fitsTimeBudget(recipe, budget)) return false
     // 6b. D-1028: no more than `workCap` minutes of the cook's time.
     if (options.workCap && !options.workCapExempt?.has(recipe.id) && !fitsEverydayWork(recipe, options.workCap)) return false
+    // 6c. PRO-1340: no other capricho this week (a favourite always passes).
+    if (options.noCaprichos && isCapricho(recipe) && !options.caprichoExempt?.has(recipe.id)) return false
 
     return true
   })
@@ -279,12 +329,16 @@ export function mealFitFor(
   return recipe.meals.includes(meal) ? 'perfect' : null
 }
 
-/** Same as `mealFitFor`, for seasons. */
+/**
+ * Same as `mealFitFor`, for seasons. No season at all (an empty fit map and
+ * no `seasons`) is every season, 'perfect' (PRO-1114: the editor no longer
+ * asks for one).
+ */
 export function seasonFitFor(
   recipe: RecipeWithIngredients,
   season: Season,
 ): FitLevel | null {
-  if (recipe.seasonFit) {
+  if (recipe.seasonFit && Object.keys(recipe.seasonFit).length > 0) {
     return recipe.seasonFit[season] ?? null
   }
   return isInSeason(recipe.seasons as Season[], season) ? 'perfect' : null
@@ -395,12 +449,38 @@ export function needsUnavailableEquipment(equipment: readonly string[] | null | 
 /**
  * D-1028: a search with the everyday work cap (`options.workCap`) and, only
  * when nothing fits, the same search without it, so the cap never leaves a
- * meal without a dish (the household's own limits still apply).
+ * meal without a dish (the household's own limits still apply). PRO-1340:
+ * the same for the week's caprichos (`noCaprichos`), loosened last.
  */
 export function withWorkCapFallback<T>(options: MatcherOptions, find: (o: MatcherOptions) => T | undefined): T | undefined {
+  const withCap = (o: MatcherOptions) => {
+    const found = find(o)
+    if (found !== undefined || !o.workCap) return found
+    return find({ ...o, workCap: null })
+  }
+  const found = withCap(options)
+  if (found !== undefined || !options.noCaprichos) return found
+  return withCap({ ...options, noCaprichos: false })
+}
+
+/**
+ * Simulación del alta (2026-12-01): a vegan household with «rápido» got three
+ * empty meals. When `find` finds nothing, the same search again, loosening in
+ * this order: the time limits (the day's doubled, then none; the work cap and
+ * the caprichos), then
+ * the season, then a dish already in the week (`usedRecipeIds`). Allergies,
+ * diets, dislikes, vetoes, equipment and the meal stay: with nothing that
+ * fits them, still nothing.
+ */
+export function relaxedFind<T>(options: MatcherOptions, find: (o: MatcherOptions) => T | undefined): T | undefined {
   const found = find(options)
-  if (found !== undefined || !options.workCap) return found
-  return find({ ...options, workCap: null })
+  if (found !== undefined) return found
+  // Double the day's limit first (a 50-minute dish before a 140-minute one), then none.
+  const budget = options.timeBudget ?? (options.maxPrepMinutes ? { mode: 'total' as const, minutes: options.maxPrepMinutes } : null)
+  const doubled = budget ? find({ ...options, timeBudget: { ...budget, minutes: budget.minutes * 2 }, maxPrepMinutes: null, workCap: null, noCaprichos: false }) : undefined
+  if (doubled !== undefined) return doubled
+  const noTime: MatcherOptions = { ...options, timeBudget: null, maxPrepMinutes: null, workCap: null, noCaprichos: false }
+  return find(noTime) ?? find({ ...noTime, anySeason: true }) ?? find({ ...noTime, anySeason: true, usedRecipeIds: new Set() })
 }
 
 export function findRecipeForSlot(

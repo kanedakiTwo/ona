@@ -22,7 +22,9 @@ import { SeanEllisCard } from "@/components/menu/SeanEllisCard"
 import { AutoplanCard } from "@/components/menu/AutoplanCard"
 import { PendingSignUpCard } from "@/components/menu/PendingSignUpCard"
 import { AccountAccessNotice } from "@/components/billing/AccountAccessNotice"
-import { TasteIntroScreen, TasteMenuCard } from "@/components/taste/TasteOffers"
+import { MenuNoticeSlot } from "@/components/menu/MenuNoticeSlot"
+import { TasteIntroScreen } from "@/components/taste/TasteOffers"
+import { RepertoireMenuCard, useRepertoireOffer } from "@/components/taste/RepertoireOffer"
 import { AfinaNoticeCard } from "@/components/taste/AfinaNoticeCard"
 import { useTasteStatus } from "@/hooks/useTaste"
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
@@ -35,11 +37,13 @@ import { useAuth } from "@/lib/auth"
 import { menuDiners } from "@/lib/menuDiners"
 import { mealWhen, weekTypeSavedLine, type WeekTypeApplied } from "@/lib/mealSheet"
 import { mealLabel } from "@/lib/labels"
-import { blankWeekCopy, WEEK_TYPE_HREF } from "@/lib/blankWeek"
+import { blankWeekCopy, openWeekAction, WEEK_TYPE_HREF } from "@/lib/blankWeek"
+import { clearWeekAdjustPending, markWeekAdjustPending, weekAdjustPending } from "@/lib/weekAdjustPending"
 import { useWeekType } from "@/hooks/useWeekType"
 import {
   useMenu,
   useGenerateMenu,
+  useAdjustWeek,
   useSaveMealToWeekType,
   useRegenerateMeal,
   useLockMeal,
@@ -79,12 +83,14 @@ import { MenuDesktop } from "@/components/menu/MenuDesktop"
 import { ChangeFailedNotice, showMenuNotice } from "@/components/menu/ChangeFailedNotice"
 import { WeekTypeSkeleton } from "@/components/menu/WeekTypeSkeleton"
 import { WeekPlanQuestions } from "@/components/menu/WeekPlanQuestions"
+import { WeekAdjustCard } from "@/components/menu/WeekAdjustCard"
 import { mealsByDay } from "@/lib/weekPlanForm"
 import { FRIDGE_HEALTH_QUESTION_CODE, type FridgeHealthAnswer, type FridgeHealthQuestion as FridgeQuestion, type WeekPlan } from "@ona/shared"
 import { FridgeHealthQuestion } from "@/components/menu/FridgeHealthQuestion"
 import { ApiError } from "@/lib/api"
 import { BatchCookCard, DayFooter, DayMeals, SkippedDay, type AbsentMeals, type SlotPropsFn } from "@/components/menu/DayMeals"
 import { WeekTypeDayLine } from "@/components/menu/WeekTypeDayLine"
+import { firstDishLine, nextDishAfterToday, TODAY_EMPTY_LEAD, type NextDish } from "@/lib/firstDish"
 import type { SlotHandlers } from "@/components/menu/MealOptions"
 
 /** Local-time Monday of `d` as `YYYY-MM-DD`. */
@@ -232,6 +238,9 @@ export default function MenuPage() {
   // Household diner count — the fallback when a slot has no override.
   const { data: profile } = useUser(user?.id)
   const tasteStatus = useTasteStatus()
+  // D-1037: «Que tu menú se parezca a tu casa» takes the «Afina tu menú» slot while it shows.
+  const repertoireOffer = useRepertoireOffer()
+  const tasteIntro = !repertoireOffer.pending && !repertoireOffer.show ? <TasteIntroScreen /> : null
   const defaultDiners = menuDiners({
     adults: (profile?.adults as number | undefined) ?? user?.adults,
     kidsCount: (profile?.kidsCount as number | undefined) ?? user?.kidsCount,
@@ -273,11 +282,14 @@ export default function MenuPage() {
 
   // Changing week resets the day: today on the current week, Monday otherwise.
   // Not on mount: the day may come from `?day=` (back from a recipe).
+  // A jump to a given day of another week (the next dish, «Hoy» empty) sets it first.
   const dayWeekRef = useRef(weekStart)
+  const pendingDayRef = useRef<number | null>(null)
   useEffect(() => {
     if (dayWeekRef.current === weekStart) return
     dayWeekRef.current = weekStart
-    setSelectedDayState(defaultDayOf(weekStart))
+    setSelectedDayState(pendingDayRef.current ?? defaultDayOf(weekStart))
+    pendingDayRef.current = null
   }, [weekStart])
 
   useEffect(() => {
@@ -297,14 +309,40 @@ export default function MenuPage() {
     if (shared.success) trackUsage("content_shared", { what: "semana" })
   }
 
-  // PRO-225 · «Antes de planificar»: the blank week's optional answers.
+  // PRO-225 · «Antes de planificar»: the blank week's optional answers (and, since
+  // 2026-12-09, the same answers over a week made with the semana tipo: `WeekAdjustCard`).
   const [weekPlan, setWeekPlan] = useState<WeekPlan | undefined>(undefined)
+  // The plan as it was sent: the fridge question answers that one, whatever the taps say by then.
+  const sentPlan = useRef<WeekPlan | undefined>(undefined)
   function handleGenerate() {
     if (!user) return
     haptic.medium()
     // Only the blank week asks the questions; «Rehacer la semana… → Con mi semana tipo» sends none.
     const plan = !menu || blankWeek ? weekPlan : undefined
+    sentPlan.current = plan
     generateMenu.mutate({ userId: user.id, weekStart, ...(plan ? { weekPlan: plan } : {}) })
+  }
+  // 2026-12-09 · «La semana tipo, aplicada»: the weeks this visit already tried to fill by
+  // itself, and the card over a week it filled («¿Algo distinto esta semana?»).
+  const [autoTried, setAutoTried] = useState<ReadonlySet<string>>(() => new Set())
+  const [, setAdjustTick] = useState(0)
+  const adjustWeek = useAdjustWeek()
+  function closeAdjust(week: string = weekStart) {
+    if (!user) return
+    clearWeekAdjustPending(user.id, week)
+    setAdjustTick((n) => n + 1)
+  }
+  function applyAdjust() {
+    if (!user || !menu || !weekPlan) return
+    haptic.medium()
+    const week = weekStart
+    if (weekPlan.fridgeText) {
+      // The fridge weighs when the dishes are chosen: the week is redone, with everything answered.
+      sentPlan.current = weekPlan
+      generateMenu.mutate({ userId: user.id, weekStart: week, weekPlan }, { onSuccess: () => closeAdjust(week) })
+      return
+    }
+    adjustWeek.mutate({ menuId: menu.id, weekPlan: { mealsOut: weekPlan.mealsOut, guests: weekPlan.guests } }, { onSuccess: () => closeAdjust(week) })
   }
   // PRO-377 · «Rehacer la semana con mis favoritas»: what the favourites
   // don't fill comes from the catalogue, and the page says how many.
@@ -339,26 +377,51 @@ export default function MenuPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [weekPlan?.fridgeText])
   function answerFridge(answer: FridgeHealthAnswer) {
-    if (!user || !weekPlan) return
+    const plan = sentPlan.current ?? weekPlan
+    if (!user || !plan) return
     haptic.medium()
-    generateMenu.mutate({ userId: user.id, weekStart, weekPlan: { ...weekPlan, fridgeAnswer: answer } })
+    const week = weekStart
+    // Over a week already made, the answer closes its card too.
+    generateMenu.mutate({ userId: user.id, weekStart: week, weekPlan: { ...plan, fridgeAnswer: answer } }, { onSuccess: () => closeAdjust(week) })
   }
 
   /**
-   * Auto-materialise an empty menu on a current/future week that has none
-   * (the user gets the template slots to fill), and self-heal legacy rows
-   * persisted as `[{}, {}, …]`. Only a confirmed 404 (`menu === null`)
-   * creates — a failed GET (`undefined`) never writes (menu-load-failure).
+   * A current/future week nobody filled (2026-12-09, `openWeekAction`): with a
+   * semana tipo it is made with it right away («la semana tipo, aplicada»: no
+   * blank week, no button); without one, the empty week with the template's
+   * slots to fill, as before. Also self-heals legacy rows persisted as
+   * `[{}, {}, …]`. Only a confirmed 404 (`menu === null`) or the empty row a
+   * visit left (`neverFilled`) writes — a failed GET (`undefined`) never does
+   * (menu-load-failure).
    */
+  const openAction = openWeekAction({
+    menu: menu ? { neverFilled: menu.neverFilled, hasDishes: weekHasDishes(menu.days as DayMenu[]) } : menu,
+    isPastWeek,
+    weekTypeLoading: weekTypeQuery.isPending,
+    weekType: weekTypeQuery.data,
+    tried: autoTried.has(weekStart),
+  })
   useEffect(() => {
     if (!user || authLoading || menuLoading) return
     if (isPastWeek) return
     if (generateMenu.isPending) return
     if (menu === undefined) return
-    if (menu === null) {
+    if (openAction === "wait") return
+    if (openAction === "fill") {
+      const userId = user.id
+      const week = weekStart
+      setAutoTried((prev) => new Set(prev).add(week))
+      // Marked now, not when it answers: leaving the page meanwhile must not lose the card
+      // (it only shows over a week with dishes, so a failure shows nothing).
+      markWeekAdjustPending(userId, week)
+      generateMenu.mutate({ userId, weekStart: week, auto: true })
+      return
+    }
+    if (openAction === "scaffold") {
       generateMenu.mutate({ userId: user.id, weekStart, empty: true })
       return
     }
+    if (!menu) return
     // A week whose days are all empty because the user skipped them («Saltar
     // día» empties the day) is a real week, not a legacy `[{}, …]` row:
     // healing it brought the removed meals back as empty slots (PRO-115).
@@ -369,7 +432,7 @@ export default function MenuPage() {
       menu.days.every((d) => !d || Object.keys(d).length === 0)
     if (malformed) generateMenu.mutate({ userId: user.id, weekStart, empty: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, menu?.id, menuLoading, isPastWeek, weekStart])
+  }, [user?.id, menu?.id, menuLoading, isPastWeek, weekStart, openAction, generateMenu.isPending])
 
   /**
    * "Vaciar semana" / "Empezar de cero": sends `force` (API 409s otherwise).
@@ -386,6 +449,7 @@ export default function MenuPage() {
   function clearWeek() {
     if (!user) return
     haptic.medium()
+    clearWeekAdjustPending(user.id, weekStart) // an emptied week has nothing to adjust
     generateMenu.mutate({ userId: user.id, weekStart, empty: true, force: true })
   }
 
@@ -576,11 +640,34 @@ export default function MenuPage() {
       ) : []
   const banned = !isPastWeek && menu ? menu.bannedRecipeIds ?? [] : []
 
-  // «Primeros pasos» (PRO-07): once the week is on screen, so step 1 has a dish to light up.
+  // Reenfoque (2026-12-11): «Hoy» without dishes says when the first one comes (and goes there).
+  const nextDish = menu && isCurrentWeek
+    ? nextDishAfterToday(days, skippedDays, todayIndex, nextMenu ? { days: (nextMenu.days ?? []) as DayMenu[], skippedDays: nextMenu.skippedDays ?? [] } : null)
+    : null
+  const goToDish = (n: NextDish) => {
+    haptic.light()
+    if (n.weekOffset === 0) return setSelectedDay(n.day)
+    pendingDayRef.current = n.day
+    setWeekStart(shiftWeek(weekStart, 1))
+  }
+
+  // «Primeros pasos» (PRO-07): once the week is on screen, so step 1 has a dish to light up;
+  // never over a blank week (reenfoque, 2026-12-11: it covered «Decir mis alergias»).
   // The «Novedad» screen (PRO-146) covers the menu: the first-steps guide waits until it's answered.
-  const tasteIntroOpen = Boolean(tasteStatus.data?.showIntro)
+  // PRO-1364: and it waits for the first menu. Over a blank week its layer covered
+  // «Decir mis alergias» (and the rest of the empty week): the first tap did nothing.
+  const tasteIntroOpen = Boolean(tasteStatus.data?.showIntro) && !repertoireOffer.show
+  const dishIsToday = selectedDay === todayIndex && !skippedDays.includes(selectedDay) && splitDay(days[selectedDay]).featured != null
   const firstSteps = (
-    <FirstStepsGuide userId={user.id} ready={Boolean(menu) && !menuLoading && !isPastWeek && !tasteStatus.isPending && !tasteIntroOpen} />
+    <FirstStepsGuide
+      userId={user.id}
+      ready={Boolean(menu) && !menuLoading && !isPastWeek && !blankWeek && !generating && !tasteStatus.isPending && !repertoireOffer.pending && !tasteIntroOpen}
+      dishIsToday={dishIsToday}
+      // Nothing today: step 1 shows the next dish, on its day.
+      onOpen={() => {
+        if (!showWeekGrid && selectedDay === todayIndex && nextDish) goToDish(nextDish)
+      }}
+    />
   )
 
   const weekSheet = (
@@ -699,7 +786,8 @@ export default function MenuPage() {
         {menuLoad.retrying ? "Cargando..." : "Reintentar"}
       </button>
     </div>
-  ) : menuLoading && !generating ? (
+  ) : (menuLoading || openAction === "wait" || openAction === "fill") && !generating ? (
+    // Also while a week nobody filled is about to be made with the semana tipo: never «en blanco» for a blink.
     <div className="mx-4 mt-10 text-center text-eyebrow" role="status">
       Cargando...
     </div>
@@ -792,6 +880,24 @@ export default function MenuPage() {
     skeleton
   )
 
+  // 2026-12-09: over a week this page made with the semana tipo, what the blank week asked before generating.
+  const adjustCard = menu && !blankWeek && !isPastWeek && !loadFailed && weekAdjustPending(user.id, weekStart) && (
+    <WeekAdjustCard
+      key={weekStart}
+      hidden={generating}
+      className="mx-4 mt-4 lg:mx-0 lg:mt-0"
+      meals={mealsByDay(menu.days as Array<Record<string, unknown>>)}
+      defaultDiners={defaultDiners}
+      plan={weekPlan}
+      busy={generateMenu.isPending || adjustWeek.isPending}
+      fridgeQuestion={fridgeQuestion}
+      onChange={setWeekPlan}
+      onApply={applyAdjust}
+      onAnswerFridge={answerFridge}
+      onClose={() => closeAdjust()}
+    />
+  )
+
   const extras = (
     <>
       {menu && !isPastWeek && <MenuFitLine fit={menu.fit} className="mx-5 lg:mx-0" />}
@@ -842,6 +948,7 @@ export default function MenuPage() {
       </div>
     )
     return (
+      <MenuNoticeSlot>
       <div className="min-h-screen bg-cream">
         {menu && !loadFailed && !generating ? (
           <MenuDesktop
@@ -853,11 +960,12 @@ export default function MenuPage() {
                 <PendingSignUpCard />
                 <NoHealthDataNotice />
                 <AfinaNoticeCard />
-                <TasteMenuCard />
+                <RepertoireMenuCard />
                 <WhatsAppNudgeCard />
                 <SeanEllisCard />
                 {favoritesNotice}
                 {statusCard}
+                {adjustCard}
               </>
             }
             weekStart={weekStart}
@@ -896,18 +1004,20 @@ export default function MenuPage() {
             <AccountAccessNotice />
             <NoHealthDataNotice />
             <AfinaNoticeCard />
-            <TasteMenuCard />
+            <RepertoireMenuCard />
             <WhatsAppNudgeCard />
             <SeanEllisCard />
             {statusCard}
+            {adjustCard}
           </div>
         )}
         {weekSheet}
         {firstSteps}
         <ChangeFailedNotice />
-        <TasteIntroScreen />
+        {tasteIntro}
         <PriceSurveySheet />
       </div>
+      </MenuNoticeSlot>
     )
   }
 
@@ -917,6 +1027,7 @@ export default function MenuPage() {
   const isSkipped = skippedDays.includes(selectedDay)
 
   return (
+    <MenuNoticeSlot>
     <div className="min-h-screen bg-cream pb-6">
       <header className="flex items-center justify-between gap-2 px-5 pt-3">
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -933,7 +1044,7 @@ export default function MenuPage() {
 
       <NoHealthDataNotice />
       <AfinaNoticeCard />
-      <TasteMenuCard />
+      <RepertoireMenuCard />
       <WhatsAppNudgeCard />
       <SeanEllisCard />
 
@@ -952,6 +1063,7 @@ export default function MenuPage() {
 
       {favoritesNotice}
       {statusCard}
+      {adjustCard}
 
       {menu && !loadFailed && !generating && !showWeekGrid && (
         <BatchCookCard items={batchItems} isToday={selectedDay === todayIndex} dayName={weekdayNameOfIso(selectedDate)} />
@@ -1005,6 +1117,28 @@ export default function MenuPage() {
             />
             {!isPastWeek && (
               <div className="mt-5">
+                {selectedDay === todayIndex && nextDish && (
+                  <p data-testid="today-empty" className="mx-5 mb-3 text-[15px] leading-snug text-ink-mid">
+                    {TODAY_EMPTY_LEAD}{" "}
+                    <button
+                      type="button"
+                      onClick={() => goToDish(nextDish)}
+                      className="font-medium text-ink underline underline-offset-4 transition-colors hover:text-terracotta-deep"
+                    >
+                      {firstDishLine(nextDish, weekdayName(nextDish.day))}
+                    </button>
+                  </p>
+                )}
+                {/* No dish today: the way to /cocinar, as «¿Otra cosa? Cocinar ahora» under today's dish (specs/cook-now.md). */}
+                {selectedDay === todayIndex && !featured && (
+                  <Link
+                    href="/cocinar"
+                    data-testid="menu-cook-now"
+                    className="mx-5 mb-3 inline-block text-[13px] text-ink-soft underline decoration-1 underline-offset-4 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                  >
+                    ¿Cocináis algo hoy? Cocinar ahora
+                  </Link>
+                )}
                 <DayFooter
                   missing={missingMeals(day)}
                   canSkip={orderedSlots(day).length > 0}
@@ -1025,8 +1159,9 @@ export default function MenuPage() {
       {weekSheet}
       {firstSteps}
       <ChangeFailedNotice />
-      <TasteIntroScreen />
+      {tasteIntro}
       <PriceSurveySheet />
     </div>
+    </MenuNoticeSlot>
   )
 }

@@ -59,7 +59,7 @@ import {
   mealEyebrow,
   orderedSlots,
   slotDishParts,
-  slotMinutes,
+  slotTimeLabel,
   splitDay,
   weekColumnLabel,
   weekdayName,
@@ -409,7 +409,7 @@ function SideMeal({
   }
   const { main } = slotDishParts(slot)
   const title = main ? dishName(main) : ""
-  const eyebrow = mealEyebrow(mealLabel(meal), slotMinutes(slot))
+  const eyebrow = mealEyebrow(mealLabel(meal), slotTimeLabel(slot))
   const content = (
     <>
       <RecipeCover

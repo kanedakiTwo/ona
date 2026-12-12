@@ -460,11 +460,30 @@ describe('dishTypesOf with real recipes (the seed catalogue)', () => {
     ['Sandwich mixto', ['bocadillos']],
     ['Huevos al plato', ['huevos']],
     ['Guisantes lágrima', ['verduras']],
-    ['Curry cremoso de tofu', ['indio']],
+    ['Curry cremoso de tofu', ['guisos', 'indio']],
     ['Tabule', ['ensaladas', 'oriente-medio']],
     ['Wok de ternera y verduras', ['carne', 'chino-wok']],
   ])('%s → %j', (name, expected) => {
     expect(typesOf(name)).toEqual(expected)
+  })
+
+  // 2026-12-10 (Miguel: «en guisos creo que no hay ninguna»): stews without the word in the name, and wrong types
+  const typesByName = (name: string, ingredients: Array<[string, number]> = []) =>
+    dishTypesOf({ name, ingredients: ingredients.map(([ingredientName, quantity]) => ({ ingredientName, quantity, unit: 'g' })) })
+  it.each([
+    ['Albóndigas en salsa española', [['carne picada de ternera', 500]], ['guisos', 'carne']],
+    ['Conejo en salsa de almendras', [['conejo', 1000]], ['guisos', 'carne']],
+    ['Costillas a la riojana', [['costillas de cerdo', 800]], ['guisos', 'carne']],
+    ['Calamares en su tinta', [['calamar', 800]], ['guisos', 'pescado']],
+    ['Suquet de caballa', [['caballa', 600]], ['guisos', 'pescado']],
+    ['Ternera strogonoff con champiñones', [['ternera', 600]], ['guisos', 'carne']],
+    ['Ossobuco', [['jarrete de ternera', 1000], ['anchoas', 1]], ['guisos', 'carne']],
+    ['Albóndigas de merluza y langostinos en salsa de puerro', [['merluza', 400], ['langostinos', 200]], ['guisos', 'pescado']],
+    ['Tortitas de bacalao fresco en salsa de tomate', [['bacalao', 400]], ['guisos', 'pescado']],
+    ['Pollo stroganoff con yogur', [['pechuga de pollo', 500]], ['guisos', 'pollo']],
+    ['Yogur con granola y fruta', [['yogur natural', 250]], ['cereales-avena', 'yogur-fruta']],
+  ] as const)('%s → %j', (name, ingredients, expected) => {
+    expect(typesByName(name, ingredients as unknown as Array<[string, number]>)).toEqual(expected)
   })
 
   it('soja and tofu are not a pulse (the old script’s mistake)', () => {

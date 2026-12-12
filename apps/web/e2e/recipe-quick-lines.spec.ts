@@ -55,8 +55,6 @@ test('pegar 5 ingredientes y 4 pasos en /recipes/new los guarda; el editor sin t
   const newName = `kombu${Date.now().toString(36)}`
   await page.goto('/recipes/new')
   await page.locator('#recipe-name').fill('Lentejas con kombu de prueba')
-  await page.getByRole('button', { name: /comida/i }).first().click()
-  await page.getByRole('button', { name: /primavera/i }).first().click()
 
   const ingredients = page.locator('#recipe-ingredients')
   await ingredients.fill(
@@ -100,13 +98,13 @@ test('pegar 5 ingredientes y 4 pasos en /recipes/new los guarda; el editor sin t
 
   // Save; lint warnings (if any) are advisory: «Guardar igualmente».
   const anyway = page.getByRole('button', { name: /Guardar igualmente/ })
-  await page.getByRole('button', { name: /^crear receta$/i }).click()
+  await page.getByRole('button', { name: /^guardar receta$/i }).click()
   await Promise.race([
-    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\/edit/, { timeout: 30_000 }),
+    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\?creada=1/, { timeout: 30_000 }),
     anyway.waitFor({ timeout: 30_000 }).then(() => anyway.click()),
   ])
-  await page.waitForURL(/\/recipes\/[0-9a-f-]{36}\/edit/, { timeout: 30_000 })
-  const id = page.url().match(/\/recipes\/([0-9a-f-]{36})\/edit/)![1]
+  await page.waitForURL(/\/recipes\/[0-9a-f-]{36}\?creada=1/, { timeout: 30_000 })
+  const id = page.url().match(/\/recipes\/([0-9a-f-]{36})/)![1]
 
   const saved: SavedRecipe = await (await page.request.get(`${API_URL}/recipes/${id}`, { headers: auth })).json()
   expect(saved.ingredients).toHaveLength(5)

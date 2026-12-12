@@ -3,7 +3,7 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test'
-import { listSafeDay, pinnedDay } from './_clock'
+import { listSafeDay, madridMondayIn, pinnedDay } from './_clock'
 
 /**
  * PRO-383: with 2 adults or more (2 is the default) the web sign-up asks
@@ -93,12 +93,18 @@ export async function submitLoginForm(page: Page, creds: Pick<TestCreds, 'userna
  * New accounts get the «Primeros pasos» guide over /menu (PRO-07). It would
  * cover the screen in every spec that isn't about it, so it is marked as
  * seen here; `first-steps.spec.ts` passes `{ keepFirstSteps: true }`.
+ *
+ * /menu shows one notice at a time, safety first (`lib/menuNotices.ts`): a new
+ * account without the health-data consent gets «No tenemos tus alergias…»,
+ * which would hold back the notice each spec is about. It is marked as seen
+ * on this browser; `health-consent.spec.ts` passes `{ keepHealthNotice: true }`.
  */
 export async function registerFreshUser(
   page: Page,
-  opts: { keepFirstSteps?: boolean; keepTaste?: boolean; emailDomain?: string } = {},
+  opts: { keepFirstSteps?: boolean; keepTaste?: boolean; keepHealthNotice?: boolean; emailDomain?: string } = {},
 ): Promise<TestCreds> {
   const fresh = freshCreds()
+  if (!opts.keepHealthNotice) await page.addInitScript(() => localStorage.setItem('ona.health.notice.seen', '1'))
   // Red de tiendas: @red.test.local accounts are the only ones with RED_TIENDAS_EMAILS in CI.
   const creds = opts.emailDomain ? { ...fresh, email: `${fresh.username}@${opts.emailDomain}` } : fresh
   await page.goto('/register')
@@ -112,11 +118,12 @@ export async function registerFreshUser(
 }
 
 /**
- * «Afina tu menú» (PRO-146) comes first in the sign-up and, for accounts
- * onboarded without it, as a full-screen «Novedad» over /menu. Every spec
- * that isn't about it marks the sign-up step as already shown (same endpoint
- * the sign-up step calls), which turns both off; `afina-tu-menu.spec.ts`
- * passes `{ keepTaste: true }`. Specs that reach /onboarding must navigate
+ * The repertoire intake (D-1037; before, «Afina tu menú», PRO-146) comes
+ * first in the sign-up and, for accounts onboarded without it, «Novedad»
+ * and the cards over /menu. Every spec that isn't about them marks the
+ * sign-up step as already shown (same endpoint the sign-up step calls) and
+ * closes the repertoire card, which turns them all off;
+ * `afina-tu-menu.spec.ts` and `repertoire-intake.spec.ts` pass `{ keepTaste: true }`. Specs that reach /onboarding must navigate
  * there after this (they all `page.goto('/onboarding')`).
  */
 export async function skipTasteOffer(page: Page): Promise<void> {
@@ -128,6 +135,12 @@ export async function skipTasteOffer(page: Page): Promise<void> {
     data: { event: 'onboarding' },
   })
   if (!res.ok()) throw new Error(`taste offer failed: ${res.status()} ${await res.text()}`)
+  // D-1037: and the one-time «Que tu menú se parezca a tu casa» card on /menu.
+  const dismissed = await page.request.post(`${apiUrl}/taste/repertoire/dismiss`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: {},
+  })
+  if (!dismissed.ok()) throw new Error(`repertoire dismiss failed: ${dismissed.status()} ${await dismissed.text()}`)
 }
 
 /**
@@ -325,4 +338,42 @@ export async function touchSwipe(
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await cdp.detach()
+}
+
+/**
+ * PRO-1364: «Primeros pasos» waits for the first menu (over a blank week it
+ * covered «Decir mis alergias»). A new account's first /menu is this week or,
+ * at the weekend, the next one: generate both, then open /menu.
+ */
+export async function generateFirstMenu(page: Page): Promise<void> {
+  const apiUrl = process.env.API_URL ?? 'http://localhost:8765'
+  const token = await page.evaluate(() => localStorage.getItem('ona_token'))
+  const user = JSON.parse((await page.evaluate(() => localStorage.getItem('ona_user'))) ?? '{}')
+  for (const weekStart of [madridMondayIn(0), madridMondayIn(1)]) {
+    const res = await page.request.post(`${apiUrl}/menu/generate`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { userId: user.id, weekStart },
+    })
+    expect(res.ok(), `menu/generate ${weekStart}: ${res.status()}`).toBeTruthy()
+  }
+  await page.goto('/menu')
+}
+
+/**
+ * Gives every line of the list `from`→`to` a price (1 €), so the € total card
+ * shows: since 2026-12-11 it only shows once a line has a price. Prices are
+ * remembered per product, so shorter ranges inside this one keep them.
+ */
+export async function priceEveryLine(page: Page, headers: Record<string, string>, from: string, to: string) {
+  const apiUrl = process.env.API_URL ?? 'http://localhost:8765'
+  const res = await page.request.get(`${apiUrl}/shopping-list?from=${from}&to=${to}`, { headers })
+  expect(res.ok(), `shopping-list ${res.status()}`).toBeTruthy()
+  const list = (await res.json()) as { id: string; items?: Array<{ id: string }> }
+  for (const item of list.items ?? []) {
+    const r = await page.request.patch(`${apiUrl}/shopping-list/${list.id}/item/${encodeURIComponent(item.id)}`, {
+      headers,
+      data: { pricePerUnit: 1 },
+    })
+    expect(r.ok(), `price ${item.id}: ${r.status()}`).toBeTruthy()
+  }
 }

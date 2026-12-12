@@ -1361,7 +1361,7 @@ const logCooked: SkillDefinition = {
 const updateRecipeNotes: SkillDefinition = {
   name: 'update_recipe_notes',
   description:
-    'Valora o anota una receta para el hogar: rating 1-5 estrellas, notas ("le va bien un toque de comino"), sustituciones, etiquetas propias, y minServings: "las lentejas siempre las hago para 6 y congelo" → minServings 6 (la compra comprara al menos para 6 cada vez; 0 lo quita). Las notas se añaden a las existentes salvo notesMode=replace. Si el hogar tiene su propia copia de la receta, la nota va a su copia. Si hay dos recetas con el mismo nombre, no guarda nada y te da las dos: pregunta cual y vuelve a llamar con recipeId.',
+    'Valora o anota una receta para el hogar: rating 1-5 estrellas, notas ("le va bien un toque de comino"), sustituciones, etiquetas propias, y minServings: "las lentejas siempre las hago para 6 y congelo" → minServings 6 (la compra comprara al menos para 6 cada vez; 0 lo quita). Las notas se añaden a las existentes salvo notesMode=replace. Si el hogar tiene su propia copia de la receta, la nota va a su copia. Si hay dos recetas con el mismo nombre, no guarda nada y te da las dos: pregunta cual y vuelve a llamar con recipeId. Una cantidad o un ingrediente nuevo no van en la nota (la lista y la nutricion no la leen): eso es change_recipe_ingredients.',
   parameters: {
     type: 'object',
     properties: {
@@ -1756,19 +1756,27 @@ const setWhatsappNotifications: SkillDefinition = {
 
 /** The «Avisos» list as Mimo reads it (PRO-237): one line per kind. */
 export function describeAlerts(o: AlertsOverview): string {
-  const where: Record<string, string> = { whatsapp: 'por WhatsApp', push: 'como notificación del móvil', email: 'por correo', app: 'en su menú de la app', off: 'no llega' }
+  const where: Record<string, string> = { whatsapp: 'por WhatsApp', telegram: 'por Telegram', push: 'como notificación del móvil', email: 'por correo', app: 'en su menú de la app', off: 'no llega' }
   const lines = o.kinds.map((k) => {
     if (!k.on) return `- ${k.title} (${k.kind}): apagado`
-    const tail = k.channel === 'off' ? `no llega${k.note ? ` (${k.note})` : ''}` : `${where[k.channel]}${k.fallback ? ' (si WhatsApp falla, notificación del móvil)' : ''}`
+    const tail = k.channel === 'off' ? `no llega${k.note ? ` (${k.note})` : ''}` : `${where[k.channel]}${k.fallback ? ` (si ${k.channel === 'telegram' ? 'Telegram' : 'WhatsApp'} falla, notificación del móvil)` : ''}`
     return `- ${k.title} (${k.kind}): encendido, ${tail}`
   })
   const wa = o.whatsapp.linked ? (o.whatsapp.notify ? 'WhatsApp conectado con avisos.' : 'WhatsApp conectado, avisos apagados.') : 'WhatsApp sin conectar.'
   const push = o.push.subscribed ? 'Notificaciones del móvil activadas.' : 'Notificaciones del móvil sin activar.'
+  // PRO-313: only when the channel is on.
+  const tg = o.telegram?.available
+    ? o.telegram.linked
+      ? o.telegram.notify
+        ? ' Telegram conectado: los avisos llegan por Telegram, no por WhatsApp.'
+        : ' Telegram conectado, sin avisos (se encienden en Perfil o escribiendo ALTA en Telegram).'
+      : ' Telegram sin conectar (se conecta desde Perfil).'
+    : ''
   // PRO-1301: the two times the household can change (set_alert_time).
   const times = o.times
     ? `\nHoras (se cambian con set_alert_time): menu del dia a las ${o.times.daily_brief.time}${o.times.daily_brief.custom ? '' : ' (la de siempre)'}; "¿hiciste la cena?" a las ${o.times.dinner_checkin.time}${o.times.dinner_checkin.custom ? '' : ' (la de siempre)'}.`
     : ''
-  return `${wa} ${push}\n${lines.join('\n')}${times}\nPor correo solo llega lo de la cuenta (bienvenida, contraseña, invitaciones, la prueba y el aviso antes del primer cobro) y, si lo pidió, el menú de los viernes. Todo esto se ve y se cambia en Perfil → Ajustes → Avisos.`
+  return `${wa}${tg} ${push}\n${lines.join('\n')}${times}\nPor correo solo llega lo de la cuenta (bienvenida, contraseña, invitaciones, la prueba y el aviso antes del primer cobro) y, si lo pidió, el menú de los viernes. Todo esto se ve y se cambia en Perfil → Ajustes → Avisos.`
 }
 
 const getAlerts: SkillDefinition = {
@@ -1785,7 +1793,7 @@ const getAlerts: SkillDefinition = {
 const setAlerts: SkillDefinition = {
   name: 'set_alerts',
   description:
-    'Enciende o apaga avisos de Mimo, igual que el interruptor de Perfil → Ajustes → Avisos (en todos los canales). kind: all (todos), daily_brief (menu del dia por la mañana), weekly_nudge (propuesta de menu del domingo), prep_alerts (descongelar, remojo…), cooking_reminder (empezar a cocinar), dinner_checkin ("¿hiciste la cena?"), shopping_reminder (recordatorio de la compra), weekly_autoplan (los jueves Mimo deja lista la semana proxima; "no me hagas la semana tu" lo apaga, y entonces vuelve la pregunta del domingo), freezer_review (repaso del congelador, una vez al mes). El menu del dia esta apagado salvo que lo pida ("mandame el menu cada mañana"); kind=all encendido no lo enciende. Ej: "no me mandes el resumen de la mañana". Con kind=all y WhatsApp conectado tambien cambia "Avisos por WhatsApp".',
+    'Enciende o apaga avisos de Mimo, igual que el interruptor de Perfil → Ajustes → Avisos (en todos los canales). kind: all (todos), daily_brief (menu del dia por la mañana), weekly_nudge (propuesta de menu del domingo), prep_alerts (descongelar, remojo…), cooking_reminder (empezar a cocinar), dinner_checkin ("¿hiciste la cena?"), shopping_reminder (recordatorio de la compra), weekly_autoplan (los jueves Mimo deja lista la semana proxima; "no me hagas la semana tu" lo apaga, y entonces vuelve la pregunta del domingo), freezer_review (repaso del congelador, una vez al mes). El menu del dia esta apagado salvo que lo pida ("mandame el menu cada mañana"); kind=all encendido no lo enciende. Ej: "no me mandes el resumen de la mañana". kind=all no es un interruptor general aparte: enciende o apaga cada tipo uno a uno (con WhatsApp conectado tambien cambia "Avisos por WhatsApp"), y la respuesta lista como queda cada tipo; di ese estado tal cual, sin suponer otro.',
   parameters: {
     type: 'object',
     properties: {
@@ -1804,7 +1812,14 @@ const setAlerts: SkillDefinition = {
     const what = p.kind === 'all' ? 'todos los avisos' : ALERT_LABELS[p.kind as AlertKind].title
     const row = o.kinds.find((k) => k.kind === kinds[0])
     const caveat = enabled && row && row.channel === 'off' && row.note ? ` Ojo: ahora no te llegaria: ${row.note}` : ''
-    return text(`Hecho: ${what} ${enabled ? 'encendido' : 'apagado'}.${caveat} Se ve en Perfil → Ajustes → Avisos.`)
+    if (p.kind !== 'all') return text(`Hecho: ${what} ${enabled ? 'encendido' : 'apagado'}.${caveat} Se ve en Perfil → Ajustes → Avisos.`)
+    // PRO-1385: «todos» flips each kind; say how each one ended up, so Mimo does not guess.
+    const final = o.kinds.map((k) => ({ kind: k.kind, title: k.title, on: k.on }))
+    const lines = final.map((k) => `- ${k.title} (${k.kind}): ${k.on ? 'encendido' : `apagado${enabled && ALERT_OPT_IN_KINDS.has(k.kind) ? ' (solo se enciende si lo pide por su nombre)' : ''}`}`)
+    return text(
+      `Hecho: ${enabled ? 'encendidos' : 'apagados'} los avisos uno a uno. Asi queda cada uno:\n${lines.join('\n')}\nSe ve en Perfil → Ajustes → Avisos.`,
+      { kinds: final },
+    )
   },
 }
 

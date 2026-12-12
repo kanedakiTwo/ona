@@ -8,9 +8,15 @@
  *     or "siguiente" mean something.
  *   - Voice: record → `POST /stt` → the same chat in `mode: 'voice'` (short
  *     spoken replies) → read aloud (`POST /tts`, ElevenLabs, or the browser
- *     voice). In hands-free mode it listens again after speaking, until
- *     nobody talks — except in cook mode, where a silence just means
- *     "listen again" (lib/mimoHandsFree.ts) and leaving it ends hands-free.
+ *     voice). In hands-free mode it listens again after speaking and after a
+ *     silence, until 5 minutes without anybody speaking — never in cook mode
+ *     (lib/mimoHandsFree.ts).
+ *   - Hands-free across the app (PRO-1034): the mic and its state live here,
+ *     which doesn't unmount on navigation. Closing the panel folds it into a
+ *     bar (MimoBar) instead of ending hands-free. Locking the phone or
+ *     switching apps pauses it («Manos libres en pausa · Seguir»); the
+ *     keyboard coming up pauses it until it goes. Nothing about it is
+ *     stored: after a reload it starts off.
  *   - The conversation survives navigation (sessionStorage), and pages
  *     refresh after Mimo changes something.
  */
@@ -23,17 +29,30 @@ import { api } from '@/lib/api'
 import { useVoice, type ServerVoice } from '@/hooks/useVoice'
 import { recorderSupported, useRecorder } from '@/hooks/useRecorder'
 import { emitCookingCommand, getCookStep } from '@/lib/cookingCommands'
-import { handsFreeAfterSilence, leavesCookMode, turnSilenceMs } from '@/lib/mimoHandsFree'
+import {
+  HANDS_FREE_OFF_NOTICE,
+  handsFreeAfterSilence,
+  handsFreeOnReturn,
+  isCookPath,
+  isStopPhrase,
+  leavesCookMode,
+  turnSilenceMs,
+} from '@/lib/mimoHandsFree'
+import { changeChipFrom, type MimoChange } from '@/lib/mimoChange'
 import { recipeRefsFrom, type RecipeRef } from '@/lib/mimoRecipeLinks'
 import { mimoOptions } from '@/lib/mimoOptions'
 import { createPendingListen } from '@/lib/pendingListen'
 import { withAttachmentMarker } from '@/lib/mimoAttachment'
 import MimoPanel from './MimoPanel'
 import MimoButton from './MimoButton'
-import { useFloatingButtonsHidden } from '@/hooks/useFloatingButtonsHidden'
+import MimoBar from './MimoBar'
+import { mimoFailureText } from '@/lib/mimoFailure'
+import { useFloatingButtonsHidden, useKeyboardUp } from '@/hooks/useFloatingButtonsHidden'
 
 /** PRO-1302: the API's 429s for the month's cap; their text is Mimo's notice. */
 const CAP_CODES = new Set(['ADVISOR_BUDGET_EXCEEDED', 'SPEND_CAP_EXCEEDED'])
+/** PRO-1336: the mic recorded something but the transcript came back empty (same words as the API's voiceEmptyReply). */
+const VOICE_EMPTY_REPLY = 'No te he oído bien. ¿Me lo repites o me lo escribes?'
 
 export interface MimoMessage {
   id: string
@@ -71,6 +90,9 @@ interface AssistantResponse {
 
 export type MimoStatus = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking'
 
+/** Why hands-free is on but the mic is off (PRO-1034): the app went to the background, or the keyboard is up. */
+export type MimoPause = 'hidden' | 'keyboard'
+
 /** Text left in Mimo's box by `open({ draft })`; `n` tells two equal drafts apart. */
 export interface MimoDraft {
   text: string
@@ -101,6 +123,14 @@ interface MimoContextValue {
   canListen: boolean
   handsFree: boolean
   setHandsFree: (v: boolean) => void
+  /** Hands-free is on but the mic is paused (PRO-1034). */
+  paused: MimoPause | null
+  /** «Seguir» after a pause. */
+  resumeHandsFree: () => void
+  /** What the last turn changed («Martes, cena: Lentejas»), until the next turn. */
+  change: MimoChange | null
+  /** A passing notice from Mimo («He apagado el manos libres»). */
+  notice: string | null
   speakReplies: boolean
   setSpeakReplies: (v: boolean) => void
   stopSpeaking: () => void
@@ -135,7 +165,7 @@ const MAX_KEPT = 40
 
 /** Routes where Mimo has no button: sign-in, onboarding (it has its own voice flow), «Afina tu menú» (full screen), public pages. */
 export function mimoHiddenOn(pathname: string | null): boolean {
-  return /^\/(login|register|reset|onboarding|afinar|invites|lista|i\/|c\/|privacidad|terminos|aviso-legal|como-funciona|blog|receta-del-dia)(\/|$)/.test(pathname ?? '') || pathname === '/'
+  return /^\/(login|register|reset|onboarding|afinar|repertorio|invites|lista|i\/|c\/|privacidad|terminos|aviso-legal|como-funciona|blog|receta-del-dia)(\/|$)/.test(pathname ?? '') || pathname === '/'
 }
 
 function readJson<T>(key: string, fallback: T): T {
@@ -161,6 +191,9 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
   const [handsFree, setHandsFreeState] = useState(false)
   const [speakReplies, setSpeakRepliesState] = useState(false)
   const [draft, setDraft] = useState<MimoDraft | null>(null)
+  const [paused, setPausedState] = useState<MimoPause | null>(null)
+  const [change, setChange] = useState<MimoChange | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const messagesRef = useRef<MimoMessage[]>([])
   messagesRef.current = messages
@@ -169,6 +202,12 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
   const pathRef = useRef(pathname)
   pathRef.current = pathname
   const busyRef = useRef(false)
+  const pausedRef = useRef<MimoPause | null>(null)
+  /** Last time somebody spoke in hands-free (or it was turned on): 5 minutes later, outside cook mode, it ends. */
+  const lastVoiceAtRef = useRef(0)
+  /** Started in cook mode: leaving it ends hands-free (PRO-55). */
+  const startedInCookRef = useRef(false)
+  const hiddenAtRef = useRef(0)
   /** The mic start `open({ listen })` leaves for 150 ms later; cancellable (PRO-79). */
   const pendingListenRef = useRef<ReturnType<typeof createPendingListen> | null>(null)
   if (!pendingListenRef.current) pendingListenRef.current = createPendingListen()
@@ -220,14 +259,35 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
     if (!v) voice.stopSpeaking()
   }, [voice])
 
+  const setPaused = useCallback((p: MimoPause | null) => {
+    pausedRef.current = p
+    setPausedState(p)
+  }, [])
+
   const setHandsFree = useCallback((v: boolean) => {
+    if (v && !handsFreeRef.current) {
+      lastVoiceAtRef.current = Date.now()
+      startedInCookRef.current = isCookPath(pathRef.current)
+      setNotice(null)
+    }
     setHandsFreeState(v)
     handsFreeRef.current = v
     if (!v) {
+      setPaused(null)
       pendingListen.cancel()
       recorder.cancel()
     }
-  }, [recorder, pendingListen])
+  }, [recorder, pendingListen, setPaused])
+
+  /** Hands-free stays on, the mic and Mimo's voice go off (PRO-1034). */
+  const pauseHandsFree = useCallback((why: MimoPause) => {
+    setPaused(why)
+    pendingListen.cancel()
+    recorder.cancel()
+    if (voice.isListening) voice.stopListening()
+    voice.stopSpeaking()
+    setStatus('idle')
+  }, [setPaused, pendingListen, recorder, voice])
 
   const append = (m: Omit<MimoMessage, 'id'>) =>
     setMessages((prev) => [...prev, { ...m, id: `${m.role[0]}-${Date.now()}-${prev.length}` }].slice(-MAX_KEPT))
@@ -279,6 +339,7 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
       if ((!question && !file) || !userId || busyRef.current) return
       busyRef.current = true
       setError(null)
+      setChange(null)
       voice.stopSpeaking()
       const history = messagesRef.current.slice(-20).map(({ role, content }) => ({ role, content }))
       append({ role: 'user', content: file ? withAttachmentMarker(question) : question })
@@ -307,6 +368,7 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
         reply = res.message || 'No he podido responder.'
         const recipes = recipeRefsFrom(res.uiHint, res.data)
         append({ role: 'assistant', content: reply, uiHint: res.uiHint, ...(recipes.length ? { recipes } : {}) })
+        if (res.actionTaken) setChange(changeChipFrom(res.uiHint, res.data))
         appendHealth(res.healthMessages)
 
         // Same dispatchers the cook mode listens to.
@@ -328,20 +390,23 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
           reply = msg
           append({ role: 'assistant', content: msg })
         } else {
-          setError(msg)
-          append({ role: 'assistant', content: `No he podido responder: ${msg}` })
+          // Reenfoque (2026-12-11): plain Spanish for the household, the detail in the console.
+          console.error('Mimo no ha podido responder', err)
+          append({ role: 'assistant', content: mimoFailureText(err) })
         }
       } finally {
         busyRef.current = false
       }
 
-      if (reply && (spoken || speakReplies)) {
+      if (handsFreeRef.current) lastVoiceAtRef.current = Date.now()
+      // Paused (phone locked, keyboard up): Mimo doesn't talk to an empty room.
+      if (reply && (spoken || speakReplies) && !pausedRef.current) {
         setStatus('speaking')
         // Out loud, the question without the `[[opciones: …]]` line (the buttons are on screen).
         await voice.speak(mimoOptions(reply).text)
       }
       setStatus('idle')
-      if (spoken && handsFreeRef.current) listenRef.current()
+      if (spoken && handsFreeRef.current && !pausedRef.current) listenRef.current()
     },
     [userId, voice, router, queryClient, speakReplies],
   )
@@ -352,7 +417,7 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
   const canListen = typeof window !== 'undefined' && (recorderSupported() || voice.sttSupported)
 
   const listen = useCallback(async () => {
-    if (!userId || busyRef.current) return
+    if (!userId || busyRef.current || pausedRef.current) return
     voice.stopSpeaking()
     setError(null)
     if (!recorderSupported()) {
@@ -367,26 +432,37 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
       setStatus('idle')
       const micError = recorder.lastError()
       if (micError) setError(micError)
-      if (handsFreeRef.current) {
-        // Nobody spoke (nothing is sent to transcribe). In cook mode: listen
-        // again. Elsewhere: end the conversation quietly.
-        if (handsFreeAfterSilence(pathRef.current, micError) === 'listen-again') {
+      // Stopped on purpose (paused, turned off): nothing else to do.
+      if (handsFreeRef.current && !pausedRef.current) {
+        // Nobody spoke (nothing is sent to transcribe): listen again, until 5
+        // minutes of silence outside cook mode (PRO-1034).
+        const idleMs = Date.now() - lastVoiceAtRef.current
+        if (handsFreeAfterSilence(pathRef.current, micError, idleMs) === 'listen-again') {
           listenRef.current()
           return
         }
-        setHandsFreeState(false)
-        handsFreeRef.current = false
+        setHandsFree(false)
+        if (!micError) setNotice(HANDS_FREE_OFF_NOTICE)
       }
       return
     }
+    if (handsFreeRef.current) lastVoiceAtRef.current = Date.now()
     setStatus('transcribing')
     try {
       const form = new FormData()
       form.append('audio', blob, blob.type.includes('mp4') ? 'voz.m4a' : 'voz.webm')
       const { text } = await api.upload<{ text: string }>('/stt', form)
+      // «Parar», «Para, Mimo»: hands-free ends without asking Mimo anything (PRO-1034).
+      if (handsFreeRef.current && text && isStopPhrase(text)) {
+        setStatus('idle')
+        setHandsFree(false)
+        return
+      }
       if (!text?.trim()) {
         setStatus('idle')
         if (handsFreeRef.current) listenRef.current()
+        // PRO-1336: something was recorded but no words came out: Mimo asks to repeat it.
+        else append({ role: 'assistant', content: VOICE_EMPTY_REPLY })
         return
       }
       await ask(text, true)
@@ -394,7 +470,7 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
       setStatus('idle')
       setError(err?.message || 'No te he entendido.')
     }
-  }, [userId, voice, recorder, ask])
+  }, [userId, voice, recorder, ask, setHandsFree])
   listenRef.current = () => {
     void listen()
   }
@@ -417,13 +493,50 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
     void listen()
   }, [status, recorder, voice, listen])
 
-  // Leaving cook mode ends a hands-free conversation (PRO-55).
+  // Leaving cook mode ends a hands-free conversation started there (PRO-55);
+  // one started elsewhere goes on (PRO-1034). A page without Mimo ends it.
   const prevPathRef = useRef(pathname)
   useEffect(() => {
     const previous = prevPathRef.current
     prevPathRef.current = pathname
-    if (leavesCookMode(previous, pathname) && handsFreeRef.current) setHandsFree(false)
+    if (!handsFreeRef.current) return
+    if ((leavesCookMode(previous, pathname) && startedInCookRef.current) || mimoHiddenOn(pathname)) setHandsFree(false)
   }, [pathname, setHandsFree])
+
+  // Signing out ends it.
+  useEffect(() => {
+    if (!userId && handsFreeRef.current) setHandsFree(false)
+  }, [userId, setHandsFree])
+
+  // Phone locked or another app (PRO-1034): mic and voice off; back within
+  // 10 minutes, «Manos libres en pausa · Seguir»; later, it stays off.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (!handsFreeRef.current) return
+        hiddenAtRef.current = Date.now()
+        pauseHandsFree('hidden')
+      } else if (handsFreeRef.current && pausedRef.current === 'hidden') {
+        if (handsFreeOnReturn(Date.now() - hiddenAtRef.current) === 'off') setHandsFree(false)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [pauseHandsFree, setHandsFree])
+
+  const resumeHandsFree = useCallback(() => {
+    if (!handsFreeRef.current) return
+    setPaused(null)
+    lastVoiceAtRef.current = Date.now()
+    listenRef.current()
+  }, [setPaused])
+
+  // «He apagado el manos libres» goes away by itself.
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(null), 6000)
+    return () => clearTimeout(t)
+  }, [notice])
 
   // ── Open / close ──
   const open = useCallback(
@@ -437,13 +550,14 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
   )
   const clearDraft = useCallback(() => setDraft(null), [])
   const close = useCallback(() => {
-    pendingListen.cancel()
     setIsOpen(false)
-    setHandsFree(false)
+    // In hands-free the panel folds into the bar and Mimo goes on listening (PRO-1034).
+    if (handsFreeRef.current) return
+    pendingListen.cancel()
     recorder.cancel()
     voice.stopSpeaking()
     setStatus('idle')
-  }, [recorder, voice, setHandsFree, pendingListen])
+  }, [recorder, voice, pendingListen])
   useEffect(() => () => pendingListen.cancel(), [pendingListen])
 
   const value = useMemo<MimoContextValue>(
@@ -464,6 +578,10 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
       canListen,
       handsFree,
       setHandsFree,
+      paused,
+      resumeHandsFree,
+      change,
+      notice,
       speakReplies,
       setSpeakReplies,
       stopSpeaking: () => {
@@ -479,17 +597,41 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
         void voice.speak('Hola, soy Mimo. Así sueno con esta voz. ¿Qué cocinamos hoy?', key)
       },
     }),
-    [isOpen, open, close, draft, clearDraft, messages, status, error, send, answerButton, toggleListening, recorder.level, canListen, handsFree, setHandsFree, speakReplies, setSpeakReplies, voice, pendingListen],
+    [isOpen, open, close, draft, clearDraft, messages, status, error, send, answerButton, toggleListening, recorder.level, canListen, handsFree, setHandsFree, paused, resumeHandsFree, change, notice, speakReplies, setSpeakReplies, voice, pendingListen],
   )
 
   // PRO-122: also out of the way while a sheet is open or the keyboard is up.
   const floatingHidden = useFloatingButtonsHidden()
+  const keyboardUp = useKeyboardUp()
   const showButton = !!userId && !isOpen && !mimoHiddenOn(pathname) && !floatingHidden
+  // PRO-1034: the folded panel, on every page while hands-free is on (and for its passing notice).
+  const showBar = !!userId && !isOpen && !mimoHiddenOn(pathname) && !keyboardUp && (handsFree || !!notice)
+
+  // The keyboard up with the panel folded: the mic pauses until it goes (PRO-1034).
+  const keyboardPause = handsFree && !isOpen && keyboardUp
+  useEffect(() => {
+    if (keyboardPause && !pausedRef.current) pauseHandsFree('keyboard')
+    else if (!keyboardPause && pausedRef.current === 'keyboard') resumeHandsFree()
+  }, [keyboardPause, pauseHandsFree, resumeHandsFree])
+
+  // Esc with the panel folded ends hands-free (in the panel, Esc folds it).
+  useEffect(() => {
+    if (isOpen || !handsFree) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setHandsFree(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isOpen, handsFree, setHandsFree])
+
+  // Phones: the page keeps room for the bar above the tab bar, like for the floating buttons (PRO-122).
+  useEffect(() => {
+    document.documentElement.style.setProperty('--mimo-bar-height', showBar ? '64px' : '0px')
+  }, [showBar])
 
   return (
     <MimoContext.Provider value={value}>
       {children}
-      {showButton && <MimoButton pathname={pathname} onOpen={() => open()} />}
+      {showButton && <MimoButton pathname={pathname} onOpen={() => open()} handsFree={handsFree} listening={handsFree && status === 'listening'} barShown={showBar} />}
+      {showBar && <MimoBar pathname={pathname} />}
       {userId && isOpen && <MimoPanel />}
     </MimoContext.Provider>
   )

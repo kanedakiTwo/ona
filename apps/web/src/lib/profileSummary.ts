@@ -11,10 +11,15 @@ function minutes(b: DayTimeBudget): string {
   return b.mode === "activo" ? formatDayTimeBudget(b) : `${b.minutes} min`
 }
 
-/** «30 min entre semana · 90 min el finde», from `time_available` (Monday and Saturday stand for each half). */
+/**
+ * «30 min entre semana · 90 min el finde», from `time_available` (Monday and
+ * Saturday stand for each half); the same both halves (the sign-up's «Lo
+ * mínimo»), «20 min de trabajo todos los días».
+ */
 export function timeLine(timeAvailable: unknown): string | null {
   const weekday = dayTimeBudget(timeAvailable, 0)
   const weekend = dayTimeBudget(timeAvailable, 5)
+  if (weekday && weekend && weekday.mode === weekend.mode && weekday.minutes === weekend.minutes) return `${minutes(weekday)} todos los días`
   const parts = [weekday && `${minutes(weekday)} entre semana`, weekend && `${minutes(weekend)} el finde`].filter(Boolean)
   return parts.length > 0 ? parts.join(" · ") : null
 }

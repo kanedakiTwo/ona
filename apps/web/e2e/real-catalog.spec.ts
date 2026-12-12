@@ -39,7 +39,7 @@ async function openSaturday(page: Page, desktop: boolean) {
 
 async function openPicker(page: Page) {
   await page.getByRole('button', { name: /^Más opciones de cena/ }).first().click()
-  await page.getByRole('dialog').getByTestId('meal-sheet-first').getByRole('button', { name: 'Cambiar plato', exact: true }).click()
+  await page.getByRole('dialog').getByTestId('meal-sheet-first').getByRole('button', { name: 'Elegir yo', exact: true }).click()
   const picker = page.getByTestId('recipe-picker')
   await expect(picker).toBeVisible()
   return picker
@@ -118,7 +118,7 @@ test('la semana con el catálogo real: generar, cambiar un plato, elegir otra re
   // ── La lista de la compra de esta semana.
   await page.goto('/shopping')
   await expect
-    .poll(async () => Number(await page.getByTestId('shopping-total').textContent({ timeout: 20_000 })), { timeout: 30_000 })
+    .poll(async () => page.getByTestId('shopping-line').count(), { timeout: 30_000 })
     .toBeGreaterThanOrEqual(15)
 
   // La app instalada avisa de que se ha abierto (PRO-83); una pestaña, nunca.

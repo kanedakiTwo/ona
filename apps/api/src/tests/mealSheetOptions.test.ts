@@ -15,8 +15,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { displaceTargets, swapLocks, withLock, type MealSlot } from '@ona/shared'
-import { poolOfChipType } from '../services/weekType.js'
-import { mealSheetOptions, mealWhen, regenerateMealBody } from '../../../web/src/lib/mealSheet'
+import { poolForSwap, poolOfChipType } from '../services/weekType.js'
+import { mealSheetOptions, mealSwapFound, mealWhen, NO_OTHER_FITS, regenerateMealBody } from '../../../web/src/lib/mealSheet'
 import { buildQueryString } from '../../../web/src/lib/recipeQuery'
 import { lockIn, moveSlotIn, pickRecipeIn, removeDishIn, removeSlotIn } from '../../../web/src/lib/menuOptimistic'
 
@@ -27,16 +27,15 @@ const lentejas = { kind: 'recipe' as const, recipeId: 'r-lentejas', recipeName: 
 const one = (over: Partial<MealSlot> = {}, dish: Record<string, unknown> = {}): MealSlot => ({ dishes: [{ ...lentejas, ...dish }], ...over }) as MealSlot
 
 describe('PRO-1175 · primer nivel de la hoja de una comida', () => {
-  it('una cena futura: cinco opciones, sin «Marcar como cocinada»', () => {
+  it('una cena futura: «Cámbialo por otro» primero, «Elegir yo» después, sin «Marcar como cocinada»', () => {
     const o = mealSheetOptions({ slot: one(), when: 'future', canTaper: false })
-    expect(o.first).toEqual(['ver_receta', 'cambiar_plato', 'anadir_plato', 'vetar', 'mas_opciones', 'quitar_comida'])
-    expect(o.first.filter((x) => x !== 'quitar_comida')).toHaveLength(5)
+    expect(o.first).toEqual(['cambiar_otro', 'cambiar_plato', 'ver_receta', 'anadir_plato', 'vetar', 'mas_opciones', 'quitar_comida'])
   })
 
   it('hoy y un día pasado: «Marcar como cocinada» también', () => {
     for (const when of ['today', 'past'] as const) {
       expect(mealSheetOptions({ slot: one(), when, canTaper: false }).first).toEqual([
-        'ver_receta', 'cambiar_plato', 'anadir_plato', 'cocinada', 'vetar', 'mas_opciones', 'quitar_comida',
+        'cambiar_otro', 'cambiar_plato', 'ver_receta', 'anadir_plato', 'cocinada', 'vetar', 'mas_opciones', 'quitar_comida',
       ])
     }
   })
@@ -54,6 +53,7 @@ describe('PRO-1175 · primer nivel de la hoja de una comida', () => {
     // El táper de mañana: «Quitar táper» en «Ya está hecho / táper…».
     const taper = mealSheetOptions({ slot: one({ taper: 1 }, { variant: 'leftover', leftoverOf: { day: 0, meal: 'dinner' } }), when: 'future', canTaper: true })
     expect(taper.first).not.toContain('cambiar_plato')
+    expect(taper.first).not.toContain('cambiar_otro')
     expect(taper.more).toContain('ya_hecho')
     expect(taper.done).toEqual(['taper_no'])
   })
@@ -102,7 +102,8 @@ describe('PRO-1175 · lo que sale de la hoja', () => {
     expect(sheet).not.toMatch(/Cambiar al azar/)
     expect(sheet).not.toMatch(/Tipo de comida/)
     expect(sheet).not.toMatch(/PinTypeSheet|pinnedType/)
-    expect(sheet).toMatch(/label="Cambiar plato"/)
+    expect(sheet).toMatch(/"Cámbialo por otro"/)
+    expect(sheet).toMatch(/label="Elegir yo"/)
     expect(sheet).toMatch(/label="No la pongas más esta semana"/)
     expect(sheet).toMatch(/label="Más opciones"/)
   })
@@ -114,6 +115,29 @@ describe('PRO-1175 · lo que sale de la hoja', () => {
     expect(picker).toMatch(/onPickAuto\(dishType\)/)
     expect(sheet).toMatch(/onPickAuto=\{async \(dishType\) =>/)
     expect(sheet).toMatch(/handlers\.regenerate\(dishType\)/)
+  })
+})
+
+describe('«Cámbialo por otro»: un toque y Mimoia pone otra', () => {
+  const week = (slot: MealSlot | undefined) => ({ id: 'm1', days: [{}, { dinner: slot }, {}, {}, {}, {}, {}] })
+  it('cambia si la ruta devuelve otra receta en esa comida', () => {
+    expect(mealSwapFound(one(), week(one({}, { recipeId: 'r-crema', recipeName: 'Crema' })), 1, 'dinner')).toBe(true)
+  })
+  it('nada encaja: la ruta deja la misma receta, y entonces se abre el buscador', () => {
+    expect(mealSwapFound(one(), week(one()), 1, 'dinner')).toBe(false)
+    expect(mealSwapFound(one(), week(undefined), 1, 'dinner')).toBe(false)
+    expect(NO_OTHER_FITS).toBe('No encuentro otro que encaje. Elige tú:')
+  })
+  it('sin conexión (queda en cola, sin días): no se dice que no hay', () => {
+    expect(mealSwapFound(one(), { offline: true }, 1, 'dinner')).toBe(true)
+  })
+  it('la hoja llama a «Que elija Mimoia» sin chip y cuenta como `cambiar_azar`; sin nada, abre el buscador con el aviso', () => {
+    const sheet = read('components/menu/MealOptions.tsx')
+    expect(sheet).toMatch(/handlers\.regenerate\(null\)/)
+    expect(sheet).toMatch(/handlers\.regenerateDish\(dishAt, null\)/)
+    expect(sheet).toMatch(/action="cambiar_azar"/)
+    expect(sheet).toMatch(/openPicker\("picker", NO_OTHER_FITS\)/)
+    expect(sheet).toMatch(/openPicker\("dishPicker", NO_OTHER_FITS\)/)
   })
 })
 
@@ -142,6 +166,21 @@ describe('PRO-1175 · «Que elija Mimoia» con un chip manda el tipo', () => {
     // Ninguna de ese tipo: vacío (no «cualquier receta», como hace la semana tipo).
     expect(poolOfChipType(pool, 'pizza', null)).toEqual([])
     expect(poolOfChipType(pool, 'cremas-sopas', 'crema')).toEqual([])
+  })
+  it('«Que elija Mimoia» sin chip, «Cambiar» y Mimo: nunca devuelve el plato que ya está (2026-12-03)', () => {
+    const pool = [
+      { id: 'lentejas', dishTypes: ['legumbres', 'guisos'] },
+      { id: 'falafel', dishTypes: ['legumbres'] },
+      { id: 'crema', dishTypes: ['cremas-sopas'] },
+    ]
+    // Sin tipo: cualquiera menos la que está.
+    expect(poolForSwap(pool, null, ['lentejas']).map((r) => r.id)).toEqual(['falafel', 'crema'])
+    // Con el tipo de la semana tipo: otra de ese tipo.
+    expect(poolForSwap(pool, 'legumbres', ['lentejas']).map((r) => r.id)).toEqual(['falafel'])
+    // La única de su tipo: nada (la comida se queda como está, no cambia de tipo).
+    expect(poolForSwap(pool, 'cremas-sopas', ['crema'])).toEqual([])
+    // Una comida de varios platos (Mimo): ninguno de los que tiene.
+    expect(poolForSwap(pool, null, ['lentejas', 'crema']).map((r) => r.id)).toEqual(['falafel'])
   })
   it('la ruta lee el tipo del cuerpo y la lista lo filtra', () => {
     const routes = readFileSync(join(__dirname, '../routes/menus.ts'), 'utf8')

@@ -56,9 +56,9 @@ function UnlinkedState() {
         <div className="min-w-0 flex-1">
           <div className="text-[14px] font-medium text-ink">Conecta tu WhatsApp</div>
           <div className="mt-1 text-[12px] leading-snug text-ink-muted">
-            Pregúntale a Mimo qué toca hoy, pídele la lista de la compra,
-            mándale notas de voz o compártele recetas (enlace o foto) para
-            guardarlas.
+            Pregúntale a Mimo qué toca hoy, pídele la lista de la compra o
+            dile «hoy no llego, algo rápido». También le puedes mandar notas
+            de voz.
           </div>
 
           {!pending || expired ? (

@@ -178,7 +178,7 @@ export const users = pgTable('users', {
   onboardingDraft: jsonb('onboarding_draft'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 }, (table) => [
-  check('users_role_check', sql.raw("role IN ('user','admin')")),
+  check('users_role_check', sql.raw("role IN ('user','admin','reviewer')")),
   uniqueIndex('uq_users_referral_code').on(table.referralCode),
   index('idx_users_suspended').on(table.suspendedAt),
   // PRO-1271: one account per email whatever its capitals (an admin email with
@@ -406,6 +406,14 @@ export const recipes = pgTable('recipes', {
    * null for every other recipe. Set by the batch import (`featuredOn`).
    */
   featuredOn: date('featured_on'),
+  /**
+   * PRO-1341 (D-1033): on a base, «Si no la haces» — the catalogue product to
+   * buy instead, what to look for on its label (never a brand) and whether a
+   * serving (100) is g or ml. Null = it isn't sold made: only «la hago».
+   */
+  baseBought: jsonb('base_bought').$type<{ ingredientId: string; label: string | null; unit: 'g' | 'ml' }>(),
+  /** PRO-1341: «solo casera» (the sofrito): never «la compro». */
+  baseHomeMadeOnly: boolean('base_home_made_only').notNull().default(false),
 
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
@@ -441,6 +449,10 @@ export interface CatalogSourceInfo {
    * publishes it as soon as the photo is saved (if the rule still allows it).
    */
   publishWhenPhoto?: boolean
+  /** The catador's opinion, when the batch brought it (La mesa de la Yaya shows it, D-1045). */
+  catador?: { verdict: string; why?: string | null } | null
+  /** Why the «revisora» said no (La mesa de la Yaya, D-1045): what Cocina and the catador learn from. */
+  rejection?: { reason: string; note?: string | null; by: string; at: string } | null
 }
 
 // ─── 5. recipe_ingredients (M:N join) ───────────────────────
@@ -507,6 +519,13 @@ export const recipeBases = pgTable('recipe_bases', {
   recipeId: uuid('recipe_id').notNull().references(() => recipes.id, { onDelete: 'cascade' }),
   baseRecipeId: uuid('base_recipe_id').notNull().references(() => recipes.id, { onDelete: 'restrict' }),
   servingsUsed: real('servings_used').notNull(),
+  /**
+   * PRO-1341 (D-1033): how a household starts with the base in this dish —
+   * 'make' («la hago») or 'buy' («la compro»), set by Cocina dish by dish.
+   * Null = 'make'. The household's own choice (`household_buy_prefs`,
+   * `base:<id>`) wins.
+   */
+  startsWith: text('starts_with'),
 }, (table) => [
   primaryKey({ columns: [table.recipeId, table.baseRecipeId] }),
   index('idx_recipe_bases_base').on(table.baseRecipeId),
@@ -1163,6 +1182,13 @@ export const telegramLinks = pgTable('telegram_links', {
   lastInboundAt: timestamp('last_inbound_at', { withTimezone: true }),
   /** Highest `update_id` handled: a repeated or older update is dropped. */
   lastUpdateId: bigint('last_update_id', { mode: 'number' }),
+  /**
+   * «Avisos por Telegram» (piece 3): on → the avisos go here and not by
+   * WhatsApp (one alert, one channel). Set on linking to «on» unless the
+   * person already gets them by WhatsApp; the profile switch and BAJA / ALTA
+   * in the chat change it.
+   */
+  notify: boolean('notify').notNull().default(false),
   history: jsonb('history').notNull().default([]).$type<Array<{
     direction: 'in' | 'out'
     kind: string

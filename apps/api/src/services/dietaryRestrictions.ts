@@ -17,8 +17,9 @@
  *
  * Spec: specs/menus.md ("Restrictions & allergies").
  */
-import { ALLERGEN_TAGS, inferAllergenTagsFromName, nameHasTerm, type AllergenTag } from './nutrition/allergens.js'
+import { ALLERGEN_TAGS, brandDependentAllergens, inferAllergenTagsFromName, nameHasTerm, withoutPlantDairy, type AllergenTag } from './nutrition/allergens.js'
 import type { DietCategory, DietMention } from './stepDietMentions.js'
+import { hasAllergenDoubt } from './allergenDoubt.js'
 
 export function normalizeText(s: string): string {
   return s
@@ -466,6 +467,11 @@ export interface CompiledRestrictions {
   dishTerms?: string[]
   /** Categories («legumbres», «casquería»…): every food in them, in the ingredients and the name. */
   groups?: FoodGroup[]
+  /**
+   * D-1037 audit: the rules come from an allergy or a diet (not only taste
+   * vetoes), so a recipe whose allergens the import doubted is refused too.
+   */
+  doubtful?: boolean
 }
 
 /**
@@ -523,7 +529,8 @@ export function compileRestrictions(restrictions: readonly string[], dislikes: r
     terms.add(key)
     dishTerms.add(key)
   }
-  return { allergens, terms: [...terms], alcohol, halal, dishTerms: [...dishTerms], ...(groups.length ? { groups } : {}) }
+  const doubtful = restrictions.some((r) => !!restrictionKey(r))
+  return { allergens, terms: [...terms], alcohol, halal, dishTerms: [...dishTerms], ...(groups.length ? { groups } : {}), ...(doubtful ? { doubtful } : {}) }
 }
 
 // nameHasTerm lives in nutrition/allergens.ts (PRO-160: the peanut rule
@@ -557,6 +564,8 @@ export interface RestrictableRecipe {
    * Cocina). Until Cocina fixes the recipe, each one counts as an ingredient.
    */
   stepMentions?: ReadonlyArray<Pick<DietMention, 'term' | 'category'>> | null
+  /** Hidden tags: `alergenos:duda` is refused with an allergy or a diet (D-1037 audit). */
+  internalTags?: readonly string[] | null
 }
 
 /** What a step mention's category means for the filter: allergen tags and a word of the name. */
@@ -587,7 +596,9 @@ function stepMentionIngredients(recipe: RestrictableRecipe): RestrictableRecipe[
 
 /** True when the recipe contains something the compiled restrictions exclude. */
 export function violatesRestrictions(recipe: RestrictableRecipe, rules: CompiledRestrictions): boolean {
-  if (rules.allergens.size === 0 && rules.terms.length === 0 && !rules.alcohol && !rules.halal && !rules.dishTerms?.length && !rules.groups?.length) return false
+  if (rules.allergens.size === 0 && rules.terms.length === 0 && !rules.alcohol && !rules.halal && !rules.dishTerms?.length && !rules.groups?.length && !rules.doubtful) return false
+  // D-1037 audit: with an allergy or a diet, never a recipe whose allergens are in doubt (`alergenos:duda`).
+  if (rules.doubtful && hasAllergenDoubt(recipe)) return true
   if (rules.alcohol && recipe.name && nameHasAlcohol(normalizeText(recipe.name))) return true
   // A category («legumbres»): every food in it, in the name («Hummus») and the
   // ingredients («alubias rojas» of a chili sin carne), step mentions included.
@@ -613,10 +624,14 @@ export function violatesRestrictions(recipe: RestrictableRecipe, rules: Compiled
     if (rules.allergens.size > 0) {
       if ((ing.allergenTags ?? []).some((a) => rules.allergens.has(a as AllergenTag))) return true
       if (inferAllergenTagsFromName(ing.ingredientName).some((a) => rules.allergens.has(a))) return true
+      // PRO-1407: an allergen that depends on the brand («chorizo»: milk, soy) is a doubt, refused like `alergenos:duda`.
+      if (brandDependentAllergens(ing.ingredientName).some((a) => rules.allergens.has(a))) return true
     }
     if (rules.terms.length > 0 || rules.alcohol || rules.halal) {
       const name = normalizeText(ing.ingredientName)
-      if (rules.terms.some((t) => nameHasTerm(name, t))) return true
+      // Plant «milks» are not dairy for a vegan or a milk allergy («leche de coco», 2026-12-01).
+      const termName = withoutPlantDairy(name)
+      if (rules.terms.some((t) => nameHasTerm(termName, t))) return true
       if (rules.alcohol && nameHasAlcohol(name)) return true
       if (rules.halal && nameIsHaram(name)) return true
     }

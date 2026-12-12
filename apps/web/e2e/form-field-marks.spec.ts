@@ -31,8 +31,17 @@ test('/recipes/new: every field is marked', async ({ page }) => {
   const form = page.locator('form', { has: page.locator('#recipe-name') })
   await expect(form.locator('#recipe-name')).toBeVisible({ timeout: 15_000 })
 
-  expect(await unmarkedFields(form)).toEqual([])
+  // PRO-1114: name, ingredients and steps in sight with « *»; the rest in
+  // «Más opciones (opcional)», checked open.
+  const more = form.getByRole('button', { name: /más opciones/i })
+  await expect(more).toContainText('(opcional)')
   await expect(form.locator('label[for="recipe-name"] [data-field-mark="required"]')).toHaveCount(1)
+  for (const title of ['Ingredientes', 'Pasos']) {
+    await expect(form.getByRole('heading', { name: title, exact: true }).locator('[data-field-mark="required"]')).toHaveCount(1)
+  }
+  expect(await unmarkedFields(form)).toEqual([])
+  await more.click()
+  expect(await unmarkedFields(form)).toEqual([])
   await expect(form.locator('label[for="recipe-tags"]')).toContainText('(opcionales)')
   // No «(opcional)» left in a placeholder: it lives in the label.
   for (const placeholder of await form.locator('[placeholder]').evaluateAll((els) => els.map((e) => e.getAttribute('placeholder')))) {

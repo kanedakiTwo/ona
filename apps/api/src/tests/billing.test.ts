@@ -10,7 +10,7 @@ import type { Server } from 'node:http'
 import type Stripe from 'stripe'
 import { afterAll, describe, expect, it } from 'vitest'
 import { FOUNDER_PLANS, PAID_PLANS, founderPriceIfSubscribing, PLAN_FEATURE_GROUPS, checkoutRequestSchema, stripeLookupKey, subscriptionSummary } from '@ona/shared'
-import { createBillingRouter, createBillingWebhookRouter, type Payer } from '../routes/billing.js'
+import { createBillingRouter, createBillingWebhookRouter, mimoCreditsOf, type Payer } from '../routes/billing.js'
 import {
   billingStateFor,
   buildCheckoutParams,
@@ -45,10 +45,10 @@ describe('plans (2026-10-15: Esencial featured, monthly or yearly)', () => {
     ])
   })
 
-  it('the comparison table: voice and proactive WhatsApp are Plus only; WhatsApp chat is in both', () => {
+  it('the comparison table: nothing is Plus only (Miguel, 2026-12-11: voice in both; Plus has more credits); WhatsApp chat is in both', () => {
     const all = PLAN_FEATURE_GROUPS.flatMap((g) => g.features)
     const only = all.filter((f) => f.esencial === false).map((f) => f.label)
-    expect(only).toEqual(['Hablar con Mimo por voz', 'Mimo te escribe por WhatsApp'])
+    expect(only).toEqual([])
     expect(all.find((f) => f.label === 'Chat con Mimo por WhatsApp')?.esencial).toBeTruthy()
     for (const f of all) expect(f.plus).toBeTruthy()
   })
@@ -338,6 +338,7 @@ async function app(
     gateway?: ReturnType<typeof fakeGateway>
     now?: Date
     offerSignals?: { weekResolved: boolean; founderOfferAt: Date | null }
+    mimoSpend?: (userId: string) => Promise<{ spentMicros: number; budgetMicros: number }>
   } = {},
 ) {
   const repo = opts.repo ?? memoryRepo()
@@ -356,6 +357,7 @@ async function app(
       webUrl: 'https://mimoia.com',
       auth: fakeAuth,
       offerSignals: async () => opts.offerSignals ?? { weekResolved: false, founderOfferAt: null },
+      mimoSpend: opts.mimoSpend ?? (async () => ({ spentMicros: 0, budgetMicros: 6_000_000 })),
     }),
   )
   const base = await serve(a)
@@ -374,6 +376,35 @@ describe('routes', () => {
     expect((await call('GET', '/billing')).status).toBe(401)
     expect(await (await call('GET', '/billing', 'owner')).json()).toMatchObject({ enabled: true, beta: true, canManage: true, subscription: null })
     expect(await (await call('GET', '/billing', 'member')).json()).toMatchObject({ canManage: false })
+  })
+
+  it('GET /billing tells the caller their own Mimo credits this month, from their real cap', async () => {
+    const asked: string[] = []
+    const spends: Record<string, { spentMicros: number; budgetMicros: number }> = {
+      owner: { spentMicros: 2_350_400, budgetMicros: 6_000_000 },
+      member: { spentMicros: 15_200_000, budgetMicros: 15_000_000 },
+    }
+    const { call } = await app({ mimoSpend: async (id) => (asked.push(id), spends[id]) })
+    expect((await (await call('GET', '/billing', 'owner')).json()).mimoCredits).toEqual({ used: 2350, total: 6000, spent: false })
+    expect((await (await call('GET', '/billing', 'member')).json()).mimoCredits).toEqual({ used: 15000, total: 15000, spent: true })
+    expect(asked).toEqual(['owner', 'member'])
+  })
+
+  it('GET /billing: a household cap set by hand shows as its credits; a failed read hides them, the page still answers', async () => {
+    const raised = await app({ mimoSpend: async () => ({ spentMicros: 0, budgetMicros: 18_000_000 }) })
+    expect((await (await raised.call('GET', '/billing', 'owner')).json()).mimoCredits).toEqual({ used: 0, total: 18000, spent: false })
+    const broken = await app({ mimoSpend: async () => { throw new Error('caída') } })
+    const r = await broken.call('GET', '/billing', 'owner')
+    expect(r.status).toBe(200)
+    expect(await r.json()).toMatchObject({ enabled: true, mimoCredits: null })
+  })
+
+  it('mimoCreditsOf: none on Gratis; never more used than the total', () => {
+    const access = (state: 'beta' | 'trial' | 'gratis' | 'subscribed') => ({ state, trialDays: 14, trialEndsAt: '', trialLastDay: '', daysLeft: null, trialDay: null })
+    expect(mimoCreditsOf(access('gratis'), { spentMicros: 0, budgetMicros: 6_000_000 })).toBeNull()
+    expect(mimoCreditsOf(access('trial'), null)).toBeNull()
+    expect(mimoCreditsOf(access('trial'), { spentMicros: 5_999_999, budgetMicros: 6_000_000 })).toEqual({ used: 5999, total: 6000, spent: false })
+    expect(mimoCreditsOf(access('subscribed'), { spentMicros: 6_000_000, budgetMicros: 6_000_000 })).toEqual({ used: 6000, total: 6000, spent: true })
   })
 
   it('POST /billing/checkout: the owner gets a Stripe URL for the chosen plan', async () => {

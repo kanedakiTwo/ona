@@ -86,7 +86,7 @@ Plans per household: Esencial (featured, «Recomendado»; 4,99 €/mes, 49,99 �
 
 Beta feedback box: floating «Opinión» pill bottom-left on every signed-in page (not in cook mode / onboarding) → «Danos tu opinión» sheet; Mimo's `leave_feedback` tool in the web chat and on WhatsApp («quiero dejar una sugerencia»); `POST /feedback`, `GET /admin/feedback` (admin JWT with who; `x-metrics-token` counts only for the agents' brief), `user_feedback` table (migration 0051), Admin → Opiniones (`/admin/opiniones`), morning brief summary.
 
-**Source**: `apps/api/src/routes/feedback.ts`, `apps/web/src/components/feedback/FeedbackButton.tsx`, `apps/web/src/app/admin/sections/FeedbackSection.tsx`
+**Source**: `apps/api/src/routes/feedback.ts`, `apps/web/src/components/shared/DesktopSidebar.tsx`, `apps/web/src/lib/feedbackInvite.ts`, `apps/web/src/app/admin/sections/FeedbackSection.tsx`
 
 ---
 

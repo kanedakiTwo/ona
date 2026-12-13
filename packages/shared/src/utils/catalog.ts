@@ -23,6 +23,9 @@ export interface CatalogRecipeLike {
   imageUrl?: string | null
   seasons?: readonly string[] | null
   prepTime?: number | null
+  cookTime?: number | null
+  /** D-1028: hands-on minutes; the card shows them first («25 min de trabajo»). */
+  activeTime?: number | null
   totalTime?: number | null
   meals?: readonly string[] | null
   /** 'starter' | 'main' | 'dessert'; null = versatile. */
@@ -32,6 +35,8 @@ export interface CatalogRecipeLike {
   allergens?: readonly string[] | null
   /** The importer wasn't sure of the allergens (internal tag `alergenos:duda`, PRO-376). */
   allergenDoubt?: boolean | null
+  /** «Lo cocináis»: in the reader's household repertoire (GET /recipes, signed in). */
+  repertoire?: 'often' | 'sometimes' | 'weekend' | null
 }
 
 /** "Selección Mimoia": system / curated recipes (`authorId IS NULL`). */

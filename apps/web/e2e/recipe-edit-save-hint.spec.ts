@@ -14,17 +14,14 @@ test('the edit form says why it cannot save, and saves once fixed', async ({ pag
 
   await page.goto('/recipes/new')
   await page.locator('input[placeholder*="Tortilla" i]').fill('E2E receta por guardar')
-  await page.locator('input[placeholder="30"]').fill('20')
-  await page.getByRole('button', { name: /comida/i }).first().click()
-  await page.getByRole('button', { name: /primavera/i }).first().click()
 
   await page.locator('#recipe-ingredients').fill('10 g de ajo')
   await expect(page.getByTestId('ingredient-line').first()).toHaveAttribute('data-status', 'match', { timeout: 10_000 })
   await page.locator('#recipe-steps').fill('Pelar y picar el ajo')
 
   await Promise.all([
-    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\/edit/, { timeout: 20_000 }),
-    page.getByRole('button', { name: /^crear receta$/i }).click(),
+    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\?creada=1/, { timeout: 20_000 }),
+    page.getByRole('button', { name: /^guardar receta$/i }).click(),
   ])
 
   // Open the editor with a full load, like coming back to a saved recipe.

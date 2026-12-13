@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { RecipeSideUse } from '../recipeSides.js'
 import {
   DIFFICULTIES,
   MEALS,
@@ -52,7 +53,12 @@ const recipeIngredientWriteSchema = z.object({
   unit: z.enum(UNITS),
   optional: z.boolean().default(false),
   note: z.string().optional(),
-  displayOrder: z.number().int().min(0).default(0),
+  /**
+   * Position in the list. Absent = the position in the array sent: the writer
+   * (`persistRecipe`) uses the index. No default here: a `0` for every row
+   * left them all tied and the GET returned them in any order (PRO-1344).
+   */
+  displayOrder: z.number().int().min(0).optional(),
   /**
    * Human-readable quantity as entered/extracted (e.g. 2 for "2 cda").
    * Canonical `quantity` holds the converted SI value (e.g. 30 ml).
@@ -67,6 +73,8 @@ const recipeIngredientWriteSchema = z.object({
 })
 
 export const recipeIngredientSchema = recipeIngredientWriteSchema.extend({
+  /** Server-set: always present on a saved row. */
+  displayOrder: z.number().int().min(0),
   /** Server-set: id of this recipe_ingredient row (referenced by step.ingredientRefs) */
   id: z.string().uuid(),
   /** Server-set: denormalized name for display */
@@ -106,6 +114,41 @@ export interface RecipeBaseUse {
   id: string
   name: string
   servings: number
+  /**
+   * PRO-1341 «hazla o cómprala»: how this household does it in this dish —
+   * its own choice for the base, else Cocina's for the link, else «la hago»
+   * (`effectiveBaseChoice`). Absent on old answers = `make`.
+   */
+  choice?: 'make' | 'buy'
+  /** The household chose it (not Cocina's start). */
+  chosen?: boolean
+  /** «La compro» is possible: the base has «Si no la haces» and is not «solo casera». */
+  canBuy?: boolean
+  /** «Solo casera» (the sofrito). */
+  homeMadeOnly?: boolean
+  /** Minutes of work making it adds (the base's active time, else its prep time). */
+  makeMinutes?: number | null
+  /** g or ml of base for the dish (servings × 100). */
+  amount?: number
+  unit?: 'g' | 'ml'
+  /** «Si no la haces»: the product to buy and what to look for on its label. */
+  bought?: { name: string; label: string | null } | null
+}
+
+/**
+ * PRO-1341: what the ficha of a base (tagged `base`) shows — the dishes that
+ * use it, what a batch makes, «haz el doble y congela» and «Si no la haces».
+ */
+export interface RecipeBaseInfo {
+  /** Published dishes the reader can open that use it, by name. */
+  usedBy: Array<{ id: string; name: string }>
+  /** What one batch makes: servings × 100, in g or ml. */
+  batchAmount: number
+  unit: 'g' | 'ml'
+  /** Servings of 100 g / ml in a batch. */
+  batchServings: number
+  homeMadeOnly: boolean
+  bought: { name: string; label: string | null } | null
 }
 
 export interface Recipe {
@@ -147,11 +190,22 @@ export interface Recipe {
   equipment: string[]
   /** Auto-aggregated from ingredients on save */
   allergens: string[]
+  /**
+   * PRO-1407: allergens an ingredient may carry depending on the brand
+   * («chorizo»: lactosa, soja), not already in `allergens`. Sent on
+   * GET /recipes/:id; the ficha shows them with «Revisa la etiqueta».
+   */
+  allergenDoubts?: string[]
 
   notes?: string
   tips?: string
   substitutions?: string
   storage?: string
+  /**
+   * D-1028 · «Y si tienes más tiempo…»: how the quick version gets better
+   * with more time. Public; the ficha shows it at the end when it has text.
+   */
+  moreTime?: string
   /**
    * PRO-372: «Se puede congelar» (true) / «No se congela» (false) seal on the
    * ficha. Null/absent = no data, no seal.
@@ -190,16 +244,36 @@ export interface Recipe {
    */
   sourceCredit?: string | null
   /**
+   * PRO-1077: a catalogue recipe adapted from a book (D-104). Its page is not
+   * indexed and it stays out of the sitemap until Legal's OK. Absent otherwise.
+   */
+  fromBook?: boolean
+  /**
    * PRO-373: the bases this recipe uses («Usa: Sofrito (2 raciones)»), from
    * `recipe_bases`, with the base's id for the link. Sent by GET /recipes/:id;
    * absent when it uses none.
    */
   bases?: RecipeBaseUse[]
+  /**
+   * PRO-1342: the side the dish links («Acompáñalo con: Patatas panaderas»),
+   * from `recipe_bases` to a recipe tagged `acompañamiento`, with whether the
+   * reader's household took it off. Sent by GET /recipes/:id; absent when none.
+   */
+  sides?: RecipeSideUse[]
+  /** PRO-1341: set when the recipe is a base (its ficha's «Base · la usan N platos»). */
+  baseInfo?: RecipeBaseInfo
 
   ingredients: RecipeIngredient[]
   steps: RecipeStep[]
 
   is_favorite?: boolean
+  /**
+   * «Lo cocináis»: the signed-in reader's household said it cooks this recipe
+   * («A menudo» / «A veces» of «Lo que ya cocináis», or «Lo cocinamos en casa»
+   * on the recipe). Sent by GET /recipes and GET /recipes/:id like
+   * `is_favorite`; absent when it isn't in the repertoire or for anonymous callers.
+   */
+  repertoire?: 'often' | 'sometimes' | 'weekend'
   /**
    * Rows the shopping list / shop orders can't use as written (BUY_* lint:
    * "cilantro al gusto", "ternera" with no cut…). Only sent to the author
@@ -207,13 +281,28 @@ export interface Recipe {
    */
   shoppingIssues?: RecipeShoppingIssue[]
   /**
+   * PRO-1116: what the reviewer found when the recipe was saved and didn't
+   * stop the save («El ingrediente "sal" no se menciona en ningún paso.»).
+   * Only sent to the author and admins on GET /recipes/:id; absent when none.
+   */
+  reviewNotes?: RecipeReviewNote[]
+  /**
    * PRO-196: notices for the signed-in household on GET /recipes/:id, e.g.
    * «Elige embutido sin gluten» for a coeliac household when the recipe has a
-   * cured meat whose gluten depends on the brand. Absent when none apply.
+   * cured meat whose gluten depends on the brand, or the rennet of a
+   * parmesano for a vegetarian household (PRO-1072). Absent when none apply.
    */
   dietNotices?: string[]
   createdAt: Date
   updatedAt: Date
+}
+
+/** PRO-1116: one finding of the reviewer kept on the recipe (`recipes.review_notes`). */
+export interface RecipeReviewNote {
+  code: string
+  message: string
+  /** Dot-path into the recipe shape, e.g. 'steps[3].text' or 'ingredients[0]'. */
+  path?: string
 }
 
 // ─── Course (recipe classification) ────────────────────────────
@@ -278,6 +367,8 @@ export const createRecipeSchema = z.object({
   tips: z.string().optional(),
   substitutions: z.string().optional(),
   storage: z.string().optional(),
+  // D-1028: '' clears it on an edit; absent keeps it (KEPT_ON_UPDATE).
+  moreTime: z.string().max(2000).optional(),
   advancePrep: z.array(advancePrepSchema).max(5).optional(),
 
   tags: z.array(z.string()).default([]),

@@ -4,6 +4,12 @@ import withPWA from 'next-pwa'
 const nextConfig: NextConfig = {
   transpilePackages: ['@ona/shared'],
   output: 'standalone',
+  // `next dev` drops a page it hasn't served for a minute and compiles it again
+  // on the next visit. The e2e job runs ~15 min against one dev server, so the
+  // pages warmed by scripts/warm-routes.sh were compiled again inside the specs
+  // (9–14 s on a slow runner, past the 5 s of `toHaveURL`): keep them for the
+  // whole run. Dev server only (a build ignores it), and only in CI.
+  ...(process.env.CI ? { onDemandEntries: { maxInactiveAge: 60 * 60 * 1000, pagesBufferLength: 200 } } : {}),
   // Blog articles are Markdown read with fs (lib/blog/posts.ts). The pages are
   // pre-rendered at build time, but ship the files with the standalone server
   // too so nothing breaks if a blog route ever renders at request time.

@@ -23,7 +23,7 @@ test('a fixed breakfast set in «Tu semana tipo» goes into the generated week',
   await page.getByRole('button', { name: 'Desayuno' }).click()
   await page.getByTestId('wt-cell-0-breakfast').click()
   const panel = page.getByTestId('wt-panel')
-  await panel.getByRole('button', { name: 'Hay desayuno este día' }).click()
+  await panel.getByRole('group', { name: '¿Desayunáis en casa?' }).getByRole('button', { name: 'Sí', exact: true }).click()
   await panel.getByRole('button', { name: 'Añadir' }).click()
   const picker = page.getByTestId('wt-picker')
   await picker.getByRole('button', { name: 'Algo fijo sin receta' }).click()

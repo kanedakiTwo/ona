@@ -79,7 +79,7 @@ test('"Prefiero la web" keeps the classic first question, and Atrás goes back t
   await page.goto('/onboarding')
 
   await page.getByRole('button', { name: /prefiero la web/i }).click()
-  await expect(page.getByRole('heading', { name: /para cuántos cocinas/i })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /cuántos coméis en casa/i })).toBeVisible()
   await page.getByRole('button', { name: 'Atrás' }).click()
   await expect(page.getByTestId('onboarding-channel')).toBeVisible()
 })

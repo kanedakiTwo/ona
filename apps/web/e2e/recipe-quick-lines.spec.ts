@@ -55,8 +55,6 @@ test('pegar 5 ingredientes y 4 pasos en /recipes/new los guarda; el editor sin t
   const newName = `kombu${Date.now().toString(36)}`
   await page.goto('/recipes/new')
   await page.locator('#recipe-name').fill('Lentejas con kombu de prueba')
-  await page.getByRole('button', { name: /comida/i }).first().click()
-  await page.getByRole('button', { name: /primavera/i }).first().click()
 
   const ingredients = page.locator('#recipe-ingredients')
   await ingredients.fill(
@@ -98,15 +96,10 @@ test('pegar 5 ingredientes y 4 pasos en /recipes/new los guarda; el editor sin t
   await expect(page.getByTestId('step-line')).toHaveCount(4)
   await expect(page.getByTestId('step-line').nth(1)).toContainText('sofríelos en el aceite a fuego medio.')
 
-  // Save; lint warnings (if any) are advisory: «Guardar igualmente».
-  const anyway = page.getByRole('button', { name: /Guardar igualmente/ })
-  await page.getByRole('button', { name: /^crear receta$/i }).click()
-  await Promise.race([
-    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\/edit/, { timeout: 30_000 }),
-    anyway.waitFor({ timeout: 30_000 }).then(() => anyway.click()),
-  ])
-  await page.waitForURL(/\/recipes\/[0-9a-f-]{36}\/edit/, { timeout: 30_000 })
-  const id = page.url().match(/\/recipes\/([0-9a-f-]{36})\/edit/)![1]
+  // Save: a finding never stops it (PRO-1116), it stays on the ficha.
+  await page.getByRole('button', { name: /^guardar receta$/i }).click()
+  await page.waitForURL(/\/recipes\/[0-9a-f-]{36}\?creada=1/, { timeout: 30_000 })
+  const id = page.url().match(/\/recipes\/([0-9a-f-]{36})/)![1]
 
   const saved: SavedRecipe = await (await page.request.get(`${API_URL}/recipes/${id}`, { headers: auth })).json()
   expect(saved.ingredients).toHaveLength(5)
@@ -145,10 +138,6 @@ test('pegar 5 ingredientes y 4 pasos en /recipes/new los guarda; el editor sin t
   await expect(page.getByTestId('step-line')).toHaveCount(4)
   const save = page.getByRole('button', { name: /^guardar cambios$/i })
   await save.click()
-  await Promise.race([
-    page.waitForURL(new RegExp(`/recipes/${id}$`), { timeout: 20_000 }),
-    anyway.waitFor({ timeout: 20_000 }).then(() => anyway.click()),
-  ])
   await expect(page).toHaveURL(new RegExp(`/recipes/${id}$`), { timeout: 20_000 })
 
   const after: SavedRecipe = await (await page.request.get(`${API_URL}/recipes/${id}`, { headers: auth })).json()

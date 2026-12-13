@@ -29,7 +29,8 @@ import { appApiFor, AppApiError, type AppApi } from './appApi.js'
 import { addDays, madridParts, madridWeekStart, mondayOf } from '../madridTime.js'
 import { DAY_PROP, dateLabel, isMenuDayError, menuDayOf, resolveMenuDay, type MenuDay } from './menuDay.js'
 import { env } from '../../config/env.js'
-import { HEALTH_CONSENT_SKILL_REPLY, RELIGION_CONSENT_SKILL_REPLY, WHATSAPP_HEALTH_DATA_REPLY, saidAllergyReply } from '../healthConsent.js'
+import { HEALTH_CONSENT_SKILL_REPLY, RELIGION_CONSENT_SKILL_REPLY, saidAllergyReply, whatsappHealthReply } from '../healthConsent.js'
+import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
 import { createDishRecipe, NEW_RECIPE_PROP, NOTE_THEN_RECIPE_HINT } from './dishRecipe.js'
 import { repeatNote } from './weekRepeats.js'
 import { PROACTIVE_KINDS, PROACTIVE_LABELS, type ProactiveKind } from '../whatsapp/proactive.js'
@@ -827,6 +828,50 @@ export function findSameProduct<T extends ListItem>(items: readonly T[], name: s
   return prefixHit
 }
 
+/** Words of a line name that tell products apart: «sin» and «con» count («caldo de pollo sin sal»). */
+const LINE_FILLER = new Set([...STOPWORDS].filter((w) => w !== 'sin' && w !== 'con'))
+function lineWords(name: string): string[] {
+  const words = normalize(name).split(' ')
+  return words.filter((w) => !(LINE_FILLER.has(w) && words.length > 1))
+}
+
+/**
+ * The one line of the list the household means (PRO-1050), for the tools
+ * that change or remove it by its id: the same name first; otherwise the
+ * only line whose name has every word asked («los cherry» → «Tomate
+ * cherry»). Never a line whose name is only part of what was asked: «caldo
+ * de pollo» is not «Pollo». Before, bestMatch dropped «de» and «sin» and took
+ * «Pollo» for «caldo de pollo sin sal» (Marta y Jorge, 2026-10-25 → 11-17).
+ * Several lines with those words → `ambiguous`, to ask which.
+ */
+export function findListLine<T extends Pick<ListItem, 'name'>>(
+  items: readonly T[],
+  query: string,
+): { line: T } | { ambiguous: T[] } | null {
+  const q = lineWords(query)
+  if (q.length === 0 || !q[0]) return null
+  const full = normalize(query)
+  const exact = items.find((i) => normalize(i.name) === full)
+  if (exact) return { line: exact }
+  const has = (words: string[], w: string) => words.some((x) => sameWord(x, w))
+  const same = items.find((i) => {
+    const n = lineWords(i.name)
+    return n.length === q.length && n.every((w, k) => sameWord(w, q[k]))
+  })
+  if (same) return { line: same }
+  const wider = items.filter((i) => {
+    const n = lineWords(i.name)
+    return q.every((w) => has(n, w))
+  })
+  if (wider.length === 1) return { line: wider[0] }
+  if (wider.length > 1) return { ambiguous: wider }
+  return null
+}
+
+/** «Hay varias: Leche entera, Leche de coco. ¿Cuál?» */
+export const whichLine = (asked: string, lines: Array<Pick<ListItem, 'name'>>) =>
+  `Hay varias líneas con "${asked}": ${lines.slice(0, 6).map((l) => capitalize(prettyName(l.name))).join(', ')}. ¿Cuál?`
+
 const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 /** Monday `YYYY-MM-DD` of the week of an ISO date. */
 const mondayOfDate = (iso: string) => mondayOf(iso, (new Date(`${iso}T12:00:00Z`).getUTCDay() + 6) % 7)
@@ -1009,13 +1054,19 @@ const removeShoppingItems: SkillDefinition = {
     const removed: string[] = []
     const missing: string[] = []
     const staples: string[] = []
+    const which: string[] = []
     let items = [...(list.items ?? [])].filter((i) => !i.skipped)
     for (const name of p.names ?? []) {
-      const hit = bestMatch(items, name, (i) => i.name)
-      if (!hit) {
+      const found = findListLine(items, String(name ?? ''))
+      if (!found) {
         missing.push(name)
         continue
       }
+      if ('ambiguous' in found) {
+        which.push(whichLine(name, found.ambiguous))
+        continue
+      }
+      const hit = found.line
       items = items.filter((i) => i.id !== hit.id)
       if (hit.kind === 'staple') {
         staples.push(prettyName(hit.name))
@@ -1030,6 +1081,7 @@ const removeShoppingItems: SkillDefinition = {
     if (removed.length) parts.push(`Quitado de la lista: ${removed.join(', ')}.`)
     if (staples.length) parts.push(`${staples.join(', ')} ${staples.length === 1 ? 'es uno de tus básicos' : 'son de tus básicos'}: si quieres, lo pauso (manage_staples).`)
     if (missing.length) parts.push(`No estaban en la lista: ${missing.join(', ')}.`)
+    parts.push(...which)
     return { data: null, summary: parts.join(' '), uiHint: 'shopping_list' }
   },
 }
@@ -1046,8 +1098,10 @@ const changeShoppingItemAmount: SkillDefinition = {
   },
   async handler(p, ctx) {
     const list = await currentList(ctx)
-    const hit = bestMatch(list.items ?? [], String(p.name ?? ''), (i) => i.name)
-    if (!hit) return text(`"${p.name}" no está en la lista; no he cambiado nada.`)
+    const found = findListLine(list.items ?? [], String(p.name ?? ''))
+    if (!found) return text(`"${p.name}" no está en la lista; no he cambiado nada.`)
+    if ('ambiguous' in found) return text(whichLine(String(p.name), found.ambiguous))
+    const hit = found.line
     const name = prettyName(hit.name)
     const b = toBuyable(p.quantity, p.unit)
     if (hit.kind === 'staple') return text(`${name} es uno de tus básicos: su cantidad se cambia en tus básicos (manage_staples).`)
@@ -1307,7 +1361,7 @@ const logCooked: SkillDefinition = {
 const updateRecipeNotes: SkillDefinition = {
   name: 'update_recipe_notes',
   description:
-    'Valora o anota una receta para el hogar: rating 1-5 estrellas, notas ("le va bien un toque de comino"), sustituciones, etiquetas propias, y minServings: "las lentejas siempre las hago para 6 y congelo" → minServings 6 (la compra comprara al menos para 6 cada vez; 0 lo quita). Las notas se añaden a las existentes salvo notesMode=replace. Si el hogar tiene su propia copia de la receta, la nota va a su copia. Si hay dos recetas con el mismo nombre, no guarda nada y te da las dos: pregunta cual y vuelve a llamar con recipeId.',
+    'Valora o anota una receta para el hogar: rating 1-5 estrellas, notas ("le va bien un toque de comino"), sustituciones, etiquetas propias, y minServings: "las lentejas siempre las hago para 6 y congelo" → minServings 6 (la compra comprara al menos para 6 cada vez; 0 lo quita). Las notas se añaden a las existentes salvo notesMode=replace. Si el hogar tiene su propia copia de la receta, la nota va a su copia. Si hay dos recetas con el mismo nombre, no guarda nada y te da las dos: pregunta cual y vuelve a llamar con recipeId. Una cantidad o un ingrediente nuevo no van en la nota (la lista y la nutricion no la leen): eso es change_recipe_ingredients.',
   parameters: {
     type: 'object',
     properties: {
@@ -1511,13 +1565,33 @@ const updateProfile: SkillDefinition = {
     required: [],
   },
   async handler(p, ctx) {
+    // PRO-1305 (D-1025): allergies said in the chat (web or WhatsApp) go
+    // through the chat's permission: saved with the code's notice, or the
+    // one-time question; removing deletes them. The rest goes on below.
+    const added = p.addRestrictions?.length ? await noteChatAllergies(ctx, p.addRestrictions) : null
+    const removed = p.removeRestrictions?.length ? await deleteChatAllergies(ctx, p.removeRestrictions) : null
+    if (added !== null || removed !== null) {
+      const allergyNote = [added, removed].filter(Boolean).join(' ')
+      const rest = { ...p, addRestrictions: added === null ? p.addRestrictions : undefined, removeRestrictions: removed === null ? p.removeRestrictions : undefined }
+      const more = ['priority', 'sex', 'age', 'weight', 'height', 'activityLevel'].some((k) => rest[k] != null) || !!rest.addRestrictions?.length || !!rest.removeRestrictions?.length
+      if (!more) return text(allergyNote)
+      const out = await updateProfileFields(rest, ctx)
+      return { ...out, summary: `${allergyNote} ${out.summary}` }
+    }
+    return updateProfileFields(p, ctx)
+  },
+}
+
+async function updateProfileFields(p: any, ctx: SkillContext): Promise<SkillResult> {
+  {
     // Over WhatsApp health data is never stored (PRO-24): only `priority` goes through.
+    // PRO-1305: allergies, intolerances and food not eaten for health do (above); physical data and a religious diet still don't.
     if (ctx.channel === 'whatsapp') {
       const health = ['sex', 'age', 'weight', 'height', 'activityLevel'].some((k) => p[k] != null) ||
         !!p.addRestrictions?.length || !!p.removeRestrictions?.length
       if (health) {
         // PRO-1041: an allergy said here goes to the web link, already marked.
-        const reply = p.addRestrictions?.length ? saidAllergyReply(p.addRestrictions, 'whatsapp') : WHATSAPP_HEALTH_DATA_REPLY
+        const reply = p.addRestrictions?.length ? saidAllergyReply(p.addRestrictions, 'whatsapp') : whatsappHealthReply(ctx)
         if (!p.priority) return text(reply)
         await api(ctx)('PUT', `/user/${ctx.userId}`, { priority: p.priority })
         return text(`Hecho: perfil actualizado (priority: ${p.priority}). ${reply}`)
@@ -1555,7 +1629,7 @@ const updateProfile: SkillDefinition = {
     }
     await api(ctx)('PUT', `/user/${ctx.userId}`, body)
     return text(`Hecho: perfil actualizado (${Object.entries(body).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') || 'ninguna' : v}`).join('; ')}).${religionNote}`)
-  },
+  }
 }
 
 const TEMPLATE_DAYS = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo']
@@ -1682,19 +1756,27 @@ const setWhatsappNotifications: SkillDefinition = {
 
 /** The «Avisos» list as Mimo reads it (PRO-237): one line per kind. */
 export function describeAlerts(o: AlertsOverview): string {
-  const where: Record<string, string> = { whatsapp: 'por WhatsApp', push: 'como notificación del móvil', email: 'por correo', app: 'en su menú de la app', off: 'no llega' }
+  const where: Record<string, string> = { whatsapp: 'por WhatsApp', telegram: 'por Telegram', push: 'como notificación del móvil', email: 'por correo', app: 'en su menú de la app', off: 'no llega' }
   const lines = o.kinds.map((k) => {
     if (!k.on) return `- ${k.title} (${k.kind}): apagado`
-    const tail = k.channel === 'off' ? `no llega${k.note ? ` (${k.note})` : ''}` : `${where[k.channel]}${k.fallback ? ' (si WhatsApp falla, notificación del móvil)' : ''}`
+    const tail = k.channel === 'off' ? `no llega${k.note ? ` (${k.note})` : ''}` : `${where[k.channel]}${k.fallback ? ` (si ${k.channel === 'telegram' ? 'Telegram' : 'WhatsApp'} falla, notificación del móvil)` : ''}`
     return `- ${k.title} (${k.kind}): encendido, ${tail}`
   })
   const wa = o.whatsapp.linked ? (o.whatsapp.notify ? 'WhatsApp conectado con avisos.' : 'WhatsApp conectado, avisos apagados.') : 'WhatsApp sin conectar.'
   const push = o.push.subscribed ? 'Notificaciones del móvil activadas.' : 'Notificaciones del móvil sin activar.'
+  // PRO-313: only when the channel is on.
+  const tg = o.telegram?.available
+    ? o.telegram.linked
+      ? o.telegram.notify
+        ? ' Telegram conectado: los avisos llegan por Telegram, no por WhatsApp.'
+        : ' Telegram conectado, sin avisos (se encienden en Perfil o escribiendo ALTA en Telegram).'
+      : ' Telegram sin conectar (se conecta desde Perfil).'
+    : ''
   // PRO-1301: the two times the household can change (set_alert_time).
   const times = o.times
     ? `\nHoras (se cambian con set_alert_time): menu del dia a las ${o.times.daily_brief.time}${o.times.daily_brief.custom ? '' : ' (la de siempre)'}; "¿hiciste la cena?" a las ${o.times.dinner_checkin.time}${o.times.dinner_checkin.custom ? '' : ' (la de siempre)'}.`
     : ''
-  return `${wa} ${push}\n${lines.join('\n')}${times}\nPor correo solo llega lo de la cuenta (bienvenida, contraseña, invitaciones, la prueba y el aviso antes del primer cobro) y, si lo pidió, el menú de los viernes. Todo esto se ve y se cambia en Perfil → Ajustes → Avisos.`
+  return `${wa}${tg} ${push}\n${lines.join('\n')}${times}\nPor correo solo llega lo de la cuenta (bienvenida, contraseña, invitaciones, la prueba y el aviso antes del primer cobro) y, si lo pidió, el menú de los viernes. Todo esto se ve y se cambia en Perfil → Ajustes → Avisos.`
 }
 
 const getAlerts: SkillDefinition = {
@@ -1711,7 +1793,7 @@ const getAlerts: SkillDefinition = {
 const setAlerts: SkillDefinition = {
   name: 'set_alerts',
   description:
-    'Enciende o apaga avisos de Mimo, igual que el interruptor de Perfil → Ajustes → Avisos (en todos los canales). kind: all (todos), daily_brief (menu del dia por la mañana), weekly_nudge (propuesta de menu del domingo), prep_alerts (descongelar, remojo…), cooking_reminder (empezar a cocinar), dinner_checkin ("¿hiciste la cena?"), shopping_reminder (recordatorio de la compra), weekly_autoplan (los jueves Mimo deja lista la semana proxima; "no me hagas la semana tu" lo apaga, y entonces vuelve la pregunta del domingo), freezer_review (repaso del congelador, una vez al mes). El menu del dia esta apagado salvo que lo pida ("mandame el menu cada mañana"); kind=all encendido no lo enciende. Ej: "no me mandes el resumen de la mañana". Con kind=all y WhatsApp conectado tambien cambia "Avisos por WhatsApp".',
+    'Enciende o apaga avisos de Mimo, igual que el interruptor de Perfil → Ajustes → Avisos (en todos los canales). kind: all (todos), daily_brief (menu del dia por la mañana), weekly_nudge (propuesta de menu del domingo), prep_alerts (descongelar, remojo…), cooking_reminder (empezar a cocinar), dinner_checkin ("¿hiciste la cena?"), shopping_reminder (recordatorio de la compra), weekly_autoplan (los jueves Mimo deja lista la semana proxima; "no me hagas la semana tu" lo apaga, y entonces vuelve la pregunta del domingo), freezer_review (repaso del congelador, una vez al mes). El menu del dia esta apagado salvo que lo pida ("mandame el menu cada mañana"); kind=all encendido no lo enciende. Ej: "no me mandes el resumen de la mañana". kind=all no es un interruptor general aparte: enciende o apaga cada tipo uno a uno (con WhatsApp conectado tambien cambia "Avisos por WhatsApp"), y la respuesta lista como queda cada tipo; di ese estado tal cual, sin suponer otro.',
   parameters: {
     type: 'object',
     properties: {
@@ -1730,7 +1812,14 @@ const setAlerts: SkillDefinition = {
     const what = p.kind === 'all' ? 'todos los avisos' : ALERT_LABELS[p.kind as AlertKind].title
     const row = o.kinds.find((k) => k.kind === kinds[0])
     const caveat = enabled && row && row.channel === 'off' && row.note ? ` Ojo: ahora no te llegaria: ${row.note}` : ''
-    return text(`Hecho: ${what} ${enabled ? 'encendido' : 'apagado'}.${caveat} Se ve en Perfil → Ajustes → Avisos.`)
+    if (p.kind !== 'all') return text(`Hecho: ${what} ${enabled ? 'encendido' : 'apagado'}.${caveat} Se ve en Perfil → Ajustes → Avisos.`)
+    // PRO-1385: «todos» flips each kind; say how each one ended up, so Mimo does not guess.
+    const final = o.kinds.map((k) => ({ kind: k.kind, title: k.title, on: k.on }))
+    const lines = final.map((k) => `- ${k.title} (${k.kind}): ${k.on ? 'encendido' : `apagado${enabled && ALERT_OPT_IN_KINDS.has(k.kind) ? ' (solo se enciende si lo pide por su nombre)' : ''}`}`)
+    return text(
+      `Hecho: ${enabled ? 'encendidos' : 'apagados'} los avisos uno a uno. Asi queda cada uno:\n${lines.join('\n')}\nSe ve en Perfil → Ajustes → Avisos.`,
+      { kinds: final },
+    )
   },
 }
 

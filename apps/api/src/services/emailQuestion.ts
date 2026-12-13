@@ -47,7 +47,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 export const QUESTION_SUBJECT = '¿Qué te faltó en Mimoia?'
 export const QUESTION_FROM_NAME = 'Miguel de Mimoia'
-export const QUESTION_FOOTER = 'Te escribo porque tienes cuenta en la beta de Mimoia.'
+/** True before and after the launch (reenfoque, 2026-12-11: it said «en la beta»). */
+export const QUESTION_FOOTER = 'Te escribo porque tienes cuenta en Mimoia.'
 /** The body the admin pastes (the approved text, from «Soy Miguel…» to the signature). */
 export const BODY_MIN_CHARS = 80
 export const BODY_MAX_CHARS = 4000

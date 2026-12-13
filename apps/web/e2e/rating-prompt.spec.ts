@@ -25,7 +25,7 @@ async function rating(page: Page, recipeId: string): Promise<number | null> {
   return body?.rating ?? null
 }
 
-test('menu: «Marcar como cocinada» asks «¿Qué tal?»; «Repetir a menudo» leaves 5 stars; not asked again', async ({ page }) => {
+test('menu: «Ya la hemos hecho» asks «¿Qué tal?»; «Repetir a menudo» leaves 5 stars; not asked again', async ({ page }) => {
   test.setTimeout(120_000)
   await pinClock(page, madridTodayIdx())
   await registerFreshUser(page)
@@ -43,7 +43,8 @@ test('menu: «Marcar como cocinada» asks «¿Qué tal?»; «Repetir a menudo» 
   const hero = page.getByTestId('menu-hero')
   await expect(hero).toBeVisible({ timeout: 20_000 })
   await hero.getByRole('button', { name: /más opciones/i }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /marcar como cocinada/i }).click()
+  // Today's one-dish sheet: «Ya la hemos hecho» on top (2026-12-11; «Marcar como cocinada» until then).
+  await page.getByRole('dialog').getByRole('button', { name: /^ya la hemos hecho$/i }).click()
 
   const prompt = page.getByTestId('rating-prompt')
   await expect(prompt).toBeVisible({ timeout: 10_000 })
@@ -57,14 +58,15 @@ test('menu: «Marcar como cocinada» asks «¿Qué tal?»; «Repetir a menudo» 
   await expect(page.getByRole('button', { name: '5 de 5' })).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
 
   // Second time within 30 days: no question. The meal is now «Comido»
-  // (PRO-185), so «Desmarcar» it first to get «Marcar como cocinada» back.
+  // (PRO-185), so unmark it first to get «Ya la hemos hecho» back.
   const meal = MEALS.find((m) => today[m]?.dishes?.some((d: any) => d.kind === 'recipe'))
   expect((await page.request.patch(`${API}/menu/${menu.id}/day/${madridTodayIdx()}/meal/${meal}`, { headers, data: { eaten: false } })).ok()).toBeTruthy()
   await page.goto('/menu')
   await expect(hero).toBeVisible({ timeout: 20_000 })
   await hero.getByRole('button', { name: /más opciones/i }).click()
   const cooked = page.waitForResponse((r) => r.url().endsWith('/cook-logs') && r.request().method() === 'POST')
-  await page.getByRole('dialog').getByRole('button', { name: /marcar como cocinada/i }).click()
+  // Today's one-dish sheet: «Ya la hemos hecho» on top (2026-12-11; «Marcar como cocinada» until then).
+  await page.getByRole('dialog').getByRole('button', { name: /^ya la hemos hecho$/i }).click()
   expect((await (await cooked).json()).askRating).toBe(false)
   await page.waitForTimeout(800)
   await expect(page.getByTestId('rating-prompt')).toHaveCount(0)

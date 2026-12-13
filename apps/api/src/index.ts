@@ -27,6 +27,7 @@ import unitsRouter from './routes/units.js'
 import memoryRoutes from './routes/memory.js'
 import householdRoutes, { publicHouseholdRouter } from './routes/households.js'
 import cookLogRoutes from './routes/cookLogs.js'
+import cookNowRoutes from './routes/cookNow.js'
 import staplesRoutes from './routes/staples.js'
 import pushRoutes from './routes/push.js'
 import notificationRoutes from './routes/notifications.js'
@@ -37,7 +38,10 @@ import recipePhotosRoutes from './routes/recipePhotos.js'
 import whatsappRoutes, { whatsappWebhookRouter } from './routes/whatsapp.js'
 import telegramRoutes from './routes/telegram.js'
 import metricsRoutes from './routes/metrics.js'
+import mimoRemotoRoutes from './routes/mimoRemoto.js'
+import ingredientRoleRoutes from './routes/ingredientRoles.js'
 import shopOrdersRoutes, { publicShopOrdersRouter } from './routes/shopOrders.js'
+import redRoutes from './routes/red.js'
 import appErrorsRoutes, { clientErrorsRouter } from './routes/appErrors.js'
 import waitlistRoutes, { adminWaitlistRouter } from './routes/waitlist.js'
 import newsletterRoutes from './routes/newsletter.js'
@@ -46,16 +50,22 @@ import usageRoutes from './routes/usage.js'
 import inviteCampaignRoutes from './routes/inviteCampaigns.js'
 import billingRoutes, { billingWebhookRouter } from './routes/billing.js'
 import priceSurveyRoutes from './routes/priceSurvey.js'
+import seanEllisRoutes from './routes/seanEllis.js'
 import feedbackRoutes from './routes/feedback.js'
 import whatsappQuestionRoutes from './routes/whatsappQuestion.js'
+import emailQuestionRoutes from './routes/emailQuestion.js'
 import tasteRoutes from './routes/taste.js'
 import noticesRoutes from './routes/notices.js'
 import { startAfinaNotice } from './services/afinaNotice.js'
 import catalogWishesRoutes from './routes/catalogWishes.js'
 import catalogReviewRoutes from './routes/catalogReview.js'
+import mesaRoutes from './routes/mesa.js'
+import adminHouseholdsRoutes from './routes/adminHouseholds.js'
 import catalogCollectionsRoutes from './routes/catalogCollections.js'
 import { interruptStaleCatalogImports } from './services/catalogImportJobs.js'
 import { startCatalogPhotos } from './services/catalogPhotos.js'
+import { startRecipeImageFiles } from './services/recipeImageFiles.js'
+import { createRecipeImagesRouter } from './routes/recipeImages.js'
 import { startCatalogStorageLabels } from './services/catalogStorageLabels.js'
 import { startMenuRecipeRecheck } from './services/menuRecipeRecheck.js'
 import householdHabitsRoutes from './routes/householdHabits.js'
@@ -63,6 +73,7 @@ import householdProfileRoutes from './routes/householdProfile.js'
 import schoolMenuRoutes from './routes/schoolMenu.js'
 import blindComparisonRoutes from './routes/blindComparison.js'
 import monthMenusRoutes from './routes/monthMenus.js'
+import recipeOfTheDayRoutes from './routes/recipeOfTheDay.js'
 import { trackShoppingActivity } from './services/activityEvents.js'
 import { trackUsageRoutes } from './services/usageEvents.js'
 import { warnDroppedExtraRefSources } from './services/agentView.js'
@@ -102,6 +113,8 @@ app.use(clientErrorsRouter)
 // the global 100 KB body limit, so its import routes read their own body (2 MB)
 // after the admin check. Per-route auth, no catch-all.
 app.use(catalogReviewRoutes)
+// PRO-1290: a household's Mimo cap. Per-route auth, no catch-all.
+app.use(adminHouseholdsRoutes)
 app.use(express.json())
 app.use(express.urlencoded({ extended: true }))
 // Logs shopping-list item mutations (2xx) for the business metrics'
@@ -115,19 +128,8 @@ app.use(trackUsageRoutes)
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 app.use('/public', express.static(path.join(__dirname, '..', 'public')))
 
-// Serve generated recipe images from the volume mount in prod (or the
-// `apps/web/public/images/recipes` dir in dev). Filenames include the
-// recipe id, so the bytes for a given URL are stable until regeneration —
-// long-cache + Cache-Control: immutable. The frontend bumps a `?v=<updatedAt>`
-// query when the recipe changes to bust the cache without affecting headers.
-app.use(
-  '/images/recipes',
-  express.static(env.IMAGE_STORAGE_DIR, {
-    fallthrough: false,
-    immutable: true,
-    maxAge: '365d',
-  }),
-)
+// Generated recipe images from the volume; a missing file is a 404 (PRO-1318).
+app.use(createRecipeImagesRouter(env.IMAGE_STORAGE_DIR))
 
 // Liveness probe — used by smoke tests and orchestration scripts to detect
 // when the server is ready. Public, no auth, no DB read.
@@ -161,9 +163,11 @@ app.use(emailSinkRoutes)
 // Per-route authMiddleware (no catch-all), before userRoutes.
 app.use(billingRoutes)
 app.use(priceSurveyRoutes)
+app.use(seanEllisRoutes)
 app.use(feedbackRoutes)
 // «Pregunta única por WhatsApp» (PRO-1091): per-route admin auth.
 app.use(whatsappQuestionRoutes)
+app.use(emailQuestionRoutes)
 // «Afina tu menú» (PRO-146): per-route auth.
 app.use(tasteRoutes)
 app.use(noticesRoutes)
@@ -179,6 +183,8 @@ app.use(schoolMenuRoutes)
 app.use(blindComparisonRoutes)
 // Menú del mes (PRO-378): per-route auth.
 app.use(monthMenusRoutes)
+// La receta del día (PRO-1099): public.
+app.use(recipeOfTheDayRoutes)
 app.use(recipeRoutes)
 app.use(ingredientRoutes)
 // pushRoutes is mostly auth-protected (per-route authMiddleware) but the
@@ -196,10 +202,14 @@ app.use(telegramRoutes)
 // GET /admin/metrics accepts `x-metrics-token` instead of a JWT, so it must
 // be mounted before the catch-all `router.use(authMiddleware)` routers below.
 app.use(metricsRoutes)
+// Same reason: the ingredient-role routes accept `x-cocina-token` (specs/cook-now.md).
+app.use(ingredientRoleRoutes)
 // Same reason: GET /admin/errors also accepts `x-metrics-token`.
 app.use(appErrorsRoutes)
 // Same reason: GET /admin/waitlist accepts `x-metrics-token` (invite is admin JWT only).
 app.use(adminWaitlistRouter)
+// «Mimo remoto» (PRO-1102): own Bearer token, 404 unless MIMO_REMOTO=1 (staging).
+app.use(mimoRemotoRoutes)
 app.use(inviteCampaignRoutes)
 app.use(userRoutes)
 app.use(menuRoutes)
@@ -213,12 +223,16 @@ app.use('/', unitsRouter)
 app.use(memoryRoutes)
 app.use(householdRoutes)
 app.use(cookLogRoutes)
+app.use(cookNowRoutes)
 app.use(staplesRoutes)
 app.use(recipeNotesRoutes)
 app.use(pantryRoutes)
 app.use(cookbooksRoutes)
+// La mesa de la Yaya (D-1045, specs/mesa-yaya.md). Per-route auth.
+app.use(mesaRoutes)
 app.use(recipePhotosRoutes)
 app.use(shopOrdersRoutes)
+app.use(redRoutes)
 
 // Error handler — captureServerErrors records the error, then hands it to
 // errorHandler unchanged.
@@ -239,6 +253,8 @@ app.listen(env.PORT, () => {
   void interruptStaleCatalogImports()
   // Catalogue photos are made before a recipe goes out (and for any published without one).
   startCatalogPhotos()
+  // PRO-1318: recipes whose photo file is gone from the volume get it again.
+  startRecipeImageFiles()
   // PRO-372: catalogue recipes without «se congela» / «días en nevera» get them, 20 at a time.
   startCatalogStorageLabels()
   // PRO-345: saved menus whose recipe changed (catalogue fixes on deploy, scripts) or was deleted.

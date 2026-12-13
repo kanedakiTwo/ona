@@ -14,6 +14,8 @@ import {
   canSeeProfileFact,
   canWriteProfileFact,
   householdPersonSchema,
+  ageMonthsOf,
+  birthMonthFor,
   isHealthProfileFactType,
   memoryKeyIsHouseholdLevel,
   type FichaAskView,
@@ -37,11 +39,12 @@ import {
 } from '../../db/schema.js'
 import { hasHealthConsent, healthConsentCoversReligion, religiousDietsIn, RELIGION_CONSENT_MESSAGE } from '../healthConsent.js'
 import { syncHouseholdCounts } from '../userMemoryStore.js'
-import { factsInForce } from './reader.js'
+import { factsInForce, fixedDishOf } from './reader.js'
 import { SERVICE_WINDOW_MS } from '../whatsapp/proactive.js'
 import { mentionsHealth } from './healthText.js'
 import { changeView, confidenceFor, factSentence, factView, howIUse, peopleView, type ChangeRow, type FactRow } from './view.js'
-import { madridDate, retireProfileFacts, signalEvidence, upsertProfileFact } from './writer.js'
+import { madridDate, signalEvidence, upsertProfileFact } from './writer.js'
+import { ensureErasureLog, recordErasure } from '../erasureLog.js'
 
 type Db = typeof defaultDb
 
@@ -140,7 +143,7 @@ export async function loadFichaView(userId: string, opts: { db?: Db; now?: Date 
   return {
     householdId: reader.householdId,
     portrait: portrait?.portrait?.trim() ? { text: portrait.portrait.trim(), updatedAt: portrait.generatedAt.toISOString() } : null,
-    people: peopleView(userId, reader.role, members, persons),
+    people: peopleView(userId, reader.role, members, persons.map((p) => personOut(p, now))),
     facts: factViews,
     question: q ? { id: q.id, question: q.question, subjectKey: q.subjectUserId ? `u:${q.subjectUserId}` : q.subjectPersonId ? `p:${q.subjectPersonId}` : 'casa', factId: factForQuestion?.id ?? null } : null,
     recent,
@@ -411,34 +414,60 @@ export async function setLearningPaused(userId: string, paused: boolean, opts: {
 }
 
 /** People without an account (alias + age band; a minor only with a generic alias). */
-export async function addPerson(userId: string, input: { alias: string; ageBand: string }, opts: { db?: Db } = {}) {
+export interface PersonInput {
+  alias: string
+  ageBand: string
+  /** PRO-1089: aged 0 to 2, «10 meses». Null clears it; left out keeps what there was. */
+  ageMonths?: number | null
+}
+
+/** A person as the API returns them: `ageMonths` from the stored birth month (PRO-1089). */
+export function personOut(p: { id: string; alias: string; ageBand: string; birthMonth?: string | null }, now: Date = new Date()) {
+  return { id: p.id, alias: p.alias, ageBand: p.ageBand, ageMonths: p.ageBand === '0-2' ? ageMonthsOf(p.birthMonth, now) : null }
+}
+
+function parsePerson(input: PersonInput) {
+  const parsed = householdPersonSchema.safeParse({ alias: input.alias, ageBand: input.ageBand, ...(input.ageMonths !== undefined ? { ageMonths: input.ageMonths } : {}) })
+  if (!parsed.success) throw new FichaError(422, 'INVALID_PERSON', parsed.error.issues[0]?.message ?? 'Datos no válidos')
+  return parsed.data
+}
+
+/** What a change row keeps of a person: the alias, the age band and the months, if any. */
+const changeOf = (p: { alias: string; ageBand: string; ageMonths: number | null }) => ({ alias: p.alias, ageBand: p.ageBand, ...(p.ageMonths != null ? { ageMonths: p.ageMonths } : {}) })
+
+export async function addPerson(userId: string, input: PersonInput, opts: { db?: Db; now?: Date; reason?: string; origin?: 'user' | 'onboarding' | 'ai_realtime' } = {}) {
   const db = opts.db ?? defaultDb
+  const now = opts.now ?? new Date()
   const reader = await fichaReader(userId, db)
   if (!reader) throw new FichaError(404, 'NO_HOUSEHOLD', 'Sin hogar')
   if (reader.role === 'child') throw new FichaError(403, 'CHILD', 'Las personas de la casa las cambian los adultos')
-  const parsed = householdPersonSchema.safeParse({ alias: input.alias, ageBand: input.ageBand })
-  if (!parsed.success) throw new FichaError(422, 'INVALID_PERSON', parsed.error.issues[0]?.message ?? 'Datos no válidos')
+  const data = parsePerson(input)
+  const birthMonth = data.ageBand === '0-2' && data.ageMonths != null ? birthMonthFor(data.ageMonths, now) : null
   return db.transaction(async (tx) => {
-    const [p] = await tx.insert(householdPersons).values({ householdId: reader.householdId, alias: parsed.data.alias, ageBand: parsed.data.ageBand }).returning()
-    await tx.insert(profileChanges).values({ householdId: reader.householdId, action: 'person_added', before: null, after: { alias: p.alias, ageBand: p.ageBand }, reason: 'Lo añadió en su ficha', origin: 'user', actorUserId: userId })
-    return { id: p.id, alias: p.alias, ageBand: p.ageBand }
+    const [p] = await tx.insert(householdPersons).values({ householdId: reader.householdId, alias: data.alias, ageBand: data.ageBand, birthMonth }).returning()
+    const out = personOut(p, now)
+    await tx.insert(profileChanges).values({ householdId: reader.householdId, action: 'person_added', before: null, after: changeOf(out), reason: opts.reason ?? 'Lo añadió en su ficha', origin: opts.origin ?? 'user', actorUserId: userId })
+    return out
   })
 }
 
-export async function updatePerson(userId: string, personId: string, input: { alias: string; ageBand: string }, opts: { db?: Db } = {}) {
+export async function updatePerson(userId: string, personId: string, input: PersonInput, opts: { db?: Db; now?: Date; reason?: string; origin?: 'user' | 'onboarding' | 'ai_realtime' } = {}) {
   const db = opts.db ?? defaultDb
+  const now = opts.now ?? new Date()
   const reader = await fichaReader(userId, db)
   if (!reader) throw new FichaError(404, 'NO_HOUSEHOLD', 'Sin hogar')
   if (reader.role === 'child') throw new FichaError(403, 'CHILD', 'Las personas de la casa las cambian los adultos')
-  const parsed = householdPersonSchema.safeParse({ alias: input.alias, ageBand: input.ageBand })
-  if (!parsed.success) throw new FichaError(422, 'INVALID_PERSON', parsed.error.issues[0]?.message ?? 'Datos no válidos')
+  const data = parsePerson(input)
   const [before] = await db.select().from(householdPersons).where(and(eq(householdPersons.id, personId), eq(householdPersons.householdId, reader.householdId))).limit(1)
   if (!before) throw new FichaError(404, 'NOT_FOUND', 'No está en tu casa')
+  // Months left out keep the birth month (only while still 0 to 2).
+  const birthMonth = data.ageBand !== '0-2' ? null : data.ageMonths === undefined ? before.birthMonth : data.ageMonths === null ? null : birthMonthFor(data.ageMonths, now)
+  const out = personOut({ id: personId, alias: data.alias, ageBand: data.ageBand, birthMonth }, now)
   await db.transaction(async (tx) => {
-    await tx.update(householdPersons).set({ alias: parsed.data.alias, ageBand: parsed.data.ageBand, updatedAt: new Date() }).where(eq(householdPersons.id, personId))
-    await tx.insert(profileChanges).values({ householdId: reader.householdId, action: 'person_updated', before: { alias: before.alias, ageBand: before.ageBand }, after: { alias: parsed.data.alias, ageBand: parsed.data.ageBand }, reason: 'Lo cambió en su ficha', origin: 'user', actorUserId: userId })
+    await tx.update(householdPersons).set({ alias: data.alias, ageBand: data.ageBand, birthMonth, updatedAt: now }).where(eq(householdPersons.id, personId))
+    await tx.insert(profileChanges).values({ householdId: reader.householdId, action: 'person_updated', before: changeOf(personOut(before, now)), after: changeOf(out), reason: opts.reason ?? 'Lo cambió en su ficha', origin: opts.origin ?? 'user', actorUserId: userId })
   })
-  return { id: personId, alias: parsed.data.alias, ageBand: parsed.data.ageBand }
+  return out
 }
 
 /** «Quitar de la casa»: the person and what the ficha knew about them (cascade). */
@@ -449,8 +478,11 @@ export async function removePerson(userId: string, personId: string, opts: { db?
   if (reader.role === 'child') throw new FichaError(403, 'CHILD', 'Las personas de la casa las cambian los adultos')
   const [before] = await db.select().from(householdPersons).where(and(eq(householdPersons.id, personId), eq(householdPersons.householdId, reader.householdId))).limit(1)
   if (!before) throw new FichaError(404, 'NOT_FOUND', 'No está en tu casa')
+  await ensureErasureLog(db)
   await db.transaction(async (tx) => {
     await tx.delete(householdPersons).where(eq(householdPersons.id, personId))
+    // For a restored backup (PRO-1122): the id and the date, never the person.
+    await recordErasure(tx, 'person', personId)
     await tx.insert(profileChanges).values({ householdId: reader.householdId, action: 'person_removed', before: { alias: before.alias, ageBand: before.ageBand }, after: null, reason: 'Lo quitó de su ficha', origin: 'user', actorUserId: userId })
   })
 }
@@ -477,7 +509,7 @@ export async function exportFicha(userId: string, opts: { db?: Db; now?: Date } 
     about: 'Todo lo que Mimoia sabe de ti y de tu casa (la salud de otras personas de la casa no va aquí).',
     householdId: reader.householdId,
     portrait: portrait ? { text: portrait.portrait, version: portrait.version, generatedAt: portrait.generatedAt.toISOString() } : null,
-    peopleWithoutAccount: persons.map((p) => ({ id: p.id, alias: p.alias, ageBand: p.ageBand })),
+    peopleWithoutAccount: persons.map((p) => personOut(p, now)),
     facts: facts.map((f) => ({
       id: f.id, about: f.subjectUserId ? (f.subjectUserId === userId ? 'tú' : 'otra persona de la casa') : f.subjectPersonId ? `persona sin cuenta ${f.subjectPersonId}` : 'la casa',
       type: f.type, value: f.value, origin: f.origin, confidence: f.confidence, evidence: f.evidence, validUntil: f.validUntil?.toISOString() ?? null,
@@ -572,6 +604,9 @@ export function fichaSubjectFor(
   return { subjectUserId: readerId, subjectPersonId: null }
 }
 
+const WEEKDAY_LABELS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
+const MEAL_LABELS: Record<string, string> = { breakfast: 'desayuno', lunch: 'comida', snack: 'merienda', dinner: 'cena' }
+
 /**
  * «Apunta que…» (Mimo, web chat and WhatsApp): the reader says something
  * about themselves, the household or a person without an account. Origin
@@ -582,8 +617,8 @@ export function fichaSubjectFor(
 export async function writeProfileFact(
   userId: string,
   input: { type: string; value: unknown; about: FichaAbout; personId?: string | null; validUntil?: Date | null; channel: 'web' | 'whatsapp' },
-  opts: { db?: Db; now?: Date } = {},
-): Promise<{ factId: string; action: 'added' | 'updated' | 'unchanged'; sentence: string | null }> {
+  opts: { db?: Db; now?: Date; chatAllergyPermit?: boolean } = {},
+): Promise<{ factId: string; action: 'added' | 'updated' | 'unchanged'; sentence: string | null; weekType?: boolean }> {
   const db = opts.db ?? defaultDb
   const now = opts.now ?? new Date()
   const reader = await fichaReader(userId, db)
@@ -591,14 +626,16 @@ export async function writeProfileFact(
   if (reader.role === 'child') throw new FichaError(403, 'CHILD', 'La ficha la cambian los adultos de la casa')
   const schema = PROFILE_FACT_VALUE_SCHEMAS[input.type as keyof typeof PROFILE_FACT_VALUE_SCHEMAS]
   if (!schema) throw new FichaError(422, 'UNKNOWN_TYPE', `No conozco el tipo «${input.type}»`)
-  const allowed = canWriteProfileFact({ type: input.type, channel: input.channel, hasHealthConsent: await hasHealthConsent(userId) })
+  // PRO-1305: an allergy said in the chat, under the chat's permission (checked by `chatAllergies`).
+  const permit = opts.chatAllergyPermit === true && input.type === 'restrictions'
+  const allowed = permit ? ({ ok: true } as const) : canWriteProfileFact({ type: input.type, channel: input.channel, hasHealthConsent: await hasHealthConsent(userId) })
   if (!allowed.ok) {
     throw allowed.reason === 'health_from_whatsapp'
       ? new FichaError(403, 'HEALTH_FROM_WHATSAPP', 'Por WhatsApp no guardo datos de salud: se cambian en Tu ficha, en la web')
       : new FichaError(403, 'HEALTH_CONSENT_REQUIRED', 'Para guardar datos de salud necesitas dar tu consentimiento en Perfil')
   }
   // Over WhatsApp not even a note that talks about health (LEG-03): «apunta que soy celíaca» stays out.
-  if (input.channel === 'whatsapp' && mentionsHealth(JSON.stringify(input.value ?? ''))) {
+  if (!permit && input.channel === 'whatsapp' && mentionsHealth(JSON.stringify(input.value ?? ''))) {
     throw new FichaError(403, 'HEALTH_FROM_WHATSAPP', 'Por WhatsApp no guardo datos de salud: se cambian en Tu ficha, en la web')
   }
   if (input.type === 'restrictions' && religiousDietsIn(input.value).length > 0 && !(await healthConsentCoversReligion(userId))) {
@@ -612,6 +649,20 @@ export async function writeProfileFact(
       : []
     if (!p) throw new FichaError(404, 'NO_PERSON', 'Esa persona no está en tu casa')
     personId = p.id
+  }
+  // «Semana tipo» (D-182): «pizza los viernes por la noche» goes into the
+  // household's week type (those slots, from this week on), not into a fact.
+  const placed = input.type === 'fixed_dish' ? fixedDishOf(input.value) : null
+  if (placed) {
+    const { setWeekTypeDish } = await import('../weekType.js')
+    const { weekTypeOptionLabel } = await import('@ona/shared')
+    const out = await setWeekTypeDish(reader.householdId, placed, { userId, db, now })
+    return {
+      factId: '',
+      action: out.changes.length ? 'added' : 'unchanged',
+      sentence: `Semana tipo: ${weekTypeOptionLabel(out.option)}, ${placed.days.map((d) => WEEKDAY_LABELS[d]).join(', ')} (${MEAL_LABELS[placed.meal]})`,
+      weekType: true,
+    }
   }
   const subject = fichaSubjectFor(input.type, input.about, userId, personId)
   const signal = input.channel === 'whatsapp' ? 'whatsapp' : 'chat'

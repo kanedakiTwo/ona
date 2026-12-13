@@ -1,5 +1,5 @@
 /**
- * PRO-72: «Saltar día», «Quitar comida» and «Vetar esta receta» did nothing
+ * PRO-72: «Este día no cocino», «Quitar comida» and «Vetar esta receta» did nothing
  * for two test households. They asked for confirmation with the browser's
  * native `window.confirm`; when that window isn't shown or closes by itself
  * (automated browsers, some in-app browsers) it counts as «Cancelar": no
@@ -20,7 +20,7 @@ import { pinClock, pinnedDay } from './_clock'
 
 const API = process.env.API_URL ?? 'http://localhost:8765'
 const MEAL_ORDER = ['breakfast', 'lunch', 'snack', 'dinner'] as const
-const MEAL_LABEL: Record<string, string> = { breakfast: 'desayuno', lunch: 'comida', snack: 'merienda', dinner: 'cena' }
+const NOT_HOME: Record<string, string> = { breakfast: 'Hoy no desayunamos en casa', lunch: 'Hoy no comemos en casa', snack: 'Hoy no merendamos en casa', dinner: 'Esta noche no cenamos en casa' }
 
 type Slot = { dishes?: { kind: string; recipeId?: string }[] }
 type Menu = { id: string; days: Record<string, Slot>[]; skippedDays?: number[] }
@@ -100,21 +100,12 @@ test('skip day, remove a meal and ban a recipe confirm in the app sheet, without
   const hero = page.getByTestId('menu-hero')
   await expect(hero).toBeVisible({ timeout: 20_000 })
 
-  // ── «Vetar esta receta» → confirm → the hero gets another recipe.
-  await hero.getByRole('button', { name: /más opciones/i }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^vetar esta receta$/i }).click()
-  const banSheet = page.getByRole('dialog')
-  await expect(banSheet.getByRole('button', { name: /^cancelar$/i })).toBeVisible()
-  await banSheet.getByRole('button', { name: /^vetar$/i }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect
-    .poll(async () => (await fetchMenu(page)).days[todayIdx]?.[first!.meal]?.dishes?.[0]?.recipeId, { timeout: 10_000 })
-    .not.toBe(first!.recipeId)
+  // «No la pongas más esta semana» left the one-dish sheet on 2026-12-11: it's in the pill after a change.
 
-  // ── «···» → «Quitar <comida>» → confirm → the meal is gone.
-  const label = MEAL_LABEL[first!.meal]
+  // ── «···» → the red «Hoy no comemos en casa» («Quitar <comida>» until 2026-12-11) → confirm → the meal is gone.
+  const label = NOT_HOME[first!.meal]
   await hero.getByRole('button', { name: /más opciones/i }).click()
-  await page.getByRole('dialog').getByRole('button', { name: new RegExp(`^quitar ${label}$`, 'i') }).click()
+  await page.getByRole('dialog').getByRole('button', { name: label, exact: true }).click()
   const removeSheet = page.getByRole('dialog')
   await expect(removeSheet.getByRole('button', { name: /^cancelar$/i })).toBeVisible()
   await removeSheet.getByRole('button', { name: /^quitar$/i }).click()
@@ -124,15 +115,15 @@ test('skip day, remove a meal and ban a recipe confirm in the app sheet, without
     .toBe(false)
 
   // ── «Cancelar» leaves the day as it was.
-  const skip = page.getByRole('button', { name: /^saltar día$/i })
+  const skip = page.getByRole('button', { name: /^este día no cocino$/i })
   await skip.click()
   await page.getByRole('dialog').getByRole('button', { name: /^cancelar$/i }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByText('Día marcado sin cocinar.')).toHaveCount(0)
 
-  // ── «Saltar día» → confirm → the day is «sin cocinar».
+  // ── «Este día no cocino» → confirm → the day is «sin cocinar».
   await skip.click()
-  await page.getByRole('dialog').getByRole('button', { name: /^saltar día$/i }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^este día no cocino$/i }).click()
   await expect(page.getByText('Día marcado sin cocinar.')).toBeVisible({ timeout: 10_000 })
 
   // All three survive a reload.

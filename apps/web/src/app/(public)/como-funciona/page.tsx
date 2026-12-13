@@ -3,6 +3,7 @@
 import { useRef, useState } from "react"
 import Link from "next/link"
 import { SignupCtaLink, WaitlistOnly } from "@/components/shared/SignupCta"
+import { PLANS, PLAN_HOUSEHOLD, TRIAL_DAYS, euros, planByKey, type PlanKey } from "@ona/shared"
 import { motion, useScroll, useTransform, useInView } from "motion/react"
 import { ArrowUpRight, Plus, Minus } from "lucide-react"
 
@@ -12,14 +13,20 @@ const STEP1_IMG = "/landing/step-01.jpg"
 const STEP2_IMG = "/landing/step-02.jpg"
 const STEP3_IMG = "/landing/step-03.jpg"
 
+/** «4,99 € al mes (o 49,99 € al año)», from `PLANS` (PRO-394: never by hand). */
+function priceLine(key: PlanKey): string {
+  const { mensual, anual } = planByKey(key).prices
+  return `${euros(mensual.cents)} al mes (o ${euros(anual.cents)} al año)`
+}
+
 const FAQS = [
   {
-    q: "¿Puedo añadir mis propias recetas?",
-    a: "Sí. Tienes un chat con el asistente de Mimoia donde puedes contarle la receta de tu abuela o esa que descargaste. La extrae paso a paso y la guarda en tu colección.",
+    q: "¿Y si casi no sé cocinar?",
+    a: "No hace falta. Mimoia empieza por lo que ya hacéis en casa, por sencillo que sea: una pechuga a la plancha, un arroz con huevo, una ensalada. Cada plato dice cuánto rato lleva y, si quieres, Mimo te lo va contando paso a paso.",
   },
   {
     q: "¿Cuánto cuesta?",
-    a: "Esencial, 4,99 € al mes (o 49,99 € al año), para todo tu hogar; Plus, 8,99 € al mes (o 59,99 € al año), añade la voz y los avisos de Mimo por WhatsApp. Empiezas con 14 días gratis con todo, sin tarjeta. Lo tienes todo en Precios.",
+    a: `Esencial, ${priceLine("esencial")}, para todo tu hogar; Plus, ${priceLine("plus")}, es lo mismo con más créditos de Mimo al mes. Empiezas con 14 días gratis con todo, sin tarjeta. Lo tienes todo en Precios.`,
   },
   {
     q: "¿Puedo cambiar platos del menú generado?",
@@ -29,6 +36,10 @@ const FAQS = [
     q: "¿Y si en casa alguien no come de todo?",
     a: "Se lo dices en el onboarding: si sois vegetarianos, si alguien no toma gluten o lácteos, o qué no os gusta, y el menú lo tiene en cuenta. Lo puedes cambiar cuando quieras. Si hay una alergia, revisa siempre los ingredientes: Mimoia no sustituye a un profesional sanitario.",
   },
+  {
+    q: "¿Puedo añadir mis propias recetas?",
+    a: "Sí. Tienes un chat con el asistente de Mimoia donde puedes contarle la receta de tu abuela o esa que descargaste. La extrae paso a paso y la guarda en tu colección.",
+  },
 ]
 
 export default function ComoFuncionaPage() {
@@ -36,6 +47,7 @@ export default function ComoFuncionaPage() {
     <div className="bg-[#FAF6EE] grain-subtle">
       <Hero />
       <Steps />
+      <Prices />
       <Faq />
       <CTA />
     </div>
@@ -68,18 +80,19 @@ function Steps() {
   const steps = [
     {
       num: "01",
-      eyebrow: "Cinco preguntas",
+      eyebrow: "Tres o cuatro preguntas",
       title: "Cuéntale tus gustos.",
-      desc: "Cinco preguntas conversacionales: para cuántos cocinas, cuánto cocinas a la semana, si tienes alguna restricción, tres platos que te encanten, y qué te importa más (rapidez, variedad, salud, ahorro).",
-      detail: "No formularios largos, no datos opcionales por todas partes. Cinco preguntas que el asistente te hace en orden. Cada una en una pantalla. Antes de minuto y medio terminas y ves tu primer menú.",
+      desc: "Cuántos coméis en casa, cómo cocináis (cuánto tiempo tenéis entre semana) y si hay alergias. Lo más sencillo ya va marcado, y al terminar ves tu primer menú.",
+      // PRO-1190: the rest of the old line («Cinco preguntas…», «minuto y medio») is in `desc` now or no longer true.
+      detail: "No formularios largos, no datos opcionales por todas partes.",
       img: STEP1_IMG,
     },
     {
       num: "02",
       eyebrow: "Dos minutos",
       title: "Recibe tu menú.",
-      desc: "Mimoia diseña tu semana. Lunes a domingo, las comidas que tú hayas configurado. Todo de temporada, variado y sin repetir platos. Si algo no te convence, lo cambias hablando.",
-      detail: "El motor evalúa hasta 200 combinaciones para encontrar la que mejor encaja con tu perfil. Mira qué está de temporada, que la semana salga variada y que no se repitan platos. Luego puedes fijar platos para que no se muevan en próximas regeneraciones.",
+      desc: "Mimoia diseña tu semana. Lunes a domingo, las comidas que tú hayas configurado. De temporada, variado y hecho con lo que ya cocináis. Si algo no te convence, lo cambias hablando.",
+      detail: "Mimoia prueba muchas combinaciones hasta dar con una semana variada. Mira qué está de temporada, que la semana salga variada y que no se repitan platos. Luego puedes fijar platos para que no se muevan en próximas regeneraciones.",
       img: STEP2_IMG,
     },
     {
@@ -162,6 +175,55 @@ function StepRow({
         </div>
       </motion.div>
     </div>
+  )
+}
+
+/**
+ * The prices (PRO-1190): where the landing's «Ver planes» lands
+ * (`/como-funciona#precios`). Legal, 2026-11-08: next to «Empiezas gratis»,
+ * what you pay for and what Gratis leaves out, one click away. Figures from
+ * `PLANS`, never by hand (PRO-394).
+ */
+function Prices() {
+  return (
+    <section id="precios" data-testid="como-funciona-precios" className="scroll-mt-24 bg-[#FAF6EE] py-24 md:py-32">
+      <div className="public-container">
+        <div className="text-eyebrow mb-4">Precios</div>
+        <h2 className="text-editorial-lg mb-6">
+          Lo que <span className="font-italic italic">cuesta</span>.
+        </h2>
+        <p className="mb-16 max-w-xl text-base leading-relaxed text-[#4A4239]">
+          Empiezas con {TRIAL_DAYS} días gratis con todo, sin tarjeta. Precios con IVA, {PLAN_HOUSEHOLD}.
+        </p>
+
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          {PLANS.map((plan) => (
+            <div
+              key={plan.key}
+              data-testid={`como-funciona-plan-${plan.key}`}
+              className={`flex flex-col rounded-[24px] border p-8 ${
+                plan.featured ? "border-[#2D6A4F] bg-[#F2EDE0]" : "border-[#DDD6C5]"
+              }`}
+            >
+              <div className="font-display text-2xl text-[#1A1612]">{plan.name}</div>
+              <div className="mt-4 text-base font-medium text-[#1A1612]" data-testid={`como-funciona-price-${plan.key}`}>
+                {plan.prices ? `${plan.prices.mensual.label} · ${plan.prices.anual.label}` : "0 €, sin tarjeta"}
+              </div>
+              <p className="mt-4 text-sm leading-relaxed text-[#4A4239]">{plan.tagline}</p>
+              {plan.prices === null && (
+                <p className="mt-4 text-sm leading-relaxed text-[#7A7066]" data-testid="como-funciona-gratis-leaves-out">
+                  {plan.leavesOut}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <Link href="/precios" className="link-reveal mt-12 inline-block text-sm font-medium text-[#1A1612]">
+          Todo lo que incluye cada plan, en Precios
+        </Link>
+      </div>
+    </section>
   )
 }
 

@@ -1,7 +1,9 @@
 import type { DayTimeBudget, FitLevel, Meal, RecipeFrequency, Season } from '@ona/shared'
-import { FIT_WEIGHT, FREQUENCY_WEIGHT, fitsTimeBudget, isInSeason } from '@ona/shared'
-import { compileRestrictions, violatesRestrictions } from './dietaryRestrictions.js'
+import { FIT_WEIGHT, FREQUENCY_WEIGHT, appliancesIn, classifyEquipment, fitsEverydayWork, fitsTimeBudget, isInSeason } from '@ona/shared'
+import { compileRestrictions, violatesRestrictions, type CompiledRestrictions } from './dietaryRestrictions.js'
 import type { DietCategory } from './stepDietMentions.js'
+import { tasteWeight, type MenuTastes } from './menuTastes.js'
+import { isCapricho } from './menuCaprichos.js'
 
 export interface RecipeWithIngredients {
   id: string
@@ -34,6 +36,8 @@ export interface RecipeWithIngredients {
    */
   prepTime?: number | null
   cookTime?: number | null
+  /** Days it keeps cooked in the fridge (`recipes.fridge_days`); null = not known. */
+  fridgeDays?: number | null
   activeTime?: number | null
   totalTime?: number | null
   /** Recipe-level allergen union (recipes.allergens). Checked by the restriction filter. */
@@ -51,8 +55,17 @@ export interface RecipeWithIngredients {
    * them as ingredients.
    */
   stepMentions?: ReadonlyArray<{ term: string; category: DietCategory }>
+  /**
+   * PRO-1142: dislike terms a later «Me apetece» beats for this recipe's
+   * name. Computed by `loadMatchableRecipes` (`dishDislikes.ts`).
+   */
+  dislikesOverridden?: readonly string[]
   /** Internal tags (`tipo:<slug>`, `proteina:<slug>`), for the week rules (PRO-254). */
   internalTags?: string[] | null
+  /** `recipes.difficulty` ('easy' | 'medium' | 'hard'), for the cook's level (PRO-1201). */
+  difficulty?: string | null
+  /** «Semana tipo» (D-182): `DISH_TYPES` keys (`recipes.dish_types`, else `dishTypesOf`). */
+  dishTypes?: string[] | null
   /** Cached per-serving nutrition; only `kcal` is read here (the planner's day floor). */
   nutritionPerServing?: { kcal?: number | null } | null
   ingredients: Array<{
@@ -70,6 +83,13 @@ export interface RecipeWithIngredients {
     edibleFraction?: number | null
     note?: string | null
     aisle?: string | null
+    /** Row id + «Cocinar ahora» marks (specs/cook-now.md). */
+    rowId?: string
+    optional?: boolean
+    displayUnit?: string | null
+    category?: string | null
+    role?: 'essential' | 'secondary' | null
+    substituteIngredientIds?: string[]
   }>
   /** Servings the quantities are for (recipes.servings), for the week rules (PRO-280). */
   servings?: number | null
@@ -93,12 +113,6 @@ export interface MatcherOptions {
    */
   bannedRecipeIds?: Set<string>
   /**
-   * When set, the matcher only returns recipes whose `tags` include this
-   * value. Used by the "Pin meal type to a day" UI (cremas, legumbres,
-   * pizza…). Null / absent means no constraint.
-   */
-  pinnedType?: string | null
-  /**
    * Day index (0-6, Mon-Sun) for this slot. Used by the
    * `weekends_only` frequency filter — recipes with that hint are
    * excluded when `dayIndex < 5`. Optional so legacy callers (the
@@ -115,9 +129,12 @@ export interface MatcherOptions {
   dislikes?: string[]
   /**
    * Kitchen equipment the user owns (lowercased; from user_memories
-   * `equipment`). A recipe is filtered out only when it lists at least
-   * one piece of equipment that's NOT in this set. Empty / absent = no
-   * filter — useful when the user hasn't completed onboarding yet.
+   * `equipment`). Only its appliances count (PRO-1140, the equipment
+   * vocabulary in `@ona/shared`): a recipe is filtered out only when it
+   * needs an appliance (horno, freidora de aire…) that's NOT in this set.
+   * Utensils (sartén, cazuela, bol…) and unknown words never filter.
+   * Empty / absent = no filter — useful when the user hasn't completed
+   * onboarding yet.
    */
   availableEquipment?: Set<string>
   /**
@@ -136,6 +153,46 @@ export interface MatcherOptions {
   timeBudget?: DayTimeBudget | null
   /** Legacy shape of `timeBudget`: N minutes in total. */
   maxPrepMinutes?: number | null
+  /**
+   * D-1028 · «30 minutos de tu tiempo como mucho»: the most hands-on
+   * minutes (`activeTime`, else `prepTime`) a drawn dish may ask for, on top
+   * of the household's own limit (both apply, so the stricter wins). Null on
+   * a special occasion (a holiday, a meal with guests). Callers search with
+   * it first and without it only when nothing fits (`withWorkCapFallback`).
+   */
+  workCap?: number | null
+  /** D-1028: recipes the household chose itself («mis favoritas»): the cap never takes them out. */
+  workCapExempt?: ReadonlySet<string>
+  /**
+   * D-1037 (simulación del alta, 2026-12-01): the household's repertoire keeps
+   * its own time — the day's limit (`timeBudget`, «rápido» entre semana) never
+   * takes them out, as the work cap doesn't.
+   */
+  timeBudgetExempt?: ReadonlySet<string>
+  /**
+   * Last resort so a meal is never left empty (`relaxedFind`): the season is
+   * not checked. Allergies and diets always are.
+   */
+  anySeason?: boolean
+  /**
+   * PRO-1340 (`menuCaprichos.ts`): the week has no room for another
+   * `precio:capricho` dish (or it is a weekday and the weekend has room).
+   * Searched first with it, then without it (`withWorkCapFallback`).
+   */
+  noCaprichos?: boolean
+  /** PRO-1340: what the household chose (its favourites): `noCaprichos` never takes them out. */
+  caprichoExempt?: ReadonlySet<string>
+  /**
+   * PRO-1201: the ficha's cuisines and the cook's level, as weights of the
+   * draw (`menuTastes.ts`); they never filter. Absent = as before.
+   */
+  tastes?: MenuTastes
+  /**
+   * PRO-1200 (`everydayMenu.ts`): the `diario` recipes plus what the
+   * household chose. When any candidate is in it, the draw keeps to those;
+   * when none is, it draws from every candidate. Absent = no-op.
+   */
+  everyday?: ReadonlySet<string>
 }
 
 /**
@@ -148,6 +205,31 @@ export interface MatcherOptions {
  *
  * Favorites appear with higher probability (duplicated in pool).
  */
+/**
+ * The generator calls `matchRecipes` hundreds of times per week (every slot,
+ * every relaxed pass) with the same restrictions over the same recipe
+ * objects: the compiled rules are kept by their text, and each recipe's
+ * verdict by recipe object (a WeakMap, so it goes with the request's recipes).
+ */
+const compiledRules = new Map<string, CompiledRestrictions>()
+const violationsByRules = new WeakMap<CompiledRestrictions, WeakMap<object, boolean>>()
+
+function compiledRulesFor(restrictions: readonly string[], dislikes: readonly string[]): CompiledRestrictions {
+  const key = JSON.stringify([restrictions, dislikes])
+  let rules = compiledRules.get(key)
+  if (!rules) {
+    if (compiledRules.size >= 2000) compiledRules.clear()
+    compiledRules.set(key, (rules = compileRestrictions(restrictions, dislikes)))
+  }
+  return rules
+}
+
+function violationsFor(rules: CompiledRestrictions): WeakMap<object, boolean> {
+  let m = violationsByRules.get(rules)
+  if (!m) violationsByRules.set(rules, (m = new WeakMap()))
+  return m
+}
+
 export function matchRecipes(
   recipes: RecipeWithIngredients[],
   options: MatcherOptions,
@@ -158,7 +240,6 @@ export function matchRecipes(
     usedRecipeIds,
     restrictions,
     bannedRecipeIds,
-    pinnedType,
     dislikes,
     availableEquipment,
     unavailableEquipment,
@@ -174,14 +255,13 @@ export function matchRecipes(
   // call into allergen tags + whole-word ingredient terms
   // (dietaryRestrictions.ts). Before 2026-10-07 this was an exact-name
   // match, so "sin gluten" or "vegetariano" excluded nothing.
-  const rules = compileRestrictions(restrictions, dislikes ?? [])
+  const rules = compiledRulesFor(restrictions, dislikes ?? [])
+  const violations = violationsFor(rules)
+  const ownedAppliances = availableEquipment && availableEquipment.size > 0 ? new Set(appliancesIn([...availableEquipment])) : null
 
   return recipes.filter((recipe) => {
     // 0. Veto wins over everything else — a banned favourite is still out.
     if (bannedRecipeIds?.has(recipe.id)) return false
-
-    // 0b. Pinned meal type — when set, recipe must carry the tag.
-    if (pinnedType && !recipe.tags.includes(pinnedType)) return false
 
     // 0b'. Catalogue quality gate (PRO-73): a system recipe the audit flags
     //      (no steps, too few ingredients, quantities out of range) is
@@ -197,35 +277,37 @@ export function matchRecipes(
     if (mealFitFor(recipe, meal) == null) return false
 
     // 2. Season match (fit-aware, same shape as the meal check).
-    if (recipe.seasonFit) {
-      if (!recipe.seasonFit[season]) return false
-    } else if (!isInSeason(recipe.seasons as Season[], season)) return false
+    if (options.anySeason) {
+      // relaxedFind's last steps: any season.
+    } else if (seasonFitFor(recipe, season) == null) return false
 
     // 3. No repeats in the week
     if (usedRecipeIds.has(recipe.id)) return false
 
     // 4. Restrictions + dislikes: allergen tags (recipe union, ingredient
-    //    catalogue tags, name inference) and ingredient terms.
-    if (violatesRestrictions(recipe, rules)) return false
+    //    catalogue tags, name inference) and ingredient terms; dislikes also
+    //    against the recipe's name (PRO-1142).
+    let violates = violations.get(recipe)
+    if (violates === undefined) violations.set(recipe, (violates = violatesRestrictions(recipe, rules)))
+    if (violates) return false
 
-    // 5. Equipment check — every piece of equipment the recipe needs must
-    //    be present in the user's owned set. Recipes with no equipment array
-    //    (= no requirement) pass freely. Comparison is case-insensitive and
-    //    accent-insensitive so "freidora de aire" matches "Freidora de Aire".
-    if (availableEquipment && availableEquipment.size > 0) {
-      const required = recipe.equipment ?? []
-      const ok = required.every((e) => availableEquipment.has(normaliseEquipment(e)))
-      if (!ok) return false
-    }
+    // 5. Equipment check (PRO-1140) — every appliance the recipe needs must
+    //    be among the user's. Utensils (sartén, cazuela, bol, olla…) are
+    //    taken as owned and unknown words don't filter; before, any word
+    //    not in the user's list took the recipe out, so a household with 5
+    //    appliances kept 17 recipes. Case- and accent-insensitive.
+    if (ownedAppliances && needsMissingAppliance(recipe.equipment, ownedAppliances)) return false
     // 5b. Equipment missing right now (the ficha, PRO-253).
-    if (unavailableEquipment && unavailableEquipment.size > 0) {
-      if ((recipe.equipment ?? []).some((e) => unavailableEquipment.has(normaliseEquipment(e)))) return false
-    }
+    if (needsUnavailableEquipment(recipe.equipment, unavailableEquipment)) return false
 
     // 6. Time budget (PRO-138): a «total» day compares totalTime (else
     //    prep + cook), a «trabajo» day activeTime (else prepTime). With a
     //    limit, a recipe without that time does not pass.
-    if (!fitsTimeBudget(recipe, budget)) return false
+    if (!options.timeBudgetExempt?.has(recipe.id) && !fitsTimeBudget(recipe, budget)) return false
+    // 6b. D-1028: no more than `workCap` minutes of the cook's time.
+    if (options.workCap && !options.workCapExempt?.has(recipe.id) && !fitsEverydayWork(recipe, options.workCap)) return false
+    // 6c. PRO-1340: no other capricho this week (a favourite always passes).
+    if (options.noCaprichos && isCapricho(recipe) && !options.caprichoExempt?.has(recipe.id)) return false
 
     return true
   })
@@ -247,12 +329,16 @@ export function mealFitFor(
   return recipe.meals.includes(meal) ? 'perfect' : null
 }
 
-/** Same as `mealFitFor`, for seasons. */
+/**
+ * Same as `mealFitFor`, for seasons. No season at all (an empty fit map and
+ * no `seasons`) is every season, 'perfect' (PRO-1114: the editor no longer
+ * asks for one).
+ */
 export function seasonFitFor(
   recipe: RecipeWithIngredients,
   season: Season,
 ): FitLevel | null {
-  if (recipe.seasonFit) {
+  if (recipe.seasonFit && Object.keys(recipe.seasonFit).length > 0) {
     return recipe.seasonFit[season] ?? null
   }
   return isInSeason(recipe.seasons as Season[], season) ? 'perfect' : null
@@ -269,6 +355,9 @@ export const LIKE_WEIGHT = 1.5
  *   - season fit: same scale, multiplicative against meal weight.
  *   - favourite:  2× on top.
  *   - «Me apetece» (PRO-146): ×1.5 on the rounded weight.
+ *   - the ficha's tastes (PRO-1201, `tasteWeight`): a cuisine they love ×1.5,
+ *     one they don't ×0.15; a hard recipe ×0.1 for an «easy» cook, ×0.7 for
+ *     a «medium» one. Also on the rounded weight, so they never vanish.
  *
  * So a perfect-meal / perfect-season favourite weighs 18 against a
  * mid-meal / mid-season non-favourite at 1 — strong but not crushing,
@@ -278,7 +367,7 @@ export const LIKE_WEIGHT = 1.5
 export function pickRandom(
   candidates: RecipeWithIngredients[],
   favoriteRecipeIds: Set<string>,
-  ctx?: { meal?: Meal; season?: Season; likedRecipeIds?: Set<string> },
+  ctx?: { meal?: Meal; season?: Season; likedRecipeIds?: Set<string>; tastes?: MenuTastes },
 ): RecipeWithIngredients | undefined {
   if (candidates.length === 0) return undefined
 
@@ -304,7 +393,7 @@ export function pickRandom(
     // Round to an integer weight (as when the pool held copies), with
     // a floor of 1 so an "occasional" recipe still has a non-zero chance
     // when it's the only option.
-    const count = Math.max(1, Math.round(weight)) * (ctx?.likedRecipeIds?.has(recipe.id) ? LIKE_WEIGHT : 1)
+    const count = Math.max(1, Math.round(weight)) * (ctx?.likedRecipeIds?.has(recipe.id) ? LIKE_WEIGHT : 1) * tasteWeight(recipe, ctx?.tastes)
     weights.push(count)
     total += count
   }
@@ -334,14 +423,77 @@ export function normaliseEquipment(s: string): string {
     .trim()
 }
 
+/**
+ * Pure (PRO-1140): does the recipe need an appliance outside `owned`
+ * (canonical appliance names, `appliancesIn`)? Utensils and unknown
+ * equipment words never count.
+ */
+export function needsMissingAppliance(equipment: readonly string[] | null | undefined, owned: ReadonlySet<string>): boolean {
+  return appliancesIn(equipment ?? []).some((a) => !owned.has(a))
+}
+
+/**
+ * Pure: does the recipe need something the household lacks right now
+ * (normalised names from the ficha, «sin horno», PRO-253)? An appliance is
+ * compared by its canonical name («Horno precalentado» → «horno»), any
+ * other line as written.
+ */
+export function needsUnavailableEquipment(equipment: readonly string[] | null | undefined, unavailable: ReadonlySet<string> | undefined): boolean {
+  if (!unavailable || unavailable.size === 0) return false
+  return (equipment ?? []).some((e) => {
+    const k = classifyEquipment(e)
+    return unavailable.has(k.kind === 'appliance' ? k.name : normaliseEquipment(e))
+  })
+}
+
+/**
+ * D-1028: a search with the everyday work cap (`options.workCap`) and, only
+ * when nothing fits, the same search without it, so the cap never leaves a
+ * meal without a dish (the household's own limits still apply). PRO-1340:
+ * the same for the week's caprichos (`noCaprichos`), loosened last.
+ */
+export function withWorkCapFallback<T>(options: MatcherOptions, find: (o: MatcherOptions) => T | undefined): T | undefined {
+  const withCap = (o: MatcherOptions) => {
+    const found = find(o)
+    if (found !== undefined || !o.workCap) return found
+    return find({ ...o, workCap: null })
+  }
+  const found = withCap(options)
+  if (found !== undefined || !options.noCaprichos) return found
+  return withCap({ ...options, noCaprichos: false })
+}
+
+/**
+ * Simulación del alta (2026-12-01): a vegan household with «rápido» got three
+ * empty meals. When `find` finds nothing, the same search again, loosening in
+ * this order: the time limits (the day's doubled, then none; the work cap and
+ * the caprichos), then
+ * the season, then a dish already in the week (`usedRecipeIds`). Allergies,
+ * diets, dislikes, vetoes, equipment and the meal stay: with nothing that
+ * fits them, still nothing.
+ */
+export function relaxedFind<T>(options: MatcherOptions, find: (o: MatcherOptions) => T | undefined): T | undefined {
+  const found = find(options)
+  if (found !== undefined) return found
+  // Double the day's limit first (a 50-minute dish before a 140-minute one), then none.
+  const budget = options.timeBudget ?? (options.maxPrepMinutes ? { mode: 'total' as const, minutes: options.maxPrepMinutes } : null)
+  const doubled = budget ? find({ ...options, timeBudget: { ...budget, minutes: budget.minutes * 2 }, maxPrepMinutes: null, workCap: null, noCaprichos: false }) : undefined
+  if (doubled !== undefined) return doubled
+  const noTime: MatcherOptions = { ...options, timeBudget: null, maxPrepMinutes: null, workCap: null, noCaprichos: false }
+  return find(noTime) ?? find({ ...noTime, anySeason: true }) ?? find({ ...noTime, anySeason: true, usedRecipeIds: new Set() })
+}
+
 export function findRecipeForSlot(
   recipes: RecipeWithIngredients[],
   options: MatcherOptions,
 ): RecipeWithIngredients | undefined {
-  const candidates = matchRecipes(recipes, options)
+  let candidates = matchRecipes(recipes, options)
+  const everyday = options.everyday
+  if (everyday && candidates.some((r) => everyday.has(r.id))) candidates = candidates.filter((r) => everyday.has(r.id))
   return pickRandom(candidates, options.favoriteRecipeIds, {
     meal: options.meal,
     season: options.season,
     likedRecipeIds: options.likedRecipeIds,
+    tastes: options.tastes,
   })
 }

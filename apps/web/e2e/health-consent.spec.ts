@@ -7,7 +7,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test'
-import { registerFreshUser } from './_helpers'
+import { answerShopper, registerFreshUser } from './_helpers'
 
 const API_URL = process.env.API_URL ?? 'http://localhost:8765'
 
@@ -27,10 +27,10 @@ async function onboard(page: Page, consent: boolean) {
   await page.goto('/onboarding')
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()
-  // PRO-217: «¿Cómo cocináis en casa?»
+  await answerShopper(page) // PRO-383: two adults (the default)
+  // «¿Cómo cocináis en casa?» (PRO-217): how they organise and the time, one screen.
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
-  // PRO-138: «Entre semana, ¿cómo te gusta cocinar?»
+  // Same screen since 2026-12-11: the weekday time.
   await page.getByRole('button', { name: /sin prisa/i }).click()
   await next.click()
   const box = page.getByRole('checkbox', { name: /datos de salud/i })
@@ -52,7 +52,7 @@ test.beforeEach(async ({ page }) => {
 
 test('onboarding without the box stores no allergies; /menu says so once', async ({ page }) => {
   test.setTimeout(90_000)
-  await registerFreshUser(page)
+  await registerFreshUser(page, { keepHealthNotice: true })
   await onboard(page, false)
 
   const user = await getUser(page)
@@ -70,18 +70,21 @@ test('onboarding without the box stores no allergies; /menu says so once', async
 
 test('onboarding with the box stores them with date and version; withdrawing deletes them', async ({ page }) => {
   test.setTimeout(90_000)
-  await registerFreshUser(page)
+  await registerFreshUser(page, { keepHealthNotice: true })
   await onboard(page, true)
 
   let user = await getUser(page)
   expect(user.restrictions).toEqual(['sin gluten'])
-  expect(user.healthConsentVersion).toBe('salud-v2-2026-10')
+  expect(user.healthConsentVersion).toBe('salud-v3-2026-11')
   expect(user.healthConsentAt).toBeTruthy()
   await expect(page.getByTestId('no-health-data-notice')).toHaveCount(0)
+  // It never showed, so it isn't marked as seen: it can still show after withdrawing.
+  await expect(page.getByTestId('menu-week-range')).toBeVisible({ timeout: 20_000 })
+  expect(await page.evaluate(() => localStorage.getItem('ona.health.notice.seen'))).toBeNull()
 
-  // Withdraw from the profile (confirm) → data gone, withdrawal recorded.
-  await page.goto('/profile')
-  const box = page.getByRole('checkbox', { name: /datos de salud/i })
+  // Withdraw from your row of «Quién come» (confirm) → data gone, withdrawal recorded.
+  await page.goto('/profile/quien/me')
+  const box = page.getByTestId('health-and-goal').getByRole('checkbox', { name: /datos de salud/i })
   await expect(box).toBeChecked({ timeout: 15_000 })
   page.once('dialog', (d) => d.accept())
   await box.click()
@@ -94,7 +97,7 @@ test('onboarding with the box stores them with date and version; withdrawing del
 
 test('existing users with health data are asked once', async ({ page }) => {
   test.setTimeout(90_000)
-  await registerFreshUser(page)
+  await registerFreshUser(page, { keepHealthNotice: true })
   await onboard(page, false)
   const s = await session(page)
 
@@ -117,7 +120,7 @@ test('existing users with health data are asked once', async ({ page }) => {
   // Answered → the real state no longer asks.
   await page.unroute(`**/user/${s.userId}/health-consent`)
   const state = await (await page.request.get(`${API_URL}/user/${s.userId}/health-consent`, { headers: s.auth })).json()
-  expect(state).toMatchObject({ active: true, needsPrompt: false, version: 'salud-v2-2026-10' })
+  expect(state).toMatchObject({ active: true, needsPrompt: false, version: 'salud-v3-2026-11' })
   await page.goto('/recipes')
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 15_000 })
   await expect(page.getByRole('dialog', { name: /seguimos guardándolos/i })).toHaveCount(0)

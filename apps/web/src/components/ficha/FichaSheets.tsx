@@ -17,8 +17,10 @@
 import { useEffect, useId, useState, type FormEvent } from "react"
 import type { FichaFactView, FichaPersonView } from "@ona/shared"
 import { MenuSheet } from "@/components/menu/MenuSheet"
+import { FieldLabel, RequiredNote } from "@/components/FieldLabel"
 import { useFichaWhy } from "@/hooks/useFicha"
 import { AGE_BANDS, ageBandPill, endOfDayIso, localDay, longDate, shortDate, todayLocal } from "@/lib/ficha"
+import { MAX_AGE_MONTHS } from "@ona/shared"
 import { OriginBadge, TemporaryBadge } from "./FichaUI"
 
 const SHEET_PILL = "flex min-h-[48px] items-center justify-center rounded-full px-5 text-[15px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-40"
@@ -180,11 +182,12 @@ export function CorrectSheet({
     <MenuSheet open={open} onClose={onClose} eyebrow="Corregir" title={fact.sentence}>
       <form onSubmit={submit} className="flex flex-col gap-[18px]" data-testid="ficha-correct">
         <div className="flex flex-col gap-2">
-          <label htmlFor={textId} className={LABEL}>
+          <FieldLabel htmlFor={textId} required className={LABEL}>
             ¿Cómo es en realidad?
-          </label>
+          </FieldLabel>
           <textarea
             id={textId}
+            required
             rows={4}
             value={text}
             maxLength={600}
@@ -198,7 +201,9 @@ export function CorrectSheet({
         </div>
 
         <fieldset className="flex flex-col gap-2">
-          <legend className={`${LABEL} pb-2`}>¿Hasta cuándo?</legend>
+          <FieldLabel as="legend" required className={`${LABEL} pb-2`}>
+            ¿Hasta cuándo?
+          </FieldLabel>
           <div className="flex flex-wrap gap-2">
             <ChoicePill name={`hasta-${fact.id}`} checked={until === "siempre"} onChange={() => setUntil("siempre")}>
               Siempre
@@ -221,6 +226,8 @@ export function CorrectSheet({
         </fieldset>
 
         <SheetError message={error} />
+
+        <RequiredNote />
 
         <div className="flex gap-2 pt-1">
           <button type="button" onClick={onClose} className={`${PILL_OUTLINE} flex-1`}>
@@ -253,7 +260,8 @@ function ChoicePill({
         checked ? "bg-ink text-cream" : "border border-border bg-paper text-ink hover:border-ink"
       }`}
     >
-      <input type="radio" name={name} checked={checked} onChange={onChange} className={`m-0 h-4 w-4 ${checked ? "accent-cream" : "accent-ink"}`} />
+      {/* Both pill groups are required (PRO-1103). */}
+      <input type="radio" name={name} checked={checked} onChange={onChange} required className={`m-0 h-4 w-4 ${checked ? "accent-cream" : "accent-ink"}`} />
       {children}
     </label>
   )
@@ -261,6 +269,7 @@ function ChoicePill({
 
 export function PersonSheet({
   person,
+  defaultAgeBand = "",
   open,
   onClose,
   onSave,
@@ -268,30 +277,39 @@ export function PersonSheet({
   error,
 }: {
   /** null = a new person. */
-  person: FichaPersonView | null
+  person: (Pick<FichaPersonView, "key" | "label" | "ageBand"> & { ageMonths?: number | null }) | null
+  /** A new person's age to start from («Describir» an undescribed «Un niño», PRO-1203). */
+  defaultAgeBand?: string
   open: boolean
   onClose: () => void
-  onSave: (input: { alias: string; ageBand: string }) => void
+  onSave: (input: { alias: string; ageBand: string; ageMonths: number | null }) => void
   saving: boolean
   error: string | null
 }) {
   const aliasId = useId()
   const noteId = useId()
+  const monthsId = useId()
+  const monthsNoteId = useId()
   const [alias, setAlias] = useState(person?.label ?? "")
-  const [band, setBand] = useState<string>(person?.ageBand ?? "")
+  const [band, setBand] = useState<string>(person?.ageBand ?? defaultAgeBand)
+  const [months, setMonths] = useState<string>(person?.ageMonths != null ? String(person.ageMonths) : "")
 
   useEffect(() => {
     if (!open) return
     setAlias(person?.label ?? "")
-    setBand(person?.ageBand ?? "")
-  }, [open, person?.key, person?.label, person?.ageBand])
+    setBand(person?.ageBand ?? defaultAgeBand)
+    setMonths(person?.ageMonths != null ? String(person.ageMonths) : "")
+  }, [open, person?.key, person?.label, person?.ageBand, person?.ageMonths, defaultAgeBand])
 
-  const ready = alias.trim().length > 0 && !!band
+  // PRO-1089: a baby's months (0 to 2 only; empty = not said).
+  const monthsValue = band === "0-2" && months.trim() !== "" ? Number(months) : null
+  const monthsOk = monthsValue === null || (Number.isInteger(monthsValue) && monthsValue >= 0 && monthsValue <= MAX_AGE_MONTHS)
+  const ready = alias.trim().length > 0 && !!band && monthsOk
 
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!ready || saving) return
-    onSave({ alias: alias.trim(), ageBand: band })
+    onSave({ alias: alias.trim(), ageBand: band, ageMonths: monthsValue })
   }
 
   return (
@@ -303,11 +321,12 @@ export function PersonSheet({
     >
       <form onSubmit={submit} className="flex flex-col gap-[18px]" data-testid="ficha-person-form">
         <div className="flex flex-col gap-2">
-          <label htmlFor={aliasId} className={LABEL}>
+          <FieldLabel htmlFor={aliasId} required className={LABEL}>
             Apodo
-          </label>
+          </FieldLabel>
           <input
             id={aliasId}
+            required
             value={alias}
             maxLength={40}
             onChange={(e) => setAlias(e.target.value)}
@@ -321,7 +340,9 @@ export function PersonSheet({
         </div>
 
         <fieldset className="flex flex-col gap-2">
-          <legend className={`${LABEL} pb-2`}>Edad</legend>
+          <FieldLabel as="legend" required className={`${LABEL} pb-2`}>
+            Edad
+          </FieldLabel>
           <div className="flex flex-wrap gap-2">
             {AGE_BANDS.map((b) => (
               <ChoicePill key={b} name={`edad-${person?.key ?? "nueva"}`} checked={band === b} onChange={() => setBand(b)}>
@@ -331,7 +352,36 @@ export function PersonSheet({
           </div>
         </fieldset>
 
+        {band === "0-2" && (
+          <div className="flex flex-col gap-2">
+            <FieldLabel htmlFor={monthsId} optional className={LABEL}>
+              Meses que tiene
+            </FieldLabel>
+            <input
+              id={monthsId}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={MAX_AGE_MONTHS}
+              step={1}
+              value={months}
+              onChange={(e) => setMonths(e.target.value)}
+              aria-describedby={monthsNoteId}
+              aria-invalid={!monthsOk}
+              data-testid="ficha-person-months"
+              className={`${FIELD} min-h-[44px] w-32`}
+            />
+            <p id={monthsNoteId} className="text-[13.5px] leading-[1.45] text-ink-muted">
+              {monthsOk
+                ? "Si tiene menos de un año, el menú deja fuera lo que no va en su plato. Los meses suben solos."
+                : `De 0 a ${MAX_AGE_MONTHS} meses.`}
+            </p>
+          </div>
+        )}
+
         <SheetError message={error} />
+
+        <RequiredNote />
 
         <div className="flex gap-2 pt-1">
           <button type="button" onClick={onClose} className={`${PILL_OUTLINE} flex-1`}>

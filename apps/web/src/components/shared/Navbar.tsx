@@ -6,8 +6,10 @@ import { haptic } from "@/lib/pwa/haptics"
 import { TransitionLink } from "@/components/pwa/TransitionLink"
 import { CalendarDays, ShoppingCart, BookOpen, User } from "lucide-react"
 
+// Four tabs (2026-12-11): «Cocinar» left the bar; /cocinar is reached from the
+// menu («¿Otra cosa? Cocinar ahora» under today's dish) and counts as Menú.
 const NAV_ITEMS: { href: string; label: string; icon: typeof CalendarDays; also?: string[] }[] = [
-  { href: "/menu", label: "Menú", icon: CalendarDays },
+  { href: "/menu", label: "Menú", icon: CalendarDays, also: ["/cocinar"] },
   { href: "/shopping", label: "Compra", icon: ShoppingCart, also: ["/compra"] },
   { href: "/recipes", label: "Recetas", icon: BookOpen },
   { href: "/profile", label: "Perfil", icon: User },
@@ -21,6 +23,7 @@ const HIDDEN_ON: RegExp[] = [
   /^\/recipes\/[^/]+\/cook(\/|$)/,
   /^\/recipes\/(?!new\/?$)[^/]+\/?$/, // recipe detail has its own sticky action bar
   /^\/afinar(\/|$)/, // «Afina tu menú» is full screen
+  /^\/repertorio(\/|$)/, // «Lo que ya cocináis» (D-1037) is full screen
 ]
 
 /**

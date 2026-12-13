@@ -3,6 +3,7 @@
  * and a weekday holiday of the household's comunidad autónoma loses the
  * weekday time limit — in that comunidad only.
  */
+import type { DayMenu } from '@ona/shared'
 import { describe, expect, it } from 'vitest'
 import {
   HOLIDAY_YEARS,
@@ -99,35 +100,39 @@ describe('time limits on a holiday', () => {
     expect(slotTimeBudget(memory, WEEK, 2)).toEqual({ mode: 'total', minutes: 30 })
   })
 
-  it('the generator: only long recipes → the holiday Thursday gets dishes in Aragón, none in Madrid', () => {
-    const pool: RecipeWithCourse[] = Array.from({ length: 30 }, (_, i) => ({
-      id: `long${i}`,
-      name: `Guiso lento ${i}`,
+  it('the generator: the holiday Thursday takes long recipes in Aragón; in Madrid it keeps to the short ones (never empty, 2026-12-01)', () => {
+    const recipe = (id: string, totalTime: number): RecipeWithCourse => ({
+      id,
+      name: `Plato ${id}`,
       meals: ['lunch', 'dinner'],
       seasons: ['spring', 'summer', 'autumn', 'winter'],
       frequency: null,
       tags: [],
-      prepTime: 20,
-      cookTime: 100,
-      totalTime: 120,
+      prepTime: 15,
+      cookTime: totalTime - 15,
+      totalTime,
       allergens: [],
       course: null,
-      ingredients: [{ ingredientId: `i${i}`, ingredientName: 'garbanzo', quantity: 100, unit: 'g', allergenTags: [] }],
-    }))
+      ingredients: [{ ingredientId: `i${id}`, ingredientName: 'garbanzo', quantity: 100, unit: 'g', allergenTags: [] }],
+    })
+    const pool = [...Array.from({ length: 30 }, (_, i) => recipe(`long${i}`, 120)), ...Array.from({ length: 12 }, (_, i) => recipe(`short${i}`, 25))]
     const run = (region: 'AR' | 'MD') => {
       const budgets = holidayTimeBudgets(weekTimeBudgets(rapido, {}), WEEK, region).budgets
       return buildRandomMenu(defaultTemplate(), pool, 'spring', [], new Set(), {}, undefined, undefined, undefined, undefined, undefined, budgets).days
     }
-    const aragon = run('AR')
-    const madrid = run('MD')
-    expect(aragon[THURSDAY].lunch?.dishes.length).toBe(1)
-    expect(aragon[THURSDAY].dinner?.dishes.length).toBe(1)
-    expect(madrid[THURSDAY].lunch).toBeUndefined()
-    expect(madrid[THURSDAY].dinner).toBeUndefined()
-    // A normal weekday stays capped in both.
-    expect(aragon[2].lunch).toBeUndefined()
-    // The weekend is free in both.
-    expect(madrid[5].lunch?.dishes.length).toBe(1)
+    const ids = (day: DayMenu | undefined) => Object.values(day ?? {}).flatMap((s) => (s?.dishes ?? []).map((d) => (d as { recipeId: string }).recipeId))
+    let longInAragon = false
+    for (let n = 0; n < 10; n++) {
+      const aragon = run('AR')
+      const madrid = run('MD')
+      expect(ids(aragon[THURSDAY])).toHaveLength(2)
+      expect(ids(madrid[THURSDAY])).toHaveLength(2)
+      if (ids(aragon[THURSDAY]).some((id) => id.startsWith('long'))) longInAragon = true
+      // A normal weekday (and Madrid's Thursday) keeps to the 30-minute dishes while they fit.
+      expect(ids(madrid[THURSDAY]).every((id) => id.startsWith('short'))).toBe(true)
+      expect(ids(aragon[2]).every((id) => id.startsWith('short'))).toBe(true)
+    }
+    expect(longInAragon).toBe(true)
   })
 })
 

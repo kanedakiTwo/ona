@@ -134,7 +134,8 @@
    scrollIntoView) keeps it above them. */
 @media (width < 48rem) {
   html {
-    scroll-padding-bottom: calc(150px + var(--safe-bottom));
+    /* PRO-1034: plus Mimo's hands-free bar while it's there (MimoProvider). */
+    scroll-padding-bottom: calc(150px + var(--mimo-bar-height, 0px) + var(--safe-bottom));
   }
 }
 
@@ -336,6 +337,14 @@ html, body {
 
 .input-editorial::placeholder {
   color: var(--color-ink-light);
+}
+
+/* Required-field asterisk (PRO-1103, components/FieldLabel.tsx). Generated
+   content with empty alt text: seen, not read, and not part of the label's
+   text, so «Email *» is still labelled «Email». */
+.field-mark-required::after {
+  content: " *";
+  content: " *" / "";
 }
 
 /* ── Recipe Filter Chip ────────────────────────── */
@@ -589,3 +598,7 @@ html, body {
 @keyframes fade-in {
   from { opacity: 0; }
 }
+
+/* Dragging the edge of Mimo's column (MimoPanel → PanelResizer): the page follows at once, no easing, no text selection. */
+:root[data-mimo-resizing] main { transition: none !important; }
+:root[data-mimo-resizing] { cursor: col-resize; user-select: none; }

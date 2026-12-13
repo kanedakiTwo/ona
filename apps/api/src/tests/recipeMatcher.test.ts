@@ -4,15 +4,19 @@
  * week generation, single-slot regenerate, manual add, leftover clone).
  * Bugs here propagate everywhere, so changes get tests first.
  *
- * TDD note (PR 5): the bannedRecipeIds + pinnedType filters land here.
+ * TDD note (PR 5): the bannedRecipeIds filter lands here (the pinnedType
+ * one left with the «semana tipo», D-182).
  * These tests pin the new contract; the matcher implementation follows.
  */
 import { describe, expect, it } from 'vitest'
 import {
+  findRecipeForSlot,
   matchRecipes,
   type MatcherOptions,
   type RecipeWithIngredients,
 } from '../services/recipeMatcher.js'
+import { cuisineBiasOf, tasteWeight } from '../services/menuTastes.js'
+import { fichaMenuConstraints, withFichaFilters, type ReadableFact } from '../services/profile/reader.js'
 
 // Fixture pool. Every recipe matches the baseline `lunch` + `spring`
 // query so each test can vary only the predicate it exercises.
@@ -50,51 +54,6 @@ const baseOptions: MatcherOptions = {
   restrictions: [],
   favoriteRecipeIds: new Set(),
 }
-
-describe('matchRecipes: pinnedType', () => {
-  it('only returns recipes whose `tags` include the pinned type', () => {
-    const out = matchRecipes(RECIPES, {
-      ...baseOptions,
-      pinnedType: 'cremas',
-    })
-    expect(out.map((r) => r.id)).toEqual(['r2'])
-  })
-
-  it('returns the empty pool when no recipe carries the pinned tag', () => {
-    const out = matchRecipes(RECIPES, {
-      ...baseOptions,
-      pinnedType: 'parrilla', // none of the fixture recipes carries this
-    })
-    expect(out).toEqual([])
-  })
-
-  it('treats a null pinnedType as a no-op (same as absent)', () => {
-    const out = matchRecipes(RECIPES, {
-      ...baseOptions,
-      pinnedType: null,
-    })
-    expect(out.map((r) => r.id).sort()).toEqual(['r1', 'r2', 'r3'])
-  })
-
-  it('combines with bannedRecipeIds — pinned crema that is also banned still falls out', () => {
-    const out = matchRecipes(RECIPES, {
-      ...baseOptions,
-      pinnedType: 'cremas',
-      bannedRecipeIds: new Set(['r2']),
-    })
-    expect(out).toEqual([])
-  })
-
-  it('combines with the meal-type filter — pinning "cremas" on a slot that excludes the candidate by meal returns empty', () => {
-    // Pretend r2 only matches dinner (not lunch). The slot wants lunch.
-    const recipes = [{ ...RECIPES[1], meals: ['dinner'] }, RECIPES[0], RECIPES[2]]
-    const out = matchRecipes(recipes, {
-      ...baseOptions,
-      pinnedType: 'cremas',
-    })
-    expect(out).toEqual([])
-  })
-})
 
 describe('matchRecipes: availableEquipment (user_memories.equipment)', () => {
   const oven = {
@@ -309,5 +268,134 @@ describe('matchRecipes: allergies and diets (2026-10-07 regression)', () => {
   it('"vegetariano" drops meat by ingredient', () => {
     expect(ids(['vegetariano'])).not.toContain('r5')
     expect(ids(['vegetariano'])).toContain('r2')
+  })
+})
+
+// PRO-1201: the ficha's cuisines and the cook's level weigh the draw.
+describe('findRecipeForSlot: cuisines and cooking level of the ficha (PRO-1201)', () => {
+  const dish = (id: string, cuisine: string | null, difficulty: string = 'medium'): RecipeWithIngredients => ({
+    id,
+    name: id,
+    meals: ['lunch'],
+    seasons: ['spring'],
+    tags: [],
+    internalTags: cuisine ? [`cocina:${cuisine}`] : [],
+    difficulty,
+    ingredients: [{ ingredientId: `i-${id}`, ingredientName: `ingrediente ${id}`, quantity: 100, unit: 'g' }],
+  })
+  const japonesa = dish('japonesa', 'japonesa')
+  const espanola = dish('espanola', 'espanola')
+  const mexicana = dish('mexicana', 'mexicana')
+  const dificil = dish('dificil', 'espanola', 'hard')
+  const facil = dish('facil', 'espanola', 'easy')
+
+  const draws = (pool: RecipeWithIngredients[], tastes?: MatcherOptions['tastes'], n = 1000) => {
+    const count: Record<string, number> = {}
+    for (let i = 0; i < n; i++) {
+      const r = findRecipeForSlot(pool, { ...baseOptions, tastes })!
+      count[r.id] = (count[r.id] ?? 0) + 1
+    }
+    return (id: string) => count[id] ?? 0
+  }
+
+  it('«asiática: 20»: a Japanese recipe comes out much less than a Spanish one', () => {
+    const got = draws([japonesa, espanola], { cuisineBias: { asiatica: 20 } })
+    expect(got('japonesa')).toBeGreaterThan(0)
+    expect(got('japonesa') * 3).toBeLessThan(got('espanola'))
+  })
+
+  it('«mexicana: 90»: a Mexican recipe comes out more; Spanish stays neutral', () => {
+    const got = draws([mexicana, espanola], { cuisineBias: { mexicana: 90 } })
+    expect(got('mexicana')).toBeGreaterThan(got('espanola') * 1.2)
+  })
+
+  it('«easy»: a hard recipe almost never; «medium» a little less; «advanced» as before', () => {
+    expect(draws([dificil, facil], { cookingSkill: 'easy' })('dificil')).toBeLessThan(150)
+    expect(tasteWeight(dificil, { cookingSkill: 'medium' })).toBe(0.7)
+    expect(tasteWeight(dificil, { cookingSkill: 'advanced' })).toBe(1)
+    expect(tasteWeight(facil, { cookingSkill: 'easy' })).toBe(1)
+  })
+
+  it('without a ficha (or a cuisine it doesn\'t name, or a recipe without one) the weight is as today', () => {
+    expect(tasteWeight(japonesa, undefined)).toBe(1)
+    expect(tasteWeight(japonesa, {})).toBe(1)
+    expect(tasteWeight(espanola, { cuisineBias: { asiatica: 90 } })).toBe(1)
+    expect(tasteWeight(dish('propia', null), { cuisineBias: { asiatica: 10 }, cookingSkill: 'easy' })).toBe(1)
+    const got = draws([japonesa, espanola])
+    expect(Math.abs(got('japonesa') - got('espanola'))).toBeLessThan(150)
+  })
+
+  it('a family covers its cuisines and a named cuisine wins over its family', () => {
+    expect(tasteWeight(japonesa, { cuisineBias: { asiatica: 90 } })).toBe(1.5)
+    expect(tasteWeight(japonesa, { cuisineBias: { asiatica: 90, japonesa: 10 } })).toBe(0.15)
+    expect(tasteWeight(dish('asia', 'asiatica'), { cuisineBias: { japonesa: 85 } })).toBe(1.5)
+    expect(tasteWeight(espanola, { cuisineBias: { mediterranea: 30 } })).toBe(0.15)
+    expect(cuisineBiasOf({ 'Oriente Medio': 120, Española: '50', mala: 'x' })).toEqual({ 'oriente-medio': 100, espanola: 50 })
+  })
+})
+
+// PRO-1419 (Familia Ruiz, 2026-12-09): a dish the household told Mimo it
+// doesn't want is saved as an affinity −2 of kind `dish` and never comes back.
+describe('findRecipeForSlot: a dish the household rejected (PRO-1419)', () => {
+  const dish = (id: string, name: string, ingredientName: string): RecipeWithIngredients => ({
+    id,
+    name,
+    meals: ['lunch'],
+    seasons: ['spring'],
+    tags: [],
+    ingredients: [{ ingredientId: `i-${id}`, ingredientName, quantity: 100, unit: 'g' }],
+  })
+  const vegetal = dish('vegetal', 'Pasta boloñesa vegetal', 'soja texturizada')
+  const conCarne = dish('carne', 'Macarrones con tomate y carne picada', 'carne picada')
+  const tortilla = dish('tortilla', 'Tortilla de patatas', 'patata')
+  const rejected = (value: unknown): ReadableFact => ({
+    id: 'f1', subjectUserId: null, subjectPersonId: null, type: 'affinity', value,
+    origin: 'user', confidence: 1, validUntil: null, sourceMemoryId: null, status: 'active',
+  })
+  const filtersFor = (value: unknown) =>
+    withFichaFilters({ dislikes: [], availableEquipment: undefined }, fichaMenuConstraints({ householdId: 'h1', portrait: null, persons: [], facts: [rejected(value)] }))
+
+  it('1.000 draws (week, autopilot, «Aleatorio» share this pick): the rejected dish never comes out', () => {
+    const filters = filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: -2 })
+    expect(filters.dislikes).toEqual(['pasta boloñesa vegetal'])
+    const count: Record<string, number> = {}
+    for (let i = 0; i < 1000; i++) {
+      const r = findRecipeForSlot([vegetal, conCarne, tortilla], { ...baseOptions, ...filters })!
+      count[r.id] = (count[r.id] ?? 0) + 1
+    }
+    expect(count.vegetal ?? 0).toBe(0)
+    // Only that dish: another pasta and the rest still come out.
+    expect(count.carne).toBeGreaterThan(0)
+    expect(count.tortilla).toBeGreaterThan(0)
+  })
+
+  it('also when Mimo saved it as an ingredient, or with another kind; a style, a −1 or a positive leave it in', () => {
+    expect(filtersFor({ kind: 'ingredient', target: 'Pasta boloñesa vegetal', score: -2 }).dislikes).toEqual(['pasta boloñesa vegetal'])
+    expect(filtersFor({ kind: 'recipe', target: 'Pasta boloñesa vegetal', score: -2 }).dislikes).toEqual(['pasta boloñesa vegetal'])
+    expect(filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: -1 }).dislikes).toEqual([])
+    expect(filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: 2 }).dislikes).toEqual([])
+    const out = matchRecipes([vegetal, conCarne], { ...baseOptions, ...filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: -1 }) })
+    expect(out.map((r) => r.id).sort()).toEqual(['carne', 'vegetal'])
+  })
+})
+
+describe('matchRecipes: a recipe without season is every season (PRO-1114)', () => {
+  const noSeason: RecipeWithIngredients = {
+    ...RECIPES[0],
+    id: 'rs',
+    name: 'Tortilla',
+    seasons: [],
+    seasonFit: {},
+  }
+
+  it('an empty season fit map passes in any season', () => {
+    for (const season of ['spring', 'summer', 'autumn', 'winter'] as const) {
+      expect(matchRecipes([noSeason], { ...baseOptions, season }).map((r) => r.id)).toEqual(['rs'])
+    }
+  })
+
+  it('a fit map with seasons still filters the others out', () => {
+    const summer = { ...noSeason, seasons: ['summer'], seasonFit: { summer: 'perfect' as const } }
+    expect(matchRecipes([summer], { ...baseOptions, season: 'winter' })).toEqual([])
   })
 })

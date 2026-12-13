@@ -19,6 +19,7 @@ import { api } from "@/lib/api"
 import { useWhatsAppStatus, type useWhatsAppLinkCode } from "@/hooks/useWhatsApp"
 import { Accent, OnboardingHeader } from "./OnboardingShell"
 import { WhatsAppQr } from "@/components/whatsapp/WhatsAppQr"
+import { WhatsAppLink } from "@/components/whatsapp/WhatsAppLink"
 import { OnboardingMenuReady } from "./OnboardingMenuReady"
 import { markOnboardedInCache } from "@/hooks/useOnboardingGate"
 
@@ -52,7 +53,7 @@ export function OnboardingChannelChoice({ onWhatsApp, onWeb }: { onWhatsApp: () 
               Por WhatsApp <span className="ml-1 align-middle text-[11px] font-semibold uppercase tracking-[0.12em] text-terracotta-deep">Recomendado</span>
             </span>
             <span className="text-[13px] leading-snug text-ink-muted">
-              Mimo te hace tres preguntas en el chat y te deja ahí tu primer menú. Luego te escribe cuando toca.
+              Mimo te pregunta en el chat cuántos sois y qué cocináis a la semana, y te deja ahí tu primer menú.
             </span>
           </span>
         </button>
@@ -128,13 +129,13 @@ export function OnboardingWhatsAppLink({
           Mimo te está <Accent>escribiendo</Accent>
         </OnboardingHeader>
         <p className={LEAD}>
-          Contesta en WhatsApp sus tres preguntas y te preparará el menú de esta semana. Cuando esté, lo verás también aquí.
+          Dile a Mimo en WhatsApp cuántos sois y qué cocináis a la semana, y te preparará el menú. Cuando esté, lo verás también aquí.
         </p>
         <div className="mt-6 flex flex-col items-center gap-2">
           {status.data?.chatLink && (
-            <a href={status.data.chatLink} className={PILL}>
+            <WhatsAppLink href={status.data.chatLink} className={PILL}>
               <MessageCircle size={18} aria-hidden="true" /> Abrir WhatsApp
-            </a>
+            </WhatsAppLink>
           )}
           <p className="text-[13px] text-ink-muted" role="status">
             Esperando a que termines en WhatsApp…
@@ -153,7 +154,7 @@ export function OnboardingWhatsAppLink({
         Conecta tu <Accent>WhatsApp</Accent>
       </OnboardingHeader>
       <p className={LEAD}>
-        Toca el botón: se abre WhatsApp con un mensaje ya escrito. Envíalo y Mimo te hará tres preguntas para tu primer menú.
+        Toca el botón: se abre WhatsApp con un mensaje ya escrito. Envíalo y Mimo te preguntará cuántos sois y qué cocináis para tu primer menú.
       </p>
       {linkCode.error ? (
         <div className="mt-6 flex flex-col gap-2">
@@ -178,9 +179,9 @@ export function OnboardingWhatsAppLink({
           </p>
           {linkCode.data.waLink ? (
             <>
-              <a href={linkCode.data.waLink} className={PILL}>
+              <WhatsAppLink href={linkCode.data.waLink} className={PILL}>
                 <MessageCircle size={18} aria-hidden="true" /> Enviar desde WhatsApp
-              </a>
+              </WhatsAppLink>
               <WhatsAppQr href={linkCode.data.waLink} />
             </>
           ) : (

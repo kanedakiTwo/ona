@@ -11,13 +11,14 @@ import { PROFILE_FACT_VALUE_SCHEMAS } from '@ona/shared'
 import { env } from '../../config/env.js'
 import { CLAUDE_MODEL, LOW_EFFORT, withThinkingRoom } from '../../config/models.js'
 import { recordAnthropicCost } from '../costLedger.js'
+import { anthropicClient } from '../anthropicClient.js'
 
 /** The value format of each type, with an example, for the model. */
 const FORMAT: Record<string, string> = {
   fixed_dish: '{"dish":"pizza","days":["viernes"],"meal":"dinner"} (days: lunes…domingo sin tilde; meal: breakfast|lunch|snack|dinner; days y meal opcionales)',
   skipped_meal: '{"days":["sabado","domingo"],"meal":"lunch","reason":"comen fuera"}',
   dish_frequency: '{"dish":"lentejas","minWeeks":2,"maxWeeks":3}',
-  affinity: '{"kind":"ingredient"|"style","target":"cuchara","score":2} (score de -2 no lo quiere a 2 le encanta)',
+  affinity: '{"kind":"ingredient"|"dish"|"style","target":"cuchara","score":2} (score de -2 no lo quiere a 2 le encanta)',
   effort: '{"days":["jueves"],"meal":"dinner","activeMinutes":15,"totalMinutes":30}',
   temporary_situation: '{"description":"Sin horno hasta nuevo aviso"}',
   shopping: '{"places":["frutería del barrio"],"days":["sabado"],"note":"..."} (todo opcional)',
@@ -25,6 +26,8 @@ const FORMAT: Record<string, string> = {
   novelty: '{"score":1} (de -2 prefiere la rutina a 2 le encanta probar)',
   cooking_style: '{"style":"daily"|"cook_and_reuse"|"batch"|"improvise"}',
   protein_minimum: '{"scope":"every_dish"}',
+  menu_rule: '{"rule":"max_per_week","target":"arroz","times":1} o {"rule":"light","meal":"dinner"}',
+  shopper: '{"who":"me"|"other"|"shared"} (me = quien se dio de alta, other = otra persona de casa, shared = se turnan)',
   dislikes: '["cilantro","hígado"] (lista de ingredientes)',
   equipment: '["horno","olla exprés"] (lista)',
   notes: '["frase corta"] (lista de frases)',
@@ -86,7 +89,7 @@ export async function interpretCorrection(
   let create = deps.create
   if (!create) {
     if (!env.ANTHROPIC_API_KEY) return { kind: 'note', note: input.text.trim().slice(0, 280) }
-    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })
+    const client = anthropicClient()
     create = (p) => client.messages.create(p)
   }
   const user = [

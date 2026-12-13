@@ -4,7 +4,7 @@
  * which cards come next (starter deck, then the variety order that also
  * backs up Claude's pick). No DB, no network: unit-tested.
  */
-import { TASTE_BATCH_SIZE, TASTE_STARTER_DECK, type TasteCard, type TasteProteinGroup } from '@ona/shared'
+import { prepCookShort, TASTE_BATCH_SIZE, TASTE_STARTER_DECK, type TasteCard, type TasteProteinGroup } from '@ona/shared'
 import { normalizeText } from './dietaryRestrictions.js'
 
 export interface TasteRecipe {
@@ -13,10 +13,21 @@ export interface TasteRecipe {
   imageUrl: string | null
   prepTime: number | null
   totalTime: number | null
+  /** Time on the heat (the card shows «Prep. 10 min · Cocción 25 min», 2026-12-03). */
+  cookTime?: number | null
   tags: string[]
   equipment: string[]
   course: string | null
   ingredients: Array<{ ingredientName: string; quantity: number; unit: string }>
+  /** D-1037 («Lo que ya cocináis», `repertoire.ts`): what the deck of the household's repertoire weighs. */
+  internalTags?: string[]
+  dishTypes?: string[]
+  activeTime?: number | null
+  meals?: string[]
+  /** From a book or a cuisine far from a Spanish home (Ottolenghi, Adrià, curry…): never offered as «parecido». */
+  exotic?: boolean
+  /** False when it isn't a dish of this season (no gazpacho in December). */
+  inSeason?: boolean
 }
 
 /** Basics never offered in «¿Qué es lo que no?» (nobody dislikes salt; everything has onion). */
@@ -128,9 +139,12 @@ export function formatMinutes(min: number): string {
   return r ? `${h} h ${r} min` : `${h} h`
 }
 
+/** «Cuchara · Prep. 10 min · Cocción 25 min» (2026-12-03: the cook's time and the heat's, as on every recipe); the total when neither is known. */
 export function cardMeta(recipe: TasteRecipe): string {
-  const t = recipe.totalTime && recipe.totalTime > 0 ? recipe.totalTime : recipe.prepTime && recipe.prepTime > 0 ? recipe.prepTime : null
   const label = dishType(recipe)
+  const times = prepCookShort(recipe)
+  if (times) return `${label} · ${times}`
+  const t = recipe.totalTime && recipe.totalTime > 0 ? recipe.totalTime : null
   return t ? `${label} · ${formatMinutes(t)}` : label
 }
 

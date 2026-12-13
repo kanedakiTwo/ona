@@ -1,7 +1,8 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { eq, or } from 'drizzle-orm'
+import { eq, or, sql } from 'drizzle-orm'
+import { roleForEmail } from '../services/adminEmails.js'
 import { z } from 'zod'
 import { db } from '../db/connection.js'
 import { users } from '../db/schema.js'
@@ -14,6 +15,7 @@ import {
   isHouseholdInviteUsable,
   registrationAccess,
 } from '../services/inviteCampaigns.js'
+import { registerConflict } from '../services/registerConflict.js'
 import { env } from '../config/env.js'
 import { consumeToken } from '../services/passwordReset.js'
 import { rateLimit } from '../middleware/rateLimit.js'
@@ -29,6 +31,7 @@ import { trackEvent } from '../services/usageEvents.js'
 import { accountReferralUrl, ensureReferralCode, inviterCodeForSignup } from '../services/accountReferrals.js'
 import { authMiddleware, type AuthRequest } from '../middleware/auth.js'
 import { welcomeKind } from '../services/accountEmails.js'
+import { isWhatsAppAvailableFor } from '../services/whatsapp/config.js'
 import { defaultAccountMailerDeps, requestPasswordReset, sendWelcomeEmail } from '../services/accountMailer.js'
 
 const router = Router()
@@ -54,20 +57,9 @@ const loginLimiter = rateLimit({
 router.post('/register', registerLimiter, validate(registerSchema), async (req, res) => {
   try {
     const { username, password, inviteCode, householdInviteToken, newsletterOptIn, waitlistToken, invitedBy } = req.body
-    // With a waitlist link the email is the one on the list (lowercase, fixed on the form).
-    const email: string = waitlistToken ? String(req.body.email).trim().toLowerCase() : req.body.email
-
-    // Check username/email unique
-    const existing = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(or(eq(users.username, username), eq(users.email, email)))
-      .limit(1)
-
-    if (existing.length > 0) {
-      res.status(409).json({ error: 'Username or email already exists' })
-      return
-    }
+    // `registerSchema` trims and lowercases the email (PRO-1271), so it is the
+    // same one the waitlist and ADMIN_EMAILS use.
+    const email: string = req.body.email
 
     // One-time link from the waitlist invitation (PRO-97): it must be valid,
     // unused and for this same email. It is used up below, with the account.
@@ -86,7 +78,7 @@ router.post('/register', registerLimiter, validate(registerSchema), async (req, 
       env.REGISTRATION_MODE === 'invite' && !campaign && !waitlistToken ? await waitlistInviteForEmail(email) : null
     const access = registrationAccess({
       mode: env.REGISTRATION_MODE,
-      isAdminEmail: env.ADMIN_EMAILS.includes(String(email).trim().toLowerCase()),
+      isAdminEmail: env.ADMIN_EMAILS.includes(email),
       campaignOk: campaign != null,
       // The link, or (invited before PRO-97, no link exists) the email alone.
       waitlistInvited: !!waitlistToken || listInvite === 'legacy',
@@ -96,6 +88,21 @@ router.post('/register', registerLimiter, validate(registerSchema), async (req, 
     if (!access) {
       // Invited from the list but came without the link: say how to get in.
       res.status(403).json(listInvite === 'needs_link' ? WAITLIST_INVITE_ERRORS.link_required : REGISTRATION_INVITE_REQUIRED)
+      return
+    }
+    // Username/email unique, only past the gate (PRO-1351: without an
+    // invitation the answer is the same whether or not the email has an
+    // account). The email whatever its capitals (PRO-1271: older accounts may
+    // still have them, and `uq_users_email_lower` backs it). Before any link
+    // or campaign use is taken.
+    const existing = await db
+      .select({ username: users.username, email: users.email })
+      .from(users)
+      .where(or(eq(users.username, username), sql`lower(${users.email}) = ${email}`))
+      .limit(2)
+    const conflict = registerConflict(existing, { username, email })
+    if (conflict) {
+      res.status(409).json(conflict)
       return
     }
     // Use the link up now; if someone used it meanwhile, it no longer lets you in.
@@ -174,7 +181,12 @@ router.post('/register', registerLimiter, validate(registerSchema), async (req, 
     // Welcome email (specs/email.md): beta, joining a home, or open sign-up.
     // Fire and forget: it never delays or fails the registration.
     void sendWelcomeEmail(
-      { email: user.email, kind: welcomeKind({ access, joiningHousehold: !!householdInviteToken }) },
+      {
+        email: user.email,
+        kind: welcomeKind({ access, joiningHousehold: !!householdInviteToken }),
+        // PRO-1040: the «Conecta WhatsApp» step only when Perfil can connect it.
+        whatsapp: isWhatsAppAvailableFor(user.email),
+      },
       defaultAccountMailerDeps(),
     ).catch((e) => console.error('[register] welcome email failed (continuing):', e?.message ?? e))
 
@@ -206,11 +218,13 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
   try {
     const { username, password } = req.body
 
-    // Support login with username OR email
+    // Support login with username OR email (the email whatever its capitals)
     const [user] = await db
       .select()
       .from(users)
-      .where(or(eq(users.username, username), eq(users.email, username)))
+      .where(
+        or(eq(users.username, username), sql`lower(${users.email}) = ${String(username).trim().toLowerCase()}`),
+      )
       .limit(1)
 
     if (!user) {
@@ -233,11 +247,12 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
       return
     }
 
-    // Reconcile role from ADMIN_EMAILS on every login. Source of truth is
-    // the env var; admin status survives only if the email is still listed.
-    const desiredRole = env.ADMIN_EMAILS.includes(user.email.toLowerCase())
-      ? 'admin'
-      : 'user'
+    // Reconcile role from ADMIN_EMAILS / REVIEWER_EMAILS on every login.
+    // Source of truth is the env vars; the role survives only if the email
+    // is still listed.
+    // Exact match (PRO-1271): an account whose email differs from a listed
+    // one only in its capitals never becomes admin.
+    const desiredRole = roleForEmail(user.email)
     let role = user.role
     if (role !== desiredRole) {
       const [updated] = await db

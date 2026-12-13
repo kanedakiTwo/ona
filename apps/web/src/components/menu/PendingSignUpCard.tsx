@@ -3,6 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { usePendingSignUp } from "@/hooks/useOnboardingGate"
+import { useMenuNoticeTurn } from "@/components/menu/MenuNoticeSlot"
 
 /**
  * PRO-1042: the menu is already there (Mimo made it by WhatsApp, or the
@@ -15,7 +16,9 @@ import { usePendingSignUp } from "@/hooks/useOnboardingGate"
 export function PendingSignUpCard() {
   const pending = usePendingSignUp()
   const [hidden, setHidden] = useState(false)
-  if (!pending || hidden) return null
+  // One notice at a time on /menu (`lib/menuNotices.ts`).
+  const turn = useMenuNoticeTurn("signup", Boolean(pending) && !hidden)
+  if (!pending || hidden || !turn) return null
   return (
     <section
       data-testid="pending-sign-up"

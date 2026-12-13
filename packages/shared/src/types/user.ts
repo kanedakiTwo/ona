@@ -6,14 +6,15 @@ import { SHOPPERS } from './shopper.js'
 import type { ActivityLevel, CookingFrequency, HouseholdSize, Priority, Sex } from '../constants/enums.js'
 import { cleanAttributionText, normalizeReferralCode, normalizeSource } from './waitlist.js'
 
-export const ROLES = ['user', 'admin'] as const
+/** `reviewer` = «revisora» of La mesa de la Yaya (D-1045, specs/mesa-yaya.md): no admin powers. */
+export const ROLES = ['user', 'admin', 'reviewer'] as const
 export type Role = (typeof ROLES)[number]
 
 export interface User {
   id: string
   username: string
   email: string
-  /** Authorization role. `admin` is bootstrapped at login from `ADMIN_EMAILS`. */
+  /** Authorization role. `admin` / `reviewer` are bootstrapped at login from `ADMIN_EMAILS` / `REVIEWER_EMAILS`. */
   role: Role
   /** When set, the account is suspended and login + privileged endpoints reject. */
   suspendedAt?: Date | null

@@ -13,7 +13,7 @@ import {
   upcomingMoments,
   type BudgetState,
 } from '../services/notifications/budget.js'
-import { cookingReminderTimes } from '../services/notifications/budgetStore.js'
+import { cookingReminderTimes, dinnerCheckinTimes } from '../services/notifications/budgetStore.js'
 import { deliveryFor, mergeMessages, planProactive, type MadridParts } from '../services/whatsapp/proactive.js'
 import { mergeAlertPayloads, prepMomentDelivery } from '../services/notificationScheduler.js'
 import { momentDelivery } from '../services/whatsapp/outbound.js'
@@ -26,8 +26,9 @@ describe('priorities', () => {
     expect(noticePriority('prep_alerts')).toBe(1)
     expect(noticePriority('cooking_reminder')).toBe(1)
     expect(noticePriority('weekly_nudge')).toBe(1) // PRO-1076
+    // Reenfoque (2026-12-11): «¿qué tal la cena?» goes ahead of the shopping list.
+    expect(noticePriority('dinner_checkin')).toBe(2)
     expect(noticePriority('shopping_reminder')).toBe(3)
-    expect(noticePriority('dinner_checkin')).toBe(4)
     expect(noticePriority('something_new')).toBe(4)
   })
 })
@@ -38,8 +39,8 @@ describe('planMoment', () => {
     expect(plan.send).toEqual([])
     expect(plan.counts).toBe(false)
     expect(logEntriesFor(plan, null)).toEqual([
+      { kind: 'dinner_checkin', priority: 2, outcome: 'descartado_tope', counted: false },
       { kind: 'shopping_reminder', priority: 3, outcome: 'descartado_tope', counted: false },
-      { kind: 'dinner_checkin', priority: 4, outcome: 'descartado_tope', counted: false },
     ])
   })
 
@@ -239,5 +240,46 @@ describe('one channel per moment, fallback counted once (PRO-234)', () => {
     expect(entries.filter((e) => e.counted)).toHaveLength(1)
     expect(prepMomentDelivery({ status: 'failed', errorMessage: 'whatsapp: outside-24h-window · push: no-push-subscription' })).toBe('outside-window')
     expect(prepMomentDelivery({ status: 'failed', errorMessage: 'push: push-failed' })).toBe('error')
+  })
+})
+
+// Reenfoque (2026-12-11): «¿qué tal la cena?» goes ahead of the shopping list.
+// With more avisos than the week holds, the list is what drops.
+describe('the dinner check-in goes before the shopping reminder', () => {
+  it('a week with 5 possible avisos (4 check-ins and the list): every check-in goes, the list drops', () => {
+    // Thursday and Friday nights, the list on Saturday morning, then Saturday and Sunday nights.
+    const week = ['dinner_checkin', 'dinner_checkin', 'shopping_reminder', 'dinner_checkin', 'dinner_checkin']
+    let used = 0
+    const sent: string[] = []
+    week.forEach((kind, i) => {
+      const checkinsLater = week.slice(i + 1).filter((k) => k === 'dinner_checkin').length
+      const plan = planMoment([{ kind }], state({ used, reservedP2: checkinsLater }))
+      if (plan.send.length > 0) {
+        sent.push(kind)
+        used += 1
+      }
+    })
+    expect(sent).toEqual(['dinner_checkin', 'dinner_checkin', 'dinner_checkin', 'dinner_checkin'])
+    expect(used).toBe(WEEKLY_NOTICE_BUDGET)
+  })
+
+  it('with room for both, the list still goes', () => {
+    expect(planMoment([{ kind: 'shopping_reminder' }], state({ used: 1, reservedP2: 2 })).send).toHaveLength(1)
+  })
+
+  it('the priority-1 reserve still wins over a check-in', () => {
+    expect(planMoment([{ kind: 'dinner_checkin' }], state({ used: 3, reservedP1: 1, reservedP2: 0 })).send).toHaveLength(0)
+  })
+
+  it('dinnerCheckinTimes: one per night with dinner, at the start of the check-in window (Madrid)', () => {
+    const days = [true, false, true, false, false, false, false]
+    // Dinner at 21:00 → the window opens at 22:00 Madrid (21:00 UTC in winter).
+    expect(dinnerCheckinTimes('2026-12-14', days, '21:00').map((d) => d.toISOString())).toEqual([
+      '2026-12-14T21:00:00.000Z',
+      '2026-12-16T21:00:00.000Z',
+    ])
+    // The household's chosen time wins.
+    expect(dinnerCheckinTimes('2026-12-14', days, '21:00', '20:30')[0].toISOString()).toBe('2026-12-14T19:30:00.000Z')
+    expect(dinnerCheckinTimes('2026-12-14', [false, false, false, false, false, false, false], '21:00')).toEqual([])
   })
 })

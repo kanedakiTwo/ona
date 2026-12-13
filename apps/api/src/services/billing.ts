@@ -10,7 +10,8 @@
  * ends on launch day: the card is saved now and the first charge happens
  * then. The beta runs with Plus for everyone. From launch day a household
  * without a plan is paused when its 14-day trial ends (PRO-135,
- * `services/accountAccess.ts`). TODO(billing): per-plan caps (PRO-15).
+ * `services/accountAccess.ts`). The only per-plan cap is Mimo's
+ * (`planMimoCapEur`, services/householdMimoCap.ts; shown as credits).
  */
 import Stripe from 'stripe'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'

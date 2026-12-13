@@ -66,6 +66,13 @@ describe('routeUsageEvent (web requests)', () => {
   it('maps the tracked routes to their events, channel web', () => {
     // PRO-1024: with the «antes de planificar» counts (zero without a weekPlan).
     expect(routeUsageEvent(req('POST', '/menu/generate'))).toEqual({ name: 'menu_generated', channel: 'web', props: { mealsOut: 0, guests: 0, fridge: 0 } })
+    // 2026-12-09: the week that filled itself with the semana tipo on opening, and the answers over it.
+    expect(routeUsageEvent(req('POST', '/menu/generate', { auto: true }))?.props).toEqual({ mealsOut: 0, guests: 0, fridge: 0, auto: true })
+    expect(routeUsageEvent(req('POST', '/menu/m1/week-plan', { weekPlan: { mealsOut: [{ day: 3, meal: 'dinner' }], guests: [{ day: 5, diners: 6 }] } }))).toEqual({
+      name: 'meal_adjusted',
+      channel: 'web',
+      props: { what: 'week_plan', mealsOut: 1, guests: 1 },
+    })
     expect(routeUsageEvent(req('POST', '/user/u1/onboarding'))?.name).toBe('onboarding_completed')
     expect(routeUsageEvent(req('GET', '/shopping-list'))?.name).toBe('shopping_list_viewed')
     expect(routeUsageEvent(req('GET', '/shopping-list/m1'))?.name).toBe('shopping_list_viewed')
@@ -118,6 +125,10 @@ describe('skillUsageEvents (Mimo)', () => {
   it('maps the skills that do something to events', () => {
     expect(actionEvents('generate_weekly_menu', { data: {} }, 'whatsapp')).toEqual([{ name: 'menu_generated', props: { mealsOut: 0, guests: 0, fridge: 0 } }])
     expect(actionEvents('complete_onboarding', { data: {} }, 'whatsapp').map((e) => e.name)).toEqual(['onboarding_completed', 'menu_generated'])
+    // Reenfoque (2026-12-11): the WhatsApp sign-up says which time it saved and whether it was the default «Lo mínimo».
+    expect(actionEvents('complete_onboarding', { data: { weekdayCooking: 'lo_minimo', timeDefault: true } }, 'whatsapp')[0]).toEqual({ name: 'onboarding_completed', props: { weekdayCooking: 'lo_minimo', timeDefault: true } })
+    expect(actionEvents('complete_onboarding', { data: { weekdayCooking: 'sin_prisa', timeDefault: false } }, 'whatsapp')[0]).toEqual({ name: 'onboarding_completed', props: { weekdayCooking: 'sin_prisa' } })
+    expect(actionEvents('complete_onboarding', { data: { weekdayCooking: null, timeDefault: false } }, 'whatsapp')[0]).toEqual({ name: 'onboarding_completed' })
     expect(actionEvents('start_cooking_mode', { data: { recipeId: 'r' } }, 'voice')).toEqual([{ name: 'cook_mode_started' }])
     expect(actionEvents('log_cooked', { data: {} }, 'web')).toEqual([{ name: 'meal_cooked' }])
     expect(actionEvents('swap_meal', { data: {} }, 'web', { recipeName: 'lentejas' })).toEqual([{ name: 'meal_swapped', props: { target: 'meal', how: 'picked' } }])

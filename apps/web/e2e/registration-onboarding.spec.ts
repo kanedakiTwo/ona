@@ -25,6 +25,9 @@ test('register → onboarding → menu', async ({ page }) => {
 })
 
 test('the onboarding answers produce a real first menu (not an empty week)', async ({ page }) => {
+  // Sign-up, five answers and the first real menu, then the wait for /menu:
+  // on a slow runner the first menu can take longer than 30 s (E-161).
+  test.slow()
   await registerFreshUser(page)
   await page.goto('/onboarding')
 
@@ -36,9 +39,9 @@ test('the onboarding answers produce a real first menu (not an empty week)', asy
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click() // 2 adults (default)
   await answerShopper(page) // PRO-383
-  // PRO-217: «¿Cómo cocináis en casa?»
+  // «¿Cómo cocináis en casa?» (PRO-217): how they organise and the time, one screen.
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
+  // Same screen since 2026-12-11: the weekday time.
   await page.getByRole('button', { name: /sin prisa/i }).click()
   await next.click()
   // Restrictions are health data: the separate consent box comes first (PRO-21).
@@ -46,7 +49,7 @@ test('the onboarding answers produce a real first menu (not an empty week)', asy
   await page.getByRole('button', { name: /sin gluten/i }).click()
   await page.getByRole('button', { name: /empezar/i }).click()
 
-  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+  await expect(page).toHaveURL(/\/menu/, { timeout: 60_000 })
   // The first generate is a real one (no `empty`), sent before landing.
   expect(generates.length).toBeGreaterThan(0)
   expect(JSON.parse(generates[0]).empty).toBeUndefined()
@@ -58,6 +61,9 @@ test('reaching /menu before finishing the sign-up: after it, /menu stays (no bou
   // the sign-up and the menu for good. Logging in lands on /menu, whose check
   // cached «pending»; once the sign-up was done, /menu acted on that cached
   // answer and sent the account back to /onboarding, which sent it to /menu.
+  // Same budget as the test above: the first menu can take more than 30 s (E-161,
+  // 2026-12-11: «Test timeout of 30000ms exceeded» on a 16-min shard).
+  test.slow()
   await registerFreshUser(page)
   await page.goto('/menu')
   await expect(page).toHaveURL(/\/onboarding/, { timeout: 20_000 })
@@ -66,12 +72,12 @@ test('reaching /menu before finishing the sign-up: after it, /menu stays (no bou
   await next.click()
   await answerShopper(page) // PRO-383: two adults (the default)
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
+  // Same screen since 2026-12-11: the weekday time.
   await page.getByRole('button', { name: /sin prisa/i }).click()
   await next.click()
   await page.getByRole('button', { name: /empezar/i }).click()
 
-  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+  await expect(page).toHaveURL(/\/menu/, { timeout: 60_000 })
   const seen: string[] = []
   for (let i = 0; i < 20; i++) {
     seen.push(new URL(page.url()).pathname)

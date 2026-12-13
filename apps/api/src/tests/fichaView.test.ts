@@ -33,6 +33,7 @@ const EXAMPLES: Record<string, unknown> = {
   'household.adults': 2,
   'household.kids_2_to_10': 1,
   region: 'MD',
+  caprichos_per_week: 3,
   time_available: { lunes: { mode: 'activo', minutes: 20 } },
   meal_times: { lunch: '14:00', dinner: '21:00' },
   cuisine_bias: { española: 70, italiana: 30 },
@@ -45,7 +46,7 @@ const EXAMPLES: Record<string, unknown> = {
 }
 
 describe('factSentence — every type says something, for its reader', () => {
-  it('every one of the 32 types has a sentence and a topic', () => {
+  it('every one of the 33 types has a sentence and a topic', () => {
     for (const type of PROFILE_FACT_TYPES) {
       expect(EXAMPLES, type).toHaveProperty([type])
       expect(factSentence(type, EXAMPLES[type], 'casa'), type).toBeTruthy()

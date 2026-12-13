@@ -18,15 +18,20 @@ import { applyHabitualToRows, setStapleForLine, withHabitual } from '../services
 import { carryItemState, editMenuLine, setHaveAtHome, toggleChecked, UnitChangeError, type ConvertQty, type ItemStateMap } from '../services/shoppingItemState.js'
 import { withWeekShares } from '../services/shoppingWeeks.js'
 import { foldManualIntoMenu, manualLinesOf } from '../services/shoppingManualFold.js'
+import { withPantryAtHome } from '../services/shoppingPantry.js'
+import { setPantryAmountForLine, syncPantryForLine } from '../services/shoppingPantrySync.js'
+import { listPantryForUser } from '../services/pantryStore.js'
 import { isCoeliacHousehold, withGlutenFreeCharcuterieNames } from '../services/glutenFreeCharcuterie.js'
 import { loadUserRestrictions } from '../services/withWhatIHave.js'
-import { INTERNAL_CALL_HEADER, trackEvent } from '../services/usageEvents.js'
+import { INTERNAL_CALL_HEADER, setRouteUsageProps, trackEvent } from '../services/usageEvents.js'
+import { skippedLineFromRepertoire } from '../services/shoppingRepertoire.js'
 import { setActivityDetail } from '../services/activityEvents.js'
 import {
   AISLES,
   householdMultiplier,
   householdSizeToCounts,
   resolveBuyRule,
+  proteinAisleByName,
   type Aisle,
   type DayMenu,
   type BuyableUnit,
@@ -195,6 +200,7 @@ const UNIT_WORDS: Record<string, string> = { g: 'gramos', ml: 'mililitros', u: '
 function clearHave(item: ShoppingItem) {
   delete item.haveQuantity
   delete item.haveSource
+  delete item.pantryHave
   delete item.mark
 }
 
@@ -373,10 +379,14 @@ router.get('/shopping-list', async (req: AuthRequest, res) => {
     const coeliac = isCoeliacHousehold((await loadUserRestrictions(userId, db)).restrictions)
     // Manual items always at the end, preserving order.
     // PRO-292: which units each menu line can switch to.
-    const finalItems = [
+    const withUnits = [
       ...withUnitOptions(withGlutenFreeCharcuterieNames(stapleMerged, coeliac), convertLine),
       ...withHabitual(folded.manual, staples.map((s) => s.name)),
     ]
+    // PRO-1265: «Ya en casa» only keeps what the pantry has now.
+    const finalItems = householdId
+      ? withPantryAtHome(withUnits, await listPantryForUser(userId, db), convertQty)
+      : withUnits
 
     // Overwrite the persisted row — one shopping list per user. Delete
     // any prior rows so historical churn doesn't pile up.
@@ -551,9 +561,20 @@ router.put('/shopping-list/:listId/item/:itemId/stock', async (req: AuthRequest,
       return
     }
 
-    item.inStock = !item.inStock
-    clearHave(item)
-    setActivityDetail(res, { item: item.name, on: item.inStock })
+    // The client says which way (an offline replay must not flip it twice).
+    const want = typeof req.body?.inStock === 'boolean' ? req.body.inStock : !item.inStock
+    if (!want && item.inStock && item.kind === 'manual') {
+      // PRO-1265: «Quitar» on a manual line in «Ya en casa» takes it off the
+      // list; it doesn't go back to «Por comprar» (Dani y Sara, 2026-11-26).
+      items.splice(items.indexOf(item), 1)
+    } else {
+      item.inStock = want
+      clearHave(item)
+    }
+    setActivityDetail(res, { item: item.name, on: want })
+    // «Ya en casa» is the pantry (PRO-1265): what is marked goes in, what is
+    // taken out goes away, so the next rebuild keeps it.
+    await syncPantryForLine(req.userId!, item, want, { convert: await ingredientConverter([item]) }).catch((err) => console.error('Stock → pantry error:', err))
 
     const [updated] = await db
       .update(shoppingLists)
@@ -651,6 +672,11 @@ router.put('/shopping-list/:listId/item/:itemId/edit', async (req: AuthRequest, 
       .set({ items, itemState })
       .where(eq(shoppingLists.id, list.id))
       .returning()
+    // «No lo compro» (skip alone): whether a dish the household already cooks asks for it (`shopping_line_edited.fromRepertoire`).
+    if (parsed.data.skipped === true && parsed.data.quantity === undefined && parsed.data.unit === undefined) {
+      const fromRepertoire = await skippedLineFromRepertoire(req.userId!, item, { from: list.rangeStartDate ?? null, to: list.rangeEndDate ?? null })
+      setRouteUsageProps(res, 'shopping_line_edited', { fromRepertoire })
+    }
     res.json(updated)
   } catch (err) {
     if (err instanceof NoHouseholdError) {
@@ -712,6 +738,8 @@ router.put('/shopping-list/:listId/item/:itemId/have', async (req: AuthRequest, 
     }
     setHaveAtHome(item, have)
     setActivityDetail(res, { item: item.name, on: have > 0 })
+    // «Ya en casa» is the pantry (PRO-1265): what is left goes in it.
+    await setPantryAmountForLine(req.userId!, item, have).catch((err) => console.error('Have → pantry error:', err))
     const [updated] = await db
       .update(shoppingLists)
       .set({ items })
@@ -887,7 +915,7 @@ function aisleForName(name: string): Aisle {
   if (shop === 'fruteria') return 'produce'
   if (shop === 'carniceria' || shop === 'charcuteria' || shop === 'pescaderia') return 'proteinas'
   if (shop === 'despensa') return 'despensa'
-  return 'otros'
+  return proteinAisleByName(name) ?? 'otros'
 }
 
 // POST /shopping-list/:listId/items — append a manual free-text item.

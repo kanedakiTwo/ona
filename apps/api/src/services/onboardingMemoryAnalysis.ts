@@ -71,6 +71,7 @@ import {
   type SlotChange,
   type WeekTypeSlotRequest,
 } from './weekType.js'
+import { anthropicClient } from './anthropicClient.js'
 
 /** Same model as Mimo (ASSISTANT_MODEL in assistant/engine.ts). */
 export const ONBOARDING_ANALYSIS_MODEL = CLAUDE_MODEL
@@ -115,6 +116,7 @@ const PRIORITY: Record<string, string> = {
   cheap: 'Ahorro',
 }
 const WEEKDAY_COOKING: Record<WeekdayCookingChoice, string> = {
+  lo_minimo: 'Lo mínimo: cosas sencillas, veinte minutos y a la mesa (los siete días, también el fin de semana: 20 min de trabajo)',
   rapido: 'Rápido: en media hora, a la mesa (lunes a viernes, 30 min en total)',
   poco_trabajo: 'Poco rato de trabajo, aunque luego se haga solo (lunes a viernes, 20 min de trabajo, el total da igual)',
   sin_prisa: 'Sin prisa (sin límite)',
@@ -153,7 +155,7 @@ export function buildAnalysisUserText(a: OnboardingAnswers): string {
     `Hogar: ${a.adults} adulto(s)${a.kidsCount ? ` y ${a.kidsCount} niño(s) de 2 a 10 años` : ''}.`,
     a.cookingFreq ? `Cuánto cocina: ${FREQ[a.cookingFreq] ?? a.cookingFreq}.` : null,
     a.cookingStyle ? `Cómo cocinan en casa: ${COOKING_STYLE_LABELS[a.cookingStyle]}.` : null,
-    a.weekdayCooking ? `Entre semana, cómo le gusta cocinar: ${WEEKDAY_COOKING[a.weekdayCooking]}. El fin de semana, sin prisa.` : null,
+    a.weekdayCooking ? `Entre semana, cómo le gusta cocinar: ${WEEKDAY_COOKING[a.weekdayCooking]}.${a.weekdayCooking === 'lo_minimo' ? '' : ' El fin de semana, sin prisa.'}` : null,
     a.favoriteDishes?.length ? `Platos que le encantan: ${a.favoriteDishes.join(', ')}.` : null,
     a.priority ? `Qué quiere que priorice: ${PRIORITY[a.priority] ?? a.priority}.` : null,
     a.cookingNote?.trim() ? `Su caso, con sus palabras: «${a.cookingNote.trim().slice(0, 500)}»` : null,
@@ -530,7 +532,7 @@ export async function analyzeOnboardingIntoMemory(
   let create = deps.create
   if (!create) {
     if (!env.ANTHROPIC_API_KEY) return none
-    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })
+    const client = anthropicClient()
     create = (p) => client.messages.create(p)
   }
   const store = deps.readMemory && deps.writeMemory ? null : await import('./userMemoryStore.js')

@@ -29,7 +29,7 @@
  *      touching the DB.
  *   5. Computes nutrition (`aggregateNutrition`), allergens (`allergenUnion`),
  *      and `totalTime` (sum of `step.durationMin` if all set, else
- *      `prepTime + cookTime`, else null).
+ *      `prepTime + cookTime` with the steps' waits, PRO-1078, else null).
  *   6. Performs the write inside a Drizzle transaction:
  *        INSERT mode: insert the recipe row, then ingredients, then steps.
  *        UPDATE mode: delete recipe_steps + recipe_ingredients, update the
@@ -68,9 +68,11 @@ import {
   type IngredientCatalogEntry,
 } from './nutrition/aggregate.js'
 import { allergenUnion } from './nutrition/allergens.js'
+import { stepMentionAllergens } from './dietaryRestrictions.js'
+import { unlistedDietMentions, type DietMention } from './stepDietMentions.js'
 import { refreshRecipeDishTypes } from './dishTypes.js'
 import { carryIngredientMarks, ingredientMarksOf, type IngredientMarks } from './ingredientRoles.js'
-import { isDayBeforeWait } from './recipeWaitTime.js'
+import { isDayBeforeStep, totalWithWaits, waitFloor } from './recipeWaitTime.js'
 import type {
   Difficulty,
   IngredientRole,
@@ -148,6 +150,8 @@ export interface RecipeWriteInput {
   tips?: string | null
   substitutions?: string | null
   storage?: string | null
+  /** D-1028: «Y si tienes más tiempo…». */
+  moreTime?: string | null
   /** PRO-220. Undefined on an update keeps what the recipe had (the edit form doesn't send it). */
   advancePrep?: Array<{ text: string; hoursBefore: number }>
   tags?: string[]
@@ -187,7 +191,23 @@ export interface PersistOptions {
    * `softLint = false` so they enforce the full ruleset.
    */
   softLint?: boolean
+  /**
+   * PRO-1116: before saving a home recipe, stop when a step names meat,
+   * fish, shellfish or an allergen the ingredients don't list, so the web
+   * can ask «El paso N dice X. ¿Lo añado a los ingredientes?». Returns only
+   * those, as STEP_DIET_INGREDIENT_NOT_LISTED with their `term`. Without it
+   * («Guardar así») the recipe is saved and its allergens count them too.
+   */
+  askDiet?: boolean
+  /**
+   * PRO-1290: runs inside the write's transaction, once the rows are written
+   * (the admin audit row of a catalogue fix). A throw rolls the save back.
+   */
+  inTransaction?: (tx: PersistTx, recipeId: string) => Promise<void>
 }
+
+/** The Drizzle transaction client `persistRecipe` writes with. */
+export type PersistTx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 export interface PersistOk {
   ok: true
@@ -200,9 +220,16 @@ export interface PersistOk {
   totalTime: number | null
 }
 
+/** PRO-1116: the question the web asks for a step's unlisted meat, fish or allergen. */
+export interface DietQuestionIssue extends LintIssue {
+  code: 'STEP_DIET_INGREDIENT_NOT_LISTED'
+  /** The words as the step says them («gambas»): the line «Añadir» writes. */
+  term: string
+}
+
 export interface PersistErr {
   ok: false
-  errors: LintIssue[]
+  errors: Array<LintIssue | DietQuestionIssue>
   warnings: LintIssue[]
 }
 
@@ -224,6 +251,7 @@ interface BuiltCatalog {
   full: FullCatalogRow[]
   lint: CatalogIngredient[]
   nutrition: Map<string, IngredientCatalogEntry>
+  names: Map<string, string>
   allergens: Map<string, { allergenTags?: string[] | null }>
   ids: Set<string>
   loadedAt: number
@@ -303,7 +331,7 @@ async function loadCatalog(requiredIds: readonly string[] = []): Promise<BuiltCa
     allergens.set(c.id, { allergenTags: c.allergenTags ?? [] })
   }
 
-  cached = { full, lint, nutrition, allergens, ids: new Set(full.map((c) => c.id)), loadedAt: now }
+  cached = { full, lint, nutrition, names: new Map(full.map((c) => [c.id, c.name])), allergens, ids: new Set(full.map((c) => c.id)), loadedAt: now }
   return cached
 }
 
@@ -444,18 +472,37 @@ function resolveSteps(
   return { steps: resolved, errors }
 }
 
+/** «El paso 2 dice gambas. ¿Lo añado a los ingredientes?» */
+function dietQuestion(m: DietMention): DietQuestionIssue {
+  return {
+    code: 'STEP_DIET_INGREDIENT_NOT_LISTED',
+    message: `El paso ${m.step + 1} dice «${m.said}». ¿Lo añado a los ingredientes?`,
+    path: `steps[${m.step}].text`,
+    term: m.said,
+  }
+}
+
+function reviewNote(issue: LintIssue): LintIssue {
+  return { code: issue.code, message: issue.message, ...(issue.path ? { path: issue.path } : {}) }
+}
+
 // ─── totalTime ──────────────────────────────────────────────────
 
-function computeTotalTime(input: RecipeWriteInput): number | null {
-  // PRO-402: a wait of the day before (soak, marinade…) is not part of it.
-  const steps = (input.steps ?? []).filter((s) => !isDayBeforeWait({ text: s.text, durationMin: s.durationMin, technique: s.technique }))
+/**
+ * Sum of `step.durationMin` if all set (a soak or a night in the fridge
+ * left out: done the day before), else `prepTime + cookTime` with the waits
+ * (resting, rising, the fridge…) the steps give (PRO-1078).
+ */
+export function computeTotalTime(input: Pick<RecipeWriteInput, 'steps' | 'prepTime' | 'cookTime'>): number | null {
+  const steps = (input.steps ?? []).map((s) => ({ text: s.text ?? '', durationMin: s.durationMin ?? null, technique: s.technique ?? null }))
   if (steps.length > 0 && steps.every((s) => s.durationMin != null)) {
-    return steps.reduce((acc, s) => acc + (s.durationMin ?? 0), 0)
+    const sum = steps.filter((s) => !isDayBeforeStep(s)).reduce((acc, s) => acc + (s.durationMin ?? 0), 0)
+    return sum > 0 ? sum : steps.reduce((acc, s) => acc + (s.durationMin ?? 0), 0)
   }
   const prep = input.prepTime ?? 0
   const cook = input.cookTime ?? 0
-  if (prep === 0 && cook === 0) return null
-  return prep + cook
+  if (prep === 0 && cook === 0) return waitFloor(null, null, steps)
+  return totalWithWaits({ prepTime: prep, cookTime: cook, totalTime: prep + cook }, steps)
 }
 
 // ─── Main entry point ───────────────────────────────────────────
@@ -484,6 +531,9 @@ export async function persistRecipe(
     servings: input.servings,
     prepTime: input.prepTime ?? null,
     cookTime: input.cookTime ?? null,
+    activeTime: input.activeTime ?? null,
+    moreTime: input.moreTime ?? null,
+    frequency: input.frequency ?? null,
     difficulty: input.difficulty,
     meals: input.meals,
     seasons: input.seasons ?? [],
@@ -506,12 +556,26 @@ export async function persistRecipe(
   const lintResult: LintResult = lintRecipe(lintInput, {
     ingredientCatalog: catalog.lint,
     force: opts.force,
+    // D-1028: Cocina's identity checks, only on catalogue recipes (warnings).
+    catalog: opts.authorId === null,
   })
   if (!lintResult.ok) {
     if (!opts.softLint) {
       return { ok: false, errors: lintResult.errors, warnings: lintResult.warnings }
     }
     // softLint: errors become warnings, recipe is persisted for user review.
+  }
+  // PRO-1116: on a home recipe, what the steps name that changes the diet
+  // or the allergens and the ingredients don't list.
+  const dietMentions: DietMention[] = opts.authorId !== null
+    ? unlistedDietMentions(
+        refResolution.steps.map((s) => s.text ?? ''),
+        input.ingredients.map((ing) => catalog.names.get(ing.ingredientId)).filter((n): n is string => !!n),
+        input.name,
+      )
+    : []
+  if (opts.askDiet && dietMentions.length > 0) {
+    return { ok: false, errors: dietMentions.map(dietQuestion), warnings: [] }
   }
   // Whether soft or strict, surface every finding (errors+warnings) as warnings
   // on the response; soft mode just doesn't block.
@@ -531,10 +595,14 @@ export async function persistRecipe(
     })) as any,
     catalog: catalog.nutrition,
   })
-  const allergens = allergenUnion(
+  const ingredientAllergens = allergenUnion(
     input.ingredients.map((ing) => ({ ingredientId: ing.ingredientId })),
     catalog.allergens,
   )
+  // «Guardar así» (PRO-1116): the recipe's allergens count what the steps name too.
+  const allergens = dietMentions.length > 0
+    ? [...new Set([...ingredientAllergens, ...stepMentionAllergens(dietMentions)])].sort() as typeof ingredientAllergens
+    : ingredientAllergens
   const totalTime = computeTotalTime(input)
 
   // Write inside a transaction.
@@ -569,6 +637,8 @@ export async function persistRecipe(
       tips: textOrNull(input.tips),
       substitutions: textOrNull(input.substitutions),
       storage: textOrNull(input.storage),
+      // D-1028: only when sent (an update that leaves it out keeps it, like advancePrep).
+      ...(input.moreTime !== undefined ? { moreTime: textOrNull(input.moreTime) } : {}),
       nutritionPerServing: aggregate.perServing,
       nutritionIncomplete: aggregate.incomplete,
       tags: input.tags ?? [],
@@ -582,6 +652,9 @@ export async function persistRecipe(
       frequency: input.frequency ?? null,
       // Course classification (entrante/principal/postre). Null = versatile.
       course: input.course ?? null,
+      // PRO-1116: a home recipe keeps what the reviewer found and no longer
+      // stops the save; the ficha shows it to the author («Revisa: …»).
+      ...(opts.authorId !== null ? { reviewNotes: lintResult.ok ? [] : lintResult.errors.map(reviewNote) } : {}),
       updatedAt: new Date(),
     }
 
@@ -663,6 +736,7 @@ export async function persistRecipe(
       )
     }
 
+    if (opts.inTransaction) await opts.inTransaction(tx, id)
     return id
   })
 

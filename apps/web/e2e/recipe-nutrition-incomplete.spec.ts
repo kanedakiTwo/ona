@@ -1,7 +1,8 @@
 /**
  * PRO-176 — a recipe whose nutrition can't be calculated (an ingredient by
  * units with no weight per unit) shows no figures on its ficha: no kcal under
- * the title, and the Nutrición tab says «Aún no podemos calcular la nutrición
+ * the title, and the folded «Nutrición por ración» line (reenfoque,
+ * 2026-12-11: no longer a tab) says «Aún no podemos calcular la nutrición
  * de esta receta». Mobile, 390×844.
  */
 
@@ -44,9 +45,8 @@ test('recipe detail: incomplete nutrition shows no kcal', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ternera por piezas de prueba', { timeout: 15_000 })
   await expect(page.getByText(/kcal/i)).toHaveCount(0)
 
-  const tablist = page.getByRole('tablist', { name: /secciones de la receta/i })
-  await tablist.getByRole('tab', { name: /^nutrición$/i }).click()
-  const nutPanel = page.getByRole('tabpanel', { name: /nutrición/i })
+  const nutPanel = page.getByTestId('recipe-nutrition')
+  await nutPanel.getByText('Nutrición por ración').click()
   await expect(nutPanel.getByTestId('nutrition-unavailable')).toContainText(
     'Aún no podemos calcular la nutrición de esta receta.',
   )

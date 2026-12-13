@@ -6,15 +6,18 @@ import { applyProfileFromMemories } from '../services/profileFromMemories.js'
 import { applyCatalogRecipeTimes } from '../services/catalogRecipeTimes.js'
 import { applyHouseholdRecipeTimes } from '../services/householdRecipeTimes.js'
 import { applyCatalogTimeTrim } from '../services/recipeTimeTrim.js'
+import { applyRecipeWaitTimes } from '../services/recipeWaitTime.js'
 import { applyCatalogIngredientAisles } from '../services/catalogIngredientAisles.js'
 import { applyNutritionCompleteness } from '../services/nutritionCompleteness.js'
 import { applyEdibleFractions } from '../services/nutrition/edibleFraction.js'
+import { applyWrongUsdaMatchFixes } from '../services/nutrition/wrongUsdaMatches.js'
 import { applyCompoundIngredientTags } from '../services/compoundIngredients.js'
 import { applyNameAllergenTags } from '../services/nutrition/allergenBackfill.js'
 import { logRecipeAllergenMismatches } from '../services/nutrition/recipeAllergenSync.js'
 import { applyRecipeDishTypes } from '../services/dishTypes.js'
 import { applyWeekTypeMigration } from '../services/weekType.js'
 import { applyUndercookedMarks } from '../services/undercookedRecipes.js'
+import { applyEverydayTags } from '../services/everydayRecipes.js'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
@@ -65,6 +68,13 @@ async function main() {
   } catch (err) {
     console.error('[catalog-time-trim] failed:', err)
   }
+  // Idempotent (PRO-1078): every recipe's total counts its waits (resting,
+  // rising, the fridge…) and no longer a soak the night before.
+  try {
+    await applyRecipeWaitTimes(db)
+  } catch (err) {
+    console.error('[recipe-wait-time] failed:', err)
+  }
   // Idempotent data fix (PRO-177): eggs and tofu leave «Carnes y pescados»
   // for «Lácteos y huevos» (only exact names still in `proteinas`).
   try {
@@ -78,6 +88,14 @@ async function main() {
     await applyEdibleFractions(db)
   } catch (err) {
     console.error('[edible-fraction] failed:', err)
+  }
+  // Idempotent (PRO-1399): rows that took another food's values from USDA
+  // («pechuga de pollo» = dulce de leche) get the right ones, or none for
+  // Cocina's fill; the recipes that use them are recomputed.
+  try {
+    await applyWrongUsdaMatchFixes(db)
+  } catch (err) {
+    console.error('[wrong-usda-match] failed:', err)
   }
   // Idempotent (PRO-198): the obvious compound ingredients («Sobras del
   // cocido», «Caldo de cocido», generic sausages…) get what they contain,
@@ -130,6 +148,13 @@ async function main() {
     await applyUndercookedMarks(db)
   } catch (err) {
     console.error('[undercooked-marks] failed:', err)
+  }
+  // Idempotent, additive (D-1037): Cocina's «de diario» recipes (COC-513) get
+  // their hidden tag `diario`, read by the menu (PRO-1200) and the repertoire deck.
+  try {
+    await applyEverydayTags(db)
+  } catch (err) {
+    console.error('[everyday-tags] failed:', err)
   }
   await pool.end()
 }

@@ -1,8 +1,9 @@
 /**
  * PRO-55 «Mimo, manos libres» in cook mode (apps/web/src/lib/mimoHandsFree.ts):
- * in `/recipes/<id>/cook` a silence does not end hands-free — Mimo listens
- * again — while everywhere else it still ends quietly. A broken mic always
- * stops it, and leaving cook mode turns it off.
+ * in `/recipes/<id>/cook` a silence never ends hands-free — Mimo listens
+ * again. Everywhere else it ends after 5 minutes of silence (PRO-1034,
+ * mimoHandsFreeApp.test.ts). A broken mic always stops it, and leaving cook
+ * mode turns off one started there.
  */
 import { describe, expect, it } from 'vitest'
 import { handsFreeAfterSilence, isCookPath, leavesCookMode } from '../../../web/src/lib/mimoHandsFree'
@@ -15,10 +16,8 @@ describe('handsFreeAfterSilence', () => {
     expect(handsFreeAfterSilence(`${COOK}/`, null)).toBe('listen-again')
   })
 
-  it('outside cook mode a silence still ends hands-free', () => {
-    for (const path of ['/menu', '/recipes', '/recipes/abc', '/shopping', '/profile', null]) {
-      expect(handsFreeAfterSilence(path, null)).toBe('stop')
-    }
+  it('in cook mode not even 5 minutes of silence end it', () => {
+    expect(handsFreeAfterSilence(COOK, null, 60 * 60_000)).toBe('listen-again')
   })
 
   it('a mic error stops it even in cook mode (no endless retry)', () => {

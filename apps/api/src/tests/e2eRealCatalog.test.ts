@@ -3,7 +3,7 @@
  * turns staging's public API JSON into rows of our tables.
  */
 import { describe, expect, it } from 'vitest'
-import { ingredientRow, realCatalogDatabaseUrl, recipeRows } from '../../scripts/e2eRealCatalog.js'
+import { ingredientRow, migrateCommand, prepareCatalog, realCatalogDatabaseUrl, recipeRows } from '../../scripts/e2eRealCatalog.js'
 
 describe('realCatalogDatabaseUrl', () => {
   it('puts the copy next to the suite database, keeping the rest', () => {
@@ -65,5 +65,34 @@ describe('recipeRows', () => {
     expect(rows[1].values).toMatchObject({ id: 'ri1', recipe_id: 'r1', ingredient_id: 'i1', note: 'picado', display_order: 0 })
     expect(rows[2].values).toMatchObject({ display_order: 7, optional: false })
     expect(rows[3].values).toMatchObject({ recipe_id: 'r1', index: 0, ingredient_refs: ['ri1'], duration_min: 2, temperature: null })
+  })
+})
+
+describe('prepareCatalog (2026-12-01: the copy had no «de diario» recipe)', () => {
+  it('after a copy it migrates again, so the boot backfills tag the copied recipes', async () => {
+    const calls: string[] = []
+    let recipes = 0
+    const out = await prepareCatalog({
+      migrate: () => void calls.push(`migrate:${recipes}`),
+      count: async () => ({ recipes, ingredients: 10 }),
+      copy: async () => {
+        calls.push('copy')
+        recipes = 482
+        return 482
+      },
+    })
+    expect(calls).toEqual(['migrate:0', 'copy', 'migrate:482'])
+    expect(out).toEqual({ recipes: 482, ingredients: 10, copied: true })
+  })
+
+  it('an existing copy is only migrated; a short copy fails', async () => {
+    const calls: string[] = []
+    expect(await prepareCatalog({ migrate: () => void calls.push('migrate'), count: async () => ({ recipes: 5, ingredients: 1 }), copy: async () => 0 })).toMatchObject({ copied: false })
+    expect(calls).toEqual(['migrate'])
+    await expect(prepareCatalog({ migrate: () => {}, count: async () => ({ recipes: 0, ingredients: 0 }), copy: async () => 3 })).rejects.toThrow('copied 0 of 3')
+  })
+
+  it('runs db:migrate with this Node and tsx, not pnpm', () => {
+    expect(migrateCommand()).toEqual({ command: process.execPath, args: ['--import', 'tsx', 'src/db/migrate.ts'] })
   })
 })

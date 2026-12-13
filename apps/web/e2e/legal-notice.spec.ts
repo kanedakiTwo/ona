@@ -77,20 +77,20 @@ test('/privacidad: AiKit only makes the recipe images, with OpenAI models', asyn
   const main = page.getByTestId('reading-column')
   await expect(main).not.toContainText('cuando lo pides')
   await expect(main).not.toContainText('Gemini')
-  await expect(main).toContainText('Última actualización: 1 de diciembre de 2026')
+  await expect(main).toContainText('Última actualización: 15 de diciembre de 2026')
   // D-189: the daily reviewer also reads Mimo's chat in the app.
   await expect(main).toContainText('conversaciones con Mimo, en la web y por WhatsApp, para detectar errores del asistente')
 })
 
-// PRO-1122 (Miguel, 2026-11-05, word for word): Groq, then OpenAI, transcribe; Oracle keeps the encrypted
+// PRO-1122 (Miguel, 2026-11-05, word for word): Groq, then OpenAI, transcribe (E-136: also «Lo que ya cocináis»); Oracle keeps the encrypted
 // nightly copy (D-138) for 14 days. Groq's last sentence is from 2026-10-25 (console.groq.com/docs/your-data).
 test('/privacidad: Groq and OpenAI transcribe the voice, Oracle keeps the copies 14 days', async ({ page }) => {
   await page.goto('/privacidad')
   await expect(page.getByTestId('privacy-processor-groq')).toHaveText(
-    'Groq (empresa de EE. UU.): pasa a texto lo que le dices a Mimo con la voz y las notas de voz de WhatsApp. Solo recibe el audio. No entrena con esos datos ni los guarda, salvo registros de hasta 30 días para la fiabilidad del servicio y la prevención de abusos.',
+    'Groq (empresa de EE. UU.): pasa a texto lo que le dices a Mimo con la voz, las notas de voz de WhatsApp y lo que nos cuentas en voz alta sobre lo que cocináis en casa. Solo recibe el audio. No entrena con esos datos ni los guarda, salvo registros de hasta 30 días para la fiabilidad del servicio y la prevención de abusos.',
   )
   await expect(page.getByTestId('privacy-processor-openai')).toHaveText(
-    'OpenAI: si Groq no está disponible, pasa a texto lo que le dices a Mimo con la voz y las notas de voz de WhatsApp; y, si AiKit no está disponible, genera las imágenes de recetas (solo recibe el nombre y los ingredientes de la receta).',
+    'OpenAI: si Groq no está disponible, pasa a texto lo que le dices a Mimo con la voz, las notas de voz de WhatsApp y lo que nos cuentas en voz alta sobre lo que cocináis en casa; y, si AiKit no está disponible, genera las imágenes de recetas (solo recibe el nombre y los ingredientes de la receta).',
   )
   await expect(page.getByTestId('privacy-processor-oracle')).toHaveText(
     'Oracle Cloud: guarda cada noche una copia de seguridad de la base de datos, cifrada con una clave que solo tiene Mimoia, en su centro de datos de Madrid (Unión Europea). Oracle no puede leerla.',
@@ -197,4 +197,49 @@ test('/privacidad: Telegram is its own controller, not one of our processors (LE
   const main = page.getByTestId('reading-column')
   await expect(main).toContainText('con Mimo en la web, por WhatsApp y por Telegram')
   await expect(main).toContainText('tu historial de WhatsApp y de Telegram')
+})
+
+// Legal's launch review (E-153, 2026-12-10, annex §A): the terms say who provides the service, the right of
+// withdrawal, renewal and cancellation, liability and complaints; no «tal cual» and no «Podemos modificar… en cualquier momento».
+test('/terminos: provider, withdrawal, renewal, liability, changes and complaints (Legal E-153)', async ({ page }) => {
+  await page.goto('/terminos')
+  const main = page.getByTestId('reading-column')
+  await expect(main).toContainText('Última actualización: 15 de diciembre de 2026')
+  const provider = page.getByTestId('terms-provider')
+  await expect(provider).toContainText(`Mimoia es un servicio de ${OWNER}, trabajador autónomo, con NIF ${NIF} y domicilio en ${ADDRESS}.`)
+  await expect(provider).toContainText('hola@mimoia.com')
+  await expect(page.getByTestId('terms-acceptance')).toContainText('Si contratas un plan de pago, los aceptas expresamente al suscribirte.')
+  const withdrawal = page.getByTestId('terms-withdrawal')
+  await expect(withdrawal).toContainText('tienes 14 días naturales desde que lo contratas (el día que dejas la tarjeta) para desistir sin dar ninguna razón y sin coste')
+  await expect(withdrawal).toContainText('te devolvemos todo en 14 días como mucho, por el mismo medio de pago, a través de Link.')
+  const renewal = page.getByTestId('terms-renewal')
+  await expect(renewal).toContainText('La suscripción no tiene permanencia: dura hasta que la canceles y se renueva sola cada mes o cada año')
+  await expect(renewal).toContainText('Antes del primer cobro y antes de cada renovación anual te avisamos por email al menos 15 días antes')
+  await expect(page.getByTestId('terms-liability')).toContainText('Nada de esto limita los derechos que te da la ley como consumidor.')
+  await expect(page.getByTestId('terms-changes')).toContainText('Te avisamos por email al menos 30 días antes, con lo que cambia.')
+  const complaints = page.getByTestId('terms-complaints')
+  await expect(complaints).toContainText('te contestamos en 15 días como mucho')
+  await expect(complaints).toContainText('Por ahora no estamos adheridos a ningún sistema de arbitraje de consumo.')
+  await expect(main).not.toContainText('tal cual')
+  await expect(main).not.toContainText('Podemos modificar estos términos en cualquier momento')
+  await expect(main).not.toContainText('implica su aceptación')
+})
+
+// Legal's launch review (E-153 §A7): with Managed Payments, Link is its own controller, not one of our processors.
+// E-136 (Legal, 2026-12-01): «Lo que ya cocináis» — the audio and the text are not kept, only the dishes.
+test('/privacidad: Link is its own controller; what you tell us you cook at home (Legal E-153, E-136)', async ({ page }) => {
+  await page.goto('/privacidad')
+  const link = page.getByTestId('privacy-link')
+  await expect(link).toContainText('Link, de Stripe, es quien te vende la suscripción y cobra el pago')
+  await expect(link).toContainText('como responsable de su propio servicio, con su política de privacidad (link.com/privacy)')
+  await expect(link).toContainText('nunca tu tarjeta')
+  await expect(page.getByTestId('reading-column').locator('li', { hasText: 'Stripe (a través de Link)' })).toHaveCount(0)
+  const repertoire = page.getByTestId('privacy-repertoire')
+  await expect(repertoire).toContainText('Lo que nos cuentas que cocináis en casa.')
+  await expect(repertoire).toContainText('El audio lo pasa a texto Groq (u OpenAI, si Groq no está disponible) y no lo guardamos.')
+  await expect(repertoire).toContainText('si aparece alguno, no lo guardamos.')
+  await expect(page.getByTestId('privacy-processor-anthropic')).toContainText('la lectura de los platos que nos cuentas que cocináis en casa')
+  await expect(page.getByTestId('privacy-repertoire-retention')).toHaveText(
+    'El audio y el texto de lo que nos cuentas que cocináis en casa no se guardan: solo los platos que sacamos de ahí y tus respuestas.',
+  )
 })

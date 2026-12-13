@@ -226,6 +226,7 @@ export function CookNowFlow({
           setDisplacing(null)
           if (item) place(item, displacedTo)
         }}
+        onCancel={() => setDisplacing(null)}
       />
     </div>
   )

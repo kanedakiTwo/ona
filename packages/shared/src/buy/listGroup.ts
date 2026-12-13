@@ -12,7 +12,8 @@
  */
 
 import type { Aisle } from '../constants/enums.js'
-import { normalizeBuyName, resolveBuyRule } from './convert.js'
+import type { BuyableUnit } from '../types/shopping.js'
+import { normalizeBuyName, orderQtyInGrams, pieceCount, resolveBuyRule } from './convert.js'
 import { BUY_RULES, LIST_SPLIT_RULES, type BuyRule } from './rules.js'
 
 export interface ShoppingGroup {
@@ -22,9 +23,27 @@ export interface ShoppingGroup {
   rule: BuyRule | null
   /** Aisle the rule gives the line, beating the catalogue's. */
   aisle: Aisle | null
+  /**
+   * Aisle of the shop the name is bought at (fish and meat → «Carnes y
+   * pescados», PRO-1092), only for a catalogue line filed under «Otros» or
+   * with no aisle: Carmen's pescadilla and pescado blanco were in «Otros».
+   */
+  shopAisle: Aisle | null
 }
 
 const baseName = (name: string) => normalizeBuyName(name.split(' · ')[0] ?? name)
+
+/**
+ * Names that are the same product on the list though no rule joins them
+ * (PRO-1092, Familia Ruiz: «Levadura» and «Levadura quimica» in two lines
+ * for one bizcocho). A bare «levadura» in a recipe is the chemical one; bread
+ * says «levadura de panadería» or «fresca».
+ */
+const SAME_NAME: Record<string, string> = { levadura: 'levadura quimica' }
+const nameKey = (name: string) => {
+  const n = baseName(name)
+  return SAME_NAME[n] ?? n
+}
 
 /** Exact rule names (first rule wins, like `resolveBuyRule`). */
 const EXACT = new Map<string, { rule: BuyRule; preset: string | null }>()
@@ -63,10 +82,78 @@ export function shoppingGroupOf(name: string): ShoppingGroup {
   const exact = exactRule(name)
   const aisle = (exact?.rule ?? resolveBuyRule(name)?.rule)?.aisle ?? null
   const rule = exact?.rule ?? null
+  const shopAisle = rule && (rule.shop === 'pescaderia' || rule.shop === 'carniceria') ? 'proteinas' : null
   if (!rule || LIST_SPLIT_RULES.has(rule.key) || rule.noun.some((n) => n.includes('{name}'))) {
-    return { key: `name:${baseName(name)}`, rule: null, aisle }
+    return { key: `name:${nameKey(name)}`, rule: null, aisle, shopAisle }
   }
-  return { key: `rule:${rule.key}:${exact?.preset ?? ''}`, rule, aisle }
+  return { key: `rule:${rule.key}:${exact?.preset ?? ''}`, rule, aisle, shopAisle }
+}
+
+/** «Huevo» = «huevos», «limón» = «limones», «hueso» = «huesos». */
+function sameWord(a: string, b: string): boolean {
+  return a === b || `${a}s` === b || `${b}s` === a || `${a}es` === b || `${b}es` === a
+}
+
+/** Words of a name as the list compares them: no accents, no «(1 sobre)», no « · MANUAL». */
+const words = (name: string) => baseName(name).replace(/\s*\(.*?\)\s*/g, ' ').trim().split(' ').filter(Boolean)
+
+/**
+ * Whether a line typed by hand (or by Mimo) is the same product as a line of
+ * the menu (PRO-1092): «Jamón cocido» and «Jamón de york», «Hueso de pollo»
+ * and «Huesos de pollo», «Levadura química (1 sobre)» and «Levadura», or a
+ * shorter name of the same rule: «Leche» and «Leche entera». Never two
+ * different products of a rule: «Leche desnatada» is not «Leche entera», and
+ * «Pan» is not «Pan rallado».
+ */
+export function sameListProduct(a: string, b: string): boolean {
+  const wa = words(a)
+  const wb = words(b)
+  if (wa.length === 0 || wb.length === 0) return false
+  if (shoppingGroupOf(wa.join(' ')).key === shoppingGroupOf(wb.join(' ')).key) return true
+  const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa]
+  if (!short.every((w, i) => sameWord(w, long[i]!))) return false
+  if (short.length === long.length) return true
+  const rs = exactRule(short.join(' '))?.rule
+  const rl = exactRule(long.join(' '))?.rule
+  return !!rs && rs === rl
+}
+
+/** The buy rule a catalogue name is exactly (plus harmless words); null when it only reaches one by dropping a word. */
+export function exactBuyRule(name: string): BuyRule | null {
+  return exactRule(name)?.rule ?? null
+}
+
+/**
+ * Grams a recipe «u» weighs for a fruit-and-veg rule sold by the piece
+ * (PRO-1307): its `ug` (a clove of garlic, a mushroom, a stick of celery),
+ * else the piece itself (`g`: una cebolla, un puerro, un brócoli) when the
+ * shop sells it loose; null for anything else (a «u» of strawberries isn't a
+ * 500 g bandeja), and then the list converts as before.
+ */
+export function listPieceGrams(rule: BuyRule | null): number | null {
+  if (!rule || rule.shop !== 'fruteria' || rule.by !== 'pieza') return null
+  return rule.ug ?? (rule.unit ? null : rule.g ?? null)
+}
+
+const qtyNum = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
+
+/**
+ * How a list line is bought when the shop sells it in something other than
+ * what the recipes count (PRO-1307): garlic in heads, mushrooms in trays,
+ * parsley in bunches. `pieces` is what to ask for («4 cabezas», «3
+ * bandejas»); `counted` is the recipes' own count when it has a name («35
+ * dientes»). null when the line's name has no such rule (an onion is already
+ * «9 u»).
+ */
+export function listBuyAs(name: string, quantity: number, unit: BuyableUnit): { pieces: string; counted: string | null } | null {
+  if (!(quantity > 0)) return null
+  const rule = exactBuyRule(name)
+  if (!rule || rule.shop !== 'fruteria' || rule.by !== 'pieza' || !rule.unit) return null
+  const grams = orderQtyInGrams(quantity, unit, rule.key)
+  if (grams == null) return null
+  const n = pieceCount(rule, quantity, unit, grams)
+  const counted = unit === 'u' && rule.uName ? `${qtyNum(quantity)} ${rule.uName[quantity === 1 ? 0 : 1]}` : null
+  return { pieces: `${n} ${rule.unit[n === 1 ? 0 : 1]}`, counted }
 }
 
 /** Exact names that never go on the list (tap water, salt). */

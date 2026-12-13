@@ -19,6 +19,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import type { RepertoireStatus } from "@ona/shared"
 import { REPERTOIRE_STATUS_KEY, postRepertoireDismiss, useRepertoireStatus } from "@/hooks/useRepertoire"
 import { TasteMenuCard } from "./TasteOffers"
+import { useMenuNoticeTurn } from "@/components/menu/MenuNoticeSlot"
 
 export type RepertoireOfferKind = "first" | "more"
 
@@ -65,8 +66,11 @@ export function RepertoireMenuCard() {
       qc.setQueryData<RepertoireStatus>(REPERTOIRE_STATUS_KEY, (old) => (old ? (more ? { ...old, more: false } : { ...old, dismissed: true }) : old))
     },
   })
+  // One notice at a time on /menu (`lib/menuNotices.ts`).
+  const turn = useMenuNoticeTurn("repertoire", !offer.pending && offer.kind != null)
   if (offer.pending) return null
   if (!offer.kind) return <TasteMenuCard />
+  if (!turn) return null
   const copy = COPY[offer.kind]
   return (
     <section

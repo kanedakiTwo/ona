@@ -73,8 +73,24 @@ const NO_DISH_SHEET_ACTIONS = [
   'semana_tipo',
 ] as const
 
+/**
+ * La hoja de una comida con un plato, rehecha según el día (2026-12-11): lo
+ * de antes sigue contando igual («Elegir otro» es `elegir_receta`, «Que elija
+ * Mimo» `cambiar_azar`, «Ya lo tengo en casa» `ya_hecho`, «Más» `mas_opciones`,
+ * el rojo «Hoy no comemos en casa» `quitar_comida`, «Ya la hemos hecho»
+ * `cocinada`); lo nuevo:
+ * - `cambiar`: hoy, la fila «Cambiar» que abre «Elegir otro» / «Que elija Mimo».
+ * - `cocinar`: hoy, «Empezar a cocinar» (el modo cocina).
+ * - `cocinamos` / `otra_cosa`: un día pasado, «¿Qué tal fue?».
+ * - `repetir`: un día pasado, «Repetirla pronto» (las estrellas de «Repetir a menudo»).
+ * - `no_gusta`: en «Más», «No nos gusta esta receta» (el «No es para nosotros» del hogar).
+ * - `deshacer` / `veto_aviso`: el aviso tras cambiar el plato, «Deshacer» y
+ *   «Que <antiguo> no vuelva esta semana» (el veto de la semana).
+ */
+const PLATE_SHEET_ACTIONS = ['cambiar', 'cocinar', 'cocinamos', 'otra_cosa', 'repetir', 'no_gusta', 'deshacer', 'veto_aviso'] as const
+
 export const MENU_SHEET_ACTIONS = {
-  comida: MEAL_SHEET_ACTIONS,
+  comida: [...MEAL_SHEET_ACTIONS, ...PLATE_SHEET_ACTIONS],
   comida_varios: [...MEAL_SHEET_ACTIONS, 'ordenar_platos'],
   // PRO-1176: el «···» de cada plato. «Cambiar este plato» cuenta como `elegir_receta` y su «Que elija Mimoia», como `cambiar_azar`.
   plato: ['ver_receta', 'elegir_receta', 'cambiar_azar', 'sobras_si', 'sobras_no', 'vetar', 'quitar_plato', 'editar_nota'],

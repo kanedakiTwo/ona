@@ -24,21 +24,35 @@ ROUTES=(
   /
   /lista/00000000
   /lista/baja
+  /newsletter/baja
+  /newsletter/comparte
+  /invites/00000000
+  /offline
   /login
   /register
   /recuperar
   /reset
   /onboarding
+  /onboarding/voz
   /repertorio
   /menu
+  /menu/mes
+  /menu/imprimir
   /cocinar
   /profile/pantry
   /shopping
   /recipes
+  /recipes/mias
+  /recipes/recetarios
+  /recipes/coleccion/prueba
+  /receta-del-dia
+  /receta-del-dia/2026-01-01
   /recipes/new
   "/recipes/${UUID}"
   "/recipes/${UUID}/edit"
   /profile
+  /profile/ajustes
+  "/profile/quien/${UUID}"
   /profile/casa
   /profile/casa/alergias
   /profile/casa/cole
@@ -60,7 +74,9 @@ ROUTES=(
   /menu/history
   "/cookbooks/${UUID}"
   /admin
+  /curator
   /privacidad
+  /precios
   /como-funciona
   /aviso-legal
   /terminos

@@ -6,6 +6,7 @@ import { loadMenuWaitReport } from '../services/menuWaitReport.js'
 import { loadMimoCacheWeekly } from '../services/mimoTurnCost.js'
 import { loadCapHits } from '../services/capHits.js'
 import { loadApiSaldo } from '../services/apiSaldo.js'
+import { loadApiPace } from '../services/spendPace.js'
 import { loadDraftRecipes } from '../services/draftRecipes.js'
 import { loadFeatureUsageReport } from '../services/featureUsageReport.js'
 import { loadAssistantFlags } from '../services/assistantFlags.js'
@@ -19,6 +20,7 @@ import { flagsForAgents } from '../services/agentView.js'
  *     and cost per active household (specs/metrics.md), plus `capHits`: who
  *     reached a spend cap this Madrid month (PRO-1090, services/capHits.ts),
  *     `apiSaldo`: since when Anthropic has no credit (PRO-1101, services/apiSaldo.ts),
+ *     `apiPace`: the month's API spend against its pace line (D-1040, services/spendPace.ts),
  *     and `recipes`: drafts waiting for Miguel, by batch (PRO-1119, services/draftRecipes.ts);
  *   - GET /admin/usage?days=28[&includeInternal=1] — product analytics from
  *     `usage_events`: counts per day and event, active households, activation
@@ -54,13 +56,14 @@ const flag = (raw: unknown) => raw === '1' || raw === 'true'
 router.get('/admin/metrics', metricsAuth, async (req, res) => {
   try {
     const weeks = intParam(req.query.weeks, 8, 1, 52)
-    const [metrics, capHits, apiSaldo, recipes] = await Promise.all([
+    const [metrics, capHits, apiSaldo, apiPace, recipes] = await Promise.all([
       loadBusinessMetrics({ weeks, includeInternal: flag(req.query.includeInternal) }),
       loadCapHits(),
       loadApiSaldo(),
+      loadApiPace(),
       loadDraftRecipes(),
     ])
-    res.json({ ...metrics, capHits, apiSaldo, recipes })
+    res.json({ ...metrics, capHits, apiSaldo, apiPace, recipes })
   } catch (err: any) {
     console.error('[metrics] failed:', err?.message ?? err)
     res.status(500).json({ error: 'Internal server error' })

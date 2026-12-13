@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { motion, useMotionValue, animate, type PanInfo } from "motion/react"
 
 // Same order as the bottom tab bar (Navbar NAV_ITEMS).
-const NAV_ORDER = ["/menu", "/cocinar", "/shopping", "/recipes", "/profile"]
+const NAV_ORDER = ["/menu", "/shopping", "/recipes", "/profile"]
 
 /**
  * The swipe between tabs is a finger gesture. With a mouse (or a touchpad,

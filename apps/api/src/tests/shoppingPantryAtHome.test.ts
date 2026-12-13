@@ -16,6 +16,98 @@ const manual = (name: string, extra: Partial<ShoppingItem> = {}): ShoppingItem =
 const row = (name: string, quantity: number, unit = 'u', ingredientId: string | null = null): PantryAmount => ({ ingredientId, name, quantity, unit })
 const atHome = (items: ShoppingItem[]) => items.filter((i) => i.inStock).map((i) => i.name)
 
+/**
+ * PRO-1417 (Familia Ruiz 2026-12-09/10, Laura 2026-12-09): the «ya tienes» of
+ * the list is what the pantry holds. Ruiz had 800 g of tomate triturado and the
+ * line said «ya tienes 1600» (part bought for two weeks); the ajo «ya tienes 7»
+ * with 18; the aceite suave «ya tienes 300» with 100. Laura's «medio calabacín»
+ * in the fridge, with no amount, left «Calabacín 75 g» with nothing.
+ */
+describe('the «ya tienes» comes from the pantry (PRO-1417)', () => {
+  // Ruiz's pantry on 2026-12-10 (`04-despensa.jpg`).
+  const ruiz = [
+    row('Tomate triturado', 800, 'g', 'tomate-triturado'),
+    row('Cebolla', 4, 'u', 'cebolla'),
+    row('Pimiento verde', 300, 'g', 'pimiento-verde'),
+    row('Laurel', 5, 'u', 'laurel'),
+    row('Aceite de oliva suave', 100, 'ml', 'aceite-suave'),
+    row('Ajo', 18, 'u', 'ajo'),
+    row('Aceite de oliva virgen extra', 50, 'ml', 'aove'),
+  ]
+  const says = (it: ShoppingItem) => (it.haveQuantity ? `Te faltan ${missingQuantity(it)} ${it.unit} · ya tienes ${it.haveQuantity} ${it.unit}` : `${it.quantity} ${it.unit}`)
+
+  it('800 g of tomate in the pantry and a line of 1000 g: «Te faltan 200 g · ya tienes 800 g», marked or not', () => {
+    const tomate = (extra: Partial<ShoppingItem> = {}) => line('tomate-triturado', 1000, 'g', { name: 'Tomate triturado', ...extra })
+    expect(says(withPantryAtHome([tomate()], ruiz)[0])).toBe('Te faltan 200 g · ya tienes 800 g')
+    expect(says(withPantryAtHome([tomate({ inStock: true })], ruiz)[0])).toBe('Te faltan 200 g · ya tienes 800 g')
+    expect(says(withPantryAtHome([tomate({ haveQuantity: 600, haveSource: 'inStock' })], ruiz)[0])).toBe('Te faltan 200 g · ya tienes 800 g')
+    // Bought for two weeks (1600), with 800 in the pantry: the pantry.
+    const bought = tomate({ haveQuantity: 1600, haveSource: 'checked', quantity: 1800, mark: { source: 'checked', quantity: 1600, weeks: { '2026-12-07': 800, '2026-12-14': 800 } } })
+    expect(says(withPantryAtHome([bought], ruiz)[0])).toBe('Te faltan 1000 g · ya tienes 800 g')
+  })
+
+  it('the rest of Ruiz\'s list says what the pantry holds', () => {
+    const out = withPantryAtHome(
+      [
+        line('ajo', 21, 'u', { name: 'Ajo', haveQuantity: 7, haveSource: 'inStock' }),
+        line('cebolla', 7, 'u', { name: 'Cebolla', haveQuantity: 3, haveSource: 'inStock' }),
+        line('aceite-suave', 400, 'ml', { name: 'Aceite de oliva suave', haveQuantity: 300, haveSource: 'inStock' }),
+        line('aove', 850, 'ml', { name: 'Aceite de oliva virgen extra', haveQuantity: 762, haveSource: 'checked', mark: { source: 'checked', quantity: 762 } }),
+        line('pimiento-verde', 300, 'g', { name: 'Pimiento verde', haveQuantity: 125, haveSource: 'inStock' }),
+      ],
+      ruiz,
+    )
+    expect(out.map(says)).toEqual([
+      'Te faltan 3 u · ya tienes 18 u',
+      'Te faltan 3 u · ya tienes 4 u',
+      'Te faltan 300 ml · ya tienes 100 ml',
+      'Te faltan 800 ml · ya tienes 50 ml',
+      '300 g',
+    ])
+    // Marked «en casa» in part, and the pantry has the whole line: «en casa».
+    expect(out[4].inStock).toBe(true)
+  })
+
+  it('what the pantry holds without an amount that compares is «ya tienes algo», never nothing (Laura)', () => {
+    const convert = () => null
+    const calabacin = line('calabacin', 75, 'g', { name: 'Calabacín' })
+    const calabaza = line('calabaza', 150, 'g', { name: 'Calabaza' })
+    const laura = [row('Calabacín', 0.5, 'u', 'calabacin'), row('calabaza', 1, 'u')]
+    const out = withPantryAtHome([calabacin, calabaza], laura, convert)
+    expect(out.map((i) => i.pantryHave)).toEqual([null, null])
+    // Still to buy: the pantry never marks a line «en casa» by itself.
+    expect(out.every((i) => !i.inStock && !i.haveQuantity && i.quantity > 0)).toBe(true)
+    // As much as the line or more: the amount, and the line stays to buy.
+    const lots = withPantryAtHome([line('ajo', 7, 'u', { name: 'Ajo' })], ruiz)[0]
+    expect(lots).toMatchObject({ pantryHave: 18, inStock: false, quantity: 7 })
+    expect(missingQuantity(lots)).toBe(7)
+  })
+
+  it('what the pantry said is never remembered as a mark, and part bought survives it', () => {
+    const tomate = line('tomate-triturado', 1000, 'g', { name: 'Tomate triturado' })
+    const first = withPantryAtHome([tomate], ruiz)
+    expect(first[0]).toMatchObject({ haveQuantity: 800, haveSource: 'pantry' })
+    // Next rebuild with the pantry emptied: nothing «ya tienes».
+    const { items, state } = carryItemState([line('tomate-triturado', 1000, 'g', { name: 'Tomate triturado' })], first, {})
+    expect(state['tomate-triturado|g']).toBeUndefined()
+    expect(says(withPantryAtHome(items, [])[0])).toBe('1000 g')
+    expect(withPantryAtHome(first, [])[0].haveQuantity).toBeUndefined()
+    // Part bought for this week, hidden by the pantry, comes back without it.
+    const bought = line('tomate-triturado', 1000, 'g', { name: 'Tomate triturado', haveQuantity: 300, haveSource: 'checked', mark: { source: 'checked', quantity: 300 } })
+    const shown = withPantryAtHome([bought], ruiz)
+    expect(says(shown[0])).toBe('Te faltan 200 g · ya tienes 800 g')
+    const again = carryItemState([line('tomate-triturado', 1000, 'g', { name: 'Tomate triturado' })], shown, {})
+    expect(says(withPantryAtHome(again.items, [])[0])).toBe('Te faltan 700 g · ya tienes 300 g')
+  })
+
+  it('ticked, left out and manual lines are not the pantry\'s business', () => {
+    const ticked = line('ajo', 7, 'u', { checked: true })
+    const skipped = line('ajo', 7, 'u', { skipped: true })
+    const hand = manual('Ajo')
+    expect(withPantryAtHome([ticked, skipped, hand], ruiz)).toEqual([ticked, skipped, hand])
+  })
+})
+
 describe('withPantryAtHome (PRO-1265)', () => {
   it('with an empty pantry nothing is «Ya en casa», even what the memory marked', () => {
     // The memory of an older week marks tortillas and calabacín «en casa».
@@ -70,7 +162,8 @@ describe('withPantryAtHome (PRO-1265)', () => {
 
   it('never marks a line «en casa» by itself', () => {
     const tortillas = line('tortillas', 4)
-    expect(withPantryAtHome([tortillas], [row('Tortillas', 10, 'u', 'tortillas')])[0]).toBe(tortillas)
+    // It says how much there is (PRO-1417), and the line stays to buy.
+    expect(withPantryAtHome([tortillas], [row('Tortillas', 10, 'u', 'tortillas')])[0]).toEqual({ ...tortillas, pantryHave: 10 })
   })
 
   it('names compare without accents, case or a plural', () => {

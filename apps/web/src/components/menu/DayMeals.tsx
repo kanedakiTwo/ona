@@ -27,8 +27,9 @@ import { cookHref } from "@/lib/cookHref"
 import { mealLabel } from "@/lib/labels"
 import { menuRecipeHref } from "@/lib/menuReturn"
 import { trackSheetAction } from "@/lib/usageEvents"
-import { DAY_MEAL_ORDER, dishName, firstRecipeDish, mealEyebrow, slotDishParts, slotMinutes, type DaySlot, type MealKey } from "@/lib/menuDay"
+import { DAY_MEAL_ORDER, dishName, firstRecipeDish, mealEyebrow, slotDishParts, slotTimeLabel, type DaySlot, type MealKey } from "@/lib/menuDay"
 import { RecipeCover, mealIconFor } from "./RecipeCover"
+import { CreatorCredit } from "./CreatorCredit"
 import { RepertoireMark } from "@/components/recipes/RepertoireMark"
 import { ConfirmSheet, MenuSheet, SheetAction } from "./MenuSheet"
 import { NoDishSheets, type NoDishSheet } from "./NoDishSheets"
@@ -230,7 +231,7 @@ export function MealHero({
   const name = first.recipeName ?? "Receta"
   // PRO-1046: a dish of an earlier batch is a táper here: who eats it, not the whole batch.
   const batchTaper = isBatchCooked(first)
-  const eyebrow = mealEyebrow(mealLabel(ctx.meal), batchTaper ? null : slotMinutes(ctx.slot), batchTaper ? (ctx.slot.servings ?? ctx.defaultDiners) : servingsOf(ctx))
+  const eyebrow = mealEyebrow(mealLabel(ctx.meal), batchTaper ? null : slotTimeLabel(ctx.slot), batchTaper ? (ctx.slot.servings ?? ctx.defaultDiners) : servingsOf(ctx))
   // Remember which URL failed, so swapping to another recipe tries its photo.
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const hasPhoto = Boolean(first.imageUrl) && failedSrc !== first.imageUrl
@@ -243,6 +244,7 @@ export function MealHero({
           {name}
         </Link>
       </h2>
+      <CreatorCredit dish={first} link />
       <SlotChips ctx={ctx} first={first} showEatenElsewhere />
       <ExtraDishLines ctx={ctx} handlers={handlers} readOnly={readOnly} size={layout === "card" ? "lg" : "md"} className="mt-1" />
     </div>
@@ -280,6 +282,8 @@ export function MealHero({
       ) : (
       <Link
         href={cookHref(first.recipeId, servingsOf(ctx), { menuId: ctx.menuId, day: ctx.day, meal: ctx.meal })}
+        // What the «Primeros pasos» guide lights up first (reenfoque, 2026-12-11).
+        data-first-steps="cook"
         className="flex h-[46px] flex-1 items-center justify-center gap-2 rounded-full bg-ink px-[22px] text-[15px] font-semibold text-cream transition-colors hover:bg-forest focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink lg:flex-none"
       >
         <Play size={15} fill="currentColor" strokeWidth={0} />
@@ -289,7 +293,7 @@ export function MealHero({
       {!readOnly && (
         <MealOptionsButton
           ctl={ctl}
-          label={`Más opciones de ${mealLabel(ctx.meal).toLowerCase()}: cambiar plato, vetar, comensales`}
+          label={`Más opciones de ${mealLabel(ctx.meal).toLowerCase()}: cambiar plato, comensales`}
           className="h-[46px] w-[46px] border border-border bg-paper"
         />
       )}
@@ -404,7 +408,7 @@ export function MealRow({
   // «Cenamos fuera», shows its first text as the title, PRO-185).
   const { main } = slotDishParts(ctx.slot)
   const title = main ? dishName(main) : ""
-  const eyebrow = mealEyebrow(label, slotMinutes(ctx.slot))
+  const eyebrow = mealEyebrow(label, slotTimeLabel(ctx.slot))
   const body = (
     <>
       <RecipeCover
@@ -419,6 +423,7 @@ export function MealRow({
           {eyebrow}
         </span>
         <span className={`font-serif-text text-[20px] font-[650] leading-[1.15] text-ink ${first ? "" : "italic"}`}>{title}</span>
+        <CreatorCredit dish={first} />
         <SlotChips ctx={{ ...ctx, isLocked: false }} first={first} />
       </span>
     </>
@@ -513,7 +518,7 @@ export interface AbsentMeals {
   onAddAuto: (meal: MealKey, dishType: string | null) => Promise<unknown>
   /** «Escribir un plato» / «Usar "<lo escrito>" como plato»: the meal as a note. */
   onAddNote: (meal: MealKey, text: string) => void
-  /** «Ya lo tengo hecho» → «Nevera» (PRO-240) / «Congelador» (PRO-82). */
+  /** «Ya lo tengo en casa» → «Nevera» (PRO-240) / «Congelador» (PRO-82). */
   onAddFreezer: (meal: MealKey, recipeId: string, variant: TaperVariant) => void
   /** «¿Todos los viernes? Ponlo en tu semana tipo» at the bottom of the sheet. */
   weekTypeLink?: boolean

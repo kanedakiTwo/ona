@@ -67,11 +67,13 @@ import { addDays, madridMidnightUtc, madridParts } from '../madridTime.js'
 import { spendCapStatus } from '../spendCap.js'
 import { factSentence } from './view.js'
 import { fixedDishOf } from './reader.js'
+import { rejectedTarget } from './affinity.js'
 import { sameFactValue } from './writer.js'
 import { mentionsHealth } from './healthText.js'
 import { collectHouseholdDaySignals, type HouseholdDaySignals, type SignalMember } from './signals.js'
 import { CLAUDE_MODEL } from '../../config/models.js'
 import { aiJobsWithoutUserAllowed, anthropicClient } from '../anthropicClient.js'
+import { aliasMinorNames } from './minorAlias.js'
 
 type Db = typeof defaultDb
 
@@ -291,7 +293,7 @@ Tipos y formato de "valueJson" (JSON válido):
 - fixed_dish: {"dish":"pizza","days":["viernes"],"meal":"dinner"}
 - skipped_meal: {"days":["sabado","domingo"],"meal":"lunch","reason":"comen fuera"}
 - dish_frequency: {"dish":"coliflor gratinada","minWeeks":6,"maxWeeks":10}
-- affinity: {"kind":"ingredient"|"style","target":"cuchara","score":2} (de -2 a 2)
+- affinity: {"kind":"ingredient"|"dish"|"style","target":"cuchara","score":2} (de -2 a 2; dish = un plato concreto)
 - effort: {"days":["lunes"],"meal":"dinner","activeMinutes":15,"totalMinutes":180}
 - temporary_situation: {"description":"Sin horno"}
 - shopping: {"places":["frutería del barrio"],"days":["sabado"],"note":"…"}
@@ -598,7 +600,22 @@ export function planRefinement(ctx: RefinerContext, refs: RefinerRefs, output: R
       type: extra.kind === 'portrait' ? null : extra.kind === 'question' ? extra.factType : extra.kind === 'add' ? extra.type : extra.fact.type,
     })
   }
-  return { ops, discarded }
+  return aliasMinorsInPlan({ ops, discarded })
+}
+
+/**
+ * PRO-1381: a minor's name the model wrote («Lucía tiene 9 años») never
+ * reaches a fact, its evidence, a question or the portrait: an alias instead.
+ */
+function aliasMinorsInPlan(plan: RefinerPlan): RefinerPlan {
+  const written = plan.ops.map((op) =>
+    op.kind === 'retire' ? null
+      : op.kind === 'portrait' ? { text: op.text }
+        : op.kind === 'question' ? { question: op.question, reason: op.reason }
+          : { value: op.value, evidence: op.evidence, reason: op.reason })
+  const { value, swapped } = aliasMinorNames(written)
+  if (swapped.size === 0) return plan
+  return { ...plan, ops: plan.ops.map((op, i) => (value[i] ? ({ ...op, ...value[i] } as PlannedOp) : op)) }
 }
 
 /**
@@ -645,10 +662,8 @@ export function safetyItemsOf(f: FactLike): SafetyItem[] {
   } else if (f.type === 'dislikes') {
     for (const d of strings(f.value)) items.push({ key: `${who}|veto|${d}`, kind: 'veto', type: f.type, until })
   } else if (f.type === 'affinity') {
-    const v = (f.value ?? {}) as { kind?: unknown; target?: unknown; score?: unknown }
-    if (v.kind === 'ingredient' && typeof v.target === 'string' && Number(v.score) <= -2) {
-      items.push({ key: `${who}|veto|${normalize(v.target)}`, kind: 'veto', type: f.type, until })
-    }
+    const rejected = rejectedTarget(f.value)
+    if (rejected) items.push({ key: `${who}|veto|${normalize(rejected)}`, kind: 'veto', type: f.type, until })
   }
   const text = JSON.stringify(f.value ?? '')
   if (!isHealthProfileFactType(f.type) && (mentionsHealth(text) || REFERRAL_TEXT.test(normalize(text)))) {

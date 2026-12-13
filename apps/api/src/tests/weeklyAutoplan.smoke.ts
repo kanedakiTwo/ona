@@ -109,7 +109,12 @@ describe.skipIf(!reachable)('piloto automático del jueves (PRO-381)', () => {
 
     // The card: until this person opens that week.
     const later = new Date(now.getTime() + 60 * 60_000)
-    expect(await autoplanNoticeFor(auto.userId, later)).toEqual({ weekStart: nextMonday, weekEnd: expect.any(String) })
+    // PRO-1337: with one real dish of that week, by its name.
+    expect(await autoplanNoticeFor(auto.userId, later)).toEqual({
+      weekStart: nextMonday,
+      weekEnd: expect.any(String),
+      highlight: expect.objectContaining({ day: expect.any(Number), meal: expect.stringMatching(/^(lunch|dinner)$/), recipeId: expect.any(String), name: expect.any(String) }),
+    })
     expect(await autoplanNoticeFor(hand.userId, later)).toBeNull()
     expect(await markAutoplanViewed(auto.userId, nextMonday)).toBe(true)
     expect(await markAutoplanViewed(auto.userId, nextMonday)).toBe(false)

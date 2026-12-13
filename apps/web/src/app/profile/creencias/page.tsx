@@ -91,7 +91,7 @@ export default function BeliefsPage() {
 
   return (
     <SubPage
-      eyebrow="Creencias nutricionales"
+      eyebrow="Lo que os importa"
       title={
         <>
           Tu <Accent>filosofía</Accent>, no la de Mimoia

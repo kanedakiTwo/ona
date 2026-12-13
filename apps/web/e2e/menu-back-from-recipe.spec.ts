@@ -55,9 +55,9 @@ test('«Volver» from a recipe opened in the menu goes back to that week and day
   await page.getByRole('link', { name: 'Volver' }).first().click()
   await expectBackOnWednesday(page, weekStart)
 
-  // 2 · «Ver receta» in the meal's «···» sheet.
-  await page.getByRole('button', { name: /^Más opciones de comida/ }).first().click()
-  await page.getByRole('link', { name: 'Ver receta' }).click()
+  // 2 · The browser's own back («Ver receta» left the one-dish sheet on
+  // 2026-12-11: a tap on the dish opens it).
+  await page.getByRole('link', { name: new RegExp(lunch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).first().click()
   await expect(page).toHaveURL(/\/recipes\//, { timeout: 15_000 })
   await page.goBack()
   await expectBackOnWednesday(page, weekStart)

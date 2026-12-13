@@ -17,7 +17,8 @@ import type { MealIcon, WeekImageCell, WeekImageModel, WeekImageRow } from './mo
  *
  * Mirrors the approved prototypes: format A (comida y cena, one dish each,
  * square photo left of the name) and format B (photo on top of each cell,
- * name below, «+ second dish» muted).
+ * name below, «+ second dish» muted). Under the (first) dish's name, its
+ * minutes of work («12 min»), when the recipe has them.
  */
 
 const ASSETS = new URL('../../../assets/', import.meta.url)
@@ -136,19 +137,31 @@ function photoOrTile(photo: string | null, icon: string, L: Layout): Node {
     : tile(icon, L.photoW, L.photoH, L.radius)
 }
 
+/** «12 min» under a dish's name: the cook's own minutes (`WeekImageDish.workTime`). */
+const workTimeLine = (width: number, fontSize: number, s: string): Node =>
+  text({ width, fontFamily: 'Inter', fontWeight: 600, fontSize, lineHeight: 1.2, color: C.muted, flexShrink: 0 }, s)
+
 const dash = (): Node => text({ fontFamily: 'Inter', fontSize: 30, color: C.faint, alignSelf: 'center' }, '—')
 
 function cellA(cell: WeekImageCell, icon: string, L: Layout, photoFor: PhotoFor): Node {
   const dish = cell.dishes[0]
   if (!dish) return el('div', { width: L.colW, alignItems: 'center' }, dash())
+  const textW = L.colW - L.photoW - GAP
+  // The minutes go on their own line under the name (never over it); with
+  // them the name keeps its three lines: 3 × 35 + 6 + 27 px fits the 150 px photo.
   return el(
     'div',
     { width: L.colW, gap: GAP, alignItems: 'center' },
     photoOrTile(photoFor(dish.recipeId, L.photoW, L.photoH), icon, L),
-    clamped(
-      { width: L.colW - L.photoW - GAP, fontFamily: 'Fraunces', fontSize: 31, lineHeight: 1.12, letterSpacing: -0.3, color: C.ink },
-      dish.name,
-      3,
+    el(
+      'div',
+      { width: textW, flexDirection: 'column', gap: 6 },
+      clamped(
+        { width: textW, fontFamily: 'Fraunces', fontSize: 31, lineHeight: 1.12, letterSpacing: -0.3, color: C.ink },
+        dish.name,
+        3,
+      ),
+      ...(dish.workTime ? [workTimeLine(textW, 23, dish.workTime)] : []),
     ),
   )
 }
@@ -161,6 +174,7 @@ function cellB(cell: WeekImageCell, icon: string, L: Layout, photoFor: PhotoFor)
     photoOrTile(photoFor(first.recipeId, L.photoW, L.photoH), icon, L),
     clamped({ width: L.colW, fontFamily: 'Fraunces', fontSize: 25, lineHeight: 1.12, letterSpacing: -0.25, color: C.ink }, first.name, 2),
   ]
+  if (first.workTime) parts.push(workTimeLine(L.colW, 21, first.workTime))
   if (second) parts.push(clamped(small, `+ ${second.name}`, 2))
   if (cell.more > 0) parts.push(text(small, `+${cell.more} más`))
   return el('div', { width: L.colW, flexDirection: 'column', gap: 8 }, ...parts)

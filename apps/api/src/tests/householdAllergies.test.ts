@@ -97,6 +97,14 @@ describe('withHouseholdRestrictions (PRO-305)', () => {
     expect(await withHouseholdRestrictions(['vegetariano'], 'owner', db, async () => { throw new Error('db down') })).toEqual(['vegetariano'])
   })
 
+  it('PRO-1378: `strict` (a dish changed on its own) fails instead of picking with the owner’s only', async () => {
+    const none = async () => [] as string[]
+    const down = async (): Promise<string[]> => { throw new Error('db down') }
+    await expect(withHouseholdRestrictions([], 'owner', db, down, none, { strict: true })).rejects.toThrow('db down')
+    await expect(withHouseholdRestrictions([], 'owner', db, none, down, { strict: true })).rejects.toThrow('db down')
+    expect(await withHouseholdRestrictions([], 'owner', db, async () => ['sin embutidos'], none, { strict: true })).toEqual(['sin embutidos'])
+  })
+
   it('the owner (no allergies) changes a dinner: a shellfish recipe never comes out for the guest allergic to marisco', async () => {
     const restrictions = await withHouseholdRestrictions([], 'owner', db, guestSaysMarisco)
     const options = { meal: 'dinner' as const, season: 'autumn' as const, usedRecipeIds: new Set<string>(), restrictions, favoriteRecipeIds: new Set(['r-gambas']) }
@@ -117,7 +125,11 @@ describe('withHouseholdRestrictions (PRO-305)', () => {
     expect(menus).not.toMatch(/const restrictions = mergeRestrictions\(/)
     // PUT meal (Cambiar al azar), through the context it shares with PRO-364's review.
     expect(menus).toContain('await loadSlotPickContext(menu, req.userId!)')
-    expect(read('services/menuSlotPick.ts')).toContain('const restrictions = await withHouseholdRestrictions(')
+    expect(read('services/menuSlotPick.ts')).toContain(': await withHouseholdRestrictions(own, menu.userId)')
+    // PRO-1378: what changes a dish on its own reads them strictly (a read error changes nothing).
+    expect(read('services/menuSlotPick.ts')).toContain('? await withHouseholdRestrictions(own, menu.userId, db, (id, d) => loadHouseholdRestrictions(id, d, { strict: true }), loadSaidPending, { strict: true })')
+    expect(read('services/menuRestrictionsReview.ts')).toContain('loadMenuRestrictions(menu, { strict: true })')
+    expect(read('services/menuRecipeRecheck.ts')).toContain('{ strict: true },')
     expect(read('services/menuGenerator.ts')).toContain('withHouseholdRestrictions(')
     // Mimo's swap_meal without a dish is the app's «Cambiar» (2026-11-19).
     expect(read('services/assistant/skills.ts')).toContain('await loadSlotPickContext(menu, userId)')

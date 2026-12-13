@@ -26,12 +26,8 @@ import {
 import type { DayMenu, DayTemplate, DayTimeBudget, Meal, Season, Sex, ActivityLevel, LockedSlots, WeekPlan } from '@ona/shared'
 import { applyWeekPlan } from './weekPlan.js'
 import { ensureFridgeRecipe, loadFridgeTerms, recipesUsingFridge, rememberFridge } from './fridgeBoost.js'
-<<<<<<< 975176ad8b55d2c83313dd35a6fdcc19d2a0c4bc
 import { ensureCreatorRecipes } from './creatorRecipes.js'
-import { normaliseEquipment, withWorkCapFallback, type MatcherOptions, type RecipeWithIngredients } from './recipeMatcher.js'
-=======
 import { normaliseEquipment, relaxedFind, withWorkCapFallback, type MatcherOptions, type RecipeWithIngredients } from './recipeMatcher.js'
->>>>>>> dbe4be512de9e611106397cf4800fa9aad7ce7d6
 import { findForCourse } from './courseAwareMatcher.js'
 import { proteinKind } from './tasteDeck.js'
 import { dishCountFor, coursesFor } from './menuDishes.js'
@@ -583,20 +579,14 @@ export async function generateMenu(
   weekPlan?: WeekPlan,
   /**
    * PRO-377: `onlyFavorites` — the week out of the household's favourites.
-<<<<<<< 975176ad8b55d2c83313dd35a6fdcc19d2a0c4bc
    * PRO-1194: `creator` — the first menu of a household that came with a
    * creator's link takes up to `want` of her recipes (`ids`), as they fit.
-   */
-  options: { onlyFavorites?: boolean; creator?: { ids: ReadonlySet<string>; want: number } | null } = {},
-): Promise<{ days: DayMenu[]; warnings: string[]; favoritesShort?: number }> {
-=======
    * `signupRecipeIds` (2026-12-01, the web sign-up's first menu): recipes of
    * the dishes they said, placed with the generator's rules when the
    * household has no repertoire (`signupPlacement`); never by force.
    */
-  options: { onlyFavorites?: boolean; signupRecipeIds?: readonly string[] } = {},
+  options: { onlyFavorites?: boolean; signupRecipeIds?: readonly string[]; creator?: { ids: ReadonlySet<string>; want: number } | null } = {},
 ): Promise<{ days: DayMenu[]; warnings: string[]; favoritesShort?: number; caprichos?: number; repertoireIds?: ReadonlySet<string> }> {
->>>>>>> dbe4be512de9e611106397cf4800fa9aad7ce7d6
   // 1. Fetch user profile
   const [user] = await db
     .select()
@@ -984,7 +974,8 @@ export async function generateMenu(
 
   // PRO-1194: the creator's recipes in the first menu of whoever came with
   // her link, through the matcher (every filter of a drawn dish), never in
-  // place of what the household chose, the fridge's dish or a batch.
+  // place of what the household chose (favourites, repertoire, the sign-up's
+  // dishes), the fridge's dish or a batch.
   const creatorPool = options.creator ? drawPool.filter((r) => options.creator!.ids.has(r.id)) : []
   const withCreator = (days: DayMenu[]) =>
     !options.creator || onlyFavoriteIds || creatorPool.length === 0
@@ -995,7 +986,8 @@ export async function generateMenu(
           // Never a locked slot, the week type's preset or its táper slots.
           skipSlot: (dayIndex, meal) => !!lockedSlots[String(dayIndex)]?.[meal] || notDrawn(dayIndex, meal),
           skippedDays,
-          keep: (d) => chosenIds.has(d.recipeId) || fridgeRecipeIds.has(d.recipeId),
+          keep: (d) =>
+            chosenIds.has(d.recipeId) || fridgeRecipeIds.has(d.recipeId) || signupIds.has(d.recipeId) || (withRepertoire && repertoireIds.has(d.recipeId)),
           pick: (dayIndex, meal, used) =>
             findForCourse(creatorPool, null, {
               meal: meal as Meal,
@@ -1016,16 +1008,10 @@ export async function generateMenu(
         }).days
 
   // Order: the fridge dish (PRO-229) on the drawn week (never on a preset
-<<<<<<< 975176ad8b55d2c83313dd35a6fdcc19d2a0c4bc
   // slot), what the household does by hand (PRO-1262), the creator's
   // recipes (PRO-1194), then the «En lugar de …» of a concrete recipe that
   // breaks a restriction, then the week type's tápers (PRO-223).
-=======
-  // slot), what the household does by hand (PRO-1262), then the «En lugar
-  // de …» of a concrete recipe that breaks a restriction, then the week
-  // type's tápers (PRO-223).
   // D-1037: the share of its repertoire is measured by whoever saves the week (`trackRepertoireServed`).
->>>>>>> dbe4be512de9e611106397cf4800fa9aad7ce7d6
   const finish = (days: DayMenu[]) =>
     applyWeekTypeTapers(markWeekTypeConflicts(withCreator(habits(withFridge(days))), plan.conflicts), plan.tapers, { locked: lockedSlots, skippedDays, template })
 

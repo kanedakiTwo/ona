@@ -29,11 +29,8 @@ import { menuRecipeHref } from "@/lib/menuReturn"
 import { trackSheetAction } from "@/lib/usageEvents"
 import { DAY_MEAL_ORDER, dishName, firstRecipeDish, mealEyebrow, slotDishParts, slotTimeLabel, type DaySlot, type MealKey } from "@/lib/menuDay"
 import { RecipeCover, mealIconFor } from "./RecipeCover"
-<<<<<<< 975176ad8b55d2c83313dd35a6fdcc19d2a0c4bc
 import { CreatorCredit } from "./CreatorCredit"
-=======
 import { RepertoireMark } from "@/components/recipes/RepertoireMark"
->>>>>>> dbe4be512de9e611106397cf4800fa9aad7ce7d6
 import { ConfirmSheet, MenuSheet, SheetAction } from "./MenuSheet"
 import { NoDishSheets, type NoDishSheet } from "./NoDishSheets"
 import {

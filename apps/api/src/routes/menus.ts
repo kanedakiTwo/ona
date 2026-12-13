@@ -211,12 +211,9 @@ async function hydrateMenuImages<T extends { days: unknown }>(stored: T): Promis
             totalTime: info?.totalTime ?? null,
             activeTime: info?.activeTime ?? null,
             dishTypes: info?.dishTypes ?? null,
-<<<<<<< 975176ad8b55d2c83313dd35a6fdcc19d2a0c4bc
             creator: info?.creator ?? null,
-=======
             // Never persisted: undefined drops a stale one from the JSON.
             repertoire: (repertoire && repertoireMarkOf(repertoire, dish.recipeId)) || undefined,
->>>>>>> dbe4be512de9e611106397cf4800fa9aad7ce7d6
             // Persisted course (set when the dish was added) wins; otherwise
             // hydrate from the joined recipes.course so the UI eyebrow shows
             // the right label on legacy slots.

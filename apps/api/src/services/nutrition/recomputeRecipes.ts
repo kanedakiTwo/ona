@@ -38,15 +38,14 @@ export async function recomputeRecipesUsing(
     .selectDistinct({ recipeId: recipeIngredients.recipeId })
     .from(recipeIngredients)
     .where(inArray(recipeIngredients.ingredientId, [...ingredientIds]))
-<<<<<<< 3a8bf15c88de6629218763ea7b4b6a09d56ec2f7
-  const recipeIds = uses.map((u) => u.recipeId).filter((id) => !opts.onlyRecipeIds || opts.onlyRecipeIds.has(id))
-=======
-  return recomputeRecipes(db, uses.map((u) => u.recipeId))
+  return recomputeRecipes(
+    db,
+    uses.map((u) => u.recipeId).filter((id) => !opts.onlyRecipeIds || opts.onlyRecipeIds.has(id)),
+  )
 }
 
 /** Recompute `nutrition_per_serving` + `nutrition_incomplete` of these recipes (Mimo's ingredient edit, PRO-1415). */
 export async function recomputeRecipes(db: Db, recipeIds: readonly string[]): Promise<RecomputedRecipe[]> {
->>>>>>> b534122b7b75907fb4b944e52094a38ffce632b8
   if (recipeIds.length === 0) return []
 
   const lines = await db

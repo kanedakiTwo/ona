@@ -164,14 +164,6 @@ describe('plan_freezer_items («Sí, mételo»)', () => {
   })
 
   it('nothing old in the freezer → changes nothing', async () => {
-<<<<<<< 3a8bf15c88de6629218763ea7b4b6a09d56ec2f7
-    vi.useFakeTimers({ now })
-    const { api, calls } = fakeApi([row({ name: 'Guisantes', location: 'congelador', storedAt: ago(3) })], {})
-    const r = await planFreezerItems.handler({}, { userId: 'u-1', db: {} as any, api } as any)
-    vi.useRealTimers()
-    expect(r.summary).toContain('no he cambiado nada')
-    expect(calls.filter(([m]) => m !== 'GET')).toEqual([])
-=======
     // The handler reads the clock: pin it to the test's «now», or the row ages past a month (it broke on 26-nov).
     vi.useFakeTimers({ now, toFake: ['Date'] })
     try {
@@ -182,7 +174,6 @@ describe('plan_freezer_items («Sí, mételo»)', () => {
     } finally {
       vi.useRealTimers()
     }
->>>>>>> b534122b7b75907fb4b944e52094a38ffce632b8
   })
 
   it('a táper is a dish only when it says so or names a recipe exactly', () => {

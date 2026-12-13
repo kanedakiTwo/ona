@@ -527,16 +527,16 @@ export function isIngredientCandidate(r: Pick<UsdaSearchResult, 'dataType' | 'fo
 // naranja» and 26 more got «Dulce de Leche» (by its «de»), and «copos de maíz
 // sin gluten…» a dry bean. The pechuga made the agridulce of Mimo 966 kcal.
 
-/** Words that say nothing about which food it is. */
-const NON_FOOD_WORDS = new Set([
+/** Words that say nothing about which food it is (the head can't be one). */
+const NOT_A_HEAD = new Set([
   'de', 'del', 'la', 'las', 'el', 'los', 'con', 'en', 'y', 'o', 'a', 'al', 'sin', 'para', 'por',
   'raw', 'fresh', 'dried', 'dry', 'whole', 'ground', 'canned', 'cooked', 'frozen', 'plain', 'and', 'or', 'with', 'without',
 ])
 
-function foodWords(s: string): string[] {
+function headWords(s: string): string[] {
   return normalize(s)
     .split(/[^a-z0-9ñ]+/)
-    .filter((w) => w.length >= 2 && !NON_FOOD_WORDS.has(w))
+    .filter((w) => w.length >= 2 && !NOT_A_HEAD.has(w))
 }
 
 /** «tomatoes» = «tomato», «olives» ≈ «olive», «eggs» = «egg». */
@@ -557,9 +557,9 @@ function sameWord(a: string, b: string): boolean {
  * the query, any hit goes.
  */
 export function isRelevantUsdaHit(query: string, description: string): boolean {
-  const head = foodWords(query)[0]
+  const head = headWords(query)[0]
   if (!head) return true
-  return foodWords(description).some((w) => sameWord(head, w))
+  return headWords(description).some((w) => sameWord(head, w))
 }
 
 // ─── Public API ─────────────────────────────────────────────────
@@ -618,11 +618,7 @@ export async function suggestIngredient(
   // another food is out (PRO-1047), so BEDCA gets its turn.
   const filtered = search
     .filter(isIngredientCandidate)
-<<<<<<< 3a8bf15c88de6629218763ea7b4b6a09d56ec2f7
-    .filter((r) => isRelevantUsdaHit(enQuery, r.description))
-=======
-    .filter((r) => sharesFoodWord(enQuery, r.description))
->>>>>>> b534122b7b75907fb4b944e52094a38ffce632b8
+    .filter((r) => sharesFoodWord(enQuery, r.description) && isRelevantUsdaHit(enQuery, r.description))
     .sort((a, b) => rankDataType(a.dataType) - rankDataType(b.dataType))
     .slice(0, limit)
 

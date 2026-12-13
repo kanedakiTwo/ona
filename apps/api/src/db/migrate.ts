@@ -10,11 +10,8 @@ import { applyRecipeWaitTimes } from '../services/recipeWaitTime.js'
 import { applyCatalogIngredientAisles } from '../services/catalogIngredientAisles.js'
 import { applyNutritionCompleteness } from '../services/nutritionCompleteness.js'
 import { applyEdibleFractions } from '../services/nutrition/edibleFraction.js'
-<<<<<<< 3a8bf15c88de6629218763ea7b4b6a09d56ec2f7
-import { applyIngredientRepairs } from '../services/nutrition/ingredientRepairs.js'
-=======
 import { applyWrongUsdaMatchFixes } from '../services/nutrition/wrongUsdaMatches.js'
->>>>>>> b534122b7b75907fb4b944e52094a38ffce632b8
+import { applyIngredientRepairs } from '../services/nutrition/ingredientRepairs.js'
 import { applyCompoundIngredientTags } from '../services/compoundIngredients.js'
 import { applyNameAllergenTags } from '../services/nutrition/allergenBackfill.js'
 import { logRecipeAllergenMismatches } from '../services/nutrition/recipeAllergenSync.js'
@@ -93,15 +90,6 @@ async function main() {
   } catch (err) {
     console.error('[edible-fraction] failed:', err)
   }
-<<<<<<< 3a8bf15c88de6629218763ea7b4b6a09d56ec2f7
-  // Idempotent (PRO-1047): the ingredients auto-create saved with another
-  // food's USDA entry («pechuga de pollo» = dulce de leche) get their values,
-  // only while they still hold the wrong ones, and their recipes are recomputed.
-  try {
-    await applyIngredientRepairs(db)
-  } catch (err) {
-    console.error('[ingredient-repairs] failed:', err)
-=======
   // Idempotent (PRO-1399): rows that took another food's values from USDA
   // («pechuga de pollo» = dulce de leche) get the right ones, or none for
   // Cocina's fill; the recipes that use them are recomputed.
@@ -109,7 +97,15 @@ async function main() {
     await applyWrongUsdaMatchFixes(db)
   } catch (err) {
     console.error('[wrong-usda-match] failed:', err)
->>>>>>> b534122b7b75907fb4b944e52094a38ffce632b8
+  }
+  // Idempotent (PRO-1047), after PRO-1399's: the other ingredients auto-create
+  // saved with another food's USDA entry («Panko sin gluten» = vital wheat
+  // gluten) get their values, only while they still hold the wrong ones, and
+  // their recipes are recomputed.
+  try {
+    await applyIngredientRepairs(db)
+  } catch (err) {
+    console.error('[ingredient-repairs] failed:', err)
   }
   // Idempotent (PRO-198): the obvious compound ingredients («Sobras del
   // cocido», «Caldo de cocido», generic sausages…) get what they contain,

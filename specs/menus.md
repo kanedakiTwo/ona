@@ -6,10 +6,13 @@ Weekly meal plan generation and management.
 
 Esta spec está partida por temas (tope de 5.000 palabras por spec, PRO-405); cada parte lleva su texto entero:
 
-- [La pantalla del menú](./menus-pantalla.md) — generar la semana, vista día y vista semana, la hoja de la comida y la de la semana, cambios al momento, confirmaciones y el escritorio.
-- [Ajustar la semana a mano](./menus-ajustar.md) — imprimir, quitar y añadir comidas, comensales, vetar, días sin cocinar, notas, sobras y táper, congelador, «antes de planificar», la nevera, rehacer la semana, una comida nueva y los bloqueos.
+- [La pantalla del menú](./menus-pantalla.md) — generar la semana, vista día y vista semana, la hoja de la semana y el escritorio.
+- [La hoja de la comida, los cambios al momento y las confirmaciones](./menus-hoja-comida.md) — la hoja de una comida (por día, con uno o varios platos), los cambios que se ven al momento y las confirmaciones.
+- [Ajustar la semana a mano](./menus-ajustar.md) — imprimir, quitar y añadir comidas, comensales, vetar, días sin cocinar, notas, sobras y táper, congelador, «antes de planificar», la nevera y rehacer la semana.
+- [Rehacer una comida, ajustes de una semana y bloqueos](./menus-rehacer.md) — rehacer una sola comida, los ajustes que valen para una semana y cómo funcionan los candados.
 - [Varios platos por comida y registro de cambios](./menus-platos.md) — comidas con varios platos (rutas por plato, la hoja con varios platos, estado por comida y por plato) y el registro de cambios del menú.
-- [Cómo se genera el menú](./menus-generacion.md) — el algoritmo, lo que lee de la ficha, la puerta de calidad del catálogo, lo que el hogar ha dicho del menú, las recetas «de diario» y el tiempo de cocina.
+- [Cómo se genera el menú](./menus-generacion.md) — el algoritmo, lo que lee de la ficha, la puerta de calidad del catálogo, lo que el hogar ha dicho del menú, las recetas «de diario», las de tu creadora y lo que la casa hace a mano.
+- [Lo que ya cocináis y el tiempo de cocina](./menus-tiempo.md) — cómo entra en el menú lo que el hogar ya cocina (D-1037) y el tiempo de cocina de cada día (PRO-138).
 - [Alergias, dietas y restricciones](./menus-restricciones.md) — alergias, dietas, halal, sin alcohol, reglas prudentes, ingredientes compuestos, lo que no gusta y qué pasa cuando cambian las alergias o la dieta.
 - [Semana tipo, comidas fijas, comedor escolar y festivos](./menus-semana-tipo.md) — la semana tipo (D-182), las comidas fijas, el menú del comedor escolar y los festivos.
 - [Menú del mes, acierto, recetas que cambian y piloto automático](./menus-automatico.md) — el menú del mes, el acierto (cuánto se parece a lo que os gusta), qué pasa cuando cambia una receta y el piloto automático de los jueves.

@@ -44,7 +44,7 @@ One box for what users want to tell the team about Mimoia itself: suggestions, t
 - [apps/api/src/services/agentView.ts](../apps/api/src/services/agentView.ts) — what the read token sees
 - [apps/api/src/services/assistant/appSkills.ts](../apps/api/src/services/assistant/appSkills.ts) — `leave_feedback`
 - [apps/api/src/db/migrations/0051_user_feedback.sql](../apps/api/src/db/migrations/0051_user_feedback.sql)
-- [apps/web/src/components/feedback/FeedbackButton.tsx](../apps/web/src/components/feedback/FeedbackButton.tsx), mounted in the app shell [apps/web/src/components/shared/RootShell.tsx](../apps/web/src/components/shared/RootShell.tsx)
+- «Danos tu opinión»: [apps/web/src/components/shared/DesktopSidebar.tsx](../apps/web/src/components/shared/DesktopSidebar.tsx) (desktop left menu), [apps/web/src/app/profile/page.tsx](../apps/web/src/app/profile/page.tsx) (end of Perfil) and [apps/web/src/lib/feedbackInvite.ts](../apps/web/src/lib/feedbackInvite.ts) (what Mimo says when it opens; the floating `FeedbackButton` was removed on 2026-12-11)
 - [apps/web/src/app/admin/sections/FeedbackSection.tsx](../apps/web/src/app/admin/sections/FeedbackSection.tsx), [apps/web/src/lib/adminNav.ts](../apps/web/src/lib/adminNav.ts)
 - [apps/api/src/services/leftoversQuestion.ts](../apps/api/src/services/leftoversQuestion.ts) — the answers tagged `sobras` (PRO-285)
 - [apps/api/src/services/seanEllisSurvey.ts](../apps/api/src/services/seanEllisSurvey.ts), [apps/api/src/routes/seanEllis.ts](../apps/api/src/routes/seanEllis.ts), [apps/web/src/components/menu/SeanEllisCard.tsx](../apps/web/src/components/menu/SeanEllisCard.tsx) — the Sean Ellis survey (PRO-334)

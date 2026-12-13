@@ -8,10 +8,12 @@ Esta spec está partida por temas (tope de 5.000 palabras por spec, PRO-405); ca
 
 - [Mimo en la app: el botón, el panel y el chat web](./advisor-panel.md) — el botón flotante, el panel, Mimo sabe la página, la conversación que sobrevive a la navegación y el chat web guardado 90 días.
 - [Las herramientas de Mimo (menú, recetas y ficha)](./advisor-herramientas.md) — las skills de lectura y de menú (`get_todays_menu`, `generate_weekly_menu`, `swap_meal`…), las de recetas y las de la ficha del hogar.
+- [Las herramientas de Mimo (despensa, compra, salud y cocina)](./advisor-herramientas-casa.md) — variaciones y consejo de nutrición, la despensa y «tengo X», la lista, el equilibrio de la semana y el modo cocina (`get_pantry_stock`, `mark_in_stock`, `get_week_balance`, `set_timer`…).
 - [Las herramientas que hacen lo mismo que la app](./advisor-herramientas-app.md) — las skills de paridad con la app (menú, compra, tiendas, comidas fijas, semana tipo, cole, despensa, recetas, perfil) y sus convenciones (días en Madrid, nombres aproximados).
 - [Cómo responde Mimo](./advisor-conducta.md) — modo resolutivo, una ronda de corrección, «Hecho» solo con confirmación, cifras del menú, nunca «sin gluten» sin ingredientes, notas, invitaciones, avisos, la pregunta de las sobras y la encuesta.
 - [Lo que sabe Mimo: cocina, bebés, salud y el modelo](./advisor-prompt.md) — sabe cocinar, la ración del bebé, salud (Mimo no es médico), principios de cocina, opiniones de la beta, «Sobre Mimoia», contenido importado como dato y el modelo y su bucle.
-- [Coste, respuestas sin modelo y Mimo remoto](./advisor-coste.md) — el tope de gasto por persona y mes (y lo que sigue funcionando al llegar a él), lo que contesta el código sin llamar al modelo, el examen fijo de Mimo y Mimo remoto en staging.
+- [Coste y respuestas sin modelo](./advisor-coste.md) — el tope de gasto por persona y mes (y lo que sigue funcionando al llegar a él), y lo que contesta el código sin llamar al modelo.
+- [El examen fijo de Mimo y Mimo remoto en staging](./advisor-examen.md) — los 75 casos con los que se mide cada cambio a Mimo, cómo se pasa y Mimo remoto en staging.
 - [Histórico](./historico/advisor.md) — lo que ya no está en uso y por qué.
 
 ## Voice (one brain)

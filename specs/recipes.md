@@ -6,7 +6,8 @@ Recipe catalog, recipe detail, and the data needed to actually cook a recipe.
 
 Esta spec está partida por temas (tope de 5.000 palabras por spec, PRO-405); cada parte lleva su texto entero:
 
-- [El catálogo y la página de receta](./recipes-catalogo.md) — el catálogo público, orden, retiradas y borradores, la página de receta, vistas previas de enlaces, colecciones, «con lo que tengo», «este mes», de dónde viene una receta y las bases de batch cooking.
+- [El catálogo y la página de receta](./recipes-catalogo.md) — el catálogo público, orden, retiradas y borradores, la página de receta, vistas previas de enlaces, colecciones, «con lo que tengo», «este mes» y la búsqueda.
+- [La ficha de una receta: raciones, avisos, origen, bases y acompañamientos](./recipes-ficha.md) — la página de una receta en el móvil y el escritorio, las raciones, los avisos a celíacos y vegetarianos, lo estimado, de dónde viene, las bases de batch cooking y los acompañamientos.
 - [Crear y editar recetas, la API y el escritorio](./recipes-editar.md) — ingredientes en una línea y pasos pegados, lo que pueden editar los admins, cómo se ve en pantalla (también en escritorio) y los endpoints.
 
 ## Recipe Model

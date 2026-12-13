@@ -1,13 +1,13 @@
 # Shopping · Cómo se suma la lista, la API y lo que se añade a mano
 
-> Parte de [Shopping](./shopping.md) (la portada lista todas las partes): la agregación (bases, platos nota), los endpoints, lo añadido a mano con precios, las comidas fijas y los básicos que se repiten.
+> Parte de [Shopping](./shopping.md) (la portada lista todas las partes): la agregación (bases, platos nota), los endpoints, lo añadido a mano con precios, las comidas fijas, los básicos que se repiten y el modelo de cada línea.
 
 ## Aggregation
 
 `generateShoppingList` (server) walks every slot in `menu.days` and, for each recipe:
 
 1. Looks up the user's household: `users.adults` (≥1, includes anyone over 10 years) and `users.kids_2_to_10` (children aged 2–10). Children under 2 don't count.
-2. Computes the household multiplier as `adults + 0.5 × kidsCount`. For each slot the **effective diner count** is `slot.servings` if the user set a per-day override on the menu card (see [Menus](./menus-ajustar.md#manual-slot-shaping-per-week-overrides)), otherwise this household multiplier.
+2. Computes the household multiplier as `adults + 0.5 × kidsCount`. For each slot the **effective diner count** is `slot.servings` if the user set a per-day override on the menu card (see [Menus](./menus-rehacer.md#manual-slot-shaping-per-week-overrides)), otherwise this household multiplier.
 3. Sums effective diner counts per recipe across the week (`sumDinersByRecipe`): two slots of the same recipe with overrides for 4 and 8 diners aggregate to 12. A household minimum (`recipe_notes.min_servings`, "siempre la cocino para al menos N") raises it to max(diners, N × times cooked); a slot with `variant: 'leftover'` is not another cooking. **Leftovers (táper, PRO-75, PRO-298)**: before summing, `withLeftoverBatches(days, household)` resolves each leftover against its own week (so the rolling route runs it per menu before re-indexing days) with `leftoverShares` (`@ona/shared`, the same rule as the menu's «N raciones» and Mimo): a dish with leftovers is bought for every meal it covers. If the source meal has no «Solo hoy» or one up to the household's size (it's who eats that meal, often the weekly template's diners the generator puts on every slot), each leftover adds its own diners; if «Solo hoy: N» is above the household, N already pays for tápers and the leftovers add only what N doesn't cover: max(N, household + each leftover). A leftover that adds nothing is dropped from the copy; one that adds part carries `listDiners`. Household of 1: lasaña «Solo hoy: 2» + sobras → 2; without «Solo hoy» → 2; household of 2 → 4; household of 2, bowl Monday «Solo hoy: 2» + sobras Tuesday to Thursday → 8 (PRO-298, Dani y Sara bought for one day); «Solo hoy: 3» + the same → 8; «Solo hoy: 6» + one leftover → 6 (`tests/leftoverBatches.test.ts`, including the generator's week via `mergeWithGenerator`). Before, leftovers copied the source's «Solo hoy» and the list bought 2 + 2. A **táper of tomorrow** (PRO-223, slot with `taper`) always adds its own rations (`servings` = tápers), even on top of «Solo hoy»: «Solo hoy: 4» + 1 táper → 5 (`tests/taper.test.ts`). Example (minimum): 2 people, lentejas twice a week with minimum 6 → buy for 12.
    - A dish with `variant: 'freezer'` («Del congelador», PRO-82), `variant: 'fridge'` («Táper de la nevera», PRO-240) or `variant: 'cooked'` («Sobras de otro día», 2026-10-20) adds nothing and isn't a cooking: that táper was bought and cooked some other time, whatever week. Notes add nothing either. **A leftover whose source meal became a táper of the same recipe adds nothing either** (PRO-240: the batch was cooked; Dani y Sara's list asked again for «Lentejas 150 g» after Mimo turned the batch into tápers). Pinned by `tests/freezerDish.test.ts`, `tests/taperDishes.test.ts` + `e2e/freezer-dish.spec.ts`.
 4. Scaling factor per recipe: `aggregatedDiners / recipe.servings`
@@ -97,3 +97,28 @@ Both return the full updated list; check flips the field, stock takes `inStock` 
 | GET    | `/shopping-list/:listId/totals`             | `{ totalEur, pricedCount, unpricedCount }` |
 
 Access check is the same scope rule as the rest of `/shopping-list/*`: requester is the list owner, OR (with `SHARED_HOUSEHOLD_SCOPE=true`) shares the list's household. See [Household](./household.md).
+
+## Item Model
+
+Each item in `shopping_lists.items` (JSONB array) has:
+- `id` — UUID
+- `ingredientId` — links back to the global ingredient catalog (drives aisle grouping and unit conversions)
+- `name` — display name
+- `quantity` — aggregated number, in `unit`
+- `unit` — `g | ml | u | cda | cdita`
+- `aisle` — `produce | proteinas | lacteos | panaderia | despensa | congelados | otros`
+- `mergedIngredientIds` — (menu items, optional) the other catalogue ingredients joined into this line because they are the same product (PRO-177)
+- `bases` — (menu items, optional) names of the bases whose ingredients are in this line (PRO-373)
+- `sides` — (menu items, optional) names of the sides (acompañamientos) whose ingredients are in this line (PRO-1342)
+- `forDishes` — (menu items, optional) a base bought made («la compro»): the dishes it is for, «Para: …» (PRO-1341)
+- `checked` — boolean, user has bought this
+- `inStock` — boolean, user already had this in pantry
+- `haveQuantity` / `haveSource` — (menu items, optional) part already bought / at home (PRO-199)
+- `weeks` — (menu items, rolling list) how much of the line each week's dishes ask for, `{ <Monday>: amount }` (PRO-270)
+- `mark` — (menu items, internal) the remembered mark carried into this line: `{ source, quantity, weeks? }` (PRO-270)
+- `skipped` — (menu items, optional) «No lo compro esta semana» (PRO-175)
+- `menuQuantity` — (menu items, optional) what the menu asked when the household set its own amount in `quantity` (PRO-175)
+- `menuUnit` — (menu items, optional) the menu's unit when the household switched the line to another one; `quantity` / `unit` are then theirs (PRO-292)
+- `unitOptions` — (menu items) the units the line can switch to, the menu's first; filled by `GET /shopping-list` (PRO-292)
+- `habitual` — (menu / manual items, optional) its name is one of the household's active staples (PRO-293)
+- `amountText` — (manual items, optional) the amount in the household's words, «2 paquetes»; shown instead of quantity + unit, sent to shops as «Pañales (2 paquetes)» (PRO-175)

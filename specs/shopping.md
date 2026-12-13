@@ -6,7 +6,7 @@ Weekly shopping list and pantry stock management. Aggregates ingredients across 
 
 Esta spec está partida por temas (tope de 5.000 palabras por spec, PRO-405); cada parte lleva su texto entero:
 
-- [Cómo se suma la lista, la API y lo que se añade a mano](./shopping-suma.md) — la agregación (bases, platos nota), los endpoints, lo añadido a mano con precios, las comidas fijas y los básicos que se repiten.
+- [Cómo se suma la lista, la API y lo que se añade a mano](./shopping-suma.md) — la agregación (bases, platos nota), los endpoints, lo añadido a mano con precios, las comidas fijas, los básicos que se repiten y el modelo de cada línea.
 
 ## User Capabilities
 
@@ -34,31 +34,6 @@ Esta spec está partida por temas (tope de 5.000 palabras por spec, PRO-405); ca
 - **«Compártela con quien compra contigo»** (PRO-261, D-088): the first time the list is on screen, once and never again, a card under the header offers to prepare the invitation to this household («Te preparo el mensaje» → «Enviar por WhatsApp» / «Copiar»). Only for a one-account household with 2 adults or more — see [Household](./household.md) → «Ofrecer la invitación».
 - Items carry their recipe notes (`notes`: "picada", "morada en juliana") and tiny buyable amounts no longer vanish (two cloves of garlic stay as a line when a shop sells garlic; pantry staples still drop). Items typed by hand with no amount are stored as 1 u with `quantitySource: 'default'` (the form starts empty) and get their aisle from the buy rules ("calabacín" → frutas y verduras). See [shop-orders.md](./shop-orders.md) → Buy rules.
 - **Pedir a mis tiendas** ("···" sheet; also an outlined pill in the header at `lg+`), **only when the household has at least one shop** (`GET /shops`; since 2026-12-11; a household without shops adds one from Perfil → La compra → tiendas, `/compra/tiendas`), links to `/compra`, where Mimoia turns what's left for the next 7 days into one order per shop (frutería, carnicería, pescadería, súper) that the user sends from their own WhatsApp — see [Compra en mis tiendas](./shop-orders.md). Closing a shop order ticks its items as bought on this list.
-
-## Item Model
-
-Each item in `shopping_lists.items` (JSONB array) has:
-- `id` — UUID
-- `ingredientId` — links back to the global ingredient catalog (drives aisle grouping and unit conversions)
-- `name` — display name
-- `quantity` — aggregated number, in `unit`
-- `unit` — `g | ml | u | cda | cdita`
-- `aisle` — `produce | proteinas | lacteos | panaderia | despensa | congelados | otros`
-- `mergedIngredientIds` — (menu items, optional) the other catalogue ingredients joined into this line because they are the same product (PRO-177)
-- `bases` — (menu items, optional) names of the bases whose ingredients are in this line (PRO-373)
-- `sides` — (menu items, optional) names of the sides (acompañamientos) whose ingredients are in this line (PRO-1342)
-- `forDishes` — (menu items, optional) a base bought made («la compro»): the dishes it is for, «Para: …» (PRO-1341)
-- `checked` — boolean, user has bought this
-- `inStock` — boolean, user already had this in pantry
-- `haveQuantity` / `haveSource` — (menu items, optional) part already bought / at home (PRO-199)
-- `weeks` — (menu items, rolling list) how much of the line each week's dishes ask for, `{ <Monday>: amount }` (PRO-270)
-- `mark` — (menu items, internal) the remembered mark carried into this line: `{ source, quantity, weeks? }` (PRO-270)
-- `skipped` — (menu items, optional) «No lo compro esta semana» (PRO-175)
-- `menuQuantity` — (menu items, optional) what the menu asked when the household set its own amount in `quantity` (PRO-175)
-- `menuUnit` — (menu items, optional) the menu's unit when the household switched the line to another one; `quantity` / `unit` are then theirs (PRO-292)
-- `unitOptions` — (menu items) the units the line can switch to, the menu's first; filled by `GET /shopping-list` (PRO-292)
-- `habitual` — (menu / manual items, optional) its name is one of the household's active staples (PRO-293)
-- `amountText` — (manual items, optional) the amount in the household's words, «2 paquetes»; shown instead of quantity + unit, sent to shops as «Pañales (2 paquetes)» (PRO-175)
 
 ## Desktop layout (lg+)
 

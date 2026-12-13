@@ -10,7 +10,8 @@ Mimoia is pre-launch and will be run as a one-person company with AI agents. Pri
 
 Esta spec está partida por temas (tope de 5.000 palabras por spec, PRO-405); cada parte lleva su texto entero:
 
-- [Eventos de uso y la línea de crecimiento](./metrics-uso.md) — `usage_events`, `GET /admin/usage`, la línea de crecimiento, el premio pendiente y la app instalada y los avisos.
+- [Eventos de uso](./metrics-uso.md) — `usage_events`, qué se cuenta y desde dónde, y la app instalada y los avisos.
+- [El informe de uso (`GET /admin/usage`) y la línea de crecimiento](./metrics-informe.md) — lo que devuelve `GET /admin/usage` campo a campo, la línea de crecimiento por cohorte y el premio pendiente.
 - [Costes y precios](./metrics-costes.md) — el libro de costes (`cost_events`), un solo modelo para cada llamada a Claude y los precios.
 
 ## User Capabilities

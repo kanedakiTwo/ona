@@ -52,6 +52,8 @@ done
 echo "── 3/5 Apply migrations + seed ─────────────────────────────────"
 export DATABASE_URL="postgresql://postgres:postgres@localhost:${DB_PORT}/onatest"
 export JWT_SECRET="smoke-only-do-not-use-anywhere-else"
+# D-1040: the month's pace rule off, so a spend cap is a cap (capHits.smoke).
+export API_MONTHLY_BUDGET_EUR="0"
 # Smoke files register throwaway users from localhost; ignored by the API
 # when NODE_ENV=production.
 export RATE_LIMIT_DISABLED="true"

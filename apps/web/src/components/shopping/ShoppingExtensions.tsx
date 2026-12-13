@@ -2,7 +2,8 @@
 
 /**
  * PR 10A — bolt-on UI bits for the shopping page:
- *   - <ListTotalBanner />: prominent € total + "X sin precio" hint.
+ *   - <ListTotalBanner />: prominent € total + "X sin precio" hint, only once
+ *     a line has a price (a card of «0 con precio» said nothing).
  *   - <AddManualItemForm />: form for free-text items (inline, or `embedded`
  *     in the /shopping "···" → «Añadir a mano» sheet).
  *   - <ItemPriceField />: tiny inline € input attached to each item row.
@@ -58,7 +59,7 @@ export function ListTotalBanner({
   const { data } = useListTotal(listId)
   if (!data) return null
   const { totalEur, pricedCount, unpricedCount } = data
-  if (pricedCount === 0 && unpricedCount === 0) return null
+  if (pricedCount === 0) return null
   return (
     <div className="flex items-center justify-between gap-4 rounded-[20px] border border-border-soft bg-paper px-5 py-4">
       <div className="flex min-w-0 items-center gap-3">
@@ -73,7 +74,7 @@ export function ListTotalBanner({
             {title}
           </div>
           <div className="mt-0.5 font-serif-text text-[26px] font-[650] leading-none text-ink tabular-nums">
-            {pricedCount > 0 ? fmtEur(totalEur) : "—"}
+            {fmtEur(totalEur)}
           </div>
         </div>
       </div>

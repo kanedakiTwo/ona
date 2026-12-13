@@ -89,7 +89,6 @@ test.describe('Windows desktop, mouse', () => {
       [/^Ajustes$/, /\/profile\/ajustes$/],
       [/^Tiempo/, /\/profile\/memoria#rutina$/],
       [/^Afina tu menú/, /\/afinar$/],
-      [/^Lo que os importa/, /\/profile\/creencias$/],
       [/^Básicos fijos/, /\/profile\/staples$/],
     ]
     for (const [name, url] of cards) {

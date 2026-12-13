@@ -66,6 +66,32 @@ export function needsGlutenFreeLabel(name: string): boolean {
   return isBrandDependentGlutenCharcuterie(name) || isBrandDependentGlutenBlendOrStock(name)
 }
 
+// PRO-1362 (Dani y Sara, 2026-11-30): the fideuá's stock came as the note of
+// the water («Agua · o caldo de pollo») and neither the recipe nor Mimo told
+// a coeliac household to pick it gluten-free. An alternative named in a note
+// counts as a line of its own.
+/** Leading words dropped from an alternative («o un cubito» → «cubito»). */
+const ALTERNATIVE_ARTICLES = /^(?:(?:un|una|unos|unas|el|la|los|las|de|del|algo de|un poco de)\s+)+/i
+
+/**
+ * The blends and stocks a note offers as an alternative: «o caldo de pollo»
+ * → ['caldo de pollo'], «o un cubito disuelto» → ['cubito disuelto']. Only
+ * what comes after «o» / «u» counts («para el caldo» isn't one to buy).
+ */
+export function glutenAlternativesInNote(note: string | null | undefined): string[] {
+  const out: string[] = []
+  for (const part of (note ?? '').split(/[,;()/]/)) {
+    const m = /(?:^|\s)[ou]\s+(.+)$/i.exec(part.trim())
+    if (!m) continue
+    const alt = m[1]!.trim().replace(ALTERNATIVE_ARTICLES, '').trim()
+    if (alt && isBrandDependentGlutenBlendOrStock(alt)) out.push(alt)
+  }
+  return out
+}
+
+/** A recipe line for the notices: its name, and its note when it has one. */
+export type DietNoticeLine = string | { name: string; note?: string | null }
+
 /** The recipe notice for one blend or stock line: «Elige chili en polvo sin gluten». */
 export function chooseGlutenFree(name: string): string {
   return `Elige ${name.trim().toLocaleLowerCase('es')} ${GLUTEN_FREE_SUFFIX}`
@@ -84,25 +110,49 @@ export function isCoeliacHousehold(restrictions: readonly string[]): boolean {
  */
 export function withGlutenFreeCharcuterieNames(items: ShoppingItem[], coeliac: boolean): ShoppingItem[] {
   if (!coeliac) return items
-  return items.map((it) =>
-    (it.kind ?? 'menu') === 'menu' && needsGlutenFreeLabel(it.name)
-      ? { ...it, name: `${it.name} ${GLUTEN_FREE_SUFFIX}` }
-      : it,
-  )
+  return items.map((it) => {
+    if ((it.kind ?? 'menu') !== 'menu') return it
+    const named = needsGlutenFreeLabel(it.name) ? { ...it, name: `${it.name} ${GLUTEN_FREE_SUFFIX}` } : it
+    // PRO-1362: a stock offered in the line's note («o caldo de pollo») is asked for «sin gluten» too.
+    if (!it.notes?.some((n) => glutenAlternativesInNote(n).length > 0)) return named
+    return { ...named, notes: it.notes.map((n) => withGlutenFreeAlternatives(n)) }
+  })
+}
+
+/** «o caldo de pollo» → «o caldo de pollo sin gluten» (each alternative blend or stock in the note). */
+function withGlutenFreeAlternatives(note: string): string {
+  let out = note
+  for (const alt of glutenAlternativesInNote(note)) {
+    const at = out.toLocaleLowerCase('es').lastIndexOf(alt.toLocaleLowerCase('es'))
+    if (at >= 0) out = `${out.slice(0, at + alt.length)} ${GLUTEN_FREE_SUFFIX}${out.slice(at + alt.length)}`
+  }
+  return out
+}
+
+/** True when a recipe line, or an alternative in its note, needs the «sin gluten» label. */
+export function lineNeedsGlutenFreeLabel(line: DietNoticeLine): boolean {
+  if (typeof line === 'string') return needsGlutenFreeLabel(line)
+  return needsGlutenFreeLabel(line.name) || glutenAlternativesInNote(line.note).length > 0
 }
 
 /**
  * The notices a recipe shows to this household (empty when none apply):
  * «Elige embutido sin gluten» once, then one «Elige <blend or stock> sin
- * gluten» per line, in the recipe's order and without repeats.
+ * gluten» per line and per alternative in a line's note («Agua · o caldo de
+ * pollo», PRO-1362), in the recipe's order and without repeats.
  */
-export function recipeDietNotices(ingredientNames: readonly string[], coeliac: boolean): string[] {
+export function recipeDietNotices(lines: readonly DietNoticeLine[], coeliac: boolean): string[] {
   if (!coeliac) return []
-  const notices = ingredientNames.some(isBrandDependentGlutenCharcuterie) ? [CHOOSE_GLUTEN_FREE_CHARCUTERIE] : []
-  for (const name of ingredientNames) {
-    if (isBrandDependentGlutenCharcuterie(name) || !isBrandDependentGlutenBlendOrStock(name)) continue
+  const names = lines.map((l) => (typeof l === 'string' ? l : l.name))
+  const notices = names.some(isBrandDependentGlutenCharcuterie) ? [CHOOSE_GLUTEN_FREE_CHARCUTERIE] : []
+  const add = (name: string) => {
     const notice = chooseGlutenFree(name)
     if (!notices.includes(notice)) notices.push(notice)
+  }
+  for (const line of lines) {
+    const name = typeof line === 'string' ? line : line.name
+    if (!isBrandDependentGlutenCharcuterie(name) && isBrandDependentGlutenBlendOrStock(name)) add(name)
+    if (typeof line !== 'string') glutenAlternativesInNote(line.note).forEach(add)
   }
   return notices
 }

@@ -253,12 +253,15 @@ async function menuReviewAfterSave(userId: string): Promise<() => Promise<void>>
 }
 
 export async function deleteMemoryFact(userId: string, key: string, opts?: MemoryWriteOptions): Promise<void> {
+  // PRO-1285: taking the restrictions away drops the warnings they left in the menus.
+  const review = key === 'restrictions' ? await menuReviewAfterSave(userId) : null
   await db.transaction(async (tx) => {
     await tx
       .delete(userMemories)
       .where(and(eq(userMemories.userId, userId), eq(userMemories.key, key)))
     await mirrorMemoryDelete(tx, { userId, key, signal: opts?.signal ?? 'profile' })
   })
+  await review?.()
 }
 
 /**

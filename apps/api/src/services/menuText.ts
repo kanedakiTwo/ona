@@ -1,4 +1,4 @@
-import { isBatchCooked, madeWithMimoLine, timeBudgetsByDay, weekdayNameOfIso, type DayMenu, type Dish, type SpanishRegion } from '@ona/shared'
+import { isBatchCooked, madeWithMimoLine, replacedDishLine, timeBudgetsByDay, weekdayNameOfIso, type DayMenu, type Dish, type SpanishRegion } from '@ona/shared'
 import { holidayRelaxedDay, holidayTimeBudgets } from './menuHolidays.js'
 
 /**
@@ -27,6 +27,27 @@ export function dishLabel(d: Dish): string | null {
     return d.variant === 'leftover' ? `${name} (sobras)` : name
   }
   return null
+}
+
+/**
+ * PRO-1285: what the day's card says of a dish next to it — «No encaja con
+ * las alergias o la dieta de casa» and «En lugar de X, que…» —, so Mimo reads
+ * the same warnings as the web (it said «no hay avisos» with them on screen).
+ */
+export function dishAppNote(d: Dish): string | null {
+  if (d.kind !== 'recipe') return null
+  const notes: string[] = []
+  if (d.restrictionConflict) notes.push('No encaja con las alergias o la dieta de casa')
+  if (d.replaced?.recipeName) notes.push(replacedDishLine(d.replaced))
+  return notes.length ? `[en la app: ${notes.join('; ')}]` : null
+}
+
+/** `dishLabel` plus what the app shows next to the dish (`dishAppNote`). */
+export function dishLabelWithNote(d: Dish): string | null {
+  const label = dishLabel(d)
+  if (!label) return null
+  const note = dishAppNote(d)
+  return note ? `${label} ${note}` : label
 }
 
 export function mealEntriesForDay(day: DayMenu | null | undefined): { meal: string; label: string; dishes: string[] }[] {
@@ -98,7 +119,8 @@ export function mealLinesForDay(day: DayMenu | null | undefined): string[] {
     const servings = day?.[e.meal]?.servings
     const diners = typeof servings === 'number' && servings > 0 ? ` [solo hoy: ${servings}]` : ''
     const whys = dishWhys(day?.[e.meal]?.dishes)
-    return `${e.label}${diners}: ${e.dishes.join(' + ')}${whys.length ? ` (por qué: ${whys.join('; ')})` : ''}`
+    const dishes = (day?.[e.meal]?.dishes ?? []).map(dishLabelWithNote).filter((x): x is string => Boolean(x))
+    return `${e.label}${diners}: ${dishes.join(' + ')}${whys.length ? ` (por qué: ${whys.join('; ')})` : ''}`
   })
 }
 

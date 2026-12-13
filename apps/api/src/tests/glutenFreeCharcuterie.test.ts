@@ -16,9 +16,11 @@ import type { ShoppingItem } from '@ona/shared'
 import { compileRestrictions, violatesRestrictions } from '../services/dietaryRestrictions.js'
 import {
   CHOOSE_GLUTEN_FREE_CHARCUTERIE,
+  glutenAlternativesInNote,
   isBrandDependentGlutenBlendOrStock,
   isBrandDependentGlutenCharcuterie,
   isCoeliacHousehold,
+  lineNeedsGlutenFreeLabel,
   needsGlutenFreeLabel,
   recipeDietNotices,
   withGlutenFreeCharcuterieNames,
@@ -124,6 +126,57 @@ describe('blended spices and stocks in a coeliac household', () => {
       'comino molido',
       'caldo de pollo',
     ])
+  })
+})
+
+// PRO-1362 (Dani y Sara, 2026-11-30): the fideuá of the jueves 10 brought
+// «Agua · o caldo de pollo» and no «Elige caldo de pollo sin gluten».
+describe('a stock offered as an alternative in a line\'s note', () => {
+  const FIDEUA = [
+    { name: 'Pechuga de pollo', note: 'en dados' },
+    { name: 'Champiñones', note: null },
+    { name: 'Tomate seco' },
+    { name: 'Fideos de garbanzo', note: 'gruesos' },
+    { name: 'Agua', note: 'o caldo de pollo' },
+  ]
+
+  it('the fideuá tells a coeliac household to pick gluten-free caldo de pollo', () => {
+    expect(recipeDietNotices(FIDEUA, true)).toEqual(['Elige caldo de pollo sin gluten'])
+    expect(recipeDietNotices(FIDEUA, false)).toEqual([])
+    expect(lineNeedsGlutenFreeLabel({ name: 'Agua', note: 'o caldo de pollo' })).toBe(true)
+    expect(lineNeedsGlutenFreeLabel({ name: 'Agua', note: null })).toBe(false)
+  })
+
+  it('once, after the lines\' own notices, and not twice when the stock is also a line', () => {
+    const lines = [{ name: 'chorizo oreado' }, { name: 'Caldo de pollo' }, { name: 'Agua', note: 'o caldo de pollo' }, 'curry']
+    expect(recipeDietNotices(lines, true)).toEqual([
+      CHOOSE_GLUTEN_FREE_CHARCUTERIE,
+      'Elige caldo de pollo sin gluten',
+      'Elige curry sin gluten',
+    ])
+  })
+
+  it('only what comes after «o» / «u», without articles', () => {
+    expect(glutenAlternativesInNote('o caldo de pollo')).toEqual(['caldo de pollo'])
+    expect(glutenAlternativesInNote('O un cubito disuelto')).toEqual(['cubito disuelto'])
+    expect(glutenAlternativesInNote('caliente (o fumet)')).toEqual(['fumet'])
+    expect(glutenAlternativesInNote('o caldo de verduras, u otro caldo casero')).toEqual(['caldo de verduras', 'otro caldo casero'])
+    for (const n of ['para el caldo', 'caliente', 'o caldo de pollo sin gluten', 'o vino blanco', 'huesos o caldo', '', null, undefined]) {
+      expect(glutenAlternativesInNote(n), String(n)).toEqual(n === 'huesos o caldo' ? ['caldo'] : [])
+    }
+  })
+
+  it('the list asks for the alternative «sin gluten» in the line\'s note', () => {
+    const withNote = (name: string, notes: string[], kind: ShoppingItem['kind'] = 'menu'): ShoppingItem => ({ ...item(name, kind), notes })
+    const list = [withNote('Tomate triturado', ['o caldo de verduras']), withNote('Caldo de pollo', ['casero']), withNote('Cebolla', ['picada']), withNote('Agua', ['o caldo de pollo'], 'manual')]
+    const out = withGlutenFreeCharcuterieNames(list, true)
+    expect(out.map((i) => [i.name, i.notes])).toEqual([
+      ['Tomate triturado', ['o caldo de verduras sin gluten']],
+      ['Caldo de pollo sin gluten', ['casero']],
+      ['Cebolla', ['picada']],
+      ['Agua', ['o caldo de pollo']],
+    ])
+    expect(withGlutenFreeCharcuterieNames(list, false)).toBe(list)
   })
 })
 

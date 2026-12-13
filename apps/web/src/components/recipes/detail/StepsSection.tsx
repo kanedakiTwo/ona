@@ -88,8 +88,8 @@ export function StepsSection({
               <div className={plain ? "min-w-0 flex-1" : "flex-1 pt-1"}>
                 {plain && <span className="sr-only">Paso {(step.index ?? i) + 1}. </span>}
                 {/* Chips row */}
+                {/* No technique label («SOFREÍR»): reenfoque, 2026-12-11. */}
                 {(step.temperature != null ||
-                  step.technique ||
                   (step.durationMin != null && step.durationMin > 0)) && (
                   <div className="mb-2 flex flex-wrap gap-1.5">
                     {step.temperature != null && (
@@ -98,15 +98,10 @@ export function StepsSection({
                         {step.temperature} °C
                       </span>
                     )}
-                    {step.technique && (
-                      <span className="rounded-full bg-[#F2EDE0] px-2 py-0.5 text-[10px] uppercase tracking-[0.1em] text-[#4A4239]">
-                        {step.technique}
-                      </span>
-                    )}
                     {step.durationMin != null && step.durationMin > 0 && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#F2EDE0] px-2 py-0.5 text-[10px] text-[#4A4239]">
                         <Clock size={10} />
-                        {step.durationMin}'
+                        {step.durationMin} min
                       </span>
                     )}
                   </div>

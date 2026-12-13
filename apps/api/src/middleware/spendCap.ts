@@ -20,7 +20,7 @@ export function requireSpendCapacity(
     if (cap.exceeded) {
       await record({ userId, cap: 'ia', spentEur: cap.spentEur, capEur: cap.capEur, channel: 'app' })
       res.status(429).json({
-        error: spendCapMessage(cap.capEur),
+        error: spendCapMessage(),
         code: 'SPEND_CAP_EXCEEDED',
         spentEur: Math.round(cap.spentEur * 100) / 100,
         capEur: cap.capEur,

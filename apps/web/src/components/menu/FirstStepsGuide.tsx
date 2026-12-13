@@ -2,25 +2,32 @@
 
 /**
  * «Primeros pasos» (PRO-07): the first time a new account lands on /menu,
- * three steps over the real screen (two for who talks to Mimo by WhatsApp, PRO-161) — the «···» button of the day's dish
- * (tapping the dish opens the recipe; changing it goes through «···»), the
- * shopping tab and Mimo's button — each lit up with the rest dimmed. Skippable at any step;
+ * three steps over the real screen (two for who talks to Mimo by WhatsApp, PRO-161) — «Empezar a cocinar»
+ * of today's dish (reenfoque, 2026-12-11: cooking first, not changing; with
+ * nothing today, the next dish — the page moves to its day, `onOpen`), the
+ * shopping tab and Mimo's button — each lit up with the rest dimmed. Never
+ * over a blank week (it would cover «Decir mis alergias»). Skippable at any step;
  * finishing or skipping calls POST /user/:id/first-steps, so it never comes
  * back on any device. Only accounts created after the feature see it
  * (`users.first_steps_pending`, set by POST /register; see specs/auth.md).
+ * The page mounts it ready only over a week with dishes (PRO-1364): over a
+ * blank week it covered «Decir mis alergias».
  */
-import { useCallback, useEffect, useLayoutEffect, useState, type CSSProperties } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import { useWhatsAppStatus } from "@/hooks/useWhatsApp"
 
 /** Each step lights up the first selector that is on screen (fallbacks after the first). */
+export const FIRST_STEP_TODAY = "Esto es lo de hoy. Tócalo y te lo cuento paso a paso."
+export const FIRST_STEP_NEXT = "Este es el próximo. Tócalo y te lo cuento."
+
 export const FIRST_STEPS = [
   {
-    // PRO-68: the «···» of the day's dish; with the day still empty, the
-    // first «···» on screen (an empty slot's); read-only, the whole dish.
-    targets: ['[data-first-steps="dish"] [data-meal-options]', "[data-meal-options]", '[data-first-steps="dish"]'],
-    text: "Toca «···» en un plato para cambiarlo",
+    // «Empezar a cocinar» of the dish on screen; a dish without it (eaten, a
+    // táper) lights up whole. Its text says whether it is today's (`firstStepText`).
+    targets: ['[data-first-steps="dish"] [data-first-steps="cook"]', '[data-first-steps="cook"]', '[data-first-steps="dish"]'],
+    text: FIRST_STEP_TODAY,
   },
   { targets: ['[data-first-steps="shopping"]'], text: "Aquí tienes la lista de la compra: se hace sola" },
   { targets: ['[data-testid="mimo-button"]'], text: "Este es Mimo: pídele lo que quieras" },
@@ -36,6 +43,11 @@ export function firstStepsFor(whatsappLinked: boolean): readonly (typeof FIRST_S
   return whatsappLinked ? FIRST_STEPS_WHATSAPP : FIRST_STEPS
 }
 
+/** The first step's words: today's dish, or the next one when today has none. */
+export function firstStepText(dishIsToday: boolean): string {
+  return dishIsToday ? FIRST_STEP_TODAY : FIRST_STEP_NEXT
+}
+
 type Rect = { top: number; left: number; width: number; height: number }
 
 /** First matching element that is actually on screen (mobile tab bar vs desktop sidebar). */
@@ -49,7 +61,19 @@ function findTarget(selectors: readonly string[]): HTMLElement | null {
   return null
 }
 
-export function FirstStepsGuide({ userId, ready }: { userId: string; ready: boolean }) {
+export function FirstStepsGuide({
+  userId,
+  ready,
+  dishIsToday,
+  onOpen,
+}: {
+  userId: string
+  ready: boolean
+  /** The dish on screen is today's (else it is the next one). */
+  dishIsToday: boolean
+  /** Once, when the guide opens: the page shows the next dish's day if today has none. */
+  onOpen?: () => void
+}) {
   const queryClient = useQueryClient()
   // Its own key and always fresh: a cached profile from before the guide was
   // dismissed (on another page or device) must not bring it back.
@@ -66,6 +90,14 @@ export function FirstStepsGuide({ userId, ready }: { userId: string; ready: bool
   const whatsapp = useWhatsAppStatus()
   const steps = firstStepsFor(Boolean(whatsapp.data?.linked))
   const open = ready && pending === true && !closed && !whatsapp.isPending
+  const onOpenRef = useRef(onOpen)
+  onOpenRef.current = onOpen
+  const openedRef = useRef(false)
+  useEffect(() => {
+    if (!open || openedRef.current) return
+    openedRef.current = true
+    onOpenRef.current?.()
+  }, [open])
 
   // `outcome` only feeds the product analytics (first_steps_completed / _skipped).
   const finish = useCallback((outcome: "completed" | "skipped") => {
@@ -80,11 +112,16 @@ export function FirstStepsGuide({ userId, ready }: { userId: string; ready: bool
   useLayoutEffect(() => {
     if (!open) return
     const selector = steps[step].targets
-    const el = findTarget(selector)
-    if (el && step === 0) el.scrollIntoView({ block: "center", behavior: "instant" as ScrollBehavior })
+    // Step 1's dish may arrive a moment later (the page moves to its day):
+    // centre it the first time it is found.
+    let centred = step !== 0
     const measure = () => {
       const t = findTarget(selector)
       if (!t) return setRect(null)
+      if (!centred) {
+        centred = true
+        t.scrollIntoView({ block: "center", behavior: "instant" as ScrollBehavior })
+      }
       const r = t.getBoundingClientRect()
       setRect({ top: r.top, left: r.left, width: r.width, height: r.height })
     }
@@ -144,6 +181,8 @@ export function FirstStepsGuide({ userId, ready }: { userId: string; ready: bool
         role="dialog"
         aria-modal="true"
         aria-labelledby="first-steps-title"
+        // Mimo's button stays on screen under the guide: step 3 lights it up.
+        data-keeps-floating=""
         className="fixed inset-x-4 mx-auto max-w-[360px] rounded-[22px] border border-border bg-paper px-5 pt-4 pb-4 shadow-[0_18px_40px_rgba(26,22,18,0.25)]"
         style={cardStyle}
       >
@@ -151,7 +190,7 @@ export function FirstStepsGuide({ userId, ready }: { userId: string; ready: bool
           Primeros pasos · {step + 1} de {steps.length}
         </p>
         <h2 id="first-steps-title" className="mt-1.5 font-serif-text text-[22px] font-[650] leading-[1.2] text-ink">
-          {steps[step].text}
+          {step === 0 ? firstStepText(dishIsToday) : steps[step].text}
         </h2>
         <div className="mt-4 flex items-center justify-between gap-3">
           <button

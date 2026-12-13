@@ -10,7 +10,8 @@
  */
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { useParams, useRouter } from "next/navigation"
+import { useBack } from "@/hooks/useBack"
+import { useParams } from "next/navigation"
 import { ChevronLeft, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
 import {
   useCookbook,
@@ -29,8 +30,9 @@ const EMOJI_SUGGESTIONS = ['📖', '⭐', '🥗', '🍝', '🍰', '🥩', '🌮'
 
 export default function CookbookDetailPage() {
   const params = useParams<{ id: string }>()
-  const router = useRouter()
   const id = String(params?.id ?? "")
+  // Back to where it was opened (Recetarios, a recipe…), or Recetarios (hooks/useBack.ts).
+  const back = useBack({ href: "/recipes/recetarios", label: "Recetarios" })
   const { data, isLoading } = useCookbook(id)
   const patch = usePatchCookbook()
   const del = useDeleteCookbook()
@@ -75,7 +77,7 @@ export default function CookbookDetailPage() {
     ) {
       return
     }
-    del.mutate({ id: data.id }, { onSuccess: () => router.push("/recipes/recetarios") })
+    del.mutate({ id: data.id }, { onSuccess: back.goBack })
   }
 
   if (isLoading) {
@@ -98,10 +100,11 @@ export default function CookbookDetailPage() {
       <div className="mx-auto w-full max-w-[var(--page-max)] pb-24 lg:px-12 lg:pt-8 lg:pb-10">
         <header className="px-5 pt-3 pb-5 lg:px-0 lg:pb-8">
           <Link
-            href="/recipes/recetarios"
+            href={back.href}
+            onClick={back.onClick}
             className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-full px-2 text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-muted transition-colors hover:text-terracotta-deep"
           >
-            <ChevronLeft size={16} /> Recetarios
+            <ChevronLeft size={16} /> {back.label}
           </Link>
 
           {editing ? (

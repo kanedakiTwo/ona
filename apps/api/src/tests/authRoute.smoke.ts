@@ -47,6 +47,7 @@ describe('auth route smoke', () => {
       body: JSON.stringify({ username: u, email: `${u}-2@test.local`, password: 'pw12345678', ageConfirmed: true }),
     })
     expect(second.status).toBe(409)
+    expect((await second.json()).code).toBe('USERNAME_TAKEN') // PRO-1351
   })
 
   it.skipIf(!reachable)('an admin email with other capitals is the same account, never a new admin (PRO-1271)', async () => {
@@ -67,6 +68,7 @@ describe('auth route smoke', () => {
       ageConfirmed: true,
     })
     expect(variant.status).toBe(409)
+    expect((await variant.json()).code).toBe('EMAIL_TAKEN') // PRO-1351
     if (first.status !== 201) return
     // Logging in with other capitals reaches the same (real) account.
     const login = await post('/login', { username: 'SMOKE-case-admin@TEST.local', password: 'pw12345678' })

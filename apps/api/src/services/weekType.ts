@@ -434,6 +434,17 @@ export function poolOfDishType<R extends { dishTypes?: string[] | null }>(pool: 
   return typed.length ? typed : pool
 }
 
+/**
+ * Pure: the pool a dish is changed from — its type's recipes (all of them with
+ * no type or none of it), never the recipe it has now. Until 2026-12-03 the
+ * draw of «Que elija Mimoia», «Cambiar» and Mimo's swap could give back the
+ * very dish (only the type chips left it out, `poolOfChipType`).
+ */
+export function poolForSwap<R extends { id: string; dishTypes?: string[] | null }>(pool: R[], type: string | null, current: Iterable<string | null | undefined>): R[] {
+  const now = new Set(current)
+  return poolOfDishType(pool, type).filter((r) => !now.has(r.id))
+}
+
 // ─── A habit said in words → a slot (Mimo's tools and the sign-up) ─────────
 // One conversion for both (D-183): `set_week_type_slot` and the sign-up's
 // «¿Algo más? Cuéntanos tu caso» (onboardingMemoryAnalysis.ts).

@@ -1,0 +1,1 @@
+ALTER TABLE "household_persons" ADD COLUMN "birth_month" date;

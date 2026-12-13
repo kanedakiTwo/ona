@@ -192,7 +192,8 @@ describe('inferAllergenTagsFromName — staple-collapse rules', () => {
 
   it('detects apio, mostaza, sesamo, altramuces', () => {
     expect(inferAllergenTagsFromName('apio')).toEqual(['apio'])
-    expect(inferAllergenTagsFromName('mostaza dijon')).toEqual(['mostaza'])
+    // PRO-1407: Dijon keeps with potassium disulphite.
+    expect(inferAllergenTagsFromName('mostaza dijon')).toEqual(['mostaza', 'sulfitos'])
     expect(inferAllergenTagsFromName('sésamo tostado')).toEqual(['sesamo'])
     expect(inferAllergenTagsFromName('tahini')).toEqual(['sesamo'])
     expect(inferAllergenTagsFromName('altramuz')).toEqual(['altramuces'])

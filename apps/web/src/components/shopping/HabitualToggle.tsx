@@ -1,40 +1,15 @@
 "use client"
 
 /**
- * «Habitual» on a line of /shopping (PRO-293): a star on the line and a
- * switch in its sheet. On = the product is one of the household's staples
+ * «Habitual» on a line of /shopping (PRO-293): a switch in the line's sheet
+ * (tap the name) and a tag under the name. On = the product is one of the household's staples
  * («Mis básicos») and comes back by itself on every new list; off pauses it.
  */
 import { useState } from "react"
-import { Star } from "lucide-react"
-import { ingredientDisplayName } from "@ona/shared"
 import { useHabitualLine, type ShoppingItem } from "@/hooks/useShopping"
 import { haptic } from "@/lib/pwa/haptics"
 
 export const isHabitual = (item: ShoppingItem) => item.kind === "staple" || !!item.habitual
-
-/** The star beside a line's name. */
-export function HabitualStar({ item, listId, busy }: { item: ShoppingItem; listId: string; busy?: boolean }) {
-  const habitual = useHabitualLine()
-  const on = isHabitual(item)
-  const name = ingredientDisplayName(item.name)
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        haptic.light()
-        habitual.mutate({ listId, itemId: item.id, on: !on })
-      }}
-      disabled={busy || habitual.isPending}
-      aria-pressed={on}
-      aria-label={`Habitual: ${name}`}
-      title={on ? "Habitual: sale solo en cada compra. Toca para pausarlo." : "Marcar como habitual: saldrá solo en cada compra"}
-      className="flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-terracotta-deep disabled:cursor-wait"
-    >
-      <Star size={17} strokeWidth={2} aria-hidden="true" className={on ? "fill-terracotta-deep text-terracotta-deep" : ""} />
-    </button>
-  )
-}
 
 /** The «Habitual» tag under the name of a line that is a staple. */
 export function HabitualTag() {

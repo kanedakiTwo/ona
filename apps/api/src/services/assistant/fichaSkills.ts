@@ -15,6 +15,11 @@
 import {
   FICHA_FACTS_PATH,
   FICHA_PATH,
+  MAX_AGE_MONTHS,
+  MINOR_ALIASES,
+  PERSON_AGE_BANDS,
+  isAllowedMinorAlias,
+  mayBeUnderOneYear,
   FICHA_QUESTION_ASK_PATH,
   FICHA_TOPIC_LABELS,
   PROFILE_FACT_TYPES,
@@ -28,8 +33,10 @@ import type { SkillContext, SkillDefinition, SkillResult } from './types.js'
 import { appApiFor, AppApiError, type AppApi } from './appApi.js'
 import { WHATSAPP_HEALTH_DATA_REPLY, HEALTH_CONSENT_SKILL_REPLY, whatsappHealthReply } from '../healthConsent.js'
 import { noteChatAllergies } from '../chatAllergySave.js'
+import { aliasMinorNames, minorAliasNote } from '../profile/minorAlias.js'
 import { mentionsHealth, stripHealthFromWhatsAppText } from '../profile/healthText.js'
 import { addDays, madridMidnightUtc } from '../madridTime.js'
+import { personAgeWords } from '../profile/reader.js'
 
 const api = (ctx: SkillContext): AppApi =>
   ctx.api ?? appApiFor(ctx.userId, { channel: ctx.channel === 'whatsapp' ? 'whatsapp' : 'web' })
@@ -152,7 +159,7 @@ export const explainFichaFactSkill: SkillDefinition = {
 export const noteFichaFactSkill: SkillDefinition = {
   name: 'note_ficha_fact',
   description:
-    '«Apunta que…», «recuerda que en casa…», «quiero proteína en cada plato»: escribe en la ficha del hogar algo que la persona cuenta de sí misma, de la casa o de alguien que vive sin cuenta (por su apodo, «el abuelo», «la pequeña»). Úsalo para lo que no es memoria personal: un plato que les gusta, sin día ni comida (fixed_dish {dish}), cada cuánto un plato sin día fijo (dish_frequency {dish, minWeeks, maxWeeks}), afinidad (affinity {kind: ingredient|style, target, score -2..2}), esfuerzo (effort {days, meal, activeMinutes, totalMinutes}), situación temporal (temporary_situation {description} con valid_until: «sin horno hasta el 2 de noviembre»), compra (shopping {places?, days?, note?}), batch (batch_cooking {batches, days?, lunchboxes?}), gusto por lo nuevo (novelty {score -2..2}), reglas del menú (menu_rule, about household: «arroz no más de un día a la semana», «lentejas dos veces como mucho» → {rule: "max_per_week", target: "arroz", times: 1}; «cenas ligeras» → {rule: "light", meal: "dinner"}), notas (notes [texto], el menú NO las lee: lo que sea una regla del menú va en menu_rule, dislikes o la semana tipo) y «proteína en cada plato» (protein_minimum {scope: "every_dish"}, siempre de quien lo pide: 80 g de carne, pescado o huevo por ración en todos los platos, entrantes y arroces o legumbres incluidos). Para los gustos, el equipo y los horarios propios sigue valiendo update_memory. Días: lunes…domingo sin tildes; comidas: breakfast, lunch, snack, dinner. Una lista (notes, dislikes) se suma a lo que ya hay. Una alergia o intolerancia de alguien sin cuenta va en restrictions con about=person (el sistema la guarda con el permiso o lo pide); otro dato de salud por WhatsApp, nunca. Lo que se come o no se hace un día y una comida concretos («los viernes por la noche, pizza», «legumbres el sábado cada dos semanas», «el domingo no desayunamos») no va aquí: va a la semana tipo con set_week_type_slot.',
+    '«Apunta que…», «recuerda que en casa…», «quiero proteína en cada plato»: escribe en la ficha del hogar algo que la persona cuenta de sí misma, de la casa o de alguien que vive sin cuenta (por su apodo, «el abuelo», «la pequeña»). Úsalo para lo que no es memoria personal: un plato que les gusta, sin día ni comida (fixed_dish {dish}), cada cuánto un plato sin día fijo (dish_frequency {dish, minWeeks, maxWeeks}), afinidad (affinity {kind: ingredient|dish|style, target, score -2..2}; un plato concreto que no quieren, «la boloñesa vegetal no la queremos», es {kind: dish, target: su nombre, score: -2}, y si está en el menú mejor swap_meal con notWanted), esfuerzo (effort {days, meal, activeMinutes, totalMinutes}), situación temporal (temporary_situation {description} con valid_until: «sin horno hasta el 2 de noviembre»), compra (shopping {places?, days?, note?}), batch (batch_cooking {batches, days?, lunchboxes?}), gusto por lo nuevo (novelty {score -2..2}), reglas del menú (menu_rule, about household: «arroz no más de un día a la semana», «lentejas dos veces como mucho» → {rule: "max_per_week", target: "arroz", times: 1}; «cenas ligeras» → {rule: "light", meal: "dinner"}), notas (notes [texto], el menú NO las lee: lo que sea una regla del menú va en menu_rule, dislikes o la semana tipo) y «proteína en cada plato» (protein_minimum {scope: "every_dish"}, siempre de quien lo pide: 80 g de carne, pescado o huevo por ración en todos los platos, entrantes y arroces o legumbres incluidos). Para los gustos, el equipo y los horarios propios sigue valiendo update_memory. Días: lunes…domingo sin tildes; comidas: breakfast, lunch, snack, dinner. Una lista (notes, dislikes) se suma a lo que ya hay. Una alergia o intolerancia de alguien sin cuenta va en restrictions con about=person (el sistema la guarda con el permiso o lo pide); otro dato de salud por WhatsApp, nunca. Lo que se come o no se hace un día y una comida concretos («los viernes por la noche, pizza», «legumbres el sábado cada dos semanas», «el domingo no desayunamos») no va aquí: va a la semana tipo con set_week_type_slot.',
   parameters: {
     type: 'object',
     properties: {
@@ -188,12 +195,14 @@ export const noteFichaFactSkill: SkillDefinition = {
         const person = view.people.find((x) => x.kind === 'person' && x.label.trim().toLowerCase() === wanted)
         if (!person) {
           const known = view.people.filter((x) => x.kind === 'person').map((x) => `«${x.label}»`)
-          return text(`No he guardado nada: no hay nadie sin cuenta llamado «${p.person ?? ''}» en la casa${known.length ? ` (están ${known.join(', ')})` : ''}. Se añade en Perfil → Tu ficha → «+ Persona».`)
+          return text(`No he guardado nada: no hay nadie sin cuenta llamado «${p.person ?? ''}» en la casa${known.length ? ` (están ${known.join(', ')})` : ''}. Añádela antes con save_household_person.`)
         }
         personId = person.key.slice(2)
       }
+      // PRO-1381: a minor's name never goes to the ficha, only an alias («la mayor»).
+      const minors = aliasMinorNames(p.value, ctx.said)
       const out = await api(ctx)<{ factId: string; action: 'added' | 'updated' | 'unchanged'; sentence: string | null; weekType?: boolean }>('POST', FICHA_FACTS_PATH, {
-        type, value: p.value, about, personId, validUntil: p.valid_until ? endOfMadridDay(p.valid_until) : undefined,
+        type, value: minors.value, about, personId, validUntil: p.valid_until ? endOfMadridDay(p.valid_until) : undefined,
       })
       const what = out.sentence ? `«${out.sentence}»` : 'el dato'
       // «Semana tipo» (D-182): a dish with its day and meal goes there, not to the ficha.
@@ -210,9 +219,60 @@ export const noteFichaFactSkill: SkillDefinition = {
         data: out,
         summary: out.action === 'unchanged'
           ? `Ya lo tenía así en la ficha: ${what}. No he cambiado nada.`
-          : `Apuntado en la ficha (${out.action === 'added' ? 'nuevo' : 'actualizado'}): ${what}. Lo dijo esta persona, así que manda sobre lo que Mimoia deduzca.${type === 'protein_minimum' ? ' Desde el próximo menú, cada plato de la casa lleva su ración de proteína.' : type === 'menu_rule' ? ' El menú y «Cambiar» lo respetan desde el próximo menú que se genere.' : type === 'notes' ? ' Es una nota: el menú no la lee. No digas que lo tendrás en cuenta en los menús.' : ''}`,
+          : `Apuntado en la ficha (${out.action === 'added' ? 'nuevo' : 'actualizado'}): ${what}. Lo dijo esta persona, así que manda sobre lo que Mimoia deduzca.${type === 'protein_minimum' ? ' Desde el próximo menú, cada plato de la casa lleva su ración de proteína.' : type === 'menu_rule' ? ' El menú y «Cambiar» lo respetan desde el próximo menú que se genere.' : type === 'notes' ? ' Es una nota: el menú no la lee. No digas que lo tendrás en cuenta en los menús.' : ''}${minorAliasNote(minors.swapped)}`,
         uiHint: 'confirmation',
       }
+    } catch (err) {
+      return fichaError(err)
+    }
+  },
+}
+
+/**
+ * PRO-1089 (Marta y Jorge, since 2026-10-11): «somos 2 adultos y un bebé de
+ * 10 meses». Mimo puts someone without an account in the house (or changes
+ * their age) through the same route as «+ Persona», as the user; a minor
+ * only with a generic alias. Under 1 year, the menu and Mimo apply the list
+ * of what doesn't go before the age of 1 (PRO-1035) on their own.
+ */
+export const saveHouseholdPersonSkill: SkillDefinition = {
+  name: 'save_household_person',
+  description:
+    `«Somos dos y un bebé de 10 meses», «vive con nosotros mi madre», «Leo ya tiene 11 meses»: añade a la casa a alguien que no tiene cuenta en Mimoia, o le cambia la edad si ya está (por su apodo). De un menor nunca se guarda el nombre: solo un apodo de estos (${MINOR_ALIASES.map((a) => `«${a}»`).join(', ')}, con un número si hay dos: «hija 2»); si te dicen el nombre de un niño, usa un apodo y díselo. Edad: age_band 0-2, 3-5, 6-12, 13-17 o adulto; de 0 a 2 años, pon también age_months (los meses que tiene) si los dice, o pregúntaselos. Pide permiso antes si no lo ha pedido él ("¿lo apunto en la casa?").`,
+  parameters: {
+    type: 'object',
+    properties: {
+      alias: { type: 'string', description: 'El apodo: «el bebé», «la pequeña», «hija 2», «la abuela».' },
+      age_band: { type: 'string', enum: [...PERSON_AGE_BANDS], description: 'La franja de edad.' },
+      age_months: { type: 'integer', minimum: 0, maximum: MAX_AGE_MONTHS, description: `Solo con age_band 0-2: los meses que tiene (0 a ${MAX_AGE_MONTHS}).` },
+    },
+    required: ['alias', 'age_band'],
+  },
+  async handler(p: { alias?: string; age_band?: string; age_months?: number }, ctx: SkillContext): Promise<SkillResult> {
+    const alias = String(p?.alias ?? '').trim()
+    const ageBand = String(p?.age_band ?? '')
+    if (!alias) return text('No he apuntado a nadie: falta el apodo («el bebé», «la abuela»).')
+    if (!(PERSON_AGE_BANDS as readonly string[]).includes(ageBand)) return text(`No he apuntado a nadie: age_band tiene que ser ${PERSON_AGE_BANDS.join(', ')}.`)
+    if (ageBand !== 'adulto' && !isAllowedMinorAlias(alias)) {
+      return text(`No he apuntado a nadie: de un menor solo se guarda un apodo (${MINOR_ALIASES.slice(0, 6).map((a) => `«${a}»`).join(', ')}…), nunca su nombre. Vuelve a llamar con uno de esos.`)
+    }
+    const months = typeof p?.age_months === 'number' && Number.isInteger(p.age_months) ? p.age_months : undefined
+    if (months !== undefined && (ageBand !== '0-2' || months < 0 || months > MAX_AGE_MONTHS)) {
+      return text(`No he apuntado a nadie: age_months va solo con age_band 0-2 y de 0 a ${MAX_AGE_MONTHS}.`)
+    }
+    try {
+      const view = await api(ctx)<FichaView>('GET', FICHA_PATH)
+      const known = view.people.find((x) => x.kind === 'person' && x.label.trim().toLowerCase() === alias.toLowerCase())
+      const body = { alias, ageBand, ...(months !== undefined ? { ageMonths: months } : {}) }
+      const saved = known
+        ? await api(ctx)<{ id: string; alias: string; ageBand: string; ageMonths: number | null }>('PATCH', `${FICHA_PATH}/persons/${encodeURIComponent(known.key.slice(2))}`, body)
+        : await api(ctx)<{ id: string; alias: string; ageBand: string; ageMonths: number | null }>('POST', `${FICHA_PATH}/persons`, body)
+      const lines = [`${known ? 'Cambiado' : 'Apuntado en la casa'}: «${saved.alias}», ${personAgeWords(saved)}. Sale en Perfil, en «Quién come».`]
+      if (mayBeUnderOneYear(saved)) {
+        lines.push('Con un bebé que puede tener menos de 1 año, el menú ya no pone platos con miel, soja, embutido, sal añadida fuerte, verduras de hoja, pescado crudo o marinado ni frutos secos enteros, y tú repasas cada semana con check_menu_for_baby. El menú que ya está hecho no cambia solo: ofrécele repasarlo.')
+        if (saved.ageMonths == null) lines.push('No sé los meses: pregúntaselos y guárdalos con save_household_person (age_months).')
+      }
+      return { data: saved, summary: lines.join('\n'), uiHint: 'confirmation' }
     } catch (err) {
       return fichaError(err)
     }
@@ -320,6 +380,7 @@ export const fichaSkills: SkillDefinition[] = [
   getFichaSkill,
   explainFichaFactSkill,
   noteFichaFactSkill,
+  saveHouseholdPersonSkill,
   forgetFichaFactSkill,
   setFichaLearningSkill,
   getFichaQuestionSkill,

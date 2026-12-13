@@ -115,9 +115,10 @@ describe('isTelegramConfigured', () => {
 
 interface Code { userId: string; expiresAt: Date; usedAt: Date | null }
 
-function harness(opts: { paused?: boolean; overBudget?: boolean; reply?: string } = {}) {
+function harness(opts: { paused?: boolean; overBudget?: boolean; reply?: string; waAvisos?: boolean } = {}) {
   const codes = new Map<string, Code>()
-  const links = new Map<string, { userId: string; history: TelegramHistoryEntry[]; lastUpdateId: number | null }>()
+  const links = new Map<string, { userId: string; history: TelegramHistoryEntry[]; lastUpdateId: number | null; notify?: boolean }>()
+  const tracked: Array<{ userId: string; event: unknown }> = []
   const sent: { chatId: string; send: TelegramSend }[] = []
   const chats: { userId: string; message: string; opts: ChatOptions }[] = []
   const deps: TelegramDeps = {
@@ -131,8 +132,15 @@ function harness(opts: { paused?: boolean; overBudget?: boolean; reply?: string 
         if (!c || c.usedAt || c.expiresAt <= now) return null
         c.usedAt = now
         for (const [id, l] of links) if (l.userId === c.userId) links.delete(id)
-        links.set(chatId, { userId: c.userId, history: [], lastUpdateId: null })
-        return { userId: c.userId }
+        // Piece 3: the avisos come here unless they already go by WhatsApp.
+        const notify = !opts.waAvisos
+        links.set(chatId, { userId: c.userId, history: [], lastUpdateId: null, notify })
+        return { userId: c.userId, notify }
+      },
+      setNotify: async (userId, notify) => {
+        const l = [...links.values()].find((x) => x.userId === userId)
+        if (l) l.notify = notify
+        return Boolean(l)
       },
       claimUpdate: async (chatId, updateId) => {
         const l = links.get(chatId)
@@ -159,9 +167,10 @@ function harness(opts: { paused?: boolean; overBudget?: boolean; reply?: string 
     checkBudget: async () => ({ exceeded: opts.overBudget === true, budgetMicros: 5_000_000 }),
     isPaused: async () => opts.paused === true,
     recordUsage: async () => {},
+    track: (userId, event) => tracked.push({ userId, event }),
   }
   const texts = () => sent.map((s) => s.send.text)
-  return { deps, codes, links, sent, chats, texts }
+  return { deps, codes, links, sent, chats, texts, tracked }
 }
 
 const inbound = (text: string | null, updateId = 100, extra: Record<string, unknown> = {}) =>
@@ -252,6 +261,49 @@ describe('processTelegramUpdate', () => {
   })
 })
 
+describe('avisos by Telegram (piece 3): linking and BAJA / ALTA', () => {
+  it('linking without WhatsApp avisos: the avisos come here, one message only', async () => {
+    const h = harness()
+    h.codes.set('c1', { userId: 'u1', expiresAt: new Date(NOW.getTime() + 60_000), usedAt: null })
+    await processTelegramUpdate(inbound('/start c1'), h.deps)
+    expect(h.links.get('4242')?.notify).toBe(true)
+    expect(h.texts()).toEqual([toTelegramHtml(TELEGRAM_COPY.linked)])
+    expect(h.tracked).toEqual([{ userId: 'u1', event: { name: 'linked', avisos: true } }])
+  })
+
+  it('linking with WhatsApp avisos on: they stay on WhatsApp, and the chat says how to move them', async () => {
+    const h = harness({ waAvisos: true })
+    h.codes.set('c1', { userId: 'u1', expiresAt: new Date(NOW.getTime() + 60_000), usedAt: null })
+    await processTelegramUpdate(inbound('/start c1'), h.deps)
+    expect(h.links.get('4242')?.notify).toBe(false)
+    expect(h.texts()).toEqual([toTelegramHtml(TELEGRAM_COPY.linked), toTelegramHtml(TELEGRAM_COPY.avisosStayOnWhatsApp)])
+    expect(TELEGRAM_COPY.avisosStayOnWhatsApp).toBe('Tus avisos siguen llegando por WhatsApp. Si los prefieres aquí, escribe ALTA o cámbialo en tu perfil.')
+  })
+
+  it('BAJA switches them off and ALTA back on, without Mimo, even on the Gratis plan', async () => {
+    const h = harness({ paused: true })
+    h.links.set('4242', { userId: 'u1', history: [], lastUpdateId: null, notify: true })
+    await processTelegramUpdate(inbound('BAJA', 110), h.deps)
+    expect(h.links.get('4242')?.notify).toBe(false)
+    await processTelegramUpdate(inbound('alta', 111), h.deps)
+    expect(h.links.get('4242')?.notify).toBe(true)
+    expect(h.texts()).toEqual([toTelegramHtml(TELEGRAM_COPY.avisosOff), toTelegramHtml(TELEGRAM_COPY.avisosOn)])
+    expect(TELEGRAM_COPY.avisosOff).toBe('Hecho: no te enviaré más avisos por aquí. Si cambias de idea, escribe ALTA o actívalos en tu perfil.')
+    expect(h.chats).toEqual([])
+    expect(h.tracked.map((t) => t.event)).toEqual([{ name: 'avisos', on: false }, { name: 'avisos', on: true }])
+    // Kept in the history, so Mimo knows later.
+    expect(h.links.get('4242')!.history.map((e) => e.body)).toEqual(['BAJA', TELEGRAM_COPY.avisosOff, 'alta', TELEGRAM_COPY.avisosOn])
+  })
+
+  it('a sentence with «para» in it is a request, not BAJA', async () => {
+    const h = harness()
+    h.links.set('4242', { userId: 'u1', history: [], lastUpdateId: null, notify: true })
+    await processTelegramUpdate(inbound('para la cena pon lentejas', 112), h.deps)
+    expect(h.links.get('4242')?.notify).toBe(true)
+    expect(h.chats).toHaveLength(1)
+  })
+})
+
 describe('health rule on Telegram', () => {
   it('a Telegram turn runs the engine in WhatsApp mode, so the skills see channel whatsapp', () => {
     expect(TELEGRAM_CHAT_OPTIONS.mode).toBe('whatsapp')
@@ -286,7 +338,9 @@ describe('health rule on Telegram', () => {
     // WhatsApp's own prompt is untouched.
     const wa = buildSystemPrompt('ctx', 'whatsapp')
     expect(wa).toContain('Canal WhatsApp (instrucciones obligatorias).')
-    expect(wa).not.toContain('Telegram')
+    // (Mimo's public facts, kb/sobre-mimoia.md, do name Telegram since piece 2: only the channel note must not.)
+    expect(wa).not.toContain('Canal Telegram')
+    expect(wa).not.toContain('Por Telegram nunca guardas datos de salud')
   })
 
   it('its turns are metered as telegram_chat', () => {

@@ -43,24 +43,24 @@ describe('the web steps', () => {
   const base = { allergiesAnswered: false, inviteOffer: true }
 
   it('1 adult: no question, no invitation', () => {
-    expect(onboardingOrder({ ...base, adults: 1, shopper: 'other' })).toEqual([1, 3, 4, 5])
+    expect(onboardingOrder({ ...base, adults: 1, shopper: 'other' })).toEqual([1, 4, 5])
   })
 
   it('2 adults: the question right after the household; the invitation only after «Otra persona» or «Nos turnamos»', () => {
-    expect(onboardingOrder({ ...base, adults: 2, shopper: null })).toEqual([1, SHOPPER_STEP, 3, 4, 5])
-    expect(onboardingOrder({ ...base, adults: 2, shopper: 'me' })).toEqual([1, SHOPPER_STEP, 3, 4, 5])
-    expect(onboardingOrder({ ...base, adults: 2, shopper: 'other' })).toEqual([1, SHOPPER_STEP, SHOPPER_INVITE_STEP, 3, 4, 5])
-    expect(onboardingOrder({ ...base, adults: 3, shopper: 'shared' })).toEqual([1, SHOPPER_STEP, SHOPPER_INVITE_STEP, 3, 4, 5])
+    expect(onboardingOrder({ ...base, adults: 2, shopper: null })).toEqual([1, SHOPPER_STEP, 4, 5])
+    expect(onboardingOrder({ ...base, adults: 2, shopper: 'me' })).toEqual([1, SHOPPER_STEP, 4, 5])
+    expect(onboardingOrder({ ...base, adults: 2, shopper: 'other' })).toEqual([1, SHOPPER_STEP, SHOPPER_INVITE_STEP, 4, 5])
+    expect(onboardingOrder({ ...base, adults: 3, shopper: 'shared' })).toEqual([1, SHOPPER_STEP, SHOPPER_INVITE_STEP, 4, 5])
   })
 
   it('the invitation is offered once (PRO-261): already shown or not the owner, it is skipped', () => {
-    expect(onboardingOrder({ ...base, adults: 2, shopper: 'other', inviteOffer: false })).toEqual([1, SHOPPER_STEP, 3, 4, 5])
+    expect(onboardingOrder({ ...base, adults: 2, shopper: 'other', inviteOffer: false })).toEqual([1, SHOPPER_STEP, 4, 5])
   })
 
   it('a draft left on the question or the invitation resumes on the question; with 1 adult, on how they cook', () => {
     expect(resumeStep({ step: SHOPPER_STEP, adults: 2 })).toBe(SHOPPER_STEP)
     expect(resumeStep({ step: SHOPPER_INVITE_STEP, adults: 2 })).toBe(SHOPPER_STEP)
-    expect(resumeStep({ step: SHOPPER_STEP, adults: 1 })).toBe(3)
+    expect(resumeStep({ step: SHOPPER_STEP, adults: 1 })).toBe(4)
   })
 })
 

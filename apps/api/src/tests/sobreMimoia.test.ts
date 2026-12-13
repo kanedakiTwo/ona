@@ -9,13 +9,14 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { BRAND_SUPPORT_EMAIL, FOUNDER_FOOTER, FOUNDER_FOOTER_BETA, PAID_PLANS, PLANS, PLAN_FEATURE_GROUPS } from '@ona/shared'
+import { BRAND_SUPPORT_EMAIL, FOUNDER_FOOTER, FOUNDER_FOOTER_BETA, PAID_PLANS, PLANS, PLAN_CAPS_NOTE, PLAN_FEATURE_GROUPS } from '@ona/shared'
 import {
   ABOUT_FILE,
   WHATSAPP_OFF_TOPIC_REPLY,
   buildSystemPrompt,
   knowledgeBaseReady,
   pricingBlock,
+  launchLines,
 } from '../services/assistant/systemPrompt.js'
 
 const REPO = resolve(__dirname, '../../../..')
@@ -42,13 +43,15 @@ describe('kb/sobre-mimoia.md', () => {
     expect(about()).not.toMatch(/16 de noviembre/)
   })
 
-  it('D-1028: says how we cook (30 min of your time, «Y si tienes más tiempo…»); «sana sin obsesión», never «saludable» or «dieta»', () => {
+  it('D-1028: says how we cook (30 min of work, «Y si tienes más tiempo…»); «Casero y variado», never «sano», «saludable» or «dieta»', () => {
     const section = about().split('## Cómo cocinamos')[1]?.split('\n## ')[0] ?? ''
-    expect(section).toContain('30 minutos de tu tiempo como mucho')
+    expect(section).toContain('30 minutos de trabajo como mucho')
+    expect(section).toContain('que sale aunque no sepas cocinar')
+    expect(section).toContain('**Lo de casa primero:** el menú parte de lo que ya cocináis.')
     expect(section).toContain('«Y si tienes más tiempo…»')
     expect(section).toContain('sin picante y con la salsa aparte')
-    expect(section).toContain('Sana sin obsesión')
-    expect(section.replace(/sana sin obsesión/gi, '')).not.toMatch(/\b(sano|sana|sanos|sanas|saludables?|dieta|adelgaz\w*)\b/i)
+    expect(section).toContain('**Casero y variado:**')
+    expect(section).not.toMatch(/\b(sano|sana|sanos|sanas|saludables?|dieta|adelgaz\w*)\b/i)
     expect(section.trim().split('\n').length).toBeLessThanOrEqual(6)
   })
 
@@ -82,7 +85,7 @@ describe("Mimo's prompt carries the public facts and today's prices", () => {
   })
 
   it('pricingBlock: the three plans, both prices of the paid ones, Esencial recommended, every feature row and the conditions', () => {
-    const block = pricingBlock()
+    const block = pricingBlock(new Date('2026-12-14T12:00:00Z')) // before the launch
     for (const p of PAID_PLANS) {
       expect(block).toContain(`${p.name}${p.featured ? ' (el que recomendamos)' : ''}: ${p.prices.mensual.label} o ${p.prices.anual.label}`)
     }
@@ -90,18 +93,42 @@ describe("Mimo's prompt carries the public facts and today's prices", () => {
     // PRO-385 (D-158): Gratis, with no price, after the trial.
     expect(block).toContain('- Gratis: 0 €, sin tarjeta; es lo que queda al acabar la prueba sin elegir plan')
     for (const f of PLAN_FEATURE_GROUPS.flatMap((g) => g.features)) expect(block).toContain(`- ${f.label}: Gratis`)
-    expect(block).toContain('- Hablar con Mimo por voz: Gratis no; Esencial no; Plus si')
-    expect(block).toContain('- Chat con Mimo en la app: Gratis no; Esencial Con tope mensual')
+    expect(block).toContain('- Hablar con Mimo por voz: Gratis no; Esencial si; Plus si')
+    expect(block).toContain('- Chat con Mimo en la app: Gratis no; Esencial si; Plus si')
+    // Miguel, 2026-12-11: Mimo's credits by plan, never euros of the cap.
+    expect(block).toContain('- Créditos de Mimo al mes: Gratis no; Esencial 6.000; Plus 15.000')
+    expect(block).toContain(PLAN_CAPS_NOTE)
     expect(block).toContain(FOUNDER_FOOTER)
     expect(block).toContain(FOUNDER_FOOTER_BETA)
     expect(block).toContain('LINK.COM* MIMOIA')
+  })
+
+  it('reenfoque (2026-12-11): the beta lines go away at the launch (15-dic, 00:00 Madrid), the beta charge date after the 29th', () => {
+    const before = launchLines(new Date('2026-12-14T22:59:00Z')).join('\n')
+    expect(before).toContain(FOUNDER_FOOTER)
+    expect(before).toMatch(/Durante la beta todos tienen Plus gratis/)
+
+    const launchDay = launchLines(new Date('2026-12-14T23:00:00Z')).join('\n')
+    expect(launchDay).not.toMatch(/Durante la beta|Abrimos el|primer cobro seria/)
+    expect(launchDay).toMatch(/salio al publico el 15 de diciembre/)
+    expect(launchDay).toMatch(/14 dias gratis con todo, sin tarjeta/)
+    expect(launchDay).toMatch(/Si su hogar entro en la beta: su prueba de 14 dias empezo el 15 de diciembre; si lo deja pagado, el primer cobro es el 29 de diciembre/)
+
+    const january = launchLines(new Date('2027-01-05T10:00:00Z')).join('\n')
+    expect(january).toMatch(/salio al publico el 15 de diciembre/)
+    expect(january).not.toMatch(/beta/)
+
+    expect(pricingBlock(new Date('2026-12-20T10:00:00Z'))).not.toMatch(/Durante la beta|Abrimos el/)
   })
 
   for (const mode of ['text', 'voice', 'whatsapp', 'onboarding'] as const) {
     it(`${mode}: includes «Sobre Mimoia» and the price of every plan`, () => {
       const p = buildSystemPrompt('Usuario de prueba', mode)
       expect(p).toContain(INTENDED_PURPOSE)
-      expect(p).toContain('que en casa solo quede la parte divertida de cocinar')
+      expect(p).toContain('que comer casero no dependa de saber cocinar ni de tener tiempo')
+      // How Mimo presents Mimoia, and principle 9 (kb/principios-mimo.md), both from the reenfoque.
+      expect(p).toContain('una app que piensa el menu de la semana de cada casa, variado y de temporada, con su lista de la compra.')
+      expect(p).toContain('9. **Comer casero tiene que salir fácil.**')
       expect(p).toContain('Desde el 23 de noviembre de 2026 el registro está abierto') // PRO-1230
       for (const plan of PAID_PLANS) for (const period of ['mensual', 'anual'] as const) expect(p).toContain(plan.prices[period].label)
     })

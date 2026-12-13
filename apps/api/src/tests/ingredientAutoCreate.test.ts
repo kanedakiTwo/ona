@@ -106,6 +106,18 @@ describe('suggestIngredient', () => {
     expect(askedTypes).toEqual(['Foundation', 'SR Legacy'])
   })
 
+  it('drops a hit that only shares «de» with an untranslated name: no «Dulce de Leche» for a breast (PRO-1399)', async () => {
+    const client = makeMockClient({
+      search: [
+        { fdcId: 173461, description: 'Dulce de Leche', dataType: 'SR Legacy' },
+        { fdcId: 747432, description: 'Beans, Dry, Flor de Mayo (0% moisture)', dataType: 'Foundation' },
+      ],
+      profiles: { 173461: { ...PROFILE_SR, fdcId: 173461 }, 747432: { ...PROFILE_FOUNDATION, fdcId: 747432 } },
+    })
+    const out = await suggestIngredient('frijoles negros cocidos de bote', { client, skipFallbacks: true })
+    expect(out.candidates).toEqual([])
+  })
+
   it('isIngredientCandidate: Foundation and SR Legacy ingredients only', () => {
     expect(isIngredientCandidate({ dataType: 'Foundation' })).toBe(true)
     expect(isIngredientCandidate({ dataType: 'SR Legacy', foodCategory: 'Pork Products' })).toBe(true)

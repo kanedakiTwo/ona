@@ -48,6 +48,8 @@ interface Menu {
   skippedDays: number[]
   /** «Cuánto ha acertado» (PRO-155): set when the week was generated; null without it. */
   fit?: MenuFit | null
+  /** 2026-12-09: a week with no dishes that never had any nor was generated (the page fills it with the semana tipo). */
+  neverFilled?: boolean
   createdAt: string
 }
 
@@ -217,7 +219,8 @@ export function useGenerateMenu() {
      *  (`dishes: []`). Powers "Vaciar semana" + "Empezar de cero". */
     // PRO-377: `onlyFavorites` («Rehacer la semana con mis favoritas»); the
     // answer says how many dishes are not favourites (`favoritesShort`).
-    mutationFn: (params: { userId: string; weekStart: string; empty?: boolean; force?: boolean; weekPlan?: WeekPlan; onlyFavorites?: boolean }) =>
+    // 2026-12-09: `auto` — the page opened a week nobody filled and fills it with the semana tipo.
+    mutationFn: (params: { userId: string; weekStart: string; empty?: boolean; force?: boolean; weekPlan?: WeekPlan; onlyFavorites?: boolean; auto?: boolean }) =>
       api.post<Menu & { favoritesShort?: number }>("/menu/generate", params),
     onError: (err) => {
       // 409 MENU_NOT_EMPTY: the week has dishes we didn't know about (an
@@ -471,6 +474,26 @@ export function useMarkLeftover() {
  * matching `useUnskipDay` only removes the flag — it does NOT auto-refill,
  * the user adds slots back manually or regenerates.
  */
+/**
+ * 2026-12-09 · «¿Algo distinto esta semana?» over a week already made: the
+ * meals out and the days with guests, in one change (`POST /menu/:id/week-plan`).
+ * Every other dish stays; the list follows.
+ */
+export function useAdjustWeek() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    ...MENU_CHANGE,
+    ...queueOnly(queryClient),
+    mutationFn: queued(async (params: { menuId: string; weekPlan: Pick<WeekPlan, "mealsOut" | "guests"> }) => {
+      return api.post<Menu>(`/menu/${params.menuId}/week-plan`, { weekPlan: params.weekPlan }, changeOpts())
+    }),
+    onSuccess: (data) => {
+      settleMenu(queryClient, data)
+      queryClient.invalidateQueries({ queryKey: ["shopping-list"] })
+    },
+  })
+}
+
 export function useSkipDay() {
   const queryClient = useQueryClient()
   return useMutation({

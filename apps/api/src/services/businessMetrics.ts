@@ -413,6 +413,8 @@ export const FEATURE_DEFINITIONS: Record<string, string> = {
   onboarding_analysis: 'One analysis of the onboarding answers into the household file.',
   taste_next: 'One choice of the next dish in the taste game.',
   taste_reason: 'One reason the user gave in the taste game read into the household file.',
+  repertoire_dishes: 'One answer to «¿Qué soléis cocinar en casa?» read into dish names (D-1037; the text is never stored).',
+  repertoire_pick: 'One choice of catalogue recipes like the dishes a household cooks, for its «¿Cocináis algo parecido a esto?» cards (D-1037).',
   shop_quote_parse: "One shop's reply read for a shop order.",
   catalog_import_rewrite: 'One recipe rewritten for the catalogue import (system cost).',
   catalog_storage_labels: 'One lot of up to 20 catalogue recipes labelled «se congela» / «días en nevera» (PRO-372, system cost).',

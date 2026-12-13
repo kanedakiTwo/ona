@@ -42,22 +42,6 @@ export function publicTagsOf(recipe: {
   })
 }
 
-// ─── Times → "Prep 25' · Cocción 35' · Total 60'" ──────────────────
-
-export function timelineString(opts: {
-  prepTime?: number | null
-  cookTime?: number | null
-  activeTime?: number | null
-  totalTime?: number | null
-}): string {
-  const parts: string[] = []
-  if (opts.prepTime != null && opts.prepTime > 0) parts.push(`Prep ${opts.prepTime}'`)
-  if (opts.cookTime != null && opts.cookTime > 0) parts.push(`Cocción ${opts.cookTime}'`)
-  if (opts.activeTime != null && opts.activeTime > 0) parts.push(`Activo ${opts.activeTime}'`)
-  if (opts.totalTime != null && opts.totalTime > 0) parts.push(`Total ${opts.totalTime}'`)
-  return parts.join(" · ")
-}
-
 // ─── Recipe detail header ("Comida o cena · Verduras · 41 min · Fácil") ──
 
 /** ['lunch', 'dinner'] → "Comida o cena"; three or more → "Desayuno, comida o cena". */
@@ -110,7 +94,7 @@ export function recipeEyebrow(
     category ? category.charAt(0).toUpperCase() + category.slice(1) : "",
   ]
   if (opts.withTimeAndDifficulty) {
-    // D-1028: «25 min de trabajo · 2 h en total», the cook's time first.
+    // «Preparación 25 min · Cocción 40 min» (2026-12-03; D-1028 put the cook's time first).
     parts.push(workTimeLabel(r))
     parts.push(r.difficulty ? DIFFICULTY_LABELS[r.difficulty as Difficulty] ?? "" : "")
   }

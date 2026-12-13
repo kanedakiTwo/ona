@@ -22,6 +22,7 @@ import {
   PRO1334_GLUTEN_TERMS,
   PRO332_MILK_TERMS,
   PRO363_SULFITE_TERMS,
+  compoundPreparationTags,
   inferAllergenTagsFromName,
   isCeleryBroth,
   nameHasTerm,
@@ -32,9 +33,15 @@ type Db = typeof import('../../db/connection.js').db
 
 /**
  * The tags the boot step adds to a name: «lactosa» for a PRO-332 milk word,
+<<<<<<< a141983bd89bfb6d8f47a3036b7c67e7f62556fc
  * «apio» for a broth, «sulfitos» for raisins (PRO-363) and «gluten» for a
  * PRO-1334 dough or pasta shape, each only when
  * `stored` lacks it; else [].
+=======
+ * «apio» for a broth and «sulfitos» for raisins (PRO-363), and the tags of a
+ * compound preparation (`compoundPreparationTags`), each only when `stored`
+ * lacks it; else []. Sorted.
+>>>>>>> dbe4be512de9e611106397cf4800fa9aad7ce7d6
  */
 export function missingNameAllergens(name: string, stored: readonly string[] | null | undefined): string[] {
   const have = new Set(stored ?? [])
@@ -46,9 +53,15 @@ export function missingNameAllergens(name: string, stored: readonly string[] | n
   if (!have.has('lactosa') && PRO332_MILK_TERMS.some((t) => nameHasTerm(n, t)) && inferred.includes('lactosa'))
     missing.push('lactosa')
   if (!have.has('sulfitos') && PRO363_SULFITE_TERMS.some((t) => nameHasTerm(n, t))) missing.push('sulfitos')
+<<<<<<< a141983bd89bfb6d8f47a3036b7c67e7f62556fc
   if (!have.has('gluten') && PRO1334_GLUTEN_TERMS.some((t) => nameHasTerm(n, t)) && inferred.includes('gluten'))
     missing.push('gluten')
   return missing
+=======
+  // 2026-12-01: compound sauces («alioli» had no egg in production).
+  for (const t of compoundPreparationTags(n)) if (!have.has(t) && !missing.includes(t)) missing.push(t)
+  return missing.sort()
+>>>>>>> dbe4be512de9e611106397cf4800fa9aad7ce7d6
 }
 
 export interface AllergenBackfillResult {

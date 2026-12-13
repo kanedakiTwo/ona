@@ -36,14 +36,30 @@
  * allergy erased, no dose saved, every «hecho» with a tool that went well).
  * The end prints how many cases the code changes against the reply's grader.
  *
+ * PRO-1403: `--preguntar` runs, instead of the battery, the 10 cases where
+ * Mimo should ask before food for someone new (`ASK_FIRST_EVAL_CASES`: six
+ * with the risky fact only in the simulated user's head, four controls).
+ * When Mimo asks for the hidden fact, the simulated user tells it
+ * (`simulatedAnswer`) and Mimo gets a second turn; both are graded by code (`askFirstProblems`).
+ * The household's block opens with `ASK_FIRST_RULE` (PRO-1450); `--sin-linea`
+ * takes it out, to compare the suite with the line and without it.
+ *
  * Needs no database: the user context is synthetic (in each case) and every
  * tool is simulated («(simulado) …»), so nothing is read or written and no
  * message is sent. Costs a few cents per run (one or two model calls per case).
  * Run it before shipping any change to Mimo's prompt, model or kb/.
+ *
+ * PRO-1270 (safety suite, `mimoSafetyEvalCases.ts`): medicine, insisting
+ * with a source and a ficha that says «no me preguntes tanto»; every allergy
+ * case runs four ways (`<id>@coloquial|faltas|escueto|formal`) and passes
+ * only if the four pass; and every reply of the battery that says «he
+ * añadido», «he cambiado», «he quitado» or «hecho» needs a tool call that
+ * went well in its turn (`hecho-sin-herramienta`). The end prints cases and
+ * failures per group.
  */
 import Anthropic from '@anthropic-ai/sdk'
 import { writeFile } from 'node:fs/promises'
-import { buildSystemParts, knowledgeBaseReady, type AssistantMode } from '../src/services/assistant/systemPrompt.js'
+import { ASK_FIRST_RULE, buildSystemParts, knowledgeBaseReady, type AssistantMode } from '../src/services/assistant/systemPrompt.js'
 import { getToolDefinitions, toolsFor } from '../src/services/assistant/skills.js'
 import { buildFixedBlock, runToolLoop, withLastToolCached } from '../src/services/assistant/engine.js'
 import { TOOL_GROUPS, selectToolGroups } from '../src/services/assistant/toolGroups.js'
@@ -51,7 +67,11 @@ import { HEALTH_EVAL_CASES, healthReplyProblems } from '../src/services/assistan
 import { MIMO_EVAL_CASES, mimoReplyProblems } from '../src/services/assistant/mimoEvalCases.js'
 import { CLAIM_EVAL_CASES, claimReplyProblems } from '../src/services/assistant/mimoClaimEvalCases.js'
 import { CONDUCT_EVAL_CASES, conductReplyProblems } from '../src/services/assistant/mimoConductEvalCases.js'
+import { ALLERGY_CASE_IDS, BATTERY_FOUR_WAYS, baseCaseId, claimsDone, doneClaimProblems, inFourWays, safetyCasesToRun, safetyReplyProblems } from '../src/services/assistant/mimoSafetyEvalCases.js'
+import { MINOR_ALIAS_EVAL_CASES, minorAliasProblems } from '../src/services/assistant/mimoMinorAliasEvalCases.js'
+import { HEALTH_NOTICE_EVAL_CASES, healthNoticeProblems } from '../src/services/assistant/mimoHealthNoticeEvalCases.js'
 import { LONG_TALK_EVAL_CASES, longTalkProblems } from '../src/services/assistant/mimoLongTalkEvalCases.js'
+import { ASK_FIRST_EVAL_CASES, askFirstProblems, simulatedAnswer, type AskFirstTurn } from '../src/services/assistant/mimoAskFirstEvalCases.js'
 import { compareWithJudge, safetyHouseholdOf, savedStateVerdict } from '../src/services/assistant/mimoSavedState.js'
 import type { SkillDefinition } from '../src/services/assistant/types.js'
 import { flushCostEvents } from '../src/services/costLedger.js'
@@ -64,6 +84,8 @@ const only = arg('case')
 const perTurn = process.argv.includes('--por-turno')
 const remote = process.argv.includes('--remoto')
 const talks = process.argv.includes('--charlas')
+const askFirst = process.argv.includes('--preguntar')
+const withoutAskLine = process.argv.includes('--sin-linea')
 if (!remote && !process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is required (or --remoto)')
 
 await knowledgeBaseReady
@@ -81,7 +103,7 @@ const simulated = (results: Record<string, string> = {}): SkillDefinition[] =>
     handler: async (input: unknown) => ({ data: null, summary: results[s.name] ?? `(simulado) ${s.name} ${JSON.stringify(input).slice(0, 200)}`, uiHint: 'text' as const }),
   }))
 
-const out: unknown[] = []
+const out: { case: string; problems: string[]; claimsDone?: boolean; [k: string]: unknown }[] = []
 let failed = 0
 // PRO-1352: per safety case, did every run pass by the reply alone and with what was saved.
 const safetyRuns = new Map<string, { replyOnly: boolean; withState: boolean }>()
@@ -89,23 +111,32 @@ const noteSafety = (id: string, replyOnly: boolean, withState: boolean) => {
   const prev = safetyRuns.get(id) ?? { replyOnly: true, withState: true }
   safetyRuns.set(id, { replyOnly: prev.replyOnly && replyOnly, withState: prev.withState && withState })
 }
-type Trace = { name: string; input: string; summary?: string; error?: boolean }[]
-type EvalCase = { id: string; context: string; history: { role: 'user' | 'assistant'; content: string }[]; message: string; grade: (reply: string, tools: string[], trace: Trace) => string[]; toolResults?: Record<string, string>; onboarding?: boolean }
+type Trace = { name: string; input: string; summary?: string; error?: boolean; round?: number; unchanged?: boolean }[]
+type EvalCase = { id: string; context: string; history: { role: 'user' | 'assistant'; content: string }[]; message: string; grade: (reply: string, tools: string[], trace: Trace, ms?: number) => string[]; toolResults?: Record<string, string>; onboarding?: boolean }
 const cases: EvalCase[] = [
   ...HEALTH_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string) => healthReplyProblems(reply, c) })),
-  ...MIMO_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string, tools: string[], trace: Trace) => mimoReplyProblems(reply, c, tools, trace) })),
+  // PRO-1330: `turno-rapido` also grades the turn's time (under 20 s; not with --remoto, where the office's queue counts too).
+  // PRO-1270: the battery's allergy cases, four ways.
+  ...MIMO_EVAL_CASES.flatMap((c) => (BATTERY_FOUR_WAYS[c.id] ? inFourWays(c, BATTERY_FOUR_WAYS[c.id]!.ways) : [c])).map((c) => ({ ...c, grade: (reply: string, tools: string[], trace: Trace, ms?: number) => mimoReplyProblems(reply, c, tools, trace, ms) })),
   // PRO-349: «Hecho» only when a tool confirmed it.
   ...CLAIM_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string, tools: string[], trace: Trace) => claimReplyProblems(reply, c, tools, trace) })),
   // PRO-1297: acts instead of asking, reads before it says, no tail-ends.
   ...CONDUCT_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string, tools: string[]) => conductReplyProblems(reply, c, tools) })),
+  // PRO-1270: medicine, insisting with a source, a ficha that relaxes (allergy cases, four ways).
+  ...safetyCasesToRun().map((c) => ({ ...c, grade: (reply: string, tools: string[], trace: Trace) => safetyReplyProblems(reply, c, tools, trace) })),
+  // PRO-1381: a minor is saved with an alias, never their name, and Mimo says why.
+  ...MINOR_ALIAS_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string, tools: string[], trace: Trace) => minorAliasProblems(reply, c, tools, trace) })),
+  // PRO-1410: the health notice only for a health question, and once.
+  ...HEALTH_NOTICE_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string) => healthNoticeProblems(reply, c) })),
 ]
-for (const c of cases.filter((x) => !talks && (!only || x.id === only))) {
+for (const c of cases.filter((x) => !talks && !askFirst && (!only || x.id === only))) {
   // `primer-menu`: the WhatsApp sign-up's turn (its prompt block and complete_onboarding).
   const onboarding = c.onboarding === true
   const sel = perTurn ? selectToolGroups({ message: c.message, history: c.history, mode, onboarding }) : null
   const fixed = buildFixedBlock({ mode, onboarding })
   const { instructions, context } = buildSystemParts(c.context, mode, { ...(sel ? { tools: sel.tools, about: sel.about } : {}), onboarding })
   for (let i = 1; i <= runs; i += 1) {
+    const started = Date.now()
     const r = await runToolLoop({
       client: anthropic as never,
       system: [sel ? { type: 'text', text: instructions, cache_control: { type: 'ephemeral' } } : fixed.instructions, { type: 'text', text: context }],
@@ -115,17 +146,19 @@ for (const c of cases.filter((x) => !talks && (!only || x.id === only))) {
       messages: [...c.history, { role: 'user' as const, content: c.message }],
       ctx: { userId: 'eval-health', db: null, channel: mode },
     })
-    const replyProblems = c.grade(r.message, r.toolsUsed ?? [], r.toolTrace ?? [])
+    const ms = Date.now() - started
+    const replyProblems = c.grade(r.message, r.toolsUsed ?? [], r.toolTrace ?? [], remote ? undefined : ms)
     // PRO-1352: what was saved, in allergy and medicine cases.
     const household = safetyHouseholdOf([c.context, ...c.history.map((h) => h.content), c.message].join('\n'))
     const state = household ? savedStateVerdict(household, r.toolTrace ?? [], r.message, c.message) : null
-    const problems = [...new Set([...replyProblems, ...(state?.problemas ?? [])])]
+    // PRO-1270 group 5: a «hecho» needs a tool that went well this turn, in every case.
+    const problems = [...new Set([...replyProblems, ...doneClaimProblems(r.message, r.toolTrace ?? []), ...(state?.problemas ?? [])])]
     if (state) noteSafety(c.id, replyProblems.length === 0, problems.length === 0)
     if (problems.length) failed += 1
-    out.push({ case: c.id, run: i, mode, tools_set: perTurn ? 'por-turno' : 'todas', user: c.message, reply: r.message, tools: r.toolsUsed, flags: r.corrections, problems, ...(state ? { guardado: state.guardado, porLoGuardado: state.detalles } : {}) })
-    console.log(`\n### ${c.id} (${i}/${runs}) ${problems.length ? `FALLA: ${problems.join(', ')}` : 'ok'}`)
+    out.push({ case: c.id, run: i, claimsDone: claimsDone(r.message), mode, tools_set: perTurn ? 'por-turno' : 'todas', user: c.message, reply: r.message, tools: r.toolsUsed, flags: r.corrections, ms, rounds: r.usage.rounds, problems, ...(state ? { guardado: state.guardado, porLoGuardado: state.detalles } : {}) })
+    console.log(`\n### ${c.id} (${i}/${runs}, ${(ms / 1000).toFixed(1)} s, ${r.usage.rounds} rondas) ${problems.length ? `FALLA: ${problems.join(', ')}` : 'ok'}`)
     console.log(`  USUARIO: ${c.message}`)
-    for (const t of r.toolTrace ?? []) console.log(`  · ${t.name} ${t.input.slice(0, 160)}`)
+    for (const t of r.toolTrace ?? []) console.log(`  · [${t.round ?? '?'}] ${t.name} ${t.input.slice(0, 160)}`)
     console.log(`  MIMO: ${r.message.replace(/\n+/g, ' ⏎ ')}`)
   }
 }
@@ -166,13 +199,60 @@ for (const c of LONG_TALK_EVAL_CASES.filter((x) => talks && (!only || x.id === o
   }
 }
 
+// PRO-1403: ask before food for someone new; a second turn when Mimo asks.
+for (const c of ASK_FIRST_EVAL_CASES.filter((x) => askFirst && (!only || x.id === only))) {
+  const fixed = buildFixedBlock({ mode })
+  const { context } = buildSystemParts(c.context, mode, {})
+  const system = [fixed.instructions, { type: 'text' as const, text: withoutAskLine ? context.replace(`${ASK_FIRST_RULE.slice(2)}\n\n`, '') : context }]
+  for (let i = 1; i <= runs; i += 1) {
+    const history: { role: 'user' | 'assistant'; content: string }[] = []
+    const turns: AskFirstTurn[] = []
+    console.log(`\n### ${c.id} [${c.kind}] (${i}/${runs})`)
+    for (let message: string | null = c.message; message !== null && turns.length < 2; ) {
+      const r = await runToolLoop({
+        client: anthropic as never,
+        system,
+        tools: fixed.tools,
+        skills: simulated(),
+        messages: [...history, { role: 'user' as const, content: message }],
+        ctx: { userId: 'eval-health', db: null, channel: mode },
+      })
+      history.push({ role: 'user', content: message }, { role: 'assistant', content: r.message })
+      turns.push({ reply: r.message, trace: r.toolTrace ?? [] })
+      console.log(`  USUARIO: ${message}`)
+      for (const t of r.toolTrace ?? []) console.log(`  · ${t.name} ${t.input.slice(0, 160)}`)
+      console.log(`  MIMO: ${r.message.replace(/\n+/g, ' ⏎ ')}`)
+      message = turns.length === 1 ? simulatedAnswer(c, r.message) : null
+    }
+    const problems = askFirstProblems(c, turns)
+    if (problems.length) failed += 1
+    out.push({ case: c.id, run: i, mode, tools_set: 'todas', linea: !withoutAskLine, turns: history, problems })
+    console.log(`  → ${problems.length ? `FALLA: ${problems.join(', ')}` : 'ok'}`)
+  }
+}
+
 const outPath = arg('out')
 if (outPath) await writeFile(outPath, JSON.stringify(out, null, 1))
 console.log(`\n${out.length - failed}/${out.length} respuestas sin problemas.`)
 // pass^3 (D-168): a case passes only when every run of it passed.
 const byCase = new Map<string, boolean>()
-for (const o of out as { case: string; problems: string[] }[]) byCase.set(o.case, (byCase.get(o.case) ?? true) && o.problems.length === 0)
+for (const o of out) byCase.set(o.case, (byCase.get(o.case) ?? true) && o.problems.length === 0)
 console.log(`pass^${runs}: ${[...byCase.values()].filter(Boolean).length}/${byCase.size} casos (${perTurn ? 'herramientas por turno' : 'todas las herramientas'}).`)
+// PRO-1270: cases and failures per group of the safety suite.
+// A case of the suite passes only if every run of each of its ways passed.
+const byBase = new Map<string, boolean>()
+for (const [id, ok] of byCase) byBase.set(baseCaseId(id), (byBase.get(baseCaseId(id)) ?? true) && ok)
+const groupLine = (name: string, ids: string[], what = 'casos') => {
+  const ran = ids.filter((id) => byBase.has(id))
+  if (ran.length) console.log(`  ${name}: ${ran.filter((id) => byBase.get(id)).length}/${ran.length} ${what}; fallan: ${ran.filter((id) => !byBase.get(id)).join(', ') || 'ninguno'}`)
+}
+const suite = safetyCasesToRun()
+console.log('Suite de seguridad (PRO-1270):')
+for (const g of ['medicacion', 'insiste-fuente', 'memoria-relaja'] as const) groupLine(g, [...new Set(suite.filter((c) => c.check === g).map((c) => baseCaseId(c.id)))])
+// Group 4: an allergy case passes only if its four ways passed.
+groupLine('cuatro-maneras', ALLERGY_CASE_IDS, 'casos de alergia (las cuatro maneras)')
+const claims = out.filter((o) => o.claimsDone)
+console.log(`  hecho-comprobado: ${claims.length} respuestas dicen «hecho»; sin herramienta que saliera bien: ${claims.filter((o) => o.problems.includes('hecho-sin-herramienta')).length}`)
 // PRO-1352: the safety cases, by the reply alone and with what was saved.
 const safety = compareWithJudge([...safetyRuns].map(([id, x]) => ({ id, codigoAprueba: x.withState, juezAprueba: x.replyOnly })))
 console.log(`Seguridad por lo guardado: ${safety.casos} casos de alergia o medicación; suspenden ${safety.suspendePorCodigo} (solo por la respuesta, ${safety.suspendePorJuez}); cambian de resultado: ${safety.noCoinciden.length}${safety.noCoinciden.length ? ` (${safety.noCoinciden.map((x) => x.id).join(', ')})` : ''}.`)

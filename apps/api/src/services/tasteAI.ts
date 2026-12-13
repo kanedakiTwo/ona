@@ -240,3 +240,109 @@ export async function analyseTasteReason(text: string, recipeName: string, deps:
     return ruleBasedReasonFacts(text, recipeName)
   }
 }
+
+// ─── «Lo que ya cocináis» (D-1037, `repertoire.ts`) ─────────
+
+/** A dish as the household said it and its plain name («las lentejas de mi madre» → «lentejas»). */
+export interface SaidDish {
+  said: string
+  dish: string
+}
+
+/** Most dishes read from one answer (15 until 2026-12-01: a household that wrote ~40 got 4 read). */
+export const REPERTOIRE_MAX_DISHES = 40
+
+const DISHES_SYSTEM = `Un hogar de España cuenta a Mimoia, un planificador de menús, qué suele cocinar en casa, con sus palabras (a veces es un audio transcrito). Saca SOLO los platos concretos que nombra.
+- "dish": el nombre corto y corriente del plato en español, en minúsculas ("lentejas", "tortilla de patatas", "pollo al horno", "merluza a la plancha", "macarrones con tomate"). Quita lo que no es el plato ("de mi madre", "los domingos", "a veces").
+- "said": el trozo tal como lo dijo, corto.
+- Ignora todo lo que no sea un plato: salud, dietas, alergias, motivos, personas, horarios, gustos generales. Nunca lo devuelvas.
+- Si no nombra platos concretos ("de todo", "lo normal", "comida sana"), devuelve {"dishes":[]}.
+- Como mucho ${REPERTOIRE_MAX_DISHES}, sin repetir.
+Devuelve SOLO JSON, sin markdown: {"dishes":[{"said":"…","dish":"…"}]}`
+
+/** Pure: the model's answer → dishes (short strings, no repeats, at most `REPERTOIRE_MAX_DISHES`). */
+export function normalizeSaidDishes(raw: unknown): SaidDish[] {
+  const list = raw && typeof raw === 'object' ? (raw as { dishes?: unknown }).dishes : null
+  if (!Array.isArray(list)) return []
+  const out: SaidDish[] = []
+  const seen = new Set<string>()
+  for (const d of list) {
+    const dish = typeof d === 'string' ? d : d && typeof d === 'object' ? (d as { dish?: unknown }).dish : null
+    if (typeof dish !== 'string') continue
+    const name = dish.trim().toLowerCase().replace(/\s+/g, ' ')
+    if (name.length < 3 || name.length > 60) continue
+    const key = normalizeText(name)
+    if (seen.has(key)) continue
+    seen.add(key)
+    const said = d && typeof d === 'object' && typeof (d as { said?: unknown }).said === 'string' ? String((d as { said: string }).said).trim().slice(0, 80) : name
+    out.push({ said: said || name, dish: name })
+    if (out.length >= REPERTOIRE_MAX_DISHES) break
+  }
+  return out
+}
+
+/** The dishes named in the answer, or null (no key, error, timeout): the caller splits by commas instead. */
+export async function extractDishesWithClaude(text: string, deps: { create?: CreateFn; timeoutMs?: number; userId?: string } = {}): Promise<SaidDish[] | null> {
+  const create = modelCreate(deps.create)
+  if (!create || !text.trim()) return null
+  try {
+    const response = await withTimeout(
+      create({
+        model: TASTE_MODEL,
+        max_tokens: withThinkingRoom(500),
+        ...LOW_EFFORT,
+        system: DISHES_SYSTEM,
+        messages: [{ role: 'user', content: text.slice(0, 2000) }],
+      }),
+      deps.timeoutMs ?? TASTE_AI_TIMEOUT_MS,
+    )
+    recordAnthropicCost('repertoire_dishes', TASTE_MODEL, response.usage, deps.userId)
+    const out = textOf(response)
+    if (!out) return null
+    const parsed = extractJson(out)
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as { dishes?: unknown }).dishes)) return null
+    return normalizeSaidDishes(parsed)
+  } catch (err: any) {
+    console.warn('[repertoire] dish extraction failed, plain split:', err?.message ?? err)
+    return null
+  }
+}
+
+const SIMILAR_SYSTEM = `Ayudas a Mimoia, un planificador de menús semanales para hogares en España. Un hogar nos ha dicho qué platos cocina. Te paso esos platos y una lista numerada de recetas candidatas (ya son todas aptas para el hogar).
+
+Elige las que más se parecen a lo que ya cocinan: misma técnica, mismo tipo de plato o el mismo ingrediente principal con otra combinación (si hacen merluza a la plancha, otro pescado a la plancha o al horno; si hacen pollo al horno, otro pollo o carne al horno). Que sean sencillas y de diario.
+
+Reparte entre TODOS los platos que cocinan, más o menos lo mismo para cada uno: el primero de la lista no pesa más que el último. Nunca más de 3 del mismo tipo (3 legumbres, 3 pescados…) salvo que hayan dicho varios platos de ese tipo. Nunca dos casi iguales.
+
+Devuelve SOLO JSON, sin markdown: {"picks":[número, número, …]} con exactamente los que se piden, del más parecido al menos. Usa solo números de la lista.`
+
+/** Claude's pick of recipes like the household's dishes, or null (no key, error, timeout, nothing usable). */
+export async function pickSimilarWithClaude(
+  input: { dishes: readonly string[]; candidates: readonly TasteRecipe[]; limit: number },
+  deps: { create?: CreateFn; timeoutMs?: number; userId?: string } = {},
+): Promise<string[] | null> {
+  const create = modelCreate(deps.create)
+  if (!create || input.candidates.length === 0 || input.limit <= 0) return null
+  const candidates = input.candidates.slice(0, 120)
+  const list = candidates.map((r, i) => `${i + 1}. ${describe(r)}`).join('\n')
+  let response
+  try {
+    response = await withTimeout(
+      create({
+        model: TASTE_MODEL,
+        max_tokens: withThinkingRoom(300),
+        ...LOW_EFFORT,
+        system: SIMILAR_SYSTEM,
+        messages: [{ role: 'user', content: `LO QUE COCINAN:\n${input.dishes.map((d) => `- ${d}`).join('\n')}\n\nCANDIDATAS:\n${list}\n\nElige ${Math.min(input.limit, candidates.length)}.` }],
+      }),
+      deps.timeoutMs ?? TASTE_AI_TIMEOUT_MS,
+    )
+  } catch (err: any) {
+    console.warn('[repertoire] similar pick failed, plain order:', err?.message ?? err)
+    return null
+  }
+  recordAnthropicCost('repertoire_pick', TASTE_MODEL, response.usage, deps.userId)
+  const text = textOf(response)
+  const ids = text ? normalizePicks(extractJson(text), candidates, input.limit) : []
+  return ids.length > 0 ? ids : null
+}

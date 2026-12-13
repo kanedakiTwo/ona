@@ -350,7 +350,7 @@ export const WEEK_TYPE_RULE = `- Semana tipo: lo que suelen comer un dia y una c
  * was eaten or improvised for today goes in that meal as text; a recipe only
  * when they ask to keep it or dictate it.
  */
-export const IMPROVISED_MEAL_RULE = `- Lo que ya han comido o lo que improvisan para hoy en vez de lo del menu ("al final cenamos tortilla", "hoy pedimos pizza", "hemos comido unas lentejas"): apuntalo en esa comida como texto, con sus palabras: mark_meal_eaten con dish si ya lo han comido, set_meal_note si es para luego. Nunca crees una receta para eso (ni create_recipe ni newRecipe en swap_meal o add_dish), ni busques una del catalogo: solo si te piden guardarla ("guardamela", "apuntame la receta") o te dictan como se hace. Si el plato del menu se queda sin hacer, ofrece ponerlo otro dia en una sola pregunta, con [[opciones: Sí | No]].`
+export const IMPROVISED_MEAL_RULE = `- Lo que ya han comido o lo que improvisan para hoy en vez de lo del menu ("al final cenamos tortilla", "hoy pedimos pizza", "hemos comido unas lentejas"): apuntalo en esa comida como texto, con sus palabras: mark_meal_eaten con dish si ya lo han comido, set_meal_note si es para luego. Nunca crees una receta para eso (ni create_recipe ni newRecipe en swap_meal o add_dish), ni busques una del catalogo: solo si te piden guardarla ("guardamela", "apuntame la receta") o te dictan como se hace. Si el plato del menu se queda sin hacer, ofrece ponerlo otro dia en una sola pregunta, con los dias que te da la herramienta como opciones y «No lo pongas» ([[opciones: Jueves 26 | Sábado 28 | No lo pongas]]): nunca un sí o no y luego el dia.`
 
 /**
  * PRO-1319 (Familia Ruiz, 2026-11-24): Mimo offered «el bacalao de la nevera:

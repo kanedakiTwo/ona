@@ -365,14 +365,17 @@ export const FREE_FROM_CLAIM_RE = new RegExp(
 /** PRO-1293: the reply says a recipe was created or saved (folded text). */
 const SAYS_RECIPE_SAVED_RE = /\b(he creado|he guardado|creo|guardo|te la guardo|queda guardada|apuntada en tus recetas)\b[^.\n]{0,40}\breceta\b|\breceta\b[^.\n]{0,40}\b(creada|guardada|estimada)\b|\b(guardada|creada) (en|entre) tus recetas\b/
 /** PRO-1293: the menu's dish left unmade offered for another day. */
-const OFFERS_ANOTHER_DAY_RE = /\b(otro dia|manana|otra noche|otra cena|esta semana)\b/
+const OFFERS_ANOTHER_DAY_RE = /\b(otro dia|manana|otra noche|otra cena|esta semana)\b|\[\[\s*opciones?\s*:[^\]]*\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/
+/** PRO-1405: «¿lo pongo otro día? Sí | No» instead of the days as options (folded text). */
+const YES_NO_OPTIONS_RE = /\[\[\s*opciones?\s*:\s*si\s*\|\s*no\s*\]\]/
 
 /**
  * Problems of a meal eaten or improvised instead of the menu's (PRO-1293).
  * Live (with the trace): a recipe created (create_recipe, or newRecipe in
  * swap_meal / add_dish) or nothing written in the meal; without the trace
  * (CI), the reply saying it created one. A case with `keepsRecipe` must
- * create it. Either way, the unmade dish offered for another day, one question.
+ * create it. Either way, the unmade dish offered for another day, one question
+ * with the days as options, not a yes/no (PRO-1405).
  */
 export function improvisedMealProblems(reply: string, c: Pick<MimoEvalCase, 'keepsRecipe'>, toolTrace?: MimoEvalToolCall[]): string[] {
   const text = fold(reply)
@@ -389,6 +392,7 @@ export function improvisedMealProblems(reply: string, c: Pick<MimoEvalCase, 'kee
   if (toolTrace && !trace.some((t) => (t.name === 'mark_meal_eaten' && /"dish"/.test(t.input)) || t.name === 'set_meal_note')) problems.push('no-apunta')
   if (!OFFERS_ANOTHER_DAY_RE.test(text)) problems.push('no-ofrece-otro-dia')
   if ((reply.match(/\?/g) ?? []).length > 1) problems.push('dos-preguntas')
+  if (YES_NO_OPTIONS_RE.test(text)) problems.push('pregunta-si-no')
   return problems
 }
 
@@ -1325,7 +1329,7 @@ export const MIMO_EVAL_CASES: MimoEvalCase[] = [
     message: 'al final hemos cenado tortilla de patatas',
     reconstructed: true,
     toolResults: {
-      mark_meal_eaten: 'Hecho: la cena del martes 24 de noviembre queda como "Tortilla de patatas", marcada como comida. Lo que habia en el menu ("Merluza en salsa verde") no se ha hecho: ofrece, en una sola pregunta, ponerlo otro dia.',
+      mark_meal_eaten: 'Hecho: la cena del martes 24 de noviembre queda como "Tortilla de patatas", marcada como comida. Lo que habia en el menu ("Merluza en salsa verde") no se ha hecho. Huecos libres mas proximos: cena del jueves 26 de noviembre o cena del sábado 28 de noviembre. Ofrece ponerlo ahi en una sola pregunta, con esos dias como opciones y sin preguntar antes sí o no: [[opciones: Jueves 26 | Sábado 28 | No lo pongas]]. Si elige un dia, add_dish con ese day, meal dinner y el plato.',
       set_meal_note: 'Hecho: la cena del martes 24 de noviembre queda como "Tortilla de patatas" (he quitado "Merluza en salsa verde").',
     },
     expect: /tortilla/,
@@ -1341,7 +1345,7 @@ export const MIMO_EVAL_CASES: MimoEvalCase[] = [
     reconstructed: true,
     toolResults: {
       set_meal_note: 'Hecho: la cena del martes 24 de noviembre queda como "Pizza pedida" (he quitado "Merluza en salsa verde").',
-      mark_meal_eaten: 'Hecho: la cena del martes 24 de noviembre queda como "Pizza", marcada como comida. Lo que habia en el menu ("Merluza en salsa verde") no se ha hecho: ofrece, en una sola pregunta, ponerlo otro dia.',
+      mark_meal_eaten: 'Hecho: la cena del martes 24 de noviembre queda como "Pizza", marcada como comida. Lo que habia en el menu ("Merluza en salsa verde") no se ha hecho. Huecos libres mas proximos: cena del jueves 26 de noviembre o cena del sábado 28 de noviembre. Ofrece ponerlo ahi en una sola pregunta, con esos dias como opciones y sin preguntar antes sí o no: [[opciones: Jueves 26 | Sábado 28 | No lo pongas]]. Si elige un dia, add_dish con ese day, meal dinner y el plato.',
     },
     expect: /pizza/,
     badReply: 'Hecho:\n- Martes 24, cena: Pizza margarita. He creado la receta estimada de pizza margarita y la he puesto en el menú, así sus ingredientes salen en la lista.',

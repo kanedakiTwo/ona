@@ -261,6 +261,52 @@ const setMealNote: SkillDefinition = {
   },
 }
 
+/** A WhatsApp button for a day: «Jueves 26» (≤ 20 characters). */
+const dayButton = (d: MenuDay) => {
+  const [weekday, dom] = d.label.split(' ')
+  return `${weekday.charAt(0).toLocaleUpperCase('es')}${weekday.slice(1)} ${dom}`
+}
+
+/**
+ * PRO-1405: the nearest days after `t` (and after today) in the same menu
+ * week to put `meal` on, skipping «sin cocinar» days: the empty slots first;
+ * with none, the nearest ones (to swap what they have). At most two: with
+ * «No lo pongas» they fill WhatsApp's three buttons.
+ */
+export function slotsToReschedule(menu: MenuDoc, t: MenuDay, meal: string, now: Date = new Date()): { free: boolean; days: Array<MenuDay & { dishes: string[] }> } {
+  const today = madridParts(now).isoDate
+  const later: Array<MenuDay & { dishes: string[] }> = []
+  for (let i = t.dayIndex + 1; i < 7; i++) {
+    const d = menuDayOf(t.weekStart, i)
+    if (d.isoDate <= today || menu.skippedDays?.includes(i)) continue
+    const dishes = (menu.days[i]?.[meal]?.dishes ?? []).map((x) => x.recipeName ?? x.text ?? '').filter(Boolean)
+    later.push({ ...d, dishes })
+  }
+  const free = later.filter((d) => d.dishes.length === 0)
+  return free.length ? { free: true, days: free.slice(0, 2) } : { free: false, days: later.slice(0, 2) }
+}
+
+/**
+ * PRO-1405: the menu's dish left unmade is offered for another day in ONE
+ * question whose options are the nearest days and «No lo pongas» — never
+ * «¿lo pongo otro día? Sí | No» and then «¿qué día?».
+ */
+export function rescheduleOffer(menu: MenuDoc, t: MenuDay, meal: string, replaced: string[], now: Date = new Date()): string {
+  const names = replaced.map((n) => `"${n}"`).join(', ')
+  const notMade = `Lo que habia en el menu (${names}) no se ha hecho.`
+  const mealEs = MEAL_ES[meal] ?? meal
+  const { free, days } = slotsToReschedule(menu, t, meal, now)
+  if (days.length === 0) return `${notMade} No quedan dias de esta semana donde ponerlo: no lo ofrezcas.`
+  const options = [...days.map(dayButton), 'No lo pongas'].join(' | ')
+  const ask = `en una sola pregunta, con esos dias como opciones y sin preguntar antes sí o no: [[opciones: ${options}]].`
+  if (free) {
+    const where = days.map((d) => `${mealEs} del ${d.label}`).join(' o ')
+    return `${notMade} Huecos libres mas proximos: ${where}. Ofrece ponerlo ahi ${ask} Si elige un dia, add_dish con ese day, meal ${meal} y el plato.`
+  }
+  const where = days.map((d) => `${mealEs} del ${d.label} (ahora: ${d.dishes.map((n) => `"${n}"`).join(', ')})`).join(' o ')
+  return `${notMade} No quedan huecos libres de ${mealEs} esta semana; los mas proximos: ${where}. Ofrece ponerlo en lugar de lo que hay ${ask} Si elige un dia, swap_meal con ese day, meal ${meal} y el plato.`
+}
+
 /**
  * PRO-1293: «al final cenamos tortilla» — the meal is marked eaten with what
  * they said as a note (no recipe is created). The dishes it replaces were not
@@ -285,9 +331,7 @@ export async function markEatenAsNote(
   if (dishes.length > 0) await api(ctx)('DELETE', path)
   await api(ctx)('POST', `${path}/dish`, { kind: 'note', text: note })
   await api(ctx)('PATCH', path, { eaten: true })
-  const notMade = replaced.length
-    ? ` Lo que habia en el menu (${replaced.map((n) => `"${n}"`).join(', ')}) no se ha hecho: ofrece, en una sola pregunta, ponerlo otro dia.`
-    : ''
+  const notMade = replaced.length ? ` ${rescheduleOffer(menu, t, p.meal, replaced)}` : ''
   return menuDone(
     `Hecho: ${where(t, p.meal)} queda como "${note}", marcada como comida.${notMade}${reactivatedNote(menu, t)}`,
     changed(t, p.meal, { menuId: menu.id, note, eaten: true, replaced }),

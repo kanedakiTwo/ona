@@ -35,7 +35,9 @@ test('the memory shows the diet and the people of the profile', async ({ page })
   await expect(page.getByTestId('memory-profile-people')).toContainText('Laura (tú) y Jorge · 2 adultos')
 
   // No empty memory rows that contradict the profile.
-  await expect(page.getByRole('heading', { name: 'Perfil físico' })).toBeVisible()
+  // The memory lists only what has a value (plus the time, set here): «Rutina» is there, an empty «Perfil físico» is not.
+  await expect(page.getByRole('heading', { name: 'Rutina' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Perfil físico' })).toHaveCount(0)
   await expect(page.getByText('Adultos en casa')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Restricciones.*Añadir/ })).toHaveCount(0)
 })

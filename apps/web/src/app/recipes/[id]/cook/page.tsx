@@ -2,7 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
+import { useLeave } from "@/hooks/useBack"
 import { useRecipe } from "@/hooks/useRecipes"
+import { useRecipeNotes } from "@/hooks/useRecipeNotes"
+import { applyIngredientOverrides } from "@/lib/ingredientOverrides"
 import { useAuth } from "@/lib/auth"
 import { api } from "@/lib/api"
 import { householdToDinersOrNull } from "@/lib/recipeView"
@@ -25,6 +28,7 @@ import { CookingShell } from "@/components/cooking/CookingShell"
 export default function CookPage() {
   const params = useParams<{ id: string }>()
   const router = useRouter()
+  const leave = useLeave()
   const { user } = useAuth()
 
   // We avoid `useSearchParams` (which forces a Suspense boundary at
@@ -50,6 +54,17 @@ export default function CookPage() {
   const { data: recipe, isLoading, error } = useRecipe(
     params.id,
     servings ?? undefined,
+  )
+
+  // PRO-1402: cook what the household left in «Editar ingredientes» — a
+  // removed ingredient is not on the checklist nor in the steps.
+  const { data: notes } = useRecipeNotes(user ? params.id : undefined)
+  const cooked = useMemo(
+    () =>
+      recipe && notes?.ingredientOverrides?.length
+        ? { ...recipe, ingredients: applyIngredientOverrides(recipe.ingredients ?? [], notes.ingredientOverrides) }
+        : recipe,
+    [recipe, notes?.ingredientOverrides],
   )
 
   // Seed the scaler once we know the recipe and the user (only if the
@@ -97,7 +112,7 @@ export default function CookPage() {
             No hemos podido cargar la receta.
           </p>
           <button
-            onClick={() => router.push(`/recipes/${params.id}`)}
+            onClick={() => leave(`/recipes/${params.id}`)}
             className="mt-6 inline-flex h-11 items-center rounded-full bg-ink px-6 text-[15px] font-semibold text-paper active:scale-95"
           >
             Volver
@@ -117,7 +132,7 @@ export default function CookPage() {
 
   return (
     <CookingShell
-      recipe={recipe}
+      recipe={cooked ?? recipe}
       servings={servings}
       onServingsChange={setServings}
       menuContext={menuContext}

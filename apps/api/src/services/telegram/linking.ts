@@ -22,3 +22,8 @@ export function isValidStartPayload(payload: string | null | undefined): payload
 export function telegramStartLink(botUsername: string, code: string): string {
   return `https://t.me/${botUsername.replace(/^@/, '')}?start=${code}`
 }
+
+/** The chat with the bot, for «Abrir chat» once linked. */
+export function telegramChatLink(botUsername: string): string {
+  return `https://t.me/${botUsername.replace(/^@/, '')}`
+}

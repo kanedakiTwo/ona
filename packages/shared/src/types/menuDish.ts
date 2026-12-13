@@ -93,12 +93,17 @@ export interface RecipeDish {
   totalTime?: number | null
   /** D-1028: hydrated too, for «Esta semana: … de cocina». */
   activeTime?: number | null
+<<<<<<< 975176ad8b55d2c83313dd35a6fdcc19d2a0c4bc
   /**
    * PRO-1194: a creator's recipe (one with her own `cr-` link): her credit
    * line («Inspirada en una receta de Maribel Reig») and the link to her
    * original. Hydrated on every menu response; NOT persisted.
    */
   creator?: { credit: string | null; sourceUrl: string | null } | null
+=======
+  /** «Lo cocináis»: hydrated when the recipe is in the household's repertoire; NOT persisted. */
+  repertoire?: 'often' | 'sometimes' | 'weekend'
+>>>>>>> dbe4be512de9e611106397cf4800fa9aad7ce7d6
 }
 
 export interface NoteDish {

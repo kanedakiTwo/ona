@@ -3,7 +3,7 @@
  * que directamente me aparezca el menú contextual». Vista día, mobile (390×844):
  *   - an empty meal («Comida · Añadir plato»): tapping the card opens the
  *     same sheet as its «···», «Sin plato todavía» (PRO-1177: Elegir receta,
- *     Escribir un plato, Ya lo tengo hecho and Quitar; no «Fijar»);
+ *     Escribir un plato, Ya lo tengo en casa and «Hoy no comemos en casa»; no «Fijar»);
  *   - a missing meal («El martes no hay comida»): tapping it opens the same
  *     sheet without «Quitar», and «Elegir receta» adds the recipe picked,
  *     instead of a dish nobody chose.
@@ -63,8 +63,8 @@ test('tapping an empty meal opens its «···» sheet', async ({ page }) => {
   await expect(sheet).toBeVisible()
   await expect(sheet.getByRole('button', { name: /^elegir receta/i })).toBeVisible()
   await expect(sheet.getByRole('button', { name: /^escribir un plato/i })).toBeVisible()
-  await expect(sheet.getByRole('button', { name: /^ya lo tengo hecho/i })).toBeVisible()
-  await expect(sheet.getByRole('button', { name: /^quitar comida de este día/i })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: /^ya lo tengo en casa/i })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: /^hoy no comemos en casa/i })).toBeVisible()
   await expect(sheet.getByRole('button', { name: /fijar|que no cambie|más opciones/i })).toHaveCount(0)
 })
 
@@ -85,7 +85,7 @@ test('tapping «El … no hay comida» offers what to put there, and «Elegir re
   await absent.getByRole('button', { name: `Añadir comida al ${WEEKDAYS[day]}` }).click()
   const sheet = page.getByRole('dialog', { name: 'Sin plato todavía' })
   await expect(sheet.getByRole('button', { name: /^escribir un plato/i })).toBeVisible()
-  await expect(sheet.getByRole('button', { name: /^ya lo tengo hecho/i })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: /^ya lo tengo en casa/i })).toBeVisible()
   await expect(sheet.getByRole('button', { name: /^quitar/i })).toHaveCount(0)
   expect(posted, 'opening the sheet adds nothing').toBe(false)
 

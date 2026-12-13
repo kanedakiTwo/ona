@@ -1,19 +1,24 @@
 "use client"
 
 /**
- * «Salud y objetivo» of the reader, inside their own row of «Quién come»
+ * «Tus datos de salud» of the reader, inside their own row of «Quién come»
  * (PRO-1203; until then «Datos físicos» and «Prioridad nutricional» on
- * /profile). RGPD art. 9 (PRO-21): body data and the goal only with the
- * health-data consent, which is also withdrawn here (that deletes the
- * allergies, restrictions and body data). Saves itself: no «Guardar
- * cambios» at the bottom of the profile any more.
+ * /profile). RGPD art. 9 (PRO-21): body data only with the health-data
+ * consent, which is also withdrawn here (that deletes the allergies,
+ * restrictions and body data). Saves itself: no «Guardar cambios» at the
+ * bottom of the profile any more.
+ *
+ * Reenfoque (2026-12-10): no goal to choose any more (Legal: Mimoia can't
+ * suggest it slims or gives energy). A goal already saved
+ * stays as it is inside (`users.priority`, `preferences.priority` in the
+ * settings blob): it is neither shown nor written here.
  */
 import { useEffect, useMemo, useState } from "react"
 import type { HealthConsentState } from "@ona/shared"
 import { api } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { HealthConsentCheckbox } from "@/components/HealthConsentCheckbox"
-import { FieldLabel, RequiredNote } from "@/components/FieldLabel"
+import { FieldLabel } from "@/components/FieldLabel"
 import { PILL_INK, SUB_CARD, SUB_EYEBROW } from "@/components/profile/SubPage"
 
 interface PhysicalData {
@@ -24,8 +29,6 @@ interface PhysicalData {
   activity_level: "sedentary" | "light" | "moderate" | "active" | "very_active"
 }
 
-type Priority = "balanced" | "muscle" | "weight_loss" | "energy"
-
 const ACTIVITY_LABELS: Record<PhysicalData["activity_level"], string> = {
   sedentary: "Sedentario",
   light: "Ligero",
@@ -34,26 +37,13 @@ const ACTIVITY_LABELS: Record<PhysicalData["activity_level"], string> = {
   very_active: "Muy activo",
 }
 
-const PRIORITY_LABELS: Record<Priority, string> = {
-  balanced: "Equilibrado",
-  muscle: "Ganar músculo",
-  weight_loss: "Perder peso",
-  energy: "Más energía",
-}
-
-// The account keeps the generator's words (users.activityLevel / users.priority).
+// The account keeps the generator's words (users.activityLevel).
 const ACTIVITY_MAP: Record<string, "none" | "light" | "moderate" | "high"> = {
   sedentary: "none",
   light: "light",
   moderate: "moderate",
   active: "moderate",
   very_active: "high",
-}
-const PRIORITY_MAP: Record<Priority, "quick" | "varied" | "healthy" | "cheap"> = {
-  balanced: "varied",
-  muscle: "healthy",
-  weight_loss: "healthy",
-  energy: "quick",
 }
 
 const ACTIVITY_MULTIPLIERS: Record<string, number> = {
@@ -94,7 +84,6 @@ export function HealthAndGoalCard({ onConsentChange }: { onConsentChange?: (acti
   const [consent, setConsent] = useState<HealthConsentState | null>(null)
   const [busy, setBusy] = useState(false)
   const [physical, setPhysical] = useState<PhysicalData>(EMPTY)
-  const [priority, setPriority] = useState<Priority>("balanced")
   /** The settings blob as it is, so saving here never drops what else it keeps. */
   const [blob, setBlob] = useState<Record<string, unknown>>({})
   const [saving, setSaving] = useState(false)
@@ -111,7 +100,6 @@ export function HealthAndGoalCard({ onConsentChange }: { onConsentChange?: (acti
         if (!t || typeof t !== "object") return
         setBlob(t)
         if (t.physical) setPhysical({ ...EMPTY, ...t.physical })
-        if (t.preferences?.priority && t.preferences.priority in PRIORITY_LABELS) setPriority(t.preferences.priority)
       })
       .catch(() => {})
   }, [user])
@@ -142,15 +130,15 @@ export function HealthAndGoalCard({ onConsentChange }: { onConsentChange?: (acti
     if (!user || !active) return
     setSaving(true)
     setSaved(false)
-    const payload: Record<string, unknown> = { priority: PRIORITY_MAP[priority] }
+    // Never the goal: one saved before stays as it is (reenfoque, 2026-12-10).
+    const payload: Record<string, unknown> = {}
     if (physical.sex) payload.sex = physical.sex
     if (physical.age !== "") payload.age = Number(physical.age)
     if (physical.weight !== "") payload.weight = Number(physical.weight)
     if (physical.height !== "") payload.height = Number(physical.height)
     payload.activityLevel = ACTIVITY_MAP[physical.activity_level] ?? "moderate"
     try {
-      const prefs = (blob.preferences && typeof blob.preferences === "object" ? blob.preferences : {}) as Record<string, unknown>
-      const template = { ...blob, physical, preferences: { ...prefs, priority } }
+      const template = { ...blob, physical }
       await Promise.all([
         api.put(`/user/${user.id}`, payload),
         api.put(`/user/${user.id}/settings`, { template }),
@@ -167,7 +155,7 @@ export function HealthAndGoalCard({ onConsentChange }: { onConsentChange?: (acti
 
   return (
     <section id="datos-fisicos" className={`${SUB_CARD} scroll-mt-4 p-4 lg:p-5`} data-testid="health-and-goal">
-      <h2 className="font-serif-text text-[18px] font-[650] text-ink">Salud y objetivo</h2>
+      <h2 className="font-serif-text text-[18px] font-[650] text-ink">Tus datos de salud</h2>
       <p className="mt-0.5 text-[13px] text-ink-muted">
         {!active ? "Sin tu permiso no se guardan" : tdee ? `Gasto diario estimado: ${tdee} kcal` : "Completa sexo, edad, peso y altura"}
       </p>
@@ -240,16 +228,6 @@ export function HealthAndGoalCard({ onConsentChange }: { onConsentChange?: (acti
               ))}
             </div>
           </div>
-          <div>
-            <FieldLabel as="div" required className={SUB_EYEBROW}>Tu objetivo</FieldLabel>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {(Object.keys(PRIORITY_LABELS) as Priority[]).map((value) => (
-                <Pill key={value} active={priority === value} onClick={() => setPriority(value)}>
-                  {PRIORITY_LABELS[value]}
-                </Pill>
-              ))}
-            </div>
-          </div>
           {bmr && tdee && (
             <div className="grid grid-cols-2 gap-3 border-t border-border-soft pt-4">
               <div>
@@ -272,7 +250,6 @@ export function HealthAndGoalCard({ onConsentChange }: { onConsentChange?: (acti
             <button type="button" onClick={() => void save()} disabled={saving} className={PILL_INK}>
               {saving ? "Guardando…" : saved ? "✓ Guardado" : "Guardar"}
             </button>
-            <RequiredNote />
           </div>
         </div>
       )}

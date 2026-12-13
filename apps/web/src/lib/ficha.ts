@@ -199,6 +199,12 @@ export function ageBandPill(band: string): string {
   return `${band.replace("-", "–")} años`
 }
 
+/** PRO-1089: «10 meses» for someone aged 0 to 2 whose months were said, else the band's pill. */
+export function personAgePill(band: string, ageMonths?: number | null): string {
+  if (band === "0-2" && ageMonths != null) return ageMonths === 1 ? "1 mes" : `${ageMonths} meses`
+  return ageBandPill(band)
+}
+
 export function isMinorBand(band: string | null): boolean {
   return !!band && band !== "adulto"
 }

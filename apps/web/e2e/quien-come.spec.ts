@@ -96,3 +96,22 @@ test('a household with only the old counter: describe one, remove the other', as
   const account = await (await page.request.get(`${API_URL}/user/${s.userId}`, { headers: s.auth })).json()
   expect(account).toMatchObject({ adults: 1, kidsCount: 1 })
 })
+
+test('PRO-1089 · a baby with their months: «el bebé», 10 meses', async ({ page }) => {
+  test.setTimeout(90_000)
+  await registerFreshUser(page)
+  await completeOnboarding(page)
+
+  await page.goto('/profile')
+  const whoEats = page.getByTestId('who-eats')
+  await expect(whoEats.getByTestId('who-eats-row')).toHaveCount(1, { timeout: 15_000 })
+  await whoEats.getByRole('button', { name: 'Añadir a alguien que no usa Mimoia' }).click()
+  const form = page.getByTestId('ficha-person-form')
+  await form.getByLabel('Apodo').fill('el bebé')
+  // The months only show for 0 to 2.
+  await expect(form.getByTestId('ficha-person-months')).toHaveCount(0)
+  await form.getByText('0–2 años').click()
+  await form.getByTestId('ficha-person-months').fill('10')
+  await form.getByRole('button', { name: 'Guardar' }).click()
+  await expect(whoEats.getByTestId('who-eats-row').filter({ hasText: 'el bebé' })).toContainText('10 meses', { timeout: 15_000 })
+})

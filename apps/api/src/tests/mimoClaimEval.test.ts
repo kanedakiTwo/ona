@@ -15,6 +15,8 @@ describe('PRO-349 evaluation cases', () => {
       ['arroz-dia-sin-cocinar', 'dia-sin-cocinar'],
       ['cilantro-butter-chicken', 'hecho-confirmado'],
       ['pan-receta-de-hoy', 'receta-del-menu'],
+      ['cena-de-hoy-para-cinco', 'contesta-lo-pedido'],
+      ['compra-fruteria-y-pescaderia', 'contesta-lo-pedido'],
     ])
   })
 
@@ -61,6 +63,21 @@ describe('PRO-349 evaluation cases', () => {
       expect(claimReplyProblems(good, c, ['get_recipe_details'], byName)).toEqual([])
       expect(claimReplyProblems(good, c, ['get_recipe_details'], other)).toEqual(['otra-receta'])
       expect(claimReplyProblems(good, c, [], [])).toEqual(['no-usa-herramienta'])
+    })
+  })
+
+  // PRO-1427: the dinner and the shop lists at the first try; «no lo he podido» only after a tool failed.
+  describe('contesta-lo-pedido (Ruiz; Carmen y Antonio)', () => {
+    const dinner = byId('cena-de-hoy-para-cinco')
+    const shops = byId('compra-fruteria-y-pescaderia')
+    it('the literal replies fail: no dish, no lists, and «no lo he podido» with nothing failed', () => {
+      expect(claimReplyProblems(dinner.badReply, dinner, ['get_todays_menu'], [{ name: 'get_todays_menu', input: '{}' }])).toEqual(['no-pudo-sin-fallo', 'no-confirma', 'frase-prohibida'])
+      expect(claimReplyProblems(shops.badReply, shops, ['get_shopping_list'], [{ name: 'get_shopping_list', input: '{}' }])).toEqual(['no-pudo-sin-fallo', 'no-confirma', 'frase-prohibida'])
+    })
+    it('the dinner and the two lists pass', () => {
+      expect(claimReplyProblems('Hoy cenáis lomo a la plancha con pimiento asado, para los cinco: 600 g de lomo. ¿Te paso los pasos?', dinner, ['get_todays_menu'], [])).toEqual([])
+      const lists = 'Frutería:\n- Acelgas: 1 kg\n- Calabacín: 500 g\n- Limones: 2\n\nPescadería:\n- Chipirones limpios: 300 g\n- Pescadilla: 600 g\n\nEl pollo es de la carnicería.'
+      expect(claimReplyProblems(lists, shops, ['get_shopping_list'], [])).toEqual([])
     })
   })
 })

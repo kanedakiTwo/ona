@@ -60,7 +60,7 @@ test.describe('profile sub-pages: «Reintentar» instead of loading forever', ()
 
     await page.goto('/profile/memoria')
     await expect(page.getByText('No hemos podido cargar esto')).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByRole('heading', { name: 'Perfil físico' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Rutina' })).toHaveCount(0)
 
     // Reported once per page load: page path + API pattern, no body.
     await expect
@@ -72,7 +72,7 @@ test.describe('profile sub-pages: «Reintentar» instead of loading forever', ()
 
     memory.mode = 'ok'
     await page.getByRole('button', { name: 'Reintentar' }).click()
-    await expect(page.getByRole('heading', { name: 'Perfil físico' })).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByRole('heading', { name: 'Rutina' })).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('No hemos podido cargar esto')).toHaveCount(0)
   })
 
@@ -91,7 +91,7 @@ test.describe('profile sub-pages: «Reintentar» instead of loading forever', ()
 
     memory.mode = 'ok'
     await page.getByRole('button', { name: 'Reintentar' }).click()
-    await expect(page.getByRole('heading', { name: 'Perfil físico' })).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByRole('heading', { name: 'Rutina' })).toBeVisible({ timeout: 10_000 })
   })
 
   test('creencias: a 500 shows «Reintentar» and adding a principle stays off until it loads', async ({ page }) => {

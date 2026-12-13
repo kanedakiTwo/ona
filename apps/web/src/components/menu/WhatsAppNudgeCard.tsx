@@ -5,12 +5,14 @@ import Link from "next/link"
 import { MessageCircle } from "lucide-react"
 import { api } from "@/lib/api"
 import { useWhatsAppStatus } from "@/hooks/useWhatsApp"
+import { useMenuNoticeTurn } from "@/components/menu/MenuNoticeSlot"
 
 /**
  * The one WhatsApp reminder (PRO-107, specs/whatsapp.md): whoever didn't
  * connect WhatsApp in the sign-up sees this card on /menu once, after their
  * first week is resolved. The API decides when (`GET /whatsapp/status` →
- * `nudge`); showing it stamps it (`POST /whatsapp/nudge/seen`), so it never
+ * `nudge`); showing it (when it's its turn among the menu's notices,
+ * `lib/menuNotices.ts`) stamps it (`POST /whatsapp/nudge/seen`), so it never
  * comes back — after «Ahora no», a reload or on another device.
  */
 // Once per tab, even if the card remounts or the page reloads while the
@@ -36,14 +38,15 @@ export function WhatsAppNudgeCard() {
   const status = useWhatsAppStatus()
   const [hidden, setHidden] = useState(false)
   const show = Boolean(status.data?.nudge) && !hidden
+  const turn = useMenuNoticeTurn("whatsapp", show)
 
   useEffect(() => {
-    if (!show || alreadyStamped()) return
+    if (!turn || alreadyStamped()) return
     markStamped()
     api.post("/whatsapp/nudge/seen").catch(() => {})
-  }, [show])
+  }, [turn])
 
-  if (!show) return null
+  if (!show || !turn) return null
   return (
     <section
       data-testid="whatsapp-nudge"

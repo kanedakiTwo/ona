@@ -27,9 +27,13 @@ import { cookHref } from "@/lib/cookHref"
 import { mealLabel } from "@/lib/labels"
 import { menuRecipeHref } from "@/lib/menuReturn"
 import { trackSheetAction } from "@/lib/usageEvents"
-import { DAY_MEAL_ORDER, dishName, firstRecipeDish, mealEyebrow, slotDishParts, slotMinutes, type DaySlot, type MealKey } from "@/lib/menuDay"
+import { DAY_MEAL_ORDER, dishName, firstRecipeDish, mealEyebrow, slotDishParts, slotTimeLabel, type DaySlot, type MealKey } from "@/lib/menuDay"
 import { RecipeCover, mealIconFor } from "./RecipeCover"
+<<<<<<< 975176ad8b55d2c83313dd35a6fdcc19d2a0c4bc
 import { CreatorCredit } from "./CreatorCredit"
+=======
+import { RepertoireMark } from "@/components/recipes/RepertoireMark"
+>>>>>>> dbe4be512de9e611106397cf4800fa9aad7ce7d6
 import { ConfirmSheet, MenuSheet, SheetAction } from "./MenuSheet"
 import { NoDishSheets, type NoDishSheet } from "./NoDishSheets"
 import {
@@ -72,7 +76,9 @@ export function SlotChips({
   const replaced = first?.replaced ?? null
   // PRO-1186: «Legumbres · semana tipo», or the warning when no recipe of that type fitted.
   const weekType = weekTypeChipOf(ctx.slot.dishes)
-  if (!conflict && !ctx.isLocked && !leftover && !fromFreezer && !fromFridge && !fromOtherDay && !fromBatch && !eaten && !replaced && !weekType && ctx.slot.servings == null) return null
+  // «Lo cocináis»: the main dish is in the household's repertoire.
+  const repertoire = first?.repertoire ?? null
+  if (!conflict && !ctx.isLocked && !leftover && !fromFreezer && !fromFridge && !fromOtherDay && !fromBatch && !eaten && !replaced && !weekType && !repertoire && ctx.slot.servings == null) return null
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-mid">
       {conflict && (
@@ -93,6 +99,7 @@ export function SlotChips({
           {weekType.missing ? <TriangleAlert size={11} strokeWidth={2.2} /> : <DishTypeIcon type={weekType.type ?? "recipe"} size={12} />} {weekType.label}
         </span>
       )}
+      <RepertoireMark repertoire={repertoire} className="py-0.5" />
       {eaten && (
         <span data-testid="meal-eaten" className="inline-flex items-center gap-1 rounded-full bg-forest/10 px-2 py-0.5 font-semibold text-forest">
           <Check size={11} strokeWidth={2.6} /> Comido
@@ -227,7 +234,7 @@ export function MealHero({
   const name = first.recipeName ?? "Receta"
   // PRO-1046: a dish of an earlier batch is a táper here: who eats it, not the whole batch.
   const batchTaper = isBatchCooked(first)
-  const eyebrow = mealEyebrow(mealLabel(ctx.meal), batchTaper ? null : slotMinutes(ctx.slot), batchTaper ? (ctx.slot.servings ?? ctx.defaultDiners) : servingsOf(ctx))
+  const eyebrow = mealEyebrow(mealLabel(ctx.meal), batchTaper ? null : slotTimeLabel(ctx.slot), batchTaper ? (ctx.slot.servings ?? ctx.defaultDiners) : servingsOf(ctx))
   // Remember which URL failed, so swapping to another recipe tries its photo.
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const hasPhoto = Boolean(first.imageUrl) && failedSrc !== first.imageUrl
@@ -278,6 +285,8 @@ export function MealHero({
       ) : (
       <Link
         href={cookHref(first.recipeId, servingsOf(ctx), { menuId: ctx.menuId, day: ctx.day, meal: ctx.meal })}
+        // What the «Primeros pasos» guide lights up first (reenfoque, 2026-12-11).
+        data-first-steps="cook"
         className="flex h-[46px] flex-1 items-center justify-center gap-2 rounded-full bg-ink px-[22px] text-[15px] font-semibold text-cream transition-colors hover:bg-forest focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink lg:flex-none"
       >
         <Play size={15} fill="currentColor" strokeWidth={0} />
@@ -287,7 +296,7 @@ export function MealHero({
       {!readOnly && (
         <MealOptionsButton
           ctl={ctl}
-          label={`Más opciones de ${mealLabel(ctx.meal).toLowerCase()}: cambiar plato, vetar, comensales`}
+          label={`Más opciones de ${mealLabel(ctx.meal).toLowerCase()}: cambiar plato, comensales`}
           className="h-[46px] w-[46px] border border-border bg-paper"
         />
       )}
@@ -402,7 +411,7 @@ export function MealRow({
   // «Cenamos fuera», shows its first text as the title, PRO-185).
   const { main } = slotDishParts(ctx.slot)
   const title = main ? dishName(main) : ""
-  const eyebrow = mealEyebrow(label, slotMinutes(ctx.slot))
+  const eyebrow = mealEyebrow(label, slotTimeLabel(ctx.slot))
   const body = (
     <>
       <RecipeCover
@@ -512,7 +521,7 @@ export interface AbsentMeals {
   onAddAuto: (meal: MealKey, dishType: string | null) => Promise<unknown>
   /** «Escribir un plato» / «Usar "<lo escrito>" como plato»: the meal as a note. */
   onAddNote: (meal: MealKey, text: string) => void
-  /** «Ya lo tengo hecho» → «Nevera» (PRO-240) / «Congelador» (PRO-82). */
+  /** «Ya lo tengo en casa» → «Nevera» (PRO-240) / «Congelador» (PRO-82). */
   onAddFreezer: (meal: MealKey, recipeId: string, variant: TaperVariant) => void
   /** «¿Todos los viernes? Ponlo en tu semana tipo» at the bottom of the sheet. */
   weekTypeLink?: boolean

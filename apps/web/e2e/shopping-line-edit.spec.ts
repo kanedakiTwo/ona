@@ -51,16 +51,19 @@ test('a menu line: its own amount survives a reload', async ({ page }) => {
   const name = await firstLine(page)
   const row = page.getByRole('button', { name: `Cambiar ${name}`, exact: true })
   await row.click()
-  const input = page.getByLabel('Cantidad a comprar')
+  // The amount is typed in the line's sheet (− / + and the field) and saved on Enter.
+  const saved = page.waitForResponse((r) => r.url().endsWith('/edit') && r.request().method() === 'PUT' && r.ok())
+  const input = page.getByRole('dialog').getByLabel(`Cantidad de ${name}`, { exact: true })
   await input.fill('777')
-  await page.getByRole('button', { name: 'Guardar cantidad' }).click()
-  // PRO-292: the amount is the field on the line itself.
-  await expect(page.getByLabel(`Cantidad de ${name}`, { exact: true })).toHaveValue('777')
+  await input.press('Enter')
+  await saved
+  await expect(row.getByTestId('shopping-qty')).toContainText('777')
   await expect(row).toContainText('cambiada (menú:')
 
   await page.reload()
-  await expect(page.getByLabel(`Cantidad de ${name}`, { exact: true })).toHaveValue('777', { timeout: 15_000 })
-  await expect(page.getByRole('button', { name: `Cambiar ${name}`, exact: true })).toContainText('cambiada (menú:')
+  const again = page.getByRole('button', { name: `Cambiar ${name}`, exact: true })
+  await expect(again.getByTestId('shopping-qty')).toContainText('777', { timeout: 15_000 })
+  await expect(again).toContainText('cambiada (menú:')
 })
 
 test('a manual line is deleted and does not come back after a reload', async ({ page }) => {
@@ -75,8 +78,7 @@ test('a manual line is deleted and does not come back after a reload', async ({ 
 
   const row = page.getByRole('button', { name: 'Cambiar Pañales talla 4', exact: true })
   await expect(row).toBeVisible()
-  await expect(page.getByLabel('Cantidad de Pañales talla 4', { exact: true })).toHaveValue('2')
-  await expect(page.getByTestId('shopping-line').filter({ has: row })).toContainText('paquetes')
+  await expect(row.getByTestId('shopping-qty')).toHaveText('2 paquetes')
 
   // PRO-292: «Quitar» on the line, with «Deshacer» instead of a confirm.
   await page.getByRole('button', { name: 'Quitar Pañales talla 4', exact: true }).click()
@@ -93,11 +95,13 @@ test('a menu line: what is left at home is subtracted, also after a reload (PRO-
   const row = page.getByRole('button', { name: `Cambiar ${name}`, exact: true })
   // Raise the amount first so «1» at home always leaves something to buy.
   await row.click()
-  await page.getByLabel('Cantidad a comprar').fill('500')
-  await page.getByRole('button', { name: 'Guardar cantidad' }).click()
-  await expect(page.getByLabel(`Cantidad de ${name}`, { exact: true })).toHaveValue('500')
+  const saved = page.waitForResponse((r) => r.url().endsWith('/edit') && r.request().method() === 'PUT' && r.ok())
+  const input = page.getByRole('dialog').getByLabel(`Cantidad de ${name}`, { exact: true })
+  await input.fill('500')
+  await input.press('Enter')
+  await saved
+  await expect(row.getByTestId('shopping-qty')).toContainText('500')
 
-  await row.click()
   await page.getByLabel('Cuánto queda en casa').fill('100')
   await page.getByRole('button', { name: 'Comprar solo lo que falta' }).click()
   await expect(row.getByTestId('shopping-missing')).toContainText('Te faltan 400')

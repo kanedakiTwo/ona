@@ -19,10 +19,10 @@ export type AlertKind = (typeof ALERT_KINDS)[number]
 
 export const ALERT_LABELS: Record<AlertKind, { title: string; description: string }> = {
   daily_brief: { title: 'Menú del día', description: 'Lo que toca hoy, a la hora del desayuno.' },
-  cooking_reminder: { title: 'Hora de empezar a cocinar', description: 'Solo si la cena lleva 40 minutos o más.' },
+  cooking_reminder: { title: 'Hora de empezar a cocinar', description: 'Solo si la cena lleva más de 45 minutos.' },
   prep_alerts: { title: 'Sacar del congelador y poner en remojo', description: 'Con tiempo, antes de cocinar.' },
   dinner_checkin: { title: '¿Hiciste la cena?', description: 'Un par de horas después de cenar, para apuntarlo.' },
-  shopping_reminder: { title: '¿Toca compra?', description: 'Los sábados por la mañana, si te faltan cosas.' },
+  shopping_reminder: { title: '¿Toca compra?', description: 'El día que sueles comprar (si no, el sábado por la mañana), si te faltan cosas.' },
   weekly_autoplan: { title: 'La semana, hecha cada jueves', description: 'Los jueves, Mimo os deja lista la próxima; la cambiáis cuando queráis.' },
   weekly_nudge: { title: 'Domingo de planificar', description: 'Si la semana que viene aún no tiene menú.' },
   freezer_review: { title: 'Repaso del congelador', description: 'Una vez al mes, lo que lleva tiempo congelado.' },
@@ -35,7 +35,7 @@ export const ALERT_LABELS: Record<AlertKind, { title: string; description: strin
 export const ALERT_OPT_IN_KINDS: ReadonlySet<AlertKind> = new Set<AlertKind>(['daily_brief'])
 
 /** Where one kind arrives today (`app`: in the menu, no message; PRO-381). */
-export type AlertChannel = 'whatsapp' | 'push' | 'email' | 'app' | 'off'
+export type AlertChannel = 'whatsapp' | 'telegram' | 'push' | 'email' | 'app' | 'off'
 
 /** PRO-381: with the Thursday week on, the Sunday question isn't needed. */
 export const WEEKLY_NUDGE_AUTOPLAN_NOTE = 'No hace falta: Mimo os deja hecha la semana cada jueves.'
@@ -48,7 +48,7 @@ export interface AlertRow {
   on: boolean
   /** Where it arrives with the switch on and the current connections; 'off' when it can't. */
   channel: AlertChannel
-  /** The phone notification stands in when WhatsApp can't (PRO-234). */
+  /** The phone notification stands in when WhatsApp (or Telegram) can't (PRO-234). */
   fallback: 'push' | null
   /** Why it doesn't arrive, when on but `channel` is 'off'. */
   note: string | null
@@ -56,6 +56,8 @@ export interface AlertRow {
 
 export interface AlertsOverview {
   whatsapp: { linked: boolean; notify: boolean }
+  /** PRO-313: Telegram, when the channel is on (`available`); `notify` = the avisos go there. */
+  telegram?: { available: boolean; linked: boolean; notify: boolean }
   push: { subscribed: boolean }
   kinds: AlertRow[]
   /** PRO-1301: the household's time for the morning menu and the dinner question. */
@@ -142,6 +144,46 @@ export interface AutoplanNotice {
   weekStart: string
   /** Its Sunday (YYYY-MM-DD). */
   weekEnd: string
+  /** PRO-1337 (D-1029): one real dish of that week, so the card names it. */
+  highlight?: AutoplanHighlight | null
+}
+
+/** PRO-1337: the dish the Thursday card names (`autoplanHighlightOf`). */
+export interface AutoplanHighlight {
+  /** 0 = Monday. */
+  day: number
+  meal: 'lunch' | 'dinner'
+  recipeId: string
+  name?: string
+}
+
+const AUTOPLAN_DAY_NAMES = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
+
+/**
+ * Pure (PRO-1337, D-1029): the first dish of the week Mimo made — the first
+ * day not skipped, its dinner before its lunch, a planned recipe (no táper,
+ * no leftover, no dessert). Null when the week has none.
+ */
+export function autoplanHighlightOf(
+  days: ReadonlyArray<Record<string, { dishes?: ReadonlyArray<Record<string, unknown>> } | undefined> | null | undefined>,
+  skippedDays: readonly number[] = [],
+): AutoplanHighlight | null {
+  for (let day = 0; day < Math.min(days.length, 7); day++) {
+    if (skippedDays.includes(day)) continue
+    for (const meal of ['dinner', 'lunch'] as const) {
+      const dish = (days[day]?.[meal]?.dishes ?? []).find(
+        (d) => d.kind === 'recipe' && typeof d.recipeId === 'string' && (d.variant ?? 'planned') === 'planned' && d.course !== 'dessert',
+      )
+      if (dish) return { day, meal, recipeId: dish.recipeId as string, ...(typeof dish.recipeName === 'string' && dish.recipeName ? { name: dish.recipeName } : {}) }
+    }
+  }
+  return null
+}
+
+/** Pure: «El lunes cenáis Lentejas estofadas.» / «El martes coméis …». Null without a name. */
+export function autoplanHighlightLine(h: AutoplanHighlight | null | undefined): string | null {
+  if (!h?.name) return null
+  return `El ${AUTOPLAN_DAY_NAMES[h.day] ?? 'lunes'} ${h.meal === 'dinner' ? 'cenáis' : 'coméis'} ${h.name}.`
 }
 
 export function isAlertKind(k: unknown): k is AlertKind {
@@ -159,15 +201,21 @@ export function alertKindOn(kind: AlertKind, ...prefs: Array<Record<string, bool
 
 /**
  * Pure: the screen's rows. WhatsApp linked with «avisos» on carries every
- * kind (the phone notification behind it); without it, only the prep alerts
- * go by the phone notification, and the rest doesn't go out.
+ * kind (the phone notification behind it); so does Telegram, instead of
+ * WhatsApp, for whoever has «Avisos por Telegram» on (PRO-313); without
+ * either, only the prep alerts go by the phone notification, and the rest
+ * doesn't go out.
  */
 export function buildAlertRows(input: {
   userPrefs: Record<string, boolean> | null | undefined
   whatsapp: { linked: boolean; notify: boolean; prefs?: Record<string, boolean> | null }
   pushSubscribed: boolean
+  /** PRO-313: `available` = the channel is on; `notify` = linked with «Avisos por Telegram» on. */
+  telegram?: { available: boolean; notify: boolean }
 }): AlertRow[] {
-  const waReady = input.whatsapp.linked && input.whatsapp.notify
+  const tgReady = Boolean(input.telegram?.available && input.telegram.notify)
+  const waReady = !tgReady && input.whatsapp.linked && input.whatsapp.notify
+  const chats = input.telegram?.available ? 'WhatsApp o Telegram' : 'WhatsApp'
   const isOn = (kind: AlertKind) => alertKindOn(kind, input.userPrefs, input.whatsapp.linked ? input.whatsapp.prefs : null)
   return ALERT_KINDS.map((kind) => {
     const on = isOn(kind)
@@ -180,15 +228,15 @@ export function buildAlertRows(input: {
         channel = 'app'
       } else if (kind === 'weekly_nudge' && isOn('weekly_autoplan')) {
         note = WEEKLY_NUDGE_AUTOPLAN_NOTE
-      } else if (waReady) {
-        channel = 'whatsapp'
+      } else if (tgReady || waReady) {
+        channel = tgReady ? 'telegram' : 'whatsapp'
         fallback = input.pushSubscribed ? 'push' : null
       } else if (kind === 'prep_alerts' && input.pushSubscribed) {
         channel = 'push'
       } else if (kind === 'prep_alerts') {
-        note = 'Conecta WhatsApp o activa las notificaciones del móvil.'
+        note = `Conecta ${chats} o activa las notificaciones del móvil.`
       } else {
-        note = input.whatsapp.linked ? 'Activa los avisos por WhatsApp.' : 'Solo llega por WhatsApp.'
+        note = input.whatsapp.linked ? 'Activa los avisos por WhatsApp.' : `Solo llega por ${chats}.`
       }
     }
     return { kind, ...ALERT_LABELS[kind], on, channel, fallback, note }

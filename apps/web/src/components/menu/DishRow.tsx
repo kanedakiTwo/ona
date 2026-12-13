@@ -6,9 +6,13 @@
  * (ver, cambiar, ya está hecho, no repetir, quitar). A note shows its text
  * and its «···» (editar, quitar). The random «Cambiar» it had is gone.
  */
-import type { Dish } from "@ona/shared"
+import { dishTimeLabel, type Dish } from "@ona/shared"
 import { Coffee, MoreHorizontal, Sparkles } from "lucide-react"
+<<<<<<< 975176ad8b55d2c83313dd35a6fdcc19d2a0c4bc
 import { CreatorCredit } from "./CreatorCredit"
+=======
+import { RepertoireMark } from "@/components/recipes/RepertoireMark"
+>>>>>>> dbe4be512de9e611106397cf4800fa9aad7ce7d6
 
 interface Props {
   dish: Dish
@@ -33,6 +37,7 @@ export function dishName(dish: Dish): string {
 export function DishRow({ dish, onOpen, onOptions }: Props) {
   const name = dishName(dish)
   const course = courseLabel(dish)
+  const time = dish.kind === "recipe" ? dishTimeLabel(dish) : ""
   const optionsButton = (
     <button
       type="button"
@@ -75,8 +80,13 @@ export function DishRow({ dish, onOpen, onOptions }: Props) {
         <span className="min-w-0 flex-1">
           {course && <span className="block text-[10px] uppercase tracking-[0.15em] text-ink-muted">{course}</span>}
           <span className="block truncate text-[14px] font-medium text-ink">{name}</span>
+<<<<<<< 975176ad8b55d2c83313dd35a6fdcc19d2a0c4bc
           <CreatorCredit dish={dish} />
           {dish.totalTime != null && <span className="block text-[12px] text-ink-muted">{dish.totalTime} min</span>}
+=======
+          {time && <span className="block text-[12px] text-ink-muted">{time}</span>}
+          <RepertoireMark repertoire={dish.repertoire} className="mt-0.5" />
+>>>>>>> dbe4be512de9e611106397cf4800fa9aad7ce7d6
         </span>
       </button>
       {optionsButton}

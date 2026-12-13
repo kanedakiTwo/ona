@@ -4,11 +4,12 @@ import { usePathname } from "next/navigation"
 import { useAuth } from "@/lib/auth"
 import { haptic } from "@/lib/pwa/haptics"
 import { TransitionLink } from "@/components/pwa/TransitionLink"
-import { CalendarDays, ChefHat, ShoppingCart, BookOpen, User } from "lucide-react"
+import { CalendarDays, ShoppingCart, BookOpen, User } from "lucide-react"
 
+// Four tabs (2026-12-11): «Cocinar» left the bar; /cocinar is reached from the
+// menu («¿Otra cosa? Cocinar ahora» under today's dish) and counts as Menú.
 const NAV_ITEMS: { href: string; label: string; icon: typeof CalendarDays; also?: string[] }[] = [
-  { href: "/menu", label: "Menú", icon: CalendarDays },
-  { href: "/cocinar", label: "Cocinar", icon: ChefHat },
+  { href: "/menu", label: "Menú", icon: CalendarDays, also: ["/cocinar"] },
   { href: "/shopping", label: "Compra", icon: ShoppingCart, also: ["/compra"] },
   { href: "/recipes", label: "Recetas", icon: BookOpen },
   { href: "/profile", label: "Perfil", icon: User },
@@ -22,11 +23,12 @@ const HIDDEN_ON: RegExp[] = [
   /^\/recipes\/[^/]+\/cook(\/|$)/,
   /^\/recipes\/(?!new\/?$)[^/]+\/?$/, // recipe detail has its own sticky action bar
   /^\/afinar(\/|$)/, // «Afina tu menú» is full screen
+  /^\/repertorio(\/|$)/, // «Lo que ya cocináis» (D-1037) is full screen
 ]
 
 /**
  * Mobile bottom tab bar (< md): fixed, full width, paper with a top border,
- * five tabs (Mimo is the floating button, D-023) with icon + visible label. The active tab is ink with a heavier
+ * four tabs (Mimo is the floating button, D-023) with icon + visible label. The active tab is ink with a heavier
  * stroke. Its 60 px (+ safe-area inset) fit the `pb-20` + safe-area reserve
  * that the app `<main>` keeps (app/layout.tsx).
  */
@@ -43,7 +45,7 @@ export default function Navbar() {
       aria-label="Navegación principal"
       className="fixed inset-x-0 bottom-0 z-50 border-t border-border-soft bg-paper pb-[var(--safe-bottom)] md:hidden"
     >
-      <ul className="mx-auto grid h-[60px] max-w-[560px] grid-cols-5">
+      <ul className="mx-auto grid h-[60px] max-w-[560px] grid-cols-4">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon
           const isActive = [item.href, ...(item.also ?? [])].some((p) => pathname?.startsWith(p))

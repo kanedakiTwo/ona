@@ -10,7 +10,8 @@
  * in its first menu — the sign-up's weeks (`fromDate`) — as long as they
  * pass the same filters as any drawn dish (allergies, diet, dislikes, time,
  * equipment): the generator picks them through the matcher, slot by slot
- * (`ensureCreatorRecipes`). None fits → none goes in.
+ * (`ensureCreatorRecipes`). None fits → none goes in; never in place of a
+ * dish the household chose.
  *
  * The count of how those recipes do against the rest of the catalogue (in
  * the menu, changed, cooked) is `creatorRecipes` in `/admin/usage`.

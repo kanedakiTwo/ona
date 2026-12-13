@@ -59,6 +59,7 @@ import noticesRoutes from './routes/notices.js'
 import { startAfinaNotice } from './services/afinaNotice.js'
 import catalogWishesRoutes from './routes/catalogWishes.js'
 import catalogReviewRoutes from './routes/catalogReview.js'
+import mesaRoutes from './routes/mesa.js'
 import adminHouseholdsRoutes from './routes/adminHouseholds.js'
 import catalogCollectionsRoutes from './routes/catalogCollections.js'
 import { interruptStaleCatalogImports } from './services/catalogImportJobs.js'
@@ -227,6 +228,8 @@ app.use(staplesRoutes)
 app.use(recipeNotesRoutes)
 app.use(pantryRoutes)
 app.use(cookbooksRoutes)
+// La mesa de la Yaya (D-1045, specs/mesa-yaya.md). Per-route auth.
+app.use(mesaRoutes)
 app.use(recipePhotosRoutes)
 app.use(shopOrdersRoutes)
 app.use(redRoutes)

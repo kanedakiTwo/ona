@@ -18,7 +18,7 @@ const FORMAT: Record<string, string> = {
   fixed_dish: '{"dish":"pizza","days":["viernes"],"meal":"dinner"} (days: lunes…domingo sin tilde; meal: breakfast|lunch|snack|dinner; days y meal opcionales)',
   skipped_meal: '{"days":["sabado","domingo"],"meal":"lunch","reason":"comen fuera"}',
   dish_frequency: '{"dish":"lentejas","minWeeks":2,"maxWeeks":3}',
-  affinity: '{"kind":"ingredient"|"style","target":"cuchara","score":2} (score de -2 no lo quiere a 2 le encanta)',
+  affinity: '{"kind":"ingredient"|"dish"|"style","target":"cuchara","score":2} (score de -2 no lo quiere a 2 le encanta)',
   effort: '{"days":["jueves"],"meal":"dinner","activeMinutes":15,"totalMinutes":30}',
   temporary_situation: '{"description":"Sin horno hasta nuevo aviso"}',
   shopping: '{"places":["frutería del barrio"],"days":["sabado"],"note":"..."} (todo opcional)',

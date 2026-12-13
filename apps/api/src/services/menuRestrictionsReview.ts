@@ -44,7 +44,8 @@ import { unlistedDietMentions } from './stepDietMentions.js'
 import { generateShoppingList, mergeStaplesIntoItems, withLeftoverBatches } from './shoppingList.js'
 import { listActiveStaplesForHousehold } from './staplesStore.js'
 import { clearPendingForMenu, enqueuePrepAlertsForMenu } from './notificationScheduler.js'
-import { householdMultiplier, householdSizeToCounts, type HouseholdSize } from '@ona/shared'
+import { householdMultiplier, householdSizeToCounts, type HouseholdSize, type ShoppingItem } from '@ona/shared'
+import { manualLinesOf } from './shoppingManualFold.js'
 
 /** The hour (Madrid) from which today's meal counts as past — the shopping list's cutoffs. */
 const MEAL_PAST_HOUR: Record<string, number> = { breakfast: 10, lunch: 16, snack: 19, dinner: 23 }
@@ -309,7 +310,8 @@ async function reviewMenu(
   let ctx: SlotPickContext | null = null
   const getCtx = async () => (ctx ??= await loadSlotPickContext(pickMenu, requesterId))
   const checked = await loadRecipesForCheck([...recipeIdsOf(days)])
-  const restrictions = (await loadMenuRestrictions(menu)).restrictions
+  // PRO-1378: a household that can't be read is left as it is (the error goes up), never reviewed with fewer rules.
+  const restrictions = (await loadMenuRestrictions(menu, { strict: true })).restrictions
   const rules = compileRestrictions(restrictions)
   const savedRules = before ? compileRestrictions(savedRestrictions(restrictions, before)) : rules
   const handPicked = await loadHandPicked(menu)
@@ -355,7 +357,8 @@ async function rebuildMenuShoppingLists(menu: MenuRow, days: DayMenu[]): Promise
   for (const list of lists) {
     const householdId = list.householdId ?? menu.householdId ?? null
     const menuItems = await generateShoppingList(withLeftoverBatches(days, multiplier), multiplier, db, householdId)
-    const manualKept = ((list.items ?? []) as any[]).filter((i) => i.kind === 'manual')
+    // Also the hand lines joined into a menu line (PRO-1092).
+    const manualKept = manualLinesOf((list.items ?? []) as ShoppingItem[]).map((m) => m.item)
     const staples = householdId ? await listActiveStaplesForHousehold(householdId) : []
     await db.update(shoppingLists).set({ items: mergeStaplesIntoItems([...menuItems, ...manualKept], staples) }).where(eq(shoppingLists.id, list.id))
   }

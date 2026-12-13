@@ -97,13 +97,14 @@ export async function saveOnboarding(userId: string, input: OnboardingInput, dat
     kidsCount,
     // Clear the deprecated enum so it doesn't shadow the new fields.
     householdSize: null,
-    favoriteDishes,
     onboardingDone: true,
     // The sign-up in progress (PRO-178) is over.
     onboardingDraft: null,
     // The first time only: the day the ficha reads the sign-up answers (PRO-151).
     onboardingCompletedAt: sql`COALESCE(${users.onboardingCompletedAt}, now())`,
   }
+  // The web sends [] (the schema's default): the dishes «Lo que ya cocináis» saved stay (2026-12-01, M6).
+  if (favoriteDishes.length > 0) set.favoriteDishes = favoriteDishes
   if (cookingFreq) set.cookingFreq = cookingFreq
   if (priority) set.priority = priority
   const note = typeof input.cookingNote === 'string' ? input.cookingNote.trim().slice(0, ONBOARDING_NOTE_MAX) : undefined

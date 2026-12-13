@@ -11,6 +11,8 @@ import { buildAlertRows, resolveAlertTimes, type AlertKind, type AlertsOverview,
 import { db } from '../../db/connection.js'
 import { households, pushSubscriptions, userMemories, users } from '../../db/schema.js'
 import * as store from '../whatsapp/store.js'
+import { isTelegramConfigured } from '../telegram/config.js'
+import * as tgStore from '../telegram/store.js'
 
 export async function loadUserAlertPrefs(userId: string): Promise<Record<string, boolean>> {
   const [row] = await db.select({ prefs: users.alertPrefs }).from(users).where(eq(users.id, userId)).limit(1)
@@ -58,19 +60,23 @@ async function loadMealTimesMemory(userId: string): Promise<{ breakfast: string 
 }
 
 export async function loadAlertsOverview(userId: string): Promise<AlertsOverview> {
-  const [userPrefs, link, pushRows, saved, meals] = await Promise.all([
+  const tgAvailable = isTelegramConfigured()
+  const [userPrefs, link, pushRows, saved, meals, tgLink] = await Promise.all([
     loadUserAlertPrefs(userId),
     store.getLinkByUser(userId),
     db.select({ n: sql<number>`count(*)::int` }).from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)),
     loadHouseholdAlertTimes(userId),
     loadMealTimesMemory(userId),
+    tgAvailable ? tgStore.getLinkByUser(userId) : Promise.resolve(null),
   ])
+  const telegram = { available: tgAvailable, linked: Boolean(tgLink), notify: Boolean(tgLink?.notify) }
   const whatsapp = { linked: Boolean(link), notify: Boolean(link?.notify && !link?.suspendedAt) }
   const pushSubscribed = (pushRows[0]?.n ?? 0) > 0
   return {
     whatsapp,
+    telegram,
     push: { subscribed: pushSubscribed },
-    kinds: buildAlertRows({ userPrefs, whatsapp: { ...whatsapp, prefs: link?.prefs ?? null }, pushSubscribed }),
+    kinds: buildAlertRows({ userPrefs, whatsapp: { ...whatsapp, prefs: link?.prefs ?? null }, pushSubscribed, telegram }),
     times: resolveAlertTimes({ saved, ...meals }),
   }
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { Inter, Fraunces, Cormorant_Garamond, JetBrains_Mono } from "next/font/google"
+import localFont from "next/font/local"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { AuthProvider } from "@/lib/auth"
 import { ServiceWorkerRegistration } from "@/components/pwa/ServiceWorkerRegistration"
@@ -17,29 +17,38 @@ import { CF_BEACON_SRC, cfBeaconAttr } from "@/lib/cfBeacon"
 import { SITE_DESCRIPTION } from "@/lib/site"
 import "./globals.css"
 
-const inter = Inter({
-  subsets: ["latin"],
+// The fonts live in the repo (./fonts, the same latin files next/font/google
+// used to download from Google, all SIL OFL): the build no longer fetches
+// fonts.googleapis.com, a network call that could fail a Railway build
+// («ona-web: FAILED», E-161, 2026-12-11). Variable files: one per style.
+const inter = localFont({
+  src: [{ path: "./fonts/inter-latin.woff2", weight: "300 700", style: "normal" }],
   variable: "--font-inter",
-  weight: ["300", "400", "500", "600", "700"],
+  display: "swap",
 })
 
-const fraunces = Fraunces({
-  subsets: ["latin"],
+const fraunces = localFont({
+  src: [{ path: "./fonts/fraunces-latin.woff2", weight: "100 900", style: "normal" }],
   variable: "--font-fraunces",
-  axes: ["SOFT", "opsz"],
+  display: "swap",
+  adjustFontFallback: "Times New Roman",
 })
 
-const cormorant = Cormorant_Garamond({
-  subsets: ["latin"],
+const cormorant = localFont({
+  src: [
+    { path: "./fonts/cormorant-garamond-latin.woff2", weight: "300 500", style: "normal" },
+    { path: "./fonts/cormorant-garamond-latin-italic.woff2", weight: "300 500", style: "italic" },
+  ],
   variable: "--font-cormorant",
-  style: ["italic", "normal"],
-  weight: ["300", "400", "500"],
+  display: "swap",
+  adjustFontFallback: "Times New Roman",
 })
 
-const jetbrains = JetBrains_Mono({
-  subsets: ["latin"],
+const jetbrains = localFont({
+  src: [{ path: "./fonts/jetbrains-mono-latin.woff2", weight: "400", style: "normal" }],
   variable: "--font-jetbrains",
-  weight: ["400"],
+  display: "swap",
+  adjustFontFallback: false,
 })
 
 // Cookieless visit statistics (Cloudflare Web Analytics), only when the token is set at build time.

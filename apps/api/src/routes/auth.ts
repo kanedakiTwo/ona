@@ -15,6 +15,7 @@ import {
   isHouseholdInviteUsable,
   registrationAccess,
 } from '../services/inviteCampaigns.js'
+import { registerConflict } from '../services/registerConflict.js'
 import { env } from '../config/env.js'
 import { consumeToken } from '../services/passwordReset.js'
 import { rateLimit } from '../middleware/rateLimit.js'
@@ -60,19 +61,6 @@ router.post('/register', registerLimiter, validate(registerSchema), async (req, 
     // same one the waitlist and ADMIN_EMAILS use.
     const email: string = req.body.email
 
-    // Check username/email unique; the email whatever its capitals (PRO-1271:
-    // older accounts may still have them, and `uq_users_email_lower` backs it).
-    const existing = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(or(eq(users.username, username), sql`lower(${users.email}) = ${email}`))
-      .limit(1)
-
-    if (existing.length > 0) {
-      res.status(409).json({ error: 'Username or email already exists' })
-      return
-    }
-
     // One-time link from the waitlist invitation (PRO-97): it must be valid,
     // unused and for this same email. It is used up below, with the account.
     if (waitlistToken) {
@@ -100,6 +88,21 @@ router.post('/register', registerLimiter, validate(registerSchema), async (req, 
     if (!access) {
       // Invited from the list but came without the link: say how to get in.
       res.status(403).json(listInvite === 'needs_link' ? WAITLIST_INVITE_ERRORS.link_required : REGISTRATION_INVITE_REQUIRED)
+      return
+    }
+    // Username/email unique, only past the gate (PRO-1351: without an
+    // invitation the answer is the same whether or not the email has an
+    // account). The email whatever its capitals (PRO-1271: older accounts may
+    // still have them, and `uq_users_email_lower` backs it). Before any link
+    // or campaign use is taken.
+    const existing = await db
+      .select({ username: users.username, email: users.email })
+      .from(users)
+      .where(or(eq(users.username, username), sql`lower(${users.email}) = ${email}`))
+      .limit(2)
+    const conflict = registerConflict(existing, { username, email })
+    if (conflict) {
+      res.status(409).json(conflict)
       return
     }
     // Use the link up now; if someone used it meanwhile, it no longer lets you in.
@@ -244,8 +247,9 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
       return
     }
 
-    // Reconcile role from ADMIN_EMAILS on every login. Source of truth is
-    // the env var; admin status survives only if the email is still listed.
+    // Reconcile role from ADMIN_EMAILS / REVIEWER_EMAILS on every login.
+    // Source of truth is the env vars; the role survives only if the email
+    // is still listed.
     // Exact match (PRO-1271): an account whose email differs from a listed
     // one only in its capitals never becomes admin.
     const desiredRole = roleForEmail(user.email)

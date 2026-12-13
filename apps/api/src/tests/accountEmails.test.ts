@@ -6,13 +6,23 @@ import { renderBrandEmail } from '../services/email.js'
 const WEB = 'https://mimoia.com'
 
 describe('welcomeKind', () => {
-  it('beta for the closed-beta ways in, household when joining a home, general otherwise', () => {
-    expect(welcomeKind({ access: 'waitlist', joiningHousehold: false })).toBe('beta')
-    expect(welcomeKind({ access: 'campaign', joiningHousehold: false })).toBe('beta')
-    expect(welcomeKind({ access: 'admin', joiningHousehold: false })).toBe('beta')
-    expect(welcomeKind({ access: 'household', joiningHousehold: true })).toBe('household')
-    expect(welcomeKind({ access: 'campaign', joiningHousehold: true })).toBe('household')
-    expect(welcomeKind({ access: 'open', joiningHousehold: false })).toBe('general')
+  const BEFORE = new Date('2026-12-14T22:59:00Z') // 14-dic, 23:59 Madrid
+  const AFTER = new Date('2026-12-14T23:00:00Z') // 15-dic, 00:00 Madrid: the launch
+
+  it('beta for the closed-beta ways in, household when joining a home, general otherwise (before the launch)', () => {
+    expect(welcomeKind({ access: 'waitlist', joiningHousehold: false, now: BEFORE })).toBe('beta')
+    expect(welcomeKind({ access: 'campaign', joiningHousehold: false, now: BEFORE })).toBe('beta')
+    expect(welcomeKind({ access: 'admin', joiningHousehold: false, now: BEFORE })).toBe('beta')
+    expect(welcomeKind({ access: 'household', joiningHousehold: true, now: BEFORE })).toBe('household')
+    expect(welcomeKind({ access: 'campaign', joiningHousehold: true, now: BEFORE })).toBe('household')
+    expect(welcomeKind({ access: 'open', joiningHousehold: false, now: BEFORE })).toBe('general')
+  })
+
+  it('from the launch on nobody gets the beta welcome (reenfoque, 2026-12-11)', () => {
+    for (const access of ['waitlist', 'campaign', 'admin', 'open'] as const) {
+      expect(welcomeKind({ access, joiningHousehold: false, now: AFTER })).toBe('general')
+    }
+    expect(welcomeKind({ access: 'household', joiningHousehold: true, now: AFTER })).toBe('household')
   })
 })
 
@@ -37,7 +47,7 @@ describe('welcomeEmail', () => {
     const h = welcomeEmail({ email: 'a@example.com', kind: 'household', publicUrl: WEB })
     expect(g.subject).toBe('Te doy la bienvenida a Mimoia')
     expect(g.text).toContain('Hola:')
-    expect(g.text).toContain('la parte divertida de cocinar')
+    expect(g.text).toContain('nació en mi casa con una idea sencilla: que comer casero no dependa de saber cocinar ni de tener tiempo.')
     expect(h.subject).toBe('Ya tienes cuenta en Mimoia')
     expect(h.text).toContain('Alguien de tu casa te ha invitado')
     expect(h.text).toContain('márcalo en la lista')

@@ -12,6 +12,7 @@ import {
   weekHolidays,
   weekWorkMinutes,
   workTimeLabel,
+  prepCookShort,
   type DayMenu,
   type DayTemplate,
 } from '@ona/shared'
@@ -166,13 +167,18 @@ describe('«Cambiar» a dish (pickForSlot)', () => {
   })
 })
 
-describe('«25 min de trabajo · 2 h en total» and the week\'s minutes', () => {
-  it('the hands-on time first, the total when longer', () => {
-    expect(workTimeLabel({ activeTime: 25, totalTime: 120 })).toBe('25 min de trabajo · 2 h en total')
-    expect(workTimeLabel({ activeTime: 20, totalTime: 20 })).toBe('20 min de trabajo')
-    expect(workTimeLabel({ prepTime: 15, cookTime: 75 })).toBe('15 min de trabajo · 1 h 30 min en total')
+describe('«Preparación 25 min · Cocción 40 min» and the week\'s minutes', () => {
+  it('the cook\'s time (never the heat\'s), the cooking, and the total only with waits', () => {
+    // Fabes con pollo: 25 min of the cook, 58 on the heat, 60 in all (overlap): no total.
+    expect(workTimeLabel({ prepTime: 5, activeTime: 25, cookTime: 58, totalTime: 60 })).toBe('Preparación 25 min · Cocción 58 min')
+    // Pizza: an hour of rising on top.
+    expect(workTimeLabel({ activeTime: 30, cookTime: 15, totalTime: 90 })).toBe('Preparación 30 min · Cocción 15 min · 1 h 30 min en total')
+    expect(workTimeLabel({ activeTime: 25, totalTime: 120 })).toBe('Preparación 25 min · 2 h en total')
+    expect(workTimeLabel({ activeTime: 20, totalTime: 20 })).toBe('Preparación 20 min')
+    expect(workTimeLabel({ prepTime: 15, cookTime: 75 })).toBe('Preparación 15 min · Cocción 1 h 15 min')
     expect(workTimeLabel({ totalTime: 40 })).toBe('40 min')
     expect(workTimeLabel({})).toBe('')
+    expect(prepCookShort({ activeTime: 10, cookTime: 25, totalTime: 30 })).toBe('Prep. 10 min · Cocción 25 min')
   })
   it('sums the work of the dishes with a recipe; skipped days, removed meals and tápers add nothing', () => {
     const a = { kind: 'recipe', recipeId: 'a', activeTime: 25, totalTime: 120 }

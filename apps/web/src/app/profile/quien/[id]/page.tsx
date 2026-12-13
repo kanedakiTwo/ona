@@ -15,13 +15,14 @@
  */
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { useParams, useRouter } from "next/navigation"
+import { useBack } from "@/hooks/useBack"
+import { useParams } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import { ChevronRight } from "lucide-react"
 import { RESTRICTION_PRESETS, unionRestrictions } from "@ona/shared"
 import { api, ApiError } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { ageBandPill } from "@/lib/ficha"
+import { personAgePill } from "@/lib/ficha"
 import { useDeleteMemoryFact, useUpdateMemory } from "@/hooks/useUserMemory"
 import { useSchoolMenu } from "@/hooks/useSchoolMenu"
 import {
@@ -150,7 +151,8 @@ function Member({ person }: { person: PersonRow }) {
 
 function Person({ person, healthConsent }: { person: PersonRow; healthConsent: boolean }) {
   const { user } = useAuth()
-  const router = useRouter()
+  // After «Quitar», back to where the page was opened (Perfil, Tu ficha…): the person's page is gone.
+  const back = useBack({ href: "/profile", label: "Perfil" })
   const qc = useQueryClient()
   const setList = useSetPersonList()
   const updatePerson = useUpdateHouseholdPerson()
@@ -262,7 +264,7 @@ function Person({ person, healthConsent }: { person: PersonRow; healthConsent: b
             disabled={removePerson.isPending}
             onClick={() => {
               if (!window.confirm(`¿Quitar a ${person.name} de la casa? Se borra lo que sabíamos de su comida.`)) return
-              removePerson.mutate(person.id, { onSuccess: () => router.push("/profile") })
+              removePerson.mutate(person.id, { onSuccess: back.goBack })
             }}
             className={PILL_OUTLINE}
           >
@@ -274,7 +276,7 @@ function Person({ person, healthConsent }: { person: PersonRow; healthConsent: b
         </p>
       </div>
       <PersonSheet
-        person={{ key: person.id, label: person.name, ageBand: person.ageBand }}
+        person={{ key: person.id, label: person.name, ageBand: person.ageBand, ageMonths: person.ageMonths }}
         open={editing}
         onClose={() => setEditing(false)}
         saving={updatePerson.isPending}
@@ -306,7 +308,7 @@ export default function PersonPage() {
     <SubPage
       eyebrow="Quién come"
       title={person ? person.name : people.isPending ? "…" : "No está en tu casa"}
-      intro={person ? (person.kind === "person" && person.ageBand ? `${ageBandPill(person.ageBand)} · sin cuenta en Mimoia` : personAgeLine(person)) : undefined}
+      intro={person ? (person.kind === "person" && person.ageBand ? `${personAgePill(person.ageBand, person.ageMonths)} · sin cuenta en Mimoia` : personAgeLine(person)) : undefined}
     >
       <div className="mt-5" data-testid="person-page">
         {people.isError && <p className="text-[14px] text-ink-muted">No hemos podido cargarlo. Vuelve a intentarlo.</p>}

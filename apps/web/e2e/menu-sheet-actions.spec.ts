@@ -1,7 +1,9 @@
 /**
  * PRO-1174: medir cada opción de las hojas «···» del menú. Abrir la hoja de
- * una comida y tocar «Ver receta» manda `menu_sheet_action` con la hoja
- * (`comida`) y la opción (`ver_receta`), y la API lo cuenta. A 390×844 y a
+ * una comida y tocar «Añadir otro plato» manda `menu_sheet_action` con la hoja
+ * (`comida`) y la opción (`anadir_plato`), y la API lo cuenta (un único menú,
+ * sin «Más», desde el 2026-12-12) («Ver receta»
+ * salió de la hoja el 2026-12-11: tocar el plato ya la abre). A 390×844 y a
  * 1440×900.
  */
 import { test, expect, type Page, type Request } from '@playwright/test'
@@ -32,7 +34,7 @@ function sheetEvent(page: Page) {
 }
 
 async function expectCounted(req: Request) {
-  expect(req.postDataJSON()).toEqual({ name: 'menu_sheet_action', props: { sheet: 'comida', action: 'ver_receta' } })
+  expect(req.postDataJSON()).toEqual({ name: 'menu_sheet_action', props: { sheet: 'comida', action: 'anadir_plato' } })
   const res = await req.response()
   expect(res?.status()).toBe(200)
   expect(await res?.json()).toEqual({ counted: true })
@@ -41,7 +43,7 @@ async function expectCounted(req: Request) {
 test.describe('móvil', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('«Ver receta» en la hoja de una comida manda menu_sheet_action comida · ver_receta', async ({ page }) => {
+  test('«Añadir otro plato» en la hoja de una comida manda menu_sheet_action comida · anadir_plato', async ({ page }) => {
     test.setTimeout(150_000)
     await nextWeekWithLunch(page)
     await page.goto('/menu')
@@ -53,16 +55,16 @@ test.describe('móvil', () => {
 
     await page.getByRole('button', { name: /^Más opciones de comida/ }).first().click()
     const sent = sheetEvent(page)
-    await page.getByRole('link', { name: 'Ver receta' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Añadir otro plato/ }).click()
     await expectCounted(await sent)
-    await expect(page).toHaveURL(/\/recipes\//, { timeout: 15_000 })
+    await expect(page.locator('[data-testid^="add-dish-"]')).toHaveCount(3)
   })
 })
 
 test.describe('escritorio', () => {
   test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
 
-  test('«Ver receta» en la hoja de una comida manda menu_sheet_action comida · ver_receta', async ({ page }) => {
+  test('«Añadir otro plato» en la hoja de una comida manda menu_sheet_action comida · anadir_plato', async ({ page }) => {
     test.setTimeout(150_000)
     await nextWeekWithLunch(page)
     await page.goto('/menu')
@@ -73,8 +75,8 @@ test.describe('escritorio', () => {
 
     await page.getByRole('button', { name: /^Más opciones de comida/ }).first().click()
     const sent = sheetEvent(page)
-    await page.getByRole('dialog').getByRole('link', { name: 'Ver receta' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Añadir otro plato/ }).click()
     await expectCounted(await sent)
-    await expect(page).toHaveURL(/\/recipes\//, { timeout: 15_000 })
+    await expect(page.locator('[data-testid^="add-dish-"]')).toHaveCount(3)
   })
 })

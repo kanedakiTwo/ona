@@ -134,7 +134,7 @@ export function carryItemState(
     // («nos quedan 4 huevos», PRO-182); otherwise it gathers its parts' marks.
     const own = fresh.has(itemStateKey(it)) ? state.get(itemStateKey(it)) : undefined
     if ((it.mergedIngredientIds ?? []).length > 0 && !(own && (own.checked || own.inStock))) {
-      const s = mergedStateFor(it, state, thisWeek)
+      const s = mergedStateFor(it, state, thisWeek, own ? fresh : undefined)
       return s ? { ...it, checked: s.checked, inStock: s.inStock, pricePerUnit: s.pricePerUnit } : it
     }
     return applyState(it, state, fresh, convert, thisWeek)
@@ -177,6 +177,7 @@ export function toggleChecked(item: ShoppingItem): ShoppingItem {
   const prev = item.mark
   delete item.haveQuantity
   delete item.haveSource
+  delete item.pantryHave
   delete item.mark
   if (item.checked && !item.inStock && item.weeks && prev?.source === 'checked' && prev.weeks) {
     const weeks: Record<string, number> = { ...prev.weeks }
@@ -217,7 +218,8 @@ export function applyEdit(it: ShoppingItem, edit: LineEdit | undefined, rangeTo:
  * without `quantity` goes back to the menu's amount. The edit stays under
  * the menu's key; bought / «en casa» stay on the row and follow its unit on
  * the next rebuild. Throws `UnitChangeError` when the ingredient can't be
- * converted to that unit.
+ * converted to that unit. A new amount never ticks nor unticks the line
+ * (PRO-1418).
  */
 export function editMenuLine(
   item: ShoppingItem,
@@ -292,6 +294,11 @@ export function editMenuLine(
     // The amount changed: the partial «ya tienes» no longer adds up.
     delete item.haveQuantity
     delete item.haveSource
+    // Nor the mark behind it: carried to the next rebuild, it covered the new
+    // amount and ticked a line nobody ticked (PRO-1418, Familia Ruiz
+    // 2026-12-09: ajo «ya tienes 7» set to 7 → «comprado»). A ticked line
+    // keeps its mark and stays ticked.
+    if (!item.checked && !item.inStock) delete item.mark
   }
   const has = edit.skipped || edit.quantity != null
   const { edit: _old, ...rest } = prev
@@ -319,6 +326,12 @@ function stateOfRow(it: ShoppingItem): ItemState {
   // Only while the row still shows that mark: a flag changed by a path that
   // doesn't know about `mark` (an old client, Mimo's «en casa») wins.
   const m = it.mark
+  // What the pantry said (PRO-1417) is not a mark; part bought that it hid is.
+  if (it.haveSource === 'pantry' || (it.pantryHave !== undefined && !it.haveQuantity)) {
+    return m?.source === 'checked' && !it.checked && !it.inStock
+      ? { checked: true, inStock: false, pricePerUnit, quantity: m.quantity, ...(m.weeks ? { weeks: m.weeks } : {}) }
+      : { checked: false, inStock: false, pricePerUnit }
+  }
   const carried =
     m &&
     (it.haveQuantity
@@ -426,6 +439,7 @@ function applyState(
 export function setHaveAtHome(item: ShoppingItem, have: number): ShoppingItem {
   delete item.haveQuantity
   delete item.haveSource
+  delete item.pantryHave
   delete item.mark
   item.checked = false
   if (!(have > 0)) {
@@ -467,8 +481,13 @@ function splitKey(key: string): [string, string] {
  * on any old line → marked on the joined line («huevos 6 u» ticked before the
  * join keeps «huevos 10 u» ticked); the price comes from the first one in the
  * same unit that has it.
+ *
+ * When the joined line itself was a row of the previous list (`fresh`), only
+ * the parts that were rows too count: the latest the user saw wins over an
+ * older mark of a part, or an unticked line came back ticked (PRO-1428,
+ * Familia Ruiz 2026-12-10: the olive oil gathered the other oil's old tick).
  */
-function mergedStateFor(it: ShoppingItem, state: Map<string, ItemState>, thisWeek?: string): ItemState | undefined {
+function mergedStateFor(it: ShoppingItem, state: Map<string, ItemState>, thisWeek?: string, fresh?: Set<string>): ItemState | undefined {
   const merged = it.mergedIngredientIds ?? []
   const found: ItemState[] = []
   // A price is € per unit: only one remembered in this line's unit applies.
@@ -480,6 +499,7 @@ function mergedStateFor(it: ShoppingItem, state: Map<string, ItemState>, thisWee
     return weeks != null && !weeks.some((w) => (it.weeks![w] ?? 0) > 0)
   }
   for (const id of [it.ingredientId, ...merged]) {
+    if (fresh && id !== it.ingredientId && !UNITS.some((u) => fresh.has(`${id}|${u}`))) continue
     const raw = state.get(`${id}|${it.unit}`)
     const same = raw && otherWeeks(raw) ? { ...raw, checked: false } : raw
     if (same) {

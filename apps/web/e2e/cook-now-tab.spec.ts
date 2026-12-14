@@ -1,12 +1,21 @@
 /**
- * PRO-1107 · the «Cocinar» tab (specs/cook-now.md): what the menu had for the
+ * PRO-1107 · the «Cocinar» page (specs/cook-now.md): what the menu had for the
  * meal of now, the four questions (answers kept going back), the proposal
  * 1 + 2 (an alternative becomes the preferred one) and «Cocinar esta» with
  * the sheet that moves the planned dish. /cook-now/* is mocked so the
  * proposal doesn't depend on the seeded catalogue or the clock.
+ *
+ * Since 2026-12-11 it isn't a tab: the bar has four (Menú, Compra, Recetas,
+ * Perfil) and the page is reached from the menu's «¿Otra cosa? Cocinar
+ * ahora». Closing the «¿Y el …?» sheet cancels: nothing is sent and today's
+ * dish stays; only «Quitarlo» takes it out. A day with nothing to cook today
+ * has its own way in: «¿Cocináis algo hoy? Cocinar ahora». 390×844.
  */
 import { test, expect, type Page } from '@playwright/test'
-import { completeOnboarding, registerFreshUser } from './_helpers'
+import { completeOnboarding, generateWeekWithListRows, registerFreshUser } from './_helpers'
+import { pinClock } from './_clock'
+
+const API = process.env.API_URL ?? 'http://localhost:8765'
 
 const R1 = '00000000-0000-4000-8000-0000000000a1'
 const R2 = '00000000-0000-4000-8000-0000000000a2'
@@ -61,14 +70,27 @@ async function mockCookNow(page: Page, chosen: unknown[]) {
   })
 }
 
-test('«Cocinar»: the four questions, the proposal and «Cocinar esta» moving the planned dish', async ({ page }) => {
-  test.setTimeout(90_000)
+test('«Cocinar»: from the menu, the four questions, the proposal and «Cocinar esta» moving the planned dish', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await pinClock(page)
   await registerFreshUser(page)
-  await completeOnboarding(page)
+  if (page.url().includes('/onboarding')) await completeOnboarding(page)
+  // Today has a dish, so the menu shows «¿Otra cosa? Cocinar ahora» under it.
+  await generateWeekWithListRows(page)
   const chosen: unknown[] = []
   await mockCookNow(page, chosen)
 
-  await page.getByRole('navigation').getByRole('link', { name: 'Cocinar' }).first().click()
+  // The bar has four tabs, without «Cocinar».
+  await page.goto('/menu')
+  const nav = page.getByRole('navigation', { name: 'Navegación principal' })
+  await expect(nav.getByRole('link')).toHaveCount(4, { timeout: 20_000 })
+  await expect(nav.getByRole('link', { name: 'Cocinar' })).toHaveCount(0)
+
+  // The way in: «¿Otra cosa? Cocinar ahora» under today's dish.
+  const cookNow = page.getByTestId('menu-cook-now')
+  await expect(cookNow).toHaveText('¿Otra cosa? Cocinar ahora', { timeout: 20_000 })
+  await cookNow.click()
   await expect(page).toHaveURL(/\/cocinar$/, { timeout: 20_000 })
   await expect(page.getByTestId('cook-now-today')).toContainText('Hoy toca Merluza al horno')
   await expect(page.getByRole('link', { name: 'Empezar a cocinar' })).toHaveAttribute(
@@ -105,8 +127,21 @@ test('«Cocinar»: the four questions, the proposal and «Cocinar esta» moving 
   await expect(proposal).toContainText('Puedes hacerla sin cebolla')
 
   await page.getByRole('button', { name: 'Cocinar esta' }).click()
-  const sheet = page.getByRole('dialog')
+  let sheet = page.getByRole('dialog')
   await expect(sheet).toContainText('¿Y el Merluza al horno?')
+  // Closing the sheet (the X, Escape) cancels: nothing is sent, the dish stays, the proposal stays.
+  await sheet.getByRole('button', { name: 'Cerrar' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Cocinar esta' }).click()
+  await expect(page.getByRole('dialog')).toContainText('¿Y el Merluza al horno?')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(chosen).toEqual([])
+  await expect(page).toHaveURL(/\/cocinar$/)
+  await expect(proposal.getByRole('heading', { name: 'Tortilla de patatas' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Cocinar esta' }).click()
+  sheet = page.getByRole('dialog')
   await sheet.getByRole('button', { name: 'Pasarlo a otro día' }).click()
   await expect(sheet.getByRole('button', { name: /El viernes/ })).toBeDisabled()
   await sheet.getByRole('button', { name: /Mañana/ }).click()
@@ -116,14 +151,45 @@ test('«Cocinar»: the four questions, the proposal and «Cocinar esta» moving 
   expect(chosen).toEqual([{ recipeId: R2, servings: 2, displacedTo: 3 }])
 })
 
-test('«Cocinar» is a tab of the desktop sidebar too', async ({ page }) => {
+test('nothing to cook today: «¿Cocináis algo hoy? Cocinar ahora» takes you to /cocinar', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { weekStart, dayIdx } = await pinClock(page)
+  await registerFreshUser(page)
+  if (page.url().includes('/onboarding')) await completeOnboarding(page)
+  const token = await page.evaluate(() => localStorage.getItem('ona_token'))
+  const userId = await page.evaluate(() => JSON.parse(localStorage.getItem('ona_user') ?? '{}').id as string)
+  const headers = { Authorization: `Bearer ${token}` }
+  const gen = await page.request.post(`${API}/menu/generate`, { headers, data: { userId, weekStart } })
+  expect(gen.ok(), `menu/generate ${gen.status()}`).toBeTruthy()
+  // Today with no meal at all.
+  const menu = await (await page.request.get(`${API}/menu/${userId}/${weekStart}`, { headers })).json()
+  for (const meal of Object.keys(menu.days?.[dayIdx] ?? {})) {
+    const del = await page.request.delete(`${API}/menu/${menu.id}/day/${dayIdx}/meal/${meal}`, { headers })
+    expect(del.ok(), `empty ${meal} today: ${del.status()}`).toBeTruthy()
+  }
+  await mockCookNow(page, [])
+
+  await page.goto('/menu')
+  await expect(page.getByTestId('menu-hero')).toHaveCount(0, { timeout: 20_000 })
+  const cookNow = page.getByTestId('menu-cook-now')
+  await expect(cookNow).toHaveText('¿Cocináis algo hoy? Cocinar ahora', { timeout: 20_000 })
+  await cookNow.click()
+  await expect(page).toHaveURL(/\/cocinar$/, { timeout: 20_000 })
+  await expect(page.getByTestId('cook-now-today')).toBeVisible()
+})
+
+test('«Cocinar» is not in the desktop sidebar either; the page still opens', async ({ page }) => {
   test.setTimeout(60_000)
   await page.setViewportSize({ width: 1440, height: 900 })
   await registerFreshUser(page)
   await completeOnboarding(page)
   await mockCookNow(page, [])
   await page.goto('/menu')
-  await page.getByRole('link', { name: 'Cocinar', exact: true }).first().click()
+  const sidebar = page.locator('aside[aria-label="Navegación principal"]')
+  await expect(sidebar.getByRole('link', { name: 'Compra', exact: true })).toBeVisible({ timeout: 20_000 })
+  await expect(sidebar.getByRole('link', { name: 'Cocinar', exact: true })).toHaveCount(0)
+  await page.goto('/cocinar')
   await expect(page).toHaveURL(/\/cocinar$/, { timeout: 20_000 })
   await expect(page.getByRole('heading', { level: 1 })).toContainText('cocinamos')
   await expect(page.getByTestId('cook-now-today')).toBeVisible()

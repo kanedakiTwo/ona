@@ -35,7 +35,7 @@ test('Tuesday lunch as táper of Monday dinner, and back', async ({ page }) => {
   const strip = page.getByRole('navigation', { name: 'Días de la semana' })
   await expect(strip).toBeVisible({ timeout: 20_000 })
   await strip.getByRole('button').nth(1).click()
-  // PRO-1175: «Más opciones» → «Ya está hecho / táper…» → «Sobras de la cena de ayer».
+  // «Ya lo tengo en casa» → «Sobras de la cena de ayer».
   await openDoneSheet(page)
   await page.getByRole('button', { name: /^Sobras de la cena de ayer/ }).click()
   await expect(page.getByText(/sobras de lun cena · ya en la compra/i).first()).toBeVisible({ timeout: 10_000 })
@@ -54,6 +54,6 @@ test('Tuesday lunch as táper of Monday dinner, and back', async ({ page }) => {
 
 async function openDoneSheet(page: Page) {
   await page.getByRole('button', { name: /^Más opciones de comida/ }).first().click()
-  await page.getByRole('dialog').getByRole('button', { name: /^Más opciones$/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^Ya está hecho/ }).click()
+  // A day to come (2026-12-11): «Ya lo tengo en casa» is right in the meal's sheet.
+  await page.getByRole('dialog').getByRole('button', { name: /^Ya lo tengo en casa/ }).click()
 }

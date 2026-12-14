@@ -38,7 +38,7 @@ for (const linked of [false, true]) {
     await registerFreshUser(page)
     await page.goto('/onboarding')
 
-    await expect(page.getByRole('heading', { name: /para cuántos cocinas/i })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: /cuántos coméis en casa/i })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByTestId('onboarding-channel')).toHaveCount(0)
     await expect(page.getByTestId('onboarding-whatsapp-linked')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /por whatsapp/i })).toHaveCount(0)

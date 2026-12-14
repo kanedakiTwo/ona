@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  FREE_PLAN,
   MIMO_CREDITS_PER_EUR,
   MIMO_PLAN_CAP_EUR,
   MIMO_PLAN_CREDITS,
@@ -73,6 +74,14 @@ describe('the plans table tells the credits, never euros of the cap', () => {
     expect(plus.highlights).toEqual(['Todo lo de Esencial', '15.000 créditos de Mimo al mes: dos veces y media más'])
     expect(MIMO_PLAN_CAP_EUR.plus / MIMO_PLAN_CAP_EUR.esencial).toBe(2.5)
     expect(plus.tagline).not.toMatch(/se adelante|cocinar hablando/)
+  })
+
+  it('Esencial leads with what whoever stays on Gratis loses: the week made by itself every Thursday; importing comes lower', () => {
+    const [esencial] = PAID_PLANS
+    expect(esencial.highlights[0]).toBe('La semana, hecha sola cada jueves')
+    expect(FREE_PLAN.leavesOut).toContain('sin piloto automático')
+    const importing = esencial.highlights.findIndex((h) => h.startsWith('Importar recetas'))
+    expect(importing).toBeGreaterThan(0)
   })
 
   it('the caps note: what spends credits and what doesn’t, the 1st, and no euros', () => {

@@ -12,7 +12,7 @@
  */
 import { useState } from "react"
 import { Check, Copy, MessageCircle, Send, Share2, ShoppingCart, Store } from "lucide-react"
-import { ingredientDisplayName, missingQuantity, shoppingListShareText, whatsappShareHref } from "@ona/shared"
+import { ingredientDisplayName, listBuyAs, missingQuantity, shoppingListShareText, whatsappShareHref } from "@ona/shared"
 import { api } from "@/lib/api"
 import { haptic } from "@/lib/pwa/haptics"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -32,7 +32,10 @@ function countShare(via: Via) {
 function shareLines(items: any[]) {
   return items.map((i) => {
     const qty = i.haveQuantity > 0 ? missingQuantity(i) : i.quantity
-    const amountText = i.amountText ?? (qty && i.unit ? `${formatAmount(qty)} ${UNIT_LABEL[i.unit] ?? i.unit}` : null)
+    const plain = qty && i.unit ? `${formatAmount(qty)} ${UNIT_LABEL[i.unit] ?? i.unit}` : null
+    // Garlic in heads, mushrooms in trays (PRO-1307): «4 cabezas (35 dientes)».
+    const buyAs = plain && i.ingredientId ? listBuyAs(i.name, qty, i.unit) : null
+    const amountText = i.amountText ?? (buyAs ? `${buyAs.pieces} (${buyAs.counted ?? plain})` : plain)
     return { name: ingredientDisplayName(i.name), aisle: i.aisle, amountText }
   })
 }

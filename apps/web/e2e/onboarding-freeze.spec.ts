@@ -14,25 +14,26 @@ test('«¿Congeláis la carne o el pescado?» in the sign-up → «Lo que recuer
   test.setTimeout(90_000)
   await registerFreshUser(page)
   await page.goto('/onboarding')
-  const household = page.getByRole('heading', { name: /para cuántos cocinas/i })
+  const household = page.getByRole('heading', { name: /cuántos coméis en casa/i })
   await expect(household).toBeVisible({ timeout: 15_000 })
 
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()
   await answerShopper(page) // PRO-383: two adults (the default)
 
-  // The freezing question sits under «¿Cómo cocináis en casa?», optional.
+  // The freezing question sits under «¿Cómo cocináis en casa?», optional, nothing marked.
   const freeze = page.getByTestId('onboarding-freeze')
   await expect(freeze).toContainText('¿Congeláis la carne o el pescado cuando compráis?')
   for (const label of ['Sí, casi siempre', 'A veces', 'No']) {
     await expect(freeze.getByRole('button', { name: label, exact: true })).toBeVisible()
+    await expect(freeze.getByRole('button', { name: label, exact: true })).toHaveAttribute('aria-pressed', 'false')
   }
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
   await freeze.getByRole('button', { name: 'A veces', exact: true }).click()
   await expect(freeze.getByRole('button', { name: 'A veces', exact: true })).toHaveAttribute('aria-pressed', 'true')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
-  await next.click()
 
+  // The weekday time is on the same screen (2026-12-11).
   const onboarding = page.waitForRequest((r) => r.method() === 'POST' && /\/user\/[^/]+\/onboarding$/.test(r.url()))
   await page.getByRole('button', { name: /sin prisa/i }).click()
   await next.click()

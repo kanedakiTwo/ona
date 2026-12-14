@@ -63,14 +63,14 @@ test('«tu caso» → «Así lo he entendido» → Corregir → Está bien → m
   })
 
   await page.goto('/onboarding')
-  const household = page.getByRole('heading', { name: /para cuántos cocinas/i })
+  const household = page.getByRole('heading', { name: /cuántos coméis en casa/i })
   await expect(household).toBeVisible({ timeout: 15_000 })
 
   const next = page.getByRole('button', { name: /siguiente/i })
   await next.click()
   await answerShopper(page)
   await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
+  // Same screen since 2026-12-11: the weekday time.
 
   // The help text: habits with a day and a meal, no preset options.
   const note = page.getByLabel(/algo más\? cuéntanos tu caso/i)

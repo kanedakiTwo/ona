@@ -55,3 +55,21 @@ export function useFloatingButtonsHidden(): boolean {
   }, [])
   return hidden
 }
+
+/** PRO-1034: on a phone, a text field has the focus (the keyboard is up): Mimo's hands-free bar hides and the mic pauses. */
+export function useKeyboardUp(): boolean {
+  const [up, setUp] = useState(false)
+  useEffect(() => {
+    const update = () => setUp(window.innerWidth <= FLOATING_BUTTONS_MOBILE_MAX && opensKeyboard(document.activeElement))
+    update()
+    document.addEventListener("focusin", update)
+    document.addEventListener("focusout", update)
+    window.addEventListener("resize", update)
+    return () => {
+      document.removeEventListener("focusin", update)
+      document.removeEventListener("focusout", update)
+      window.removeEventListener("resize", update)
+    }
+  }, [])
+  return up
+}

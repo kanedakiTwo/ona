@@ -22,6 +22,7 @@ import { SeanEllisCard } from "@/components/menu/SeanEllisCard"
 import { AutoplanCard } from "@/components/menu/AutoplanCard"
 import { PendingSignUpCard } from "@/components/menu/PendingSignUpCard"
 import { AccountAccessNotice } from "@/components/billing/AccountAccessNotice"
+import { MenuNoticeSlot } from "@/components/menu/MenuNoticeSlot"
 import { TasteIntroScreen } from "@/components/taste/TasteOffers"
 import { RepertoireMenuCard, useRepertoireOffer } from "@/components/taste/RepertoireOffer"
 import { AfinaNoticeCard } from "@/components/taste/AfinaNoticeCard"
@@ -505,16 +506,18 @@ export default function MenuPage() {
             regenerateMeal.mutate({ ...base, recipeId })
           },
           toggleLock: () => lockMeal.mutate({ ...base, locked: !isLockedAt(day, meal) }),
+          // «Deshacer» of a change (2026-12-11): the meal's lock as it was before.
+          setLocked: (locked) => lockMeal.mutate({ ...base, locked }),
           remove: () => {
             haptic.medium()
             deleteMealSlot.mutate(base)
           },
           setServings: (servings) => updateSlotServings.mutate({ ...base, servings }),
-          // PRO-72: vetoing also swaps this slot for another recipe (the
-          // matcher skips vetoed ids), so the vetoed dish leaves the day.
-          ban: (recipeId) => {
-            haptic.medium()
-            banRecipe.mutate({ menuId, recipeId }, { onSuccess: () => regenerateMeal.mutate(base) })
+          // «Que <antiguo> no vuelva esta semana» in the notice after a change (2026-12-11): the
+          // veto alone, the meal already has another dish.
+          vetoWeek: (recipeId) => {
+            haptic.light()
+            banRecipe.mutate({ menuId, recipeId })
           },
           addDish: (payload) => {
             haptic.light()
@@ -947,6 +950,7 @@ export default function MenuPage() {
       </div>
     )
     return (
+      <MenuNoticeSlot>
       <div className="min-h-screen bg-cream">
         {menu && !loadFailed && !generating ? (
           <MenuDesktop
@@ -1015,6 +1019,7 @@ export default function MenuPage() {
         {tasteIntro}
         <PriceSurveySheet />
       </div>
+      </MenuNoticeSlot>
     )
   }
 
@@ -1024,6 +1029,7 @@ export default function MenuPage() {
   const isSkipped = skippedDays.includes(selectedDay)
 
   return (
+    <MenuNoticeSlot>
     <div className="min-h-screen bg-cream pb-6">
       <header className="flex items-center justify-between gap-2 px-5 pt-3">
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -1125,6 +1131,16 @@ export default function MenuPage() {
                     </button>
                   </p>
                 )}
+                {/* No dish today: the way to /cocinar, as «¿Otra cosa? Cocinar ahora» under today's dish (specs/cook-now.md). */}
+                {selectedDay === todayIndex && !featured && (
+                  <Link
+                    href="/cocinar"
+                    data-testid="menu-cook-now"
+                    className="mx-5 mb-3 inline-block text-[13px] text-ink-soft underline decoration-1 underline-offset-4 transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                  >
+                    ¿Cocináis algo hoy? Cocinar ahora
+                  </Link>
+                )}
                 <DayFooter
                   missing={missingMeals(day)}
                   canSkip={orderedSlots(day).length > 0}
@@ -1148,5 +1164,6 @@ export default function MenuPage() {
       {tasteIntro}
       <PriceSurveySheet />
     </div>
+    </MenuNoticeSlot>
   )
 }

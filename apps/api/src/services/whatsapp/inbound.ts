@@ -15,7 +15,7 @@ import { createCoalescer } from './coalesce.js'
 import { refTime } from './answerTarget.js'
 import { resolveAnswer, type AnswerContext } from './answerTurn.js'
 import { AI_DISCLOSURE_FIRST_PERSON, BRAND_SUPPORT_EMAIL, PLAN_GRATIS_MESSAGE, formatMimoCredits, NotASchoolMenuError, SchoolMenuFileError, schoolLunchLines, type SchoolLunch } from '@ona/shared'
-import { guidedMeta, type GuideSpec, type GuidedResult } from './guided.js'
+import { guidedMeta } from './guided.js'
 import { controlCommand, OPT_IN_NO, OPT_IN_YES } from './commands.js'
 import { trackEvent } from '../usageEvents.js'
 import { ATTACHMENT_DEFAULT_TEXT, ChatAttachmentError, attachmentForModel, mentionsDiet, withAttachmentMarker } from '../assistant/chatAttachment.js'
@@ -31,7 +31,7 @@ import {
   type CheckinAnswer,
 } from './checkinButtons.js'
 import { COOKING_OK_REPLY, COOKING_SWAP_REQUEST } from './proactive.js'
-import { fatigueAnswerOf, fatigueConfirmation, type FatigueKind } from './fatigue.js'
+import { avisosResumedLine, fatigueAnswerOf, fatigueConfirmation, type FatigueKind } from './fatigue.js'
 import { optOutReasonOf, optOutReasonThanks, optOutWithReason, type OptOutReason } from './optOutReason.js'
 import type { Lang } from './language.js'
 import { API_SALDO_REPLY, noteApiBalanceError } from '../apiSaldo.js'
@@ -164,6 +164,12 @@ export interface InboundDeps {
   language?: (phone: string) => Promise<Lang>
   /** 19-nov: «¿Te sigo avisando de…?» answered (fatigue.ts): the kind on or off. Absent → Mimo answers. */
   setAvisoKind?: (userId: string, kind: FatigueKind | 'todos', on: boolean) => Promise<void>
+  /**
+   * PRO-1435: were the avisos paused by silence (fatigue.ts) before this
+   * message (`wamid`) came in? Its answer lifts the pause; the reply to an
+   * aviso's button says so. Absent → no line.
+   */
+  avisosWerePaused?: (phone: string, wamid: string) => Promise<boolean>
   /** 19-nov: why they wrote BAJA (optOutReason.ts), as an opinion. Absent → no question, no record. */
   saveOptOutReason?: (userId: string, reason: OptOutReason, text: string) => Promise<void>
   /** Speech-to-text for voice notes. Absent → voice notes get a polite "escríbemelo". */
@@ -202,11 +208,6 @@ export interface InboundDeps {
   readSchoolMenu?: (file: Buffer, mimeType: string, userId: string) => Promise<SchoolLunch[]>
   /** The link to the original of a screenshot's recipe (PRO-66). False = not the user's recipe. */
   setRecipeSource?: (userId: string, recipeId: string, url: string) => Promise<boolean>
-  /**
-   * PRO-156: write a message from its guide (Claude Haiku), or return the
-   * fixed text. Absent → the fixed text (COPY).
-   */
-  guided?: (userId: string, phone: string, spec: GuideSpec, fallback: string) => Promise<GuidedResult>
   /**
    * PRO-1305 (D-1025): the allergies said in the chat (chatAllergies.ts).
    * `beforeTurn` reads the person's words and `finishTurn` sends what the
@@ -471,19 +472,6 @@ export function withoutMenuReadyLines(message: string): string {
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-/** PRO-156: what the end of the sign-up must carry when it's written from its guide. */
-export function firstStepsGuide(url: string): GuideSpec {
-  return {
-    kind: 'first_steps',
-    facts: [
-      'Acaba de terminar el alta por WhatsApp y de contestar si quiere avisos.',
-      'Ejemplos, en este orden: «¿Qué cenamos hoy?»; «Hazme la lista de la compra»; «Hoy no llego: cámbiame la cena por algo rápido»; y, al final, mandar una foto o un enlace de una receta (la proceso y la guardo en sus recetas).',
-      `En la web tiene su menú de la semana y un recorrido rápido por todo lo demás: ${url}`,
-    ],
-    required: ['¿Qué cenamos hoy?', 'Hazme la lista de la compra', url],
-  }
-}
-
 /**
  * Where to reach a person (PRO-179): `SUPPORT_EMAIL` when set, else the public
  * address hola@mimoia.com, as the footer and Mimo do. Never "quien te invitó":
@@ -558,10 +546,16 @@ export const COPY = {
   optInDeclined: 'Vale, no te escribiré por mi cuenta. Si cambias de idea, escribe ALTA.',
   /**
    * Last message of the WhatsApp-first sign-up (PRO-07): once the opt-in
-   * question is answered (yes or no), three things to try. Sent once.
+   * question is answered (yes or no), its confirmation (`startedFirst`,
+   * `started` or `optInDeclined`) and, under it in the same message, three
+   * one-line examples — «¿Qué cenamos hoy?» first, the useful one for a home
+   * that hardly cooks — and the web link. Reenfoque (2026-12-11): it was two
+   * messages, the second with four examples ending in sending a recipe photo.
+   * Sent once, fixed (it was written by the guided model; once per number,
+   * nothing to vary).
    */
-  firstSteps: (url: string) =>
-    `Te cuento ejemplos de cosas que puedes pedirme ya:\n🍽️ «¿Qué cenamos hoy?»\n🛒 «Hazme la lista de la compra»\n⏱️ «Hoy no llego: cámbiame la cena por algo rápido»\n📸 Mándame una foto o un enlace de una receta, la proceso y la guardo en tus recetas.\n\nY cuando quieras, vuelve a Mimoia en la web: allí tienes tu menú de la semana y un recorrido rápido por todo lo demás.\n${url}`,
+  firstSteps: (url: string, confirmation: string) =>
+    `${confirmation}\n\nPuedes pedirme, por ejemplo:\n🍽️ «¿Qué cenamos hoy?»\n🛒 «Hazme la lista de la compra»\n⏱️ «Hoy no llego: cámbiame la cena por algo rápido»\n\nY cuando quieras, vuelve a Mimoia en la web: allí tienes tu menú de la semana y un recorrido rápido por todo lo demás.\n${url}`,
   /** A linked number sends a code that is its own account's: nothing to do. */
   alreadyLinked: 'Este WhatsApp ya está conectado a tu cuenta de Mimoia: no hace falta ningún código. ¿Qué te preparo?',
   /** A linked number sends another account's code: it moves to that account. */
@@ -857,21 +851,19 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
   }
   /**
    * PRO-07: the WhatsApp-first sign-up ends with three suggestions, right
-   * after the person answers the opt-in question. Only for numbers that did
-   * the first steps here (an 'onboarding' message went out) and got the
-   * opt-in question, and only once per number ('first_steps' kind).
+   * after the person answers the opt-in question, in the same message as the
+   * answer's confirmation. Only for numbers that did the first steps here (an
+   * 'onboarding' message went out) and got the opt-in question, and only once
+   * per number ('first_steps' kind).
    */
   const signupEnding = async () => {
     const sent = await store.recentOutboundKinds(msg.from, new Date(0))
     return sent.has('onboarding') && sent.has('optin_prompt') && !sent.has('first_steps')
   }
-  const sendFirstSteps = async (userId: string) => {
-    const url = `${deps.webUrl.replace(/\/$/, '')}/menu`
-    const fixed = COPY.firstSteps(url)
-    if (!deps.guided) return sendText(userId, 'first_steps', fixed)
-    // PRO-156: written from its guide; the fixed text is the safety net.
-    const written = await deps.guided(userId, msg.from, firstStepsGuide(url), fixed)
-    return send(userId, 'first_steps', renderPlainText(written.text), guidedMeta(written))
+  /** The opt-in answer's confirmation, with the suggestions under it when the sign-up ends here. */
+  const confirmOptIn = async (userId: string, kind: string, confirmation: string) => {
+    if (!(await signupEnding())) return sendText(userId, kind, confirmation)
+    return sendText(userId, 'first_steps', COPY.firstSteps(`${deps.webUrl.replace(/\/$/, '')}/menu`, confirmation))
   }
 
   await client.markReadWithTyping(msg.wamid)
@@ -897,14 +889,12 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
     } else if (command === 'start') {
       if (link) {
         await store.setNotify(link.userId, true)
-        // PRO-248: the confirmation always goes out (also at the end of the
-        // WhatsApp sign-up, before the suggestions), and the first time it
-        // says «te enviaré», not «vuelvo a enviarte».
+        // PRO-248: the confirmation always goes out (at the end of the
+        // WhatsApp sign-up, with the suggestions under it), and the first
+        // time it says «te escribiré», not «vuelvo a escribirte».
         const sentKinds = await store.recentOutboundKinds(msg.from, new Date(0))
         const first = !sentKinds.has('optin') && !sentKinds.has('optout')
-        const ending = await signupEnding()
-        await sendText(userId, 'optin', first ? COPY.startedFirst : COPY.started)
-        if (ending) await sendFirstSteps(link.userId)
+        await confirmOptIn(link.userId, 'optin', first ? COPY.startedFirst : COPY.started)
       } else {
         await sendText(null, 'optin', COPY.connect(connectUrl(deps.webUrl)))
       }
@@ -956,10 +946,8 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
     if (optInButton || (prompt && [...kinds.values()].every((t) => t <= prompt))) {
       await store.updateInbound(msg.wamid, { status: 'ignored', userId: link.userId })
       await deps.optIn?.markDeclined(link.userId)
-      // PRO-248: the answer is always confirmed, also before the suggestions.
-      const ending = await signupEnding()
-      await sendText(link.userId, 'system', COPY.optInDeclined)
-      if (ending) await sendFirstSteps(link.userId)
+      // PRO-248: the answer is always confirmed (with the suggestions under it at the end of the sign-up).
+      await confirmOptIn(link.userId, 'system', COPY.optInDeclined)
       return
     }
   }
@@ -1091,7 +1079,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
         : null
       if (done) {
         const tools = checkin.cooked ? ['log_cooked', ...(checkin.rating ? ['update_recipe_notes'] : [])] : []
-        const reply = checkinConfirmation(checkin, done.name, await languageOf())
+        const reply = await withAvisosResumed(checkinConfirmation(checkin, done.name, await languageOf()), msg, deps, languageOf)
         await store.updateInbound(msg.wamid, {
           status: 'processed',
           userId,
@@ -1379,6 +1367,12 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
   }
 }
 
+/** PRO-1435: the reply to an aviso's button, plus a line when that answer lifted the pause by silence. */
+async function withAvisosResumed(reply: string, msg: InboundMessage, deps: InboundDeps, languageOf: () => Promise<Lang>): Promise<string> {
+  const paused = await (deps.avisosWerePaused?.(msg.from, msg.wamid) ?? false)
+  return paused ? `${reply}\n${avisosResumedLine(await languageOf())}` : reply
+}
+
 /**
  * 19-nov: the avisos' buttons answered with a fixed line and no model (they
  * cost no turn and work with the monthly cap used up). True = handled.
@@ -1397,7 +1391,7 @@ async function answerAvisoButton(
     deps.store.updateInbound(msg.wamid, { status: 'processed', userId, body: msg.text, meta: { tools } })
   if (msg.replyId === 'cooking:ok') {
     await processed()
-    await outText('reply', COOKING_OK_REPLY[await languageOf()])
+    await outText('reply', await withAvisosResumed(COOKING_OK_REPLY[await languageOf()], msg, deps, languageOf))
     return true
   }
   const fatigue = fatigueAnswerOf(msg.replyId)

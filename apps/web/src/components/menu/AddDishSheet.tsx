@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { Shuffle, Search, PenLine, X } from 'lucide-react'
 import { ADD_DISH_OPTIONS, type AddDishOption } from '@/lib/addDishSheet'
@@ -37,6 +37,16 @@ export function AddDishSheet({
     setNoteText('')
     onClose()
   }
+
+  // Esc closes it, as the other sheets do (the picker has its own).
+  useEffect(() => {
+    if (!open || mode === 'picker') return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') reset()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   const courseHint =
     nextMissingCourse === 'starter' ? 'Elige un entrante que equilibre tu menú.'

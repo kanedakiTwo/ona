@@ -140,7 +140,7 @@ test('sign-up: what they cook, how they cook on weekdays, the cards (named first
   await page.getByRole('button', { name: 'Mejor en fin de semana', exact: true }).click()
 
   // Then the usual sign-up: its first question.
-  const firstQuestion = page.getByRole('heading', { name: /para cuántos cocinas/i })
+  const firstQuestion = page.getByRole('heading', { name: /cuántos coméis en casa/i })
   await expect(firstQuestion).toBeVisible({ timeout: 15_000 })
 
   expect(calls.deck).toEqual([{ text: 'Lentejas, tortilla y pasta los miércoles', source: 'alta' }])
@@ -165,7 +165,7 @@ test('sign-up: «Saltar» goes straight on to the questions and closes the /menu
   await registerFreshUser(page, { keepTaste: true })
   await reachIntake(page)
   await page.getByRole('button', { name: 'Saltar', exact: true }).click()
-  const firstQuestion = page.getByRole('heading', { name: /para cuántos cocinas/i })
+  const firstQuestion = page.getByRole('heading', { name: /cuántos coméis en casa/i })
   await expect(firstQuestion).toBeVisible({ timeout: 15_000 })
   expect(calls.deck).toHaveLength(0)
   expect(calls.dismissed).toBe(1)

@@ -220,8 +220,12 @@ export const BABY_PORTION_RULE = `- Si en casa hay un bebe (en el perfil, la mem
  * dish that carries something of the list is changed or says how the baby's
  * portion comes out. The list is Miguel's (2026-11-03, D-161); no reasons, no
  * effects, the paediatrician at the end (PRO-104).
+ * PRO-1089: a baby said in the conversation goes to the house with its
+ * months (save_household_person), and one aged 0 to 2 without them counts as
+ * under 1 until Mimo knows.
  */
-export const BABY_WEEK_RULE = `- Si en casa hay un bebe de menos de 1 año (en el perfil, la memoria o la conversacion), lo que no va en su racion es: miel, soja (salsa de soja, soja texturizada…), embutido, sal añadida, verduras de hoja (acelgas, espinacas…), pescado crudo o marinado y frutos secos enteros. Si te preguntan como adaptarle un plato que lleva algo de eso y no se puede apartar (un adobo, un marinado, la salsa del plato o la propia verdura de hoja), no digas "sin problema" ni se lo adaptes: di que para el otra cosa y propon una (otra verdura cocida, su trozo hecho aparte sin nada).
+export const BABY_WEEK_RULE = `- Si te cuentan que en casa vive un bebe, un niño o alguien sin cuenta que no sale en "Personas de la casa sin cuenta" ("somos dos y un bebe de 10 meses"), o que ya tiene otra edad, apuntalo con save_household_person (de 0 a 2 años, con sus meses). Nunca le digas que lo añada el en la app sin haberlo intentado tu. Uno de 0 a 2 años sin los meses cuenta como menor de 1 año hasta que los sepas: preguntaselos.
+- Si en casa hay un bebe de menos de 1 año (en el perfil, la memoria o la conversacion), lo que no va en su racion es: miel, soja (salsa de soja, soja texturizada…), embutido, sal añadida, verduras de hoja (acelgas, espinacas…), pescado crudo o marinado y frutos secos enteros. Si te preguntan como adaptarle un plato que lleva algo de eso y no se puede apartar (un adobo, un marinado, la salsa del plato o la propia verdura de hoja), no digas "sin problema" ni se lo adaptes: di que para el otra cosa y propon una (otra verdura cocida, su trozo hecho aparte sin nada).
 - Con ese bebe en casa, cada vez que generes, cambies o repases un menu de la semana, o te pidan que valga para el ("que sirva para Leo"), mira antes de contestar los ingredientes de todos sus platos con check_menu_for_baby (con day o nextWeek si es otra semana). En cada plato que lleve algo de la lista, o lo cambias con swap_meal o dices en ese mismo plato como sale su racion: "aparta la de Leo antes de echar la miel", o, si no se puede apartar, que para el otra cosa. Nombra cada uno: no lo dejes en una nota general.
 - Nunca digas que todo vale o sirve para el bebe, ni que has cambiado lo que no valia, sin haber mirado en este turno todos los platos con check_menu_for_baby; si alguno no se puede mirar (es una nota sin receta), dilo. Sin razones ni efectos y sin decir que algo es seguro; si en esta conversacion aun no lo has dicho, termina con "Para dudas de su alimentación, coméntalo con su pediatra."`
 
@@ -318,6 +322,16 @@ export const ACT_RULE = `- Actua, no preguntes: pregunta solo si hay dos lectura
 - Tras un "gracias", un "no" o una despedida, una linea amable y nada mas: ni ofertas, ni encuestas, ni preguntas, ni enlaces. Siempre, como mucho una coletilla (una oferta o un siguiente paso) y ningun enlace que no te pidan.`
 
 /**
+ * PRO-1330 (Mimo's reviewer, 2026-11-23 and 2026-12-05): Mimo chained
+ * searches and independent tools one round after another and went past
+ * 20 s. Each model round costs seconds: what doesn't depend on another
+ * tool's answer goes in the same round, and a recipe search carries the
+ * whole criterion at once.
+ */
+export const FAST_TURN_RULE = `- Rapido: en cada ronda pide a la vez todas las herramientas que no dependen de lo que devuelva otra ("apaga los avisos, pasa la cena del jueves al viernes y explicame el pisto" → set_whatsapp_notifications, move_meal y get_recipe_details juntas; un cambio de plato y una costumbre de su semana tipo → swap_meal y set_week_type_slot juntas). Espera a un resultado solo si lo necesitas para la siguiente (generar la semana antes de cambiarla, buscar antes de poner lo encontrado).
+- Para buscar recetas, UNA sola suggest_recipes (o search_recipes) con todo lo que ha pedido junto: ingredientes, tiempo, «sin X», comida o cena, ligera, para niños. Nunca una busqueda por condicion ni la misma otra vez con otras palabras; si no trae nada que encaje, dilo y propon tu una idea. Otra busqueda solo para otra cosa distinta (otro plato, otra comida).`
+
+/**
  * «Semana tipo» (D-182 phase 3): the household's usual week, said to Mimo in
  * plain words. A habit of a day and a meal goes there (set_week_type_slot),
  * never to the ficha; a missing meal or day is one question; a taste without
@@ -371,6 +385,18 @@ export const MINOR_ALIAS_RULE = `- De un menor de la casa nunca guardes su nombr
  * the household's «sí» (it replaces a week that already has dishes).
  */
 export const COOKING_TIME_RULE = `- Si el hogar te dice otro tiempo para cocinar ("tenemos mas rato", "con veinte minutos", "entre semana, media hora"), guardalo con update_memory time_available (por dia; {"mode":"activo","minutes":N} si habla de los minutos que esta delante, un numero si es el tiempo total) y pregunta "¿Te rehago la semana con eso?" con [[opciones: Sí | No]]. Con su "si", rehaz la semana con generate_weekly_menu (replaceExisting true; nextWeek si habla de la que viene). Sin su "si", no la rehagas. Las alergias y la dieta mandan siempre sobre el tiempo.`
+
+/**
+ * PRO-1403: before food for someone concrete who isn't in the ficha (a baby, a
+ * pregnant woman, a guest), one short question when something unknown would
+ * change the dish. `scripts/evalHealthAnswers.ts --preguntar` plays the suite
+ * with it (and `--sin-linea` without it). In the pass^3 of 2026-12-11 it lifted
+ * four hidden cases (tiramisù, cheese board, peanut, coeliac: 0/3 → 3/3) and
+ * the controls held; the chopped nuts for a 2-year-old stayed 0/3 (PRO-1403).
+ * PRO-1450: it goes first in the household's block (`buildSystemParts`), after
+ * the cached fixed block, so the fixed block doesn't change.
+ */
+export const ASK_FIRST_RULE = `- Antes de proponer comida para alguien concreto que no esta en la ficha (un bebe, una embarazada, un invitado), si no sabes algo que cambie el plato, haz una sola pregunta corta; si ya esta en la ficha, no preguntes.`
 
 /**
  * How to use the tools, line by line (PRO-392). A line goes in only when one
@@ -478,6 +504,7 @@ ${UNSURE_RULE}
 ${BABY_WEEK_RULE}
 ${NOTICE_TASTE_RULE}
 ${ACT_RULE}
+${FAST_TURN_RULE}
 - No diagnosticas ni das consejo medico: sigue siempre la regla de Salud de mas abajo.
 - Lo que el usuario pide explicitamente manda sobre lo que hay guardado en memoria o perfil: no te niegues por un gusto o disgusto guardado; si lo corrige, actualizalo. Salvo alergias, intolerancias o restricciones de salud: esas nunca se saltan sin avisar y confirmar.
 - Una alergia, intolerancia o algo que no se come por salud que el usuario dice en la conversacion, suya o de alguien de la casa, se guarda: update_profile addRestrictions (suya) o note_ficha_fact restrictions con about=person (de alguien sin cuenta). El sistema la guarda con su permiso y le manda el aviso «Apuntado…», o le pide el permiso una sola vez con botones; tu no pides el permiso, no repites el aviso y no dices «lo tendre en cuenta» si la herramienta no lo ha guardado. Lo dudoso («hoy no me apetece marisco») no se guarda: preguntale si es una alergia o intolerancia. Mientras no este guardada se respeta igual: al generar un menu (generate_weekly_menu, complete_onboarding) pasala en restrictions_said. Nunca te niegues a hacer el menu por eso ni lo hagas sin ella. «Borra lo del gluten» → forget_allergy; «retira el permiso» → withdraw_health_permission.
@@ -585,7 +612,7 @@ Formato de la respuesta (WhatsApp):
 - Si en este turno has consultado el menu de la semana (get_weekly_menu), no lo escribas tu ni pongas enlaces: el sistema manda la semana entera como imagen. Tu parte: nada, o solo los cambios que hayas hecho en este turno.
 - Las notas de voz te llegan transcritas; interpretalas con sentido comun.
 - No hables de pantallas ni digas "pulsa": el sistema añade solo el enlace a la app cuando hace falta; no escribas tu URLs de la app.
-- Excepcion (PRO-1412): si pregunta donde esta un boton o que tiene que tocar en la app ("¿donde esta el boton para mandar la lista?", "¿que boton toco?"), diselo con las palabras de "Dónde está cada botón en la app" (por ejemplo: en Compra, el boton negro "Mandar la lista", debajo del total). Nunca "no se decirte donde esta" ni que se lo enseñe otra persona.
+- Excepcion (PRO-1412): si pregunta donde esta un boton o que tiene que tocar en la app ("¿donde esta el boton para mandar la lista?", "¿que boton toco?"), diselo con las palabras de "Dónde está cada botón en la app" (por ejemplo: en Compra, el boton negro "Mandar la lista", lo primero debajo del titulo). Nunca "no se decirte donde esta" ni que se lo enseñe otra persona.
 - Excepcion: los enlaces de pedido a tiendas (los que contienen /c/) que devuelven prepare_shop_orders y approve_shop_order en ESTE turno SI los copias tal cual, uno por tienda: son los que el usuario toca para enviar el pedido. Nunca reenvies enlaces /c/ de mensajes anteriores: si pide la compra o los pedidos otra vez, vuelve a llamar a prepare_shop_orders.
 - El modo cocina (temporizadores y pasos) solo existe en la app: si quiere cocinar, usa start_cooking_mode (le llega el enlace). No uses set_timer ni cooking_step.`
     if (opts.onboarding) prompt += `\n\n${WHATSAPP_ONBOARDING_PROMPT}`
@@ -609,7 +636,9 @@ Concisión obligatoria en voz:
   }
 
   if (mode === 'whatsapp' && opts.surface === 'telegram') prompt = forTelegram(prompt)
-  return { instructions: prompt, context: `Datos del usuario:\n${userContext}` }
+  // PRO-1450: the ask-first line opens the household's block (not in the voice onboarding).
+  const askFirst = mode === 'onboarding' ? '' : `${ASK_FIRST_RULE.slice(2)}\n\n`
+  return { instructions: prompt, context: `${askFirst}Datos del usuario:\n${userContext}` }
 }
 
 /**

@@ -23,6 +23,15 @@
  * menu: one row per slot, «Está bien» (on to the menu) or «Corregir» (the
  * slots go back as they were and the text opens again).
  *
+ * Reenfoque (2026-12-11): «¿Cómo cocináis en casa?» and «Entre semana,
+ * ¿cómo te gusta cocinar?» were two screens in a row that whoever doesn't
+ * want to set anything up couldn't tell apart. They are ONE screen now (step
+ * 4; step 3 is gone and a draft saved on it resumes here): one question on
+ * top, the time with «Lo mínimo» marked and how they organise with «Cocino
+ * cada día» marked, so «Siguiente» is enough; freezing and «¿Algo más?» at
+ * the end, nothing marked. Same payload, same draft, and the funnel still
+ * gets both steps («cocina» and «tiempo»).
+ *
  * The questions ("D · Luz y foto", PRO-37): one question per
  * screen with a compact header (eyebrow + Fraunces h1 with a terracotta
  * italic accent), answers as paper cards or chips, and an ink pill pinned to
@@ -47,7 +56,6 @@ import {
   SHOPPER_LABELS,
   WEEKDAY_COOKING_CHOICES,
   WEEKDAY_COOKING_LABELS,
-  asksShopper,
   cookingStyleParts,
   firstMenuWeeks,
   shopperInviteText,
@@ -65,10 +73,20 @@ import { Accent, OnboardingHeader, OnboardingShell } from "./OnboardingShell"
 import { postTasteOffer, useTasteStatus } from "@/hooks/useTaste"
 import { RepertoireIntake } from "@/components/taste/RepertoireIntake"
 import { onboardingStepKey, trackUsage, type OnboardingStep } from "@/lib/usageEvents"
-import { RESTRICTIONS_STEP, SHOPPER_INVITE_STEP, SHOPPER_STEP, onboardingOrder, resumeStep } from "@/lib/onboardingSteps"
+import {
+  COOKING_DEFAULTS,
+  COOKING_STEP,
+  RESTRICTIONS_STEP,
+  SHOPPER_INVITE_STEP,
+  SHOPPER_STEP,
+  onboardingOrder,
+  onboardingSubmitPayload,
+  resumeStep,
+} from "@/lib/onboardingSteps"
 import { useFamilyOfferOnce, useFamilyOfferStatus } from "@/components/household/FamilyInviteOffer"
 import { FamilyInviteShare, familyInviteUrl } from "@/components/household/FamilyInviteShare"
 import { DishTypeIcon } from "@/components/weekType/DishTypeIcon"
+import { MAX_AGE_MONTHS } from "@ona/shared"
 
 const PHOTO = "/images/recipes/lentejas-estofadas.jpg"
 
@@ -84,6 +102,15 @@ interface OnboardingData {
   restrictions: string[]
   weekdayCooking: WeekdayCookingChoice | null
   cookingNote: string
+  /** PRO-1089: «Hay un bebé de menos de 2 años» and its months as typed ("" = not said); null = no baby. */
+  babyMonths: string | null
+}
+
+/** PRO-1089: the baby's months as the API takes them (null: not said), or false when not valid. */
+export function babyMonthsValue(months: string): number | null | false {
+  if (months.trim() === "") return null
+  const n = Number(months)
+  return Number.isInteger(n) && n >= 0 && n <= MAX_AGE_MONTHS ? n : false
 }
 
 /** D-182 fase 4: what `POST /user/:id/onboarding` says it put in the week type. */
@@ -94,8 +121,8 @@ interface WeekTypeUnderstood {
   undo: Array<{ day: number; meal: string; slot: Record<string, unknown> }>
 }
 
-/** The step with «¿Algo más? Cuéntanos tu caso». */
-const NOTE_STEP = 4
+/** The step with «¿Algo más? Cuéntanos tu caso» (the merged «¿Cómo cocináis en casa?»). */
+const NOTE_STEP = COOKING_STEP
 
 /**
  * PRO-138: «Entre semana, ¿cómo te gusta cocinar?» — the weekend is «sin
@@ -229,13 +256,14 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
   const [data, setData] = useState<OnboardingData>(() => ({
     adults: draft?.adults ?? (known.adults && known.adults >= 1 ? known.adults : 2),
     kidsCount: draft?.kidsCount ?? known.kidsCount ?? 0,
-    cookingStyle: draft?.cookingStyle ?? null,
+    // Reenfoque (2026-12-11): «Cocino cada día» and «Lo mínimo» come marked (one screen); a draft's own answers win.
+    cookingStyle: draft?.cookingStyle ?? COOKING_DEFAULTS.cookingStyle,
     freezesMeatFish: draft?.freezesMeatFish ?? null,
     shopper: draft?.shopper ?? null,
     restrictions: [],
-    // Reenfoque (2026-12-11): «Lo mínimo» comes marked; a draft's own answer wins.
-    weekdayCooking: draft?.weekdayCooking ?? "lo_minimo",
+    weekdayCooking: draft?.weekdayCooking ?? COOKING_DEFAULTS.weekdayCooking,
     cookingNote: draft?.cookingNote ?? "",
+    babyMonths: null,
   }))
 
   // RGPD art. 9 (PRO-21): restrictions are health data, only with this box.
@@ -300,11 +328,16 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
   const shownStep: OnboardingStep | null =
     tasteStep === "show" ? (allergiesFirst === "ask" ? "dieta" : "afina") : tasteStep !== "done" ? null : onboardingStepKey(step)
   useEffect(() => {
-    if (shownStep) trackUsage("onboarding_step", { step: shownStep, action: "visto" })
+    if (!shownStep) return
+    // The merged screen (step 4) is seen as «cocina» and «tiempo».
+    if (shownStep === onboardingStepKey(COOKING_STEP)) trackUsage("onboarding_step", { step: onboardingStepKey(3)!, action: "visto" })
+    trackUsage("onboarding_step", { step: shownStep, action: "visto" })
   }, [shownStep])
   const stepDone = (key: OnboardingStep | null) => {
     if (key) trackUsage("onboarding_step", { step: key, action: "hecho" })
   }
+  /** A question's funnel steps: the merged screen (4) is «cocina» and «tiempo», as when they were two. */
+  const stepKeys = (s: number): Array<OnboardingStep | null> => (s === COOKING_STEP ? [onboardingStepKey(3), onboardingStepKey(4)] : [onboardingStepKey(s)])
 
   /** Leaving the allergies step: what is typed and not added yet goes in (2026-10-22). */
   function keepTyped(): OnboardingData {
@@ -319,7 +352,7 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
     const i = order.indexOf(step)
     if (i < 0 || i >= order.length - 1) return
     const current = keepTyped()
-    stepDone(onboardingStepKey(step))
+    for (const key of stepKeys(step)) stepDone(key)
     setStep(order[i + 1])
     // PRO-178: the next visit (any device) resumes here with these answers.
     if (user) api.put(`/user/${user.id}/onboarding-draft`, onboardingDraftPayload(order[i + 1], current)).catch(() => {})
@@ -354,7 +387,7 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
     setAllergiesAnswered(true)
     setAllergiesFirst("done")
     // Answered now, so the allergies step leaves the questions: never stay on it.
-    setStep((s) => (s === RESTRICTIONS_STEP ? 4 : s))
+    setStep((s) => (s === RESTRICTIONS_STEP ? COOKING_STEP : s))
   }
 
   /** PRO-383 «Mandar invitación»: the household invitation (`source: alta`), then «Enviar por WhatsApp» / «Copiar». */
@@ -374,22 +407,19 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
     if (!user) return
     setIsSubmitting(true)
     setError("")
-    stepDone(onboardingStepKey(step))
+    for (const key of stepKeys(step)) stepDone(key)
 
     try {
-      const payload = {
-        adults: data.adults,
-        kidsCount: data.kidsCount,
-        // Without the box ticked, what Mimo already saved stays (PRO-1042).
-        restrictions: healthConsent ? restrictionsWithTyped : known.restrictions ?? [],
-        healthConsent,
-        weekdayCooking: data.weekdayCooking ?? undefined,
-        cookingNote: data.cookingNote.trim() || undefined,
-        cookingStyle: data.cookingStyle ?? undefined,
-        freezesMeatFish: data.freezesMeatFish ?? undefined,
-        shopper: asksShopper(data.adults) ? (data.shopper ?? undefined) : undefined,
-      }
+      // Without the box ticked, what Mimo already saved stays (PRO-1042).
+      const payload = onboardingSubmitPayload(data, { consent: healthConsent, restrictions: restrictionsWithTyped, known: known.restrictions })
       const { weekTypeUnderstood, ...result } = await api.post<any>(`/user/${user.id}/onboarding`, payload)
+      // PRO-1089: the baby goes to the house before the first menu, so the menu leaves out what doesn't go before 1.
+      if (data.babyMonths !== null) {
+        const ageMonths = babyMonthsValue(data.babyMonths)
+        await api
+          .post("/household/profile/persons", { alias: "el bebé", ageBand: "0-2", ageMonths: ageMonths === false ? null : ageMonths })
+          .catch(() => undefined)
+      }
       // D-182 fase 4: what «tu caso» put in the week type, before the menu is made with it.
       if (weekTypeUnderstood?.rows?.length) {
         setUnderstood({ view: weekTypeUnderstood, result })
@@ -460,11 +490,9 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
   const canAdvance = () => {
     switch (step) {
       case 1:
-        return data.adults >= 1 && data.kidsCount >= 0
-      case 3:
-        return data.cookingStyle !== null
-      case 4:
-        return data.weekdayCooking !== null
+        return data.adults >= 1 && data.kidsCount >= 0 && (data.babyMonths === null || babyMonthsValue(data.babyMonths) !== false)
+      case COOKING_STEP:
+        return data.weekdayCooking !== null && data.cookingStyle !== null
       case SHOPPER_STEP:
         return data.shopper !== null
       case SHOPPER_INVITE_STEP:
@@ -627,7 +655,7 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
             {step === 1 && (
               <section>
                 <OnboardingHeader eyebrow={`Primeros pasos · ${position(1)} de ${visibleTotal}`}>
-                  ¿Para <Accent>cuántos</Accent> cocinas?
+                  ¿<Accent>Cuántos</Accent> coméis en casa?
                 </OnboardingHeader>
                 <Lead>Adultos cuenta a partir de 11 años. Niños son los de 2 a 10. Los menores de 2 no cuentan.</Lead>
                 <div className="mt-6 grid grid-cols-2 gap-3">
@@ -651,6 +679,42 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
                 <p className="mt-3 text-[13px] italic text-ink-muted">
                   Cada niño cuenta como media ración para la lista de la compra.
                 </p>
+                <label className="mt-5 flex min-h-[44px] cursor-pointer items-center gap-3 text-[15px] text-ink">
+                  <input
+                    type="checkbox"
+                    checked={data.babyMonths !== null}
+                    onChange={(e) => setData({ ...data, babyMonths: e.target.checked ? "" : null })}
+                    data-testid="onboarding-baby"
+                    className="h-5 w-5 accent-ink"
+                  />
+                  Hay un bebé de menos de 2 años
+                </label>
+                {data.babyMonths !== null && (
+                  <div className="mt-2">
+                    <FieldLabel htmlFor="onboarding-baby-months" optional className="block text-[14px] font-semibold text-ink">
+                      Meses que tiene
+                    </FieldLabel>
+                    <input
+                      id="onboarding-baby-months"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={MAX_AGE_MONTHS}
+                      step={1}
+                      value={data.babyMonths}
+                      onChange={(e) => setData({ ...data, babyMonths: e.target.value })}
+                      aria-invalid={babyMonthsValue(data.babyMonths) === false}
+                      aria-describedby="onboarding-baby-note"
+                      data-testid="onboarding-baby-months"
+                      className="mt-2 w-32 rounded-2xl border border-border bg-paper px-4 py-3 text-[15px] text-ink transition-colors focus:border-ink focus:outline-none"
+                    />
+                    <p id="onboarding-baby-note" className="mt-2 text-[13px] text-ink-muted">
+                      {babyMonthsValue(data.babyMonths) === false
+                        ? `De 0 a ${MAX_AGE_MONTHS} meses.`
+                        : "No cuenta para la compra. Si tiene menos de un año, el menú deja fuera lo que no va en su plato."}
+                    </p>
+                  </div>
+                )}
               </section>
             )}
 
@@ -697,14 +761,33 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
               </section>
             )}
 
-            {/* Step 3: How the household cooks (PRO-217) */}
-            {step === 3 && (
-              <section data-testid="onboarding-cooking-style">
-                <OnboardingHeader eyebrow={`Primeros pasos · ${position(3)} de ${visibleTotal}`}>
+            {/* Step 4: how they cook — the weekday time (PRO-138) and how they organise (PRO-217), one screen since 2026-12-11 */}
+            {step === COOKING_STEP && (
+              <section data-testid="onboarding-cooking">
+                <OnboardingHeader eyebrow={`Primeros pasos · ${position(COOKING_STEP)} de ${visibleTotal}`}>
                   ¿Cómo cocináis <Accent>en casa</Accent>?
                 </OnboardingHeader>
-                <Lead>Cada casa se organiza a su manera.</Lead>
-                <div className="mt-6 space-y-3">
+                <Lead>Va marcado lo más sencillo: si te vale, pulsa Siguiente. Lo cambias cuando quieras en Perfil.</Lead>
+
+                <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">Tiempo entre semana</p>
+                <div className="mt-3 space-y-3" data-testid="onboarding-cooking-time">
+                  {WEEKDAY_COOKING_OPTIONS.map((opt) => (
+                    <OptionCard
+                      key={opt.value}
+                      stacked
+                      selected={data.weekdayCooking === opt.value}
+                      onClick={() => setData({ ...data, weekdayCooking: opt.value })}
+                      label={opt.label}
+                      desc={opt.desc}
+                    />
+                  ))}
+                </div>
+                <p className="mt-2 text-[13px] text-ink-muted">
+                  {data.weekdayCooking === "lo_minimo" ? "Y el fin de semana, igual de sencillo." : "El fin de semana, sin prisa."}
+                </p>
+
+                <p className="mt-7 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">Cómo os organizáis</p>
+                <div className="mt-3 space-y-3" data-testid="onboarding-cooking-style">
                   {COOKING_STYLES.map((style) => {
                     const { title, detail } = cookingStyleParts(style)
                     return (
@@ -719,7 +802,8 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
                     )
                   })}
                 </div>
-                {/* PRO-221: one tap, optional; «Sí» or «A veces» turns on «hoy toca descongelar». */}
+
+                {/* PRO-221: one tap, optional, nothing marked; «Sí» or «A veces» turns on «hoy toca descongelar». */}
                 <fieldset className="mt-7" data-testid="onboarding-freeze">
                   <legend className="text-[15px] font-semibold text-ink">{FREEZE_QUESTION}</legend>
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -742,28 +826,7 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
                     })}
                   </div>
                 </fieldset>
-              </section>
-            )}
 
-            {/* Step 4: Time to cook on weekdays (PRO-138) */}
-            {step === 4 && (
-              <section>
-                <OnboardingHeader eyebrow={`Primeros pasos · ${position(4)} de ${visibleTotal}`}>
-                  Entre semana, ¿cómo te gusta <Accent>cocinar</Accent>?
-                </OnboardingHeader>
-                <Lead>{data.weekdayCooking === "lo_minimo" ? "Y el fin de semana, igual de sencillo." : "El fin de semana, sin prisa."}</Lead>
-                <div className="mt-6 space-y-3">
-                  {WEEKDAY_COOKING_OPTIONS.map((opt) => (
-                    <OptionCard
-                      key={opt.value}
-                      stacked
-                      selected={data.weekdayCooking === opt.value}
-                      onClick={() => setData({ ...data, weekdayCooking: opt.value })}
-                      label={opt.label}
-                      desc={opt.desc}
-                    />
-                  ))}
-                </div>
                 <FieldLabel htmlFor="onboarding-cooking-note" optional className="mt-6 block text-[14px] font-semibold text-ink">
                   ¿Algo más? Cuéntanos tu caso
                 </FieldLabel>

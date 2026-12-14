@@ -1,6 +1,6 @@
 /**
  * PRO-1190 (approval 2026-11-08, Legal): with open registration the landing
- * says «Empiezas gratis · Sin tarjeta · Te borras con un clic · Ver planes»,
+ * says «Empiezas gratis · Sin tarjeta · Te das de baja cuando quieras · Ver planes»,
  * and «Ver planes» lands on the prices of «Cómo funciona», with Plus at its
  * D-169 price and what Gratis leaves out. Mobile (Pixel 7, 412 wide).
  */
@@ -16,7 +16,7 @@ test('open: «Ver planes» under the hero goes to the prices in «Cómo funciona
   await openMode(page)
   await page.goto('/')
   await expect(page.getByTestId('hero-cta')).toHaveText(/Crea tu cuenta gratis/)
-  await expect(page.getByText('Empiezas gratis · Sin tarjeta · Te borras con un clic ·').first()).toBeVisible()
+  await expect(page.getByText('Empiezas gratis · Sin tarjeta · Te das de baja cuando quieras ·').first()).toBeVisible()
   await expect(page.getByText('Gratis durante la beta', { exact: false })).toHaveCount(0)
 
   const link = page.getByTestId('hero-plans-link')

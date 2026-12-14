@@ -401,6 +401,30 @@ const getWeeklyMenu: SkillDefinition = {
   },
 }
 
+export interface RecipeNutritionForMimo {
+  perServing: { kcal: number; proteinG: number; carbsG: number; fatG: number; fiberG: number; saltG: number } | null
+  incomplete: boolean
+}
+
+const fmtNutrient = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '?')
+
+/**
+ * PRO-1448: the ficha's «Nutrición por ración», as the ficha shows it (kcal
+ * rounded, the rest with one decimal). With an ingredient that couldn't be
+ * counted, or no figures at all, the ficha says «Aún no podemos calcular la
+ * nutrición de esta receta», and so does this line. Dani y Sara asked for the
+ * protein of each táper of their arroz ×8 (the ficha: «PROTEÍNAS 37.8 g») and
+ * Mimo said the recipe didn't have it; another day it gave 264 kcal of a
+ * salteado whose ficha had no figures (2026-12-11 to 2026-12-14).
+ */
+export function recipeNutritionLine(n: RecipeNutritionForMimo): string {
+  const p = n.perServing
+  if (n.incomplete || !p || !Number.isFinite(p.kcal)) {
+    return 'Nutrición por ración: la ficha de esta receta no la tiene («Aún no podemos calcular la nutrición de esta receta»). Si la piden, dilo así: no des ni estimes kcal, proteínas ni otra cifra de esta receta.'
+  }
+  return `Nutrición por ración (la de su ficha, estimada a partir de los ingredientes; no es consejo médico): ${Math.round(p.kcal)} kcal, proteínas ${fmtNutrient(p.proteinG)} g, carbohidratos ${fmtNutrient(p.carbsG)} g, grasa ${fmtNutrient(p.fatG)} g, fibra ${fmtNutrient(p.fiberG)} g, sal ${fmtNutrient(p.saltG)} g. Es por ración (un plato o un táper de una persona): no cambia con las raciones del menú. Da estas cifras tal cual, sin redondear a otras.`
+}
+
 /**
  * What get_recipe_details tells the model: everything it needs to talk
  * someone through the recipe (ingredients, numbered steps, tips) and the
@@ -425,6 +449,8 @@ export function recipeDetailsSummary(r: {
   timesEstimated?: boolean
   /** D-1028: «Y si tienes más tiempo…» of the recipe. */
   moreTime?: string | null
+  /** PRO-1448: the ficha's «Nutrición por ración»; undefined = not read. */
+  nutrition?: RecipeNutritionForMimo
 }): string {
   const label = timesLabel(r)
   const minutes = label ? `${label}${r.timesEstimated ? ', estimado' : ''}` : '? min'
@@ -434,6 +460,8 @@ export function recipeDetailsSummary(r: {
     : `${untrustedText(r.name)} (${minutes}${r.servings ? `, ${r.servings} raciones` : ''})`
   const lines = [head, `Ingredientes: ${r.ingredients.join(', ')}`]
   if (scaled) lines.push(`Los pasos pueden citar las cantidades de la receta base (${r.servings ?? 2} raciones): usa las de Ingredientes.`)
+  // Before the steps, so the 4000-character cap never cuts it.
+  if (r.nutrition !== undefined) lines.push(recipeNutritionLine(r.nutrition))
   if (r.steps.length) {
     lines.push(`Pasos:\n${r.steps.map((t, i) => `${i + 1}. ${untrustedText(t, 400)}`).join('\n')}`)
   } else {
@@ -607,7 +635,7 @@ export function pickRecipeByName<T extends { name: string; authorId?: string | n
 
 const getRecipeDetails: SkillDefinition = {
   name: 'get_recipe_details',
-  description: 'Busca una receta (del catalogo o del usuario) y devuelve sus detalles: ingredientes con cantidades, pasos numerados, raciones, minutos en total y de trabajo, trucos, «Y si tienes más tiempo…» (como mejorarla con más tiempo), el enlace a la receta original (video o web) si lo tiene y la nota y sustituciones que el hogar apunto en ella (las que ve en la app). Tambien sus bases (salsas, caldos…: recetas aparte enlazadas al plato) con lo que el hogar eligio, «la hago» o «la compro», sus pasos y que mirar en la etiqueta si la compra (sin marcas); con el nombre de una base ("salsa de tomate") lee la base. Para "¿como hago la salsa?" lee el plato del menu y da los pasos de su base. Usala para explicar como se hace, guiar paso a paso, dar el enlace o contestar que lleva. Si pregunta por un plato del menu ("la receta de hoy", "la cena del jueves", "¿lo de hoy lleva pan?"), pasa day y meal (no el nombre): lee la receta que esta en el menu ese dia, nunca otra que se llame parecido. Por nombre, mira primero las recetas del menu de esta semana. Si el plato esta en el menu, pasa servings con las raciones que da get_todays_menu o get_weekly_menu para esa comida: las cantidades vuelven ya calculadas para esas raciones.',
+  description: 'Busca una receta (del catalogo o del usuario) y devuelve sus detalles: ingredientes con cantidades, pasos numerados, raciones, minutos en total y de trabajo, trucos, «Y si tienes más tiempo…» (como mejorarla con más tiempo), el enlace a la receta original (video o web) si lo tiene y la nota y sustituciones que el hogar apunto en ella (las que ve en la app). Tambien sus bases (salsas, caldos…: recetas aparte enlazadas al plato) con lo que el hogar eligio, «la hago» o «la compro», sus pasos y que mirar en la etiqueta si la compra (sin marcas); con el nombre de una base ("salsa de tomate") lee la base. Para "¿como hago la salsa?" lee el plato del menu y da los pasos de su base. Tambien la nutricion por racion de su ficha (kcal, proteinas, carbohidratos, grasa, fibra, sal) o que la ficha no la tiene. Usala para explicar como se hace, guiar paso a paso, dar el enlace, contestar que lleva o cuanta proteina o kcal tiene cada racion o taper. Si pregunta por un plato del menu ("la receta de hoy", "la cena del jueves", "¿lo de hoy lleva pan?"), pasa day y meal (no el nombre): lee la receta que esta en el menu ese dia, nunca otra que se llame parecido. Por nombre, mira primero las recetas del menu de esta semana. Si el plato esta en el menu, pasa servings con las raciones que da get_todays_menu o get_weekly_menu para esa comida: las cantidades vuelven ya calculadas para esas raciones.',
   parameters: {
     type: 'object',
     properties: {
@@ -688,6 +716,7 @@ const getRecipeDetails: SkillDefinition = {
       householdNote,
       timesEstimated: (recipe.internalTags ?? []).includes(TIMES_ESTIMATED_TAG),
       moreTime: recipe.moreTime ?? null,
+      nutrition: { perServing: recipe.nutritionPerServing ?? null, incomplete: recipe.nutritionIncomplete === true },
     })
     const withNotices = dietNotices.length > 0 ? `${details}\nAviso para este hogar: ${dietNotices.join('. ')}.` : details
     // PRO-1343 (D-1033): the dish's bases, as this household does them, and a base's own «Si no la haces».
@@ -724,6 +753,7 @@ const getRecipeDetails: SkillDefinition = {
         dietNotices,
         householdNote,
         bases,
+        nutritionPerServing: recipe.nutritionIncomplete ? null : (recipe.nutritionPerServing ?? null),
       },
       summary,
       uiHint: 'recipe',

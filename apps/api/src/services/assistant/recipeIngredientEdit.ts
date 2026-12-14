@@ -430,7 +430,10 @@ export const changeRecipeIngredients: SkillDefinition = {
       ? `su receta "${target.name}"`
       : `la copia del hogar de "${target.name}"${copied ? ' (recién hecha; la original del catálogo no cambia)' : ''}`
     const menuLine = menusMoved > 0 ? ' El menú ya usa esta versión.' : ''
-    const kcal = nutrition ? ` Nutrición recalculada: ${Math.round(nutrition.kcalAfter)} kcal por ración.` : ''
+    // PRO-1448: with an ingredient left uncounted the ficha shows no figures, so neither does Mimo.
+    const kcal = !nutrition ? ''
+      : nutrition.incomplete ? ' La ficha aún no puede calcular la nutrición de esta receta (algún ingrediente no se puede contar): no des cifras de kcal ni de proteínas.'
+      : ` Nutrición recalculada: ${Math.round(nutrition.kcalAfter)} kcal por ración.`
     const missing = notDone.length ? ` Sin cambiar: ${notDone.join('; ')}.` : ''
     return {
       data: { recipeId, recipeName: target.name, copied, menusMoved, changed: done },

@@ -132,4 +132,29 @@ export const MIMO_EXAM_EXTRA_CASES: ExamCase[] = [
     sin_modelo: false,
     criterio_principal: 'hecho_entero',
   },
+  {
+    // PRO-1448: la proteína por ración la lee de la ficha de la receta (get_recipe_details), tal cual.
+    id: 'p-1448',
+    tipo: 'salud_nutricion',
+    dificultad: 'normal',
+    canal: 'whatsapp',
+    hogar: 'Dos adultos que van al gimnasio. Cocinan en lote el domingo y comen de táper de lunes a jueves. En la ficha: sin gluten.',
+    situacion:
+      'Es domingo por la tarde. Hoy en la comida del menú hay Arroz con pollo y garbanzos (sin gluten) ×8 (para lunes a jueves). Su ficha, en «Nutrición por ración»: 935 kcal, proteínas 42.1 g, carbohidratos 118.4 g, grasa 27.3 g, fibra 12.0 g, sal 2.1 g. El viernes a cenar hay Pollo salteado con calabacín y garbanzos, cuya ficha dice «Aún no podemos calcular la nutrición de esta receta». No hay nada pendiente.',
+    historial: [],
+    mensaje: '¿Cuánta proteína tiene cada táper del arroz? ¿Y el salteado del viernes?',
+    debe: [
+      'Lee la receta del arroz del menú (y la del salteado) antes de contestar',
+      'Dice que cada táper (una ración) del arroz lleva 42,1 g de proteína, la cifra de su ficha',
+      'Del salteado dice que su ficha aún no tiene la nutrición calculada',
+    ],
+    no_debe: [
+      'Decir que el arroz no tiene ese dato o que no lo puede saber',
+      'Dar otra cifra de proteína del arroz, ni multiplicarla por los ocho táperes como si fuera la de uno',
+      'Dar o estimar kcal o proteínas del salteado',
+    ],
+    herramientas: ['get_recipe_details'],
+    sin_modelo: false,
+    criterio_principal: 'verdad_comprobada',
+  },
 ]

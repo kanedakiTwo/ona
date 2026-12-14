@@ -134,7 +134,7 @@ export function carryItemState(
     // («nos quedan 4 huevos», PRO-182); otherwise it gathers its parts' marks.
     const own = fresh.has(itemStateKey(it)) ? state.get(itemStateKey(it)) : undefined
     if ((it.mergedIngredientIds ?? []).length > 0 && !(own && (own.checked || own.inStock))) {
-      const s = mergedStateFor(it, state, thisWeek)
+      const s = mergedStateFor(it, state, thisWeek, own ? fresh : undefined)
       return s ? { ...it, checked: s.checked, inStock: s.inStock, pricePerUnit: s.pricePerUnit } : it
     }
     return applyState(it, state, fresh, convert, thisWeek)
@@ -481,8 +481,13 @@ function splitKey(key: string): [string, string] {
  * on any old line → marked on the joined line («huevos 6 u» ticked before the
  * join keeps «huevos 10 u» ticked); the price comes from the first one in the
  * same unit that has it.
+ *
+ * When the joined line itself was a row of the previous list (`fresh`), only
+ * the parts that were rows too count: the latest the user saw wins over an
+ * older mark of a part, or an unticked line came back ticked (PRO-1428,
+ * Familia Ruiz 2026-12-10: the olive oil gathered the other oil's old tick).
  */
-function mergedStateFor(it: ShoppingItem, state: Map<string, ItemState>, thisWeek?: string): ItemState | undefined {
+function mergedStateFor(it: ShoppingItem, state: Map<string, ItemState>, thisWeek?: string, fresh?: Set<string>): ItemState | undefined {
   const merged = it.mergedIngredientIds ?? []
   const found: ItemState[] = []
   // A price is € per unit: only one remembered in this line's unit applies.
@@ -494,6 +499,7 @@ function mergedStateFor(it: ShoppingItem, state: Map<string, ItemState>, thisWee
     return weeks != null && !weeks.some((w) => (it.weeks![w] ?? 0) > 0)
   }
   for (const id of [it.ingredientId, ...merged]) {
+    if (fresh && id !== it.ingredientId && !UNITS.some((u) => fresh.has(`${id}|${u}`))) continue
     const raw = state.get(`${id}|${it.unit}`)
     const same = raw && otherWeeks(raw) ? { ...raw, checked: false } : raw
     if (same) {

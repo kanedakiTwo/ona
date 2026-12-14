@@ -29,6 +29,7 @@ import { menuRecipeHref } from "@/lib/menuReturn"
 import { trackSheetAction } from "@/lib/usageEvents"
 import { DAY_MEAL_ORDER, dishName, firstRecipeDish, mealEyebrow, slotDishParts, slotTimeLabel, type DaySlot, type MealKey } from "@/lib/menuDay"
 import { RecipeCover, mealIconFor } from "./RecipeCover"
+import { CreatorCredit } from "./CreatorCredit"
 import { RepertoireMark } from "@/components/recipes/RepertoireMark"
 import { ConfirmSheet, MenuSheet, SheetAction } from "./MenuSheet"
 import { NoDishSheets, type NoDishSheet } from "./NoDishSheets"
@@ -243,6 +244,7 @@ export function MealHero({
           {name}
         </Link>
       </h2>
+      <CreatorCredit dish={first} link />
       <SlotChips ctx={ctx} first={first} showEatenElsewhere />
       <ExtraDishLines ctx={ctx} handlers={handlers} readOnly={readOnly} size={layout === "card" ? "lg" : "md"} className="mt-1" />
     </div>
@@ -291,7 +293,7 @@ export function MealHero({
       {!readOnly && (
         <MealOptionsButton
           ctl={ctl}
-          label={`Más opciones de ${mealLabel(ctx.meal).toLowerCase()}: cambiar plato, vetar, comensales`}
+          label={`Más opciones de ${mealLabel(ctx.meal).toLowerCase()}: cambiar plato, comensales`}
           className="h-[46px] w-[46px] border border-border bg-paper"
         />
       )}
@@ -421,6 +423,7 @@ export function MealRow({
           {eyebrow}
         </span>
         <span className={`font-serif-text text-[20px] font-[650] leading-[1.15] text-ink ${first ? "" : "italic"}`}>{title}</span>
+        <CreatorCredit dish={first} />
         <SlotChips ctx={{ ...ctx, isLocked: false }} first={first} />
       </span>
     </>
@@ -515,7 +518,7 @@ export interface AbsentMeals {
   onAddAuto: (meal: MealKey, dishType: string | null) => Promise<unknown>
   /** «Escribir un plato» / «Usar "<lo escrito>" como plato»: the meal as a note. */
   onAddNote: (meal: MealKey, text: string) => void
-  /** «Ya lo tengo hecho» → «Nevera» (PRO-240) / «Congelador» (PRO-82). */
+  /** «Ya lo tengo en casa» → «Nevera» (PRO-240) / «Congelador» (PRO-82). */
   onAddFreezer: (meal: MealKey, recipeId: string, variant: TaperVariant) => void
   /** «¿Todos los viernes? Ponlo en tu semana tipo» at the bottom of the sheet. */
   weekTypeLink?: boolean

@@ -124,6 +124,49 @@ export function timeAvailableForChoice(choice: WeekdayCookingChoice): Partial<Re
   return out
 }
 
+/**
+ * Per-day time limits the menu uses (0 = Monday), PRO-138. A stored
+ * `time_available` wins — even an empty one, which is the onboarding's
+ * «Sin prisa» (no limit); both sign-ups store the answer (the web asks it,
+ * «Lo mínimo» preselected; WhatsApp saves «Lo mínimo» when nothing was said).
+ * Without one (households from before), a user who chose priority "quick"
+ * or cooks "rarely" gets ≤ 30 min in total Mon–Fri; anyone else, no limit.
+ * The generator and «Tu semana tipo» read it from here, so they never disagree.
+ */
+export function weekTimeBudgets(
+  timeAvailable: unknown,
+  user: { priority?: string | null; cookingFreq?: string | null },
+): Record<number, DayTimeBudget> {
+  if (timeAvailable && typeof timeAvailable === 'object' && !Array.isArray(timeAvailable)) {
+    return timeBudgetsByDay(timeAvailable)
+  }
+  const out: Record<number, DayTimeBudget> = {}
+  if (user.priority !== 'quick' && user.cookingFreq !== 'rarely') return out
+  for (let d = 0; d < 5; d++) out[d] = { mode: 'total', minutes: QUICK_TOTAL_MINUTES }
+  return out
+}
+
+/**
+ * «Tu semana tipo»: the `time_available` to save when one day changes. The
+ * other six keep what the menu uses today (`weekTimeBudgets`, so a household
+ * without a saved time doesn't lose the default of its other days); `null`
+ * = no limit that day (the day is left out).
+ */
+export function timeAvailableWithDay(
+  timeAvailable: unknown,
+  user: { priority?: string | null; cookingFreq?: string | null },
+  day: number,
+  budget: DayTimeBudget | null,
+): Partial<Record<CookingWeekday, DayTimeBudget>> {
+  const now = weekTimeBudgets(timeAvailable, user)
+  const out: Partial<Record<CookingWeekday, DayTimeBudget>> = {}
+  COOKING_WEEKDAYS.forEach((key, d) => {
+    const b = d === day ? budget : now[d]
+    if (b && b.minutes > 0) out[key] = { mode: b.mode, minutes: b.minutes }
+  })
+  return out
+}
+
 // ─── Recipe side ──────────────────────────────────────────────────
 
 export interface RecipeTimes {

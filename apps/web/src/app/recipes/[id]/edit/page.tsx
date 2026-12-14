@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { useParams } from "next/navigation"
+import { useLeave } from "@/hooks/useBack"
 import { Camera, Sparkles, Trash2 } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import {
@@ -20,7 +21,6 @@ import {
   AddRowButton,
   Field,
   FieldError,
-  FORCE_PILL,
   FormCard,
   FormErrors,
   FormHeader,
@@ -34,6 +34,7 @@ import {
 } from "@/components/recipes/form/RecipeFormUI"
 import { FieldLabel, RequiredNote } from "@/components/FieldLabel"
 import { LintFailureError } from "@/lib/api"
+import { DietQuestions, dietQuestionsOf, withIngredientLine, type DietQuestion } from "@/components/recipes/form/DietQuestions"
 import { createRecipeSchema, formatIngredientText, moreTimePayload, splitSteps, COURSES, COURSE_LABELS } from "@ona/shared"
 import type { Course, CreateRecipeInput, Difficulty, Meal, RecipeStep, Season } from "@ona/shared"
 import { MEAL_LABELS, SEASON_LABELS } from "@/lib/labels"
@@ -94,7 +95,8 @@ function matchSavedSteps<T extends { text: string }>(texts: string[], saved: rea
 
 export default function EditRecipePage() {
   const params = useParams<{ id: string }>()
-  const router = useRouter()
+  // To the recipe: back in history when the form was opened from it (hooks/useBack.ts).
+  const leave = useLeave()
   const { user, isLoading: authLoading } = useAuth()
 
   const { data: recipe, isLoading: recipeLoading, error: recipeError } =
@@ -144,11 +146,14 @@ export default function EditRecipePage() {
   const [moreTime, setMoreTime] = useState("")
 
   const [errors, setErrors] = useState<Record<string, string>>({})
-  // Set to true after the server returns lint warnings: the next click of
-  // "Guardar igualmente" re-submits with ?force=1 so the user can save a
-  // recipe whose quantities are unusual or whose steps mention an unbound
-  // ingredient. Mirrors the create flow on /recipes/new.
-  const [allowForce, setAllowForce] = useState(false)
+  // PRO-1116: a finding never stops the save (it stays on the recipe as
+  // «Revisa»); only the diet asks first, like on /recipes/new.
+  const [dietQuestions, setDietQuestions] = useState<DietQuestion[]>([])
+
+  function addDietLine(q: DietQuestion) {
+    setIngredientText((t) => withIngredientLine(t, q.term))
+    setDietQuestions((qs) => qs.filter((x) => x !== q))
+  }
   const [seeded, setSeeded] = useState(false)
   // «Más opciones (opcional)», folded; open with `?mas=1` («Cambiar» on the
   // ficha right after creating it) or when a save fails on something inside.
@@ -222,15 +227,15 @@ export default function EditRecipePage() {
   useEffect(() => {
     if (authLoading || recipeLoading || !recipe) return
     if (!user) {
-      router.replace(`/recipes/${recipe.id}`)
+      leave(`/recipes/${recipe.id}`)
       return
     }
     const isOwner = recipe.authorId === user.id
     const isAdmin = user.role === 'admin'
     if (!isOwner && !isAdmin) {
-      router.replace(`/recipes/${recipe.id}`)
+      leave(`/recipes/${recipe.id}`)
     }
-  }, [authLoading, recipeLoading, recipe, user, router])
+  }, [authLoading, recipeLoading, recipe, user, leave])
 
   function toggleMeal(m: Meal) {
     cycleFit(mealFit, setMealFit, m)
@@ -367,13 +372,12 @@ export default function EditRecipePage() {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    // The user picked between two type="submit" buttons. The secondary one
-    // carries name="force"; the primary doesn't. Read from the native
-    // submitter — closure state would lag because React state updates are
-    // async relative to the click handler that fires before this runs.
+    // «Guardar así» (name="asis") saves without asking about the diet. Read
+    // from the native submitter: closure state would lag behind the click.
     const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
-    const useForce = submitter?.name === "force"
+    const asIs = submitter?.name === "asis"
     setErrors({})
+    setDietQuestions([])
     // Lines → rows; the new ingredients are created now, like in the imports.
     let payload: Record<string, unknown>
     setResolving(true)
@@ -399,19 +403,23 @@ export default function EditRecipePage() {
     // The payload as built, not `parsed.data`: the schema's defaults
     // (`internalTags: []`, `equipment: []`…) would wipe what the form doesn't
     // show. What it leaves out the server keeps (PRO-1259).
-    updateRecipe.mutate({ ...(payload as CreateRecipeInput), force: useForce }, {
+    updateRecipe.mutate({ ...(payload as CreateRecipeInput), force: true, askDiet: !asIs }, {
       onSuccess: (updated) => {
-        router.push(`/recipes/${updated.id}`)
+        leave(`/recipes/${updated.id}`)
       },
       onError: (err) => {
         if (err instanceof LintFailureError) {
+          const questions = dietQuestionsOf(err.issues)
+          if (questions) {
+            setDietQuestions(questions)
+            return
+          }
           const next: Record<string, string> = {}
           for (const issue of err.issues) {
             const key = issue.path && issue.path.length > 0 ? issue.path : "_form"
             if (!next[key]) next[key] = issue.message
           }
           setErrors(next)
-          setAllowForce(true)
         } else {
           setErrors({ _form: err.message ?? "Error al guardar la receta." })
         }
@@ -775,32 +783,14 @@ export default function EditRecipePage() {
             </MoreOptions>
           </div>
 
-          {/* Submit: error summary (+ "Guardar igualmente" after lint
-              warnings) and the sticky ink pill. */}
+          {/* Submit: error summary, the diet question (PRO-1116) and the
+              sticky ink pill. */}
           {/* The bar must be a direct child of the form: a sticky element
               only sticks inside its parent's box. */}
           <RequiredNote className="mt-4" />
           <div className="mt-6">
-            <FormErrors
-              errors={errors}
-              title={allowForce ? "Avisos" : "Algo no encaja:"}
-              footnote={
-                allowForce
-                  ? 'Estos avisos no impiden guardar. Corrige y pulsa "Guardar cambios" otra vez, o usa "Guardar igualmente" para aceptarlos tal cual.'
-                  : undefined
-              }
-            >
-              {allowForce && (
-                <button
-                  type="submit"
-                  name="force"
-                  disabled={updateRecipe.isPending || resolving}
-                  className={FORCE_PILL}
-                >
-                  {updateRecipe.isPending ? "Guardando…" : "Guardar igualmente"}
-                </button>
-              )}
-            </FormErrors>
+            <FormErrors errors={errors} title="Algo no encaja:" />
+            <DietQuestions questions={dietQuestions} onAdd={addDietLine} pending={updateRecipe.isPending || resolving} />
           </div>
           <SaveBar
             submitLabel={updateRecipe.isPending || resolving ? "Guardando…" : "Guardar cambios"}

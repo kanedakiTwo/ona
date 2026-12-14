@@ -305,9 +305,9 @@ export async function setNotify(userId: string, notify: boolean): Promise<boolea
  * 19-nov (fatigue.ts): every message to and from `phone` since `since`
  * (no bodies), plus the «¿Te sigo avisando…?» questions of any date.
  */
-export async function avisoActivity(phone: string, since: Date): Promise<Array<{ direction: string; kind: string; status: string; createdAt: Date }>> {
+export async function avisoActivity(phone: string, since: Date): Promise<Array<{ wamid: string | null; direction: string; kind: string; status: string; createdAt: Date }>> {
   return db
-    .select({ direction: whatsappMessages.direction, kind: whatsappMessages.kind, status: whatsappMessages.status, createdAt: whatsappMessages.createdAt })
+    .select({ wamid: whatsappMessages.wamid, direction: whatsappMessages.direction, kind: whatsappMessages.kind, status: whatsappMessages.status, createdAt: whatsappMessages.createdAt })
     .from(whatsappMessages)
     .where(and(eq(whatsappMessages.phone, phone), or(gte(whatsappMessages.createdAt, since), like(whatsappMessages.kind, 'pausa:%'))))
 }

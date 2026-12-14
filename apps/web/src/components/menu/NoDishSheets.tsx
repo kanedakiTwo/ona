@@ -11,9 +11,9 @@
  *
  *   - «Elegir receta»: el buscador con chips de tipo y «Que elija Mimoia»;
  *   - «Escribir un plato»: una nota («Pizza casera», «cenamos fuera»);
- *   - «Ya lo tengo hecho»: el buscador con los chips «Nevera» / «Congelador»
+ *   - «Ya lo tengo en casa» («Ya lo tengo hecho» hasta el 2026-12-11): el buscador con los chips «Nevera» / «Congelador»
  *     (`variant: fridge` o `freezer`, no suma a la compra);
- *   - en el hueco vacío, «Quitar <comida> de este día» (con confirmación);
+ *   - en el hueco vacío, el rojo «Hoy no comemos en casa» / «Esta noche no cenamos en casa» (`notHomeLabel`; antes «Quitar <comida> de este día»), con confirmación;
  *   - con la semana tipo, «¿Todos los <día>? Ponlo en tu semana tipo».
  *
  * Ya no hay «Fijar» (no protege nada en un hueco sin plato), ni «Una al azar»
@@ -24,7 +24,7 @@ import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import Link from "next/link"
 import { CalendarDays, Package, PenLine, Search, Trash2 } from "lucide-react"
-import { noDishSheetOptions, weekTypeLinkLine, type NoDishWhere } from "@/lib/mealSheet"
+import { noDishSheetOptions, notHomeLabel, weekTypeLinkLine, type NoDishWhere } from "@/lib/mealSheet"
 import { mealLabel } from "@/lib/labels"
 import { trackSheetAction } from "@/lib/usageEvents"
 import { ConfirmSheet, MenuSheet, SheetAction } from "./MenuSheet"
@@ -39,9 +39,9 @@ export interface NoDishHandlers {
   onPickAuto: (dishType: string | null) => Promise<unknown>
   /** «Escribir un plato» (y «Usar "<lo escrito>" como plato» del buscador). */
   onNote: (text: string) => void
-  /** «Ya lo tengo hecho» → la receta, en la nevera o en el congelador. */
+  /** «Ya lo tengo en casa» → la receta, en la nevera o en el congelador. */
   onDone: (recipeId: string, place: TaperPlace) => void
-  /** Solo el hueco vacío: «Quitar <comida> de este día». */
+  /** Solo el hueco vacío: «Hoy no comemos en casa» (`notHomeLabel`). */
   onRemove?: () => void
 }
 
@@ -102,7 +102,7 @@ export function NoDishSheets({
           />
           <SheetAction
             icon={Package}
-            label="Ya lo tengo hecho"
+            label="Ya lo tengo en casa"
             action="ya_hecho"
             hint="De la nevera o del congelador: no suma a la compra"
             disabled={busy}
@@ -113,7 +113,7 @@ export function NoDishSheets({
           <div className="mt-1 border-t border-border-soft pt-1">
             <SheetAction
               icon={Trash2}
-              label={`Quitar ${label.toLowerCase()} de este día`}
+              label={notHomeLabel(meal)}
               action="quitar_comida"
               hint={showWeekTypeLink ? "Solo este día. Para quitarla siempre, en tu semana tipo" : "Solo de este día; tus preferencias no cambian"}
               destructive
@@ -150,7 +150,7 @@ export function NoDishSheets({
           onClose={close}
           onConfirm={onRemove}
           eyebrow={eyebrow}
-          title={`¿Quitar ${label.toLowerCase()} de este día?`}
+          title={`¿${notHomeLabel(meal)}?`}
           message={showWeekTypeLink ? "Solo este día. Para quitarla siempre, en tu semana tipo." : "Solo de este día; tus preferencias no cambian."}
           confirmLabel="Quitar"
         />

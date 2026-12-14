@@ -38,7 +38,7 @@
  * Mimo's chat with the file picker; Mimo notes what its tools can hold.
  */
 import { useEffect, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useLeave } from "@/hooks/useBack"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   consentCoversReligiousDiet,
@@ -75,7 +75,8 @@ function weekHasDishes(days: WeekDays | undefined): boolean {
 
 export default function HouseholdAllergiesPage() {
   const { user, updateUser } = useAuth()
-  const router = useRouter()
+  // To `next`: back in history when it came from there, so «‹» there doesn't come back here (hooks/useBack.ts).
+  const leave = useLeave()
   const queryClient = useQueryClient()
   const mimo = useOptionalMimo()
   const [householdName, setHouseholdName] = useState<string | null>(null)
@@ -178,13 +179,13 @@ export default function HouseholdAllergiesPage() {
       setError("No hemos podido guardarlo. Inténtalo otra vez.")
       return
     }
-    router.push(next)
+    leave(next)
   }
 
   async function save() {
     if (!user) return
     if (!consent) {
-      router.push(next)
+      leave(next)
       return
     }
     if (needsReligion && !religionOk && toSave.some(isReligiousDiet)) {
@@ -240,7 +241,7 @@ export default function HouseholdAllergiesPage() {
       setError("No hemos podido guardarlo. Inténtalo otra vez o añádelo luego en tu perfil.")
       return
     }
-    router.push(next)
+    leave(next)
   }
 
   async function remakeWeek() {
@@ -256,7 +257,7 @@ export default function HouseholdAllergiesPage() {
       setError("No hemos podido rehacer el menú. Puedes cambiar los platos desde el menú o pedírselo a Mimo.")
       return
     }
-    router.push(next)
+    leave(next)
   }
 
   // From your row of «Quién come» in Perfil (PRO-1203; «Alergias e intolerancias» since 2026-10-22), not on the way to the menu.
@@ -305,7 +306,7 @@ export default function HouseholdAllergiesPage() {
               <button type="button" onClick={() => void remakeWeek()} disabled={saving} className={PILL_INK}>
                 {saving ? "Rehaciendo el menú…" : "Rehacer el menú de esta semana"}
               </button>
-              <button type="button" onClick={() => router.push(next)} disabled={saving} className={PILL_OUTLINE}>
+              <button type="button" onClick={() => leave(next)} disabled={saving} className={PILL_OUTLINE}>
                 {fromProfile ? "Dejar el menú tal cual" : "Ver el menú tal cual"}
               </button>
             </div>
@@ -365,7 +366,7 @@ export default function HouseholdAllergiesPage() {
               </button>
               {!consent && (
                 <>
-                  <button type="button" onClick={() => router.push(next)} disabled={saving} className={PILL_OUTLINE}>
+                  <button type="button" onClick={() => leave(next)} disabled={saving} className={PILL_OUTLINE}>
                     {fromProfile ? "Volver" : "Ahora no"}
                   </button>
                   <p className="text-center text-[13px] text-ink-muted">

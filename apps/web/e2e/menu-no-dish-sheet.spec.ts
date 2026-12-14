@@ -1,8 +1,8 @@
 /**
  * PRO-1177 · Hueco vacío y «no hay» abren la misma hoja, «Sin plato
- * todavía» (Elegir receta, Escribir un plato, Ya lo tengo hecho; el hueco
+ * todavía» (Elegir receta, Escribir un plato, Ya lo tengo en casa; el hueco
  * vacío, además, Quitar), a 390×844 (vista día) y a 1440×900 (escritorio):
- *   - «El viernes no hay cena» → «Ya lo tengo hecho» → «Congelador» → una
+ *   - «El viernes no hay cena» → «Ya lo tengo en casa» → «Congelador» → una
  *     receta deja el plato con «Del congelador · no suma a la compra» y la
  *     compra no cambia;
  *   - «Añadir comida» → Merienda abre la hoja y no añade nada hasta elegir;
@@ -61,7 +61,7 @@ for (const [name, viewport] of [
   test.describe(`«Sin plato todavía» a ${name}`, () => {
     test.use({ timezoneId: 'Europe/Madrid', viewport })
 
-    test('«El viernes no hay cena» → «Ya lo tengo hecho» → «Congelador» → una receta: del congelador, y la compra no cambia', async ({ page }) => {
+    test('«El viernes no hay cena» → «Ya lo tengo en casa» → «Congelador» → una receta: del congelador, y la compra no cambia', async ({ page }) => {
       test.setTimeout(150_000)
       const { menu, listOf, fetchMenu } = await weekWithoutFridayDinner(page)
       const before = await listOf()
@@ -79,10 +79,10 @@ for (const [name, viewport] of [
       await expect(sheet.getByRole('button', { name: /^quitar/i })).toHaveCount(0)
       await expect(sheet.getByRole('button', { name: /fijar|una al azar|del congelador|táper de la nevera/i })).toHaveCount(0)
       await expect(sheet.getByTestId('no-dish-week-type')).toHaveText('¿Todos los viernes? Ponlo en tu semana tipo')
-      await sheet.getByRole('button', { name: /^ya lo tengo hecho/i }).click()
+      await sheet.getByRole('button', { name: /^ya lo tengo en casa/i }).click()
 
       const picker = page.getByTestId('recipe-picker')
-      await expect(picker.getByText('Ya lo tengo hecho')).toBeVisible()
+      await expect(picker.getByText('Ya lo tengo en casa')).toBeVisible()
       await expect(picker.getByRole('button', { name: 'Nevera', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await picker.getByRole('button', { name: 'Congelador', exact: true }).click()
       await expect(picker.getByRole('button', { name: 'Congelador', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -115,7 +115,7 @@ for (const [name, viewport] of [
       await expect(sheet).toContainText('Merienda · viernes')
       await expect(sheet.getByRole('button', { name: /^elegir receta/i })).toBeVisible()
       await expect(sheet.getByRole('button', { name: /^escribir un plato/i })).toBeVisible()
-      await expect(sheet.getByRole('button', { name: /^ya lo tengo hecho/i })).toBeVisible()
+      await expect(sheet.getByRole('button', { name: /^ya lo tengo en casa/i })).toBeVisible()
       await page.waitForTimeout(500)
       expect(writes, '«Añadir comida» adds nothing by itself').toEqual([])
       await page.keyboard.press('Escape')

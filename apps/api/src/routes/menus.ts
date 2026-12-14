@@ -3,6 +3,7 @@ import { awaitOnboardingAnalysis } from '../services/onboardingMemoryAnalysis.js
 import { visibleAuthorIds, visibleRecipeWhere } from '../services/recipeVisibility.js'
 import { loadMatchableRecipes } from '../services/matchableRecipes.js'
 import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
+import { catalogSourceCredit } from '../services/catalogImport.js'
 import { mergeRestrictions } from '../services/dietaryRestrictions.js'
 import { withHouseholdRestrictions } from '../services/householdAllergies.js'
 import { keepLockedSlots, loadPreviousWeek, loadWeekIsUnfilled, menuHasDishes, saveWeekRow, unskipDay } from '../services/menuWeek.js'
@@ -167,6 +168,9 @@ async function hydrateMenuImages<T extends { days: unknown }>(stored: T): Promis
       course: recipes.course,
       // PRO-1186: «Guardar en mi semana tipo» offers the recipe's dish types.
       dishTypes: recipes.dishTypes,
+      // PRO-1194: a creator's recipe shows her name and her link.
+      catalogSource: recipes.catalogSource,
+      sourceUrl: recipes.sourceUrl,
     })
     .from(recipes)
     .where(inArray(recipes.id, [...ids]))
@@ -178,7 +182,10 @@ async function hydrateMenuImages<T extends { days: unknown }>(stored: T): Promis
   const recipeById = new Map(
     rows.map((r) => [
       r.id,
-      { name: r.name, imageUrl: r.imageUrl, prepTime: r.prepTime, totalTime: r.totalTime, activeTime: r.activeTime, course: r.course, dishTypes: r.dishTypes ?? null },
+      {
+        name: r.name, imageUrl: r.imageUrl, prepTime: r.prepTime, totalTime: r.totalTime, activeTime: r.activeTime, course: r.course, dishTypes: r.dishTypes ?? null,
+        creator: r.authorId == null && r.catalogSource?.creatorRef ? { credit: catalogSourceCredit(r.catalogSource), sourceUrl: r.sourceUrl ?? null } : null,
+      },
     ]),
   )
   const hydratedDays = days.map((day) => {
@@ -204,6 +211,7 @@ async function hydrateMenuImages<T extends { days: unknown }>(stored: T): Promis
             totalTime: info?.totalTime ?? null,
             activeTime: info?.activeTime ?? null,
             dishTypes: info?.dishTypes ?? null,
+            creator: info?.creator ?? null,
             // Never persisted: undefined drops a stale one from the JSON.
             repertoire: (repertoire && repertoireMarkOf(repertoire, dish.recipeId)) || undefined,
             // Persisted course (set when the dish was added) wins; otherwise

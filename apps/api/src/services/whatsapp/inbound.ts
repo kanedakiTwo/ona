@@ -31,7 +31,7 @@ import {
   type CheckinAnswer,
 } from './checkinButtons.js'
 import { COOKING_OK_REPLY, COOKING_SWAP_REQUEST } from './proactive.js'
-import { fatigueAnswerOf, fatigueConfirmation, type FatigueKind } from './fatigue.js'
+import { avisosResumedLine, fatigueAnswerOf, fatigueConfirmation, type FatigueKind } from './fatigue.js'
 import { optOutReasonOf, optOutReasonThanks, optOutWithReason, type OptOutReason } from './optOutReason.js'
 import type { Lang } from './language.js'
 import { API_SALDO_REPLY, noteApiBalanceError } from '../apiSaldo.js'
@@ -164,6 +164,12 @@ export interface InboundDeps {
   language?: (phone: string) => Promise<Lang>
   /** 19-nov: «¿Te sigo avisando de…?» answered (fatigue.ts): the kind on or off. Absent → Mimo answers. */
   setAvisoKind?: (userId: string, kind: FatigueKind | 'todos', on: boolean) => Promise<void>
+  /**
+   * PRO-1435: were the avisos paused by silence (fatigue.ts) before this
+   * message (`wamid`) came in? Its answer lifts the pause; the reply to an
+   * aviso's button says so. Absent → no line.
+   */
+  avisosWerePaused?: (phone: string, wamid: string) => Promise<boolean>
   /** 19-nov: why they wrote BAJA (optOutReason.ts), as an opinion. Absent → no question, no record. */
   saveOptOutReason?: (userId: string, reason: OptOutReason, text: string) => Promise<void>
   /** Speech-to-text for voice notes. Absent → voice notes get a polite "escríbemelo". */
@@ -1073,7 +1079,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
         : null
       if (done) {
         const tools = checkin.cooked ? ['log_cooked', ...(checkin.rating ? ['update_recipe_notes'] : [])] : []
-        const reply = checkinConfirmation(checkin, done.name, await languageOf())
+        const reply = await withAvisosResumed(checkinConfirmation(checkin, done.name, await languageOf()), msg, deps, languageOf)
         await store.updateInbound(msg.wamid, {
           status: 'processed',
           userId,
@@ -1361,6 +1367,12 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
   }
 }
 
+/** PRO-1435: the reply to an aviso's button, plus a line when that answer lifted the pause by silence. */
+async function withAvisosResumed(reply: string, msg: InboundMessage, deps: InboundDeps, languageOf: () => Promise<Lang>): Promise<string> {
+  const paused = await (deps.avisosWerePaused?.(msg.from, msg.wamid) ?? false)
+  return paused ? `${reply}\n${avisosResumedLine(await languageOf())}` : reply
+}
+
 /**
  * 19-nov: the avisos' buttons answered with a fixed line and no model (they
  * cost no turn and work with the monthly cap used up). True = handled.
@@ -1379,7 +1391,7 @@ async function answerAvisoButton(
     deps.store.updateInbound(msg.wamid, { status: 'processed', userId, body: msg.text, meta: { tools } })
   if (msg.replyId === 'cooking:ok') {
     await processed()
-    await outText('reply', COOKING_OK_REPLY[await languageOf()])
+    await outText('reply', await withAvisosResumed(COOKING_OK_REPLY[await languageOf()], msg, deps, languageOf))
     return true
   }
   const fatigue = fatigueAnswerOf(msg.replyId)

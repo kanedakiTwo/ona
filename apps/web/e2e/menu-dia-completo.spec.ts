@@ -19,7 +19,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test'
-import { completeOnboarding, registerFreshUser } from './_helpers'
+import { completeOnboarding, registerFreshUser, chooseOtherRecipe } from './_helpers'
 import { pinClock } from './_clock'
 
 const API = process.env.API_URL ?? 'http://localhost:8765'
@@ -106,7 +106,7 @@ test.describe('desktop', () => {
     // PRO-1177: the same options as an empty meal, without «Quitar».
     await expect(sheet.getByRole('button', { name: /^elegir receta/i })).toBeVisible()
     await expect(sheet.getByRole('button', { name: /^escribir un plato/i })).toBeVisible()
-    await expect(sheet.getByRole('button', { name: /^ya lo tengo hecho/i })).toBeVisible()
+    await expect(sheet.getByRole('button', { name: /^ya lo tengo en casa/i })).toBeVisible()
     await expect(sheet.getByRole('button', { name: /^quitar/i })).toHaveCount(0)
     await page.waitForTimeout(400)
     expect(await scrolled(page)).toBe(before)
@@ -176,7 +176,7 @@ test.describe('desktop', () => {
     const hero = page.getByTestId('menu-hero')
     await expect(hero).toBeVisible({ timeout: 20_000 })
     await hero.getByRole('button', { name: /más opciones de comida/i }).click()
-    await page.getByRole('dialog').getByRole('button', { name: /^elegir yo$/i }).click()
+    await chooseOtherRecipe(page)
     const picker = page.getByTestId('recipe-picker')
     await picker.getByPlaceholder('Buscar receta…').fill(target.name)
     // The list row: its name, then «Mimoia» / «tuya» (a name with «(» or «+» must not break a RegExp).
@@ -187,7 +187,7 @@ test.describe('desktop', () => {
     await expect.poll(() => release.length).toBe(1)
 
     await hero.getByRole('button', { name: /más opciones de comida/i }).click()
-    await page.getByRole('dialog').getByRole('button', { name: /^añadir plato$/i }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /^añadir (otro )?plato$/i }).click()
     await page.getByRole('button', { name: /escribir un plato/i }).click()
     await page.getByPlaceholder('Pan con tomate').fill('Romanescu')
     await page.getByRole('button', { name: 'Añadir', exact: true }).click()
@@ -215,7 +215,7 @@ test.describe('desktop', () => {
     const hero = page.getByTestId('menu-hero')
     await expect(hero).toBeVisible({ timeout: 20_000 })
     await hero.getByRole('button', { name: /más opciones de comida/i }).click()
-    await page.getByRole('dialog').getByRole('button', { name: /^añadir plato$/i }).click()
+    await page.getByRole('dialog').getByRole('button', { name: /^añadir (otro )?plato$/i }).click()
     await page.getByRole('button', { name: /escribir un plato/i }).click()
     await page.getByPlaceholder('Pan con tomate').fill('Romanescu')
     await page.getByRole('button', { name: 'Añadir', exact: true }).click()
@@ -293,7 +293,7 @@ test.describe('desktop', () => {
       await expect(hero).toBeVisible({ timeout: 20_000 })
       await page.waitForTimeout(800)
       await hero.getByRole('button', { name: /más opciones de comida/i }).click()
-      await page.getByRole('dialog').getByRole('button', { name: /^añadir plato$/i }).click()
+      await page.getByRole('dialog').getByRole('button', { name: /^añadir (otro )?plato$/i }).click()
       await page.getByRole('button', { name: /escribir un plato/i }).click()
       await page.getByPlaceholder('Pan con tomate').fill('Romanescu')
       await page.getByRole('button', { name: 'Añadir', exact: true }).click()
@@ -328,7 +328,7 @@ test.describe('desktop', () => {
       await expect(hero).toBeVisible({ timeout: 20_000 })
       await page.waitForTimeout(800)
       await hero.getByRole('button', { name: /más opciones de comida/i }).click()
-      await page.getByRole('dialog').getByRole('button', { name: /^elegir yo$/i }).click()
+      await chooseOtherRecipe(page)
       const picker = page.getByTestId('recipe-picker')
       await picker.getByPlaceholder('Buscar receta…').fill('Cenamos fuera esta vez')
       await picker.getByRole('button', { name: /como plato/ }).click()
@@ -394,7 +394,7 @@ test.describe('phone 390×844', () => {
     const hero = page.getByTestId('menu-hero')
     await expect(hero).toBeVisible({ timeout: 20_000 })
     await hero.getByRole('button', { name: /más opciones de comida/i }).click()
-    await page.getByRole('dialog').getByRole('button', { name: /^elegir yo$/i }).click()
+    await chooseOtherRecipe(page)
     const sheet = (await page.getByTestId('recipe-picker').boundingBox())!
     const field = (await page.getByTestId('recipe-picker').getByPlaceholder('Buscar receta…').boundingBox())!
     expect(field.y + field.height).toBeLessThanOrEqual(844)
@@ -413,7 +413,7 @@ test.describe('desktop picker', () => {
     const hero = page.getByTestId('menu-hero')
     await expect(hero).toBeVisible({ timeout: 20_000 })
     await hero.getByRole('button', { name: /más opciones de comida/i }).click()
-    await page.getByRole('dialog').getByRole('button', { name: /^elegir yo$/i }).click()
+    await chooseOtherRecipe(page)
     await expectStillSearchField(page, 'a', uniqueName(recipes))
   })
 })

@@ -101,7 +101,7 @@ async function checkMultiDish(page: Page, { dayIdx, starter, main, other, lunchN
   let dishSheet = page.getByRole('dialog')
   await expect(dishSheet.getByRole('heading', { name: main.name })).toBeVisible()
   const options = dishSheet.getByTestId('dish-sheet')
-  for (const name of ['Cámbialo por otro', 'Elegir yo', 'Ya está hecho / táper', 'No lo pongas más esta semana']) {
+  for (const name of ['Cámbialo por otro', 'Elegir yo', 'Ya lo tengo en casa', 'No lo pongas más esta semana']) {
     await expect(options.getByRole('button', { name, exact: true })).toBeVisible()
   }
   await expect(dishSheet.getByRole('button', { name: 'Quitar este plato', exact: true })).toBeVisible()

@@ -52,7 +52,7 @@ import {
 import { AddToListField, LineAmount, RemoveLineButton, UNIT_LABEL, useRemoveWithUndo } from '@/components/shopping/LineControls'
 import { HabitualSwitch, HabitualTag, isHabitual } from '@/components/shopping/HabitualToggle'
 import { MenuSheet, SheetAction } from '@/components/menu/MenuSheet'
-import { ingredientDisplayName, missingQuantity, parseShoppingAmount, shoppingProgress } from '@ona/shared'
+import { ingredientDisplayName, listBuyAs, missingQuantity, parseShoppingAmount, shoppingProgress } from '@ona/shared'
 
 function todayIso(): string {
   const now = new Date()
@@ -957,6 +957,7 @@ function ItemRow({
 }) {
   const isManual = item.kind === 'manual'
   const buy = variant === 'buy'
+  const buyAs = item.ingredientId && !item.amountText ? listBuyAs(item.name, item.haveQuantity > 0 ? missingQuantity(item) : item.quantity, item.unit) : null
   return (
     <motion.li
       initial={{ opacity: 0, x: -8 }}
@@ -1003,10 +1004,10 @@ function ItemRow({
         </span>
         <span className="block font-mono text-[13px] tracking-tight text-ink-muted tabular-nums">
           {item.haveQuantity > 0 ? (
-            // Part already bought / at home for an earlier menu (PRO-199).
+            // Part already bought / at home: what the pantry holds (PRO-199, PRO-1417).
             <span data-testid="shopping-missing">
               Te faltan {formatAmount(missingQuantity(item))} {item.unit}
-              <span className="font-sans text-[12px]"> · ya tienes {formatAmount(item.haveQuantity)}</span>
+              <span className="font-sans text-[12px]"> · ya tienes {formatAmount(item.haveQuantity)} {item.unit}</span>
             </span>
           ) : item.amountText ? (
             <span className="font-sans" data-testid="shopping-qty">{item.amountText}</span>
@@ -1018,6 +1019,19 @@ function ItemRow({
             <>
               {item.quantity} {item.unit}
             </>
+          )}
+          {buyAs && (
+            // Garlic in heads, mushrooms in trays (PRO-1307).
+            <span className="font-sans text-[12px]" data-testid="shopping-buy-as">
+              {buy && !(item.haveQuantity > 0) ? '' : ' · '}
+              {buyAs.pieces}
+            </span>
+          )}
+          {!item.checked && !item.inStock && !(item.haveQuantity > 0) && item.pantryHave !== undefined && (
+            // The pantry has it, and nobody marked it «en casa» (PRO-1417).
+            <span className="font-sans text-[12px]" data-testid="shopping-pantry-have">
+              {' · '}ya tienes {item.pantryHave == null ? 'algo' : `${formatAmount(item.pantryHave)} ${item.unit}`}
+            </span>
           )}
           {item.menuQuantity != null && (
             // The household's own amount or unit (PRO-175, PRO-292).
@@ -1033,6 +1047,16 @@ function ItemRow({
           )}
           {buy && isHabitual(item) && <HabitualTag />}
         </span>
+        {Array.isArray(item.manualParts) && item.manualParts.length > 0 && (
+          // PRO-1092: what was typed by hand (or by Mimo) for this product is in this line.
+          <span className="block text-[12px] text-ink-muted" data-testid="shopping-manual-joined">
+            {item.manualExtra
+              ? `Y además, apuntado a mano: ${item.manualExtra}`
+              : item.manualAmount
+                ? `Incluye ${item.manualAmount} apuntado a mano`
+                : 'Incluye lo apuntado a mano'}
+          </span>
+        )}
         {Array.isArray(item.bases) && item.bases.length > 0 && (
           // PRO-373: cooked once, for every dish of the week that uses it.
           <span className="block text-[12px] text-ink-muted" data-testid="shopping-bases">

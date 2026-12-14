@@ -8,6 +8,7 @@
  */
 import { useState } from "react"
 import Link from "next/link"
+import { useBack } from "@/hooks/useBack"
 import { ArrowDown, ArrowUp, ChevronLeft, MessageCircle, Mail, Globe, Phone, Pencil, Plus, Trash2 } from "lucide-react"
 import { SHOP_KIND_LABELS, type Shop } from "@ona/shared"
 import { useAuth } from "@/lib/auth"
@@ -30,6 +31,8 @@ function contactOf(s: Shop): { icon: React.ReactNode; text: string } {
 
 export default function ShopsPage() {
   const { user } = useAuth()
+  // Opened from Perfil too: «‹» goes back there, not to the orders (hooks/useBack.ts).
+  const back = useBack({ href: "/compra", label: "Volver a la compra" })
   const { data: shops, isLoading } = useShops()
   const del = useDeleteShop()
   const move = useMoveShop()
@@ -48,8 +51,8 @@ export default function ShopsPage() {
   return (
     <div className="bg-[#FAF6EE] min-h-screen pb-24 lg:mx-auto lg:max-w-[900px]">
       <header className="px-5 pt-8 pb-6">
-        <Link href="/compra" className="inline-flex items-center gap-1 text-eyebrow text-[#7A7066] hover:text-[#C65D38]">
-          <ChevronLeft size={14} /> Volver a la compra
+        <Link href={back.href} onClick={back.onClick} className="inline-flex items-center gap-1 text-eyebrow text-[#7A7066] hover:text-[#C65D38]">
+          <ChevronLeft size={14} /> {back.label}
         </Link>
         <div className="mt-3 text-eyebrow">Dónde compras</div>
         <h1 className="mt-1 font-display text-[2.2rem] leading-[0.95] text-[#1A1612]">

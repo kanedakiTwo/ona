@@ -23,6 +23,7 @@ import {
   type WeekTypeDays,
   type AlertsOverview,
   type ShoppingItem,
+  listBuyAs,
 } from '@ona/shared'
 import type { SkillContext, SkillDefinition, SkillResult } from './types.js'
 import { appApiFor, AppApiError, type AppApi } from './appApi.js'
@@ -774,7 +775,7 @@ const addFreezerDish: SkillDefinition = {
 // ─── Shopping list ───────────────────────────────────────────────
 
 type ListItem = Pick<ShoppingItem, 'id' | 'name'> &
-  Partial<Pick<ShoppingItem, 'ingredientId' | 'quantity' | 'unit' | 'aisle' | 'checked' | 'inStock' | 'kind' | 'haveQuantity' | 'skipped' | 'menuQuantity' | 'amountText' | 'weeks'>>
+  Partial<Pick<ShoppingItem, 'ingredientId' | 'quantity' | 'unit' | 'aisle' | 'checked' | 'inStock' | 'kind' | 'haveQuantity' | 'skipped' | 'menuQuantity' | 'amountText' | 'manualParts' | 'manualExtra' | 'weeks'>>
 interface ListDoc { id: string; items: ListItem[] }
 // The rolling list /shopping shows (today → next Sunday): menu items, staples
 // and manual items, with their checked / inStock state.
@@ -786,13 +787,23 @@ const fromMenu = (i: ListItem) => i.kind !== 'manual' && i.kind !== 'staple' && 
 
 /** "Tomate (1 kg)", "Huevos (12 unidades)", "Leche" (1 unidad says nothing). */
 export function itemLabel(i: ListItem): string {
+  // PRO-1092: a hand line joined into this one is said, so Mimo knows where it went.
+  if (i.manualParts?.length) {
+    const label = itemLabel({ ...i, manualParts: undefined, manualExtra: undefined })
+    return i.manualExtra ? `${label} + ${i.manualExtra} (apuntado a mano)` : `${label} (incluye lo apuntado a mano)`
+  }
   const name = prettyName(i.name)
   if (i.amountText) return `${name} (${i.amountText})`
   // Part of it already bought or at home for an earlier menu (PRO-199): say only the rest.
   if (i.quantity && i.unit && i.haveQuantity && i.haveQuantity > 0) {
     return `${name} (faltan ${formatQty(Math.max(0, i.quantity - i.haveQuantity), i.unit)}; ya tienes ${formatQty(i.haveQuantity, i.unit)})`
   }
-  if (!i.quantity || !i.unit || (i.unit === 'u' && i.quantity === 1)) return name
+  // PRO-1307: «1 unidad» was left out, so Mimo read «brócoli, puerro» with no amount.
+  // Only a line typed by hand (no amount is stored as 1 u) goes without one.
+  if (!i.quantity || !i.unit || (!i.ingredientId && i.unit === 'u' && i.quantity === 1)) return name
+  // Garlic in heads, mushrooms in trays (PRO-1307): «Ajo (4 cabezas, 35 dientes)».
+  const buyAs = i.ingredientId ? listBuyAs(i.name, i.quantity, i.unit) : null
+  if (buyAs) return `${name} (${buyAs.pieces}, ${buyAs.counted ?? formatQty(i.quantity, i.unit)})`
   return `${name} (${formatQty(i.quantity, i.unit)})`
 }
 
@@ -1361,7 +1372,7 @@ const logCooked: SkillDefinition = {
 const updateRecipeNotes: SkillDefinition = {
   name: 'update_recipe_notes',
   description:
-    'Valora o anota una receta para el hogar: rating 1-5 estrellas, notas ("le va bien un toque de comino"), sustituciones, etiquetas propias, y minServings: "las lentejas siempre las hago para 6 y congelo" → minServings 6 (la compra comprara al menos para 6 cada vez; 0 lo quita). Las notas se añaden a las existentes salvo notesMode=replace. Si el hogar tiene su propia copia de la receta, la nota va a su copia. Si hay dos recetas con el mismo nombre, no guarda nada y te da las dos: pregunta cual y vuelve a llamar con recipeId.',
+    'Valora o anota una receta para el hogar: rating 1-5 estrellas, notas ("le va bien un toque de comino"), sustituciones, etiquetas propias, y minServings: "las lentejas siempre las hago para 6 y congelo" → minServings 6 (la compra comprara al menos para 6 cada vez; 0 lo quita). Las notas se añaden a las existentes salvo notesMode=replace. Si el hogar tiene su propia copia de la receta, la nota va a su copia. Si hay dos recetas con el mismo nombre, no guarda nada y te da las dos: pregunta cual y vuelve a llamar con recipeId. Una cantidad o un ingrediente nuevo no van en la nota (la lista y la nutricion no la leen): eso es change_recipe_ingredients.',
   parameters: {
     type: 'object',
     properties: {

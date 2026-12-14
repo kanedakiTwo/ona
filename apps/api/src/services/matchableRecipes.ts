@@ -11,6 +11,7 @@ import { unlistedDietMentions } from './stepDietMentions.js'
 import { loadDishDislikeOverrides } from './dishDislikes.js'
 import { dishTypesOf } from './dishTypes.js'
 import { notForBabies } from './undercookedRecipes.js'
+import { babyFlagsOf } from './assistant/babyMenuSkills.js'
 
 /**
  * The two CPU-heavy reads of every recipe — what its steps name that the
@@ -87,6 +88,11 @@ export type RecipeWithCourse = RecipeWithIngredients & { course: Course | null; 
  * to a dish, «Acompáñalo con…»).
  * PRO-1181 (D-1009): with someone aged 0 to 2 in the ficha, no recipe with a
  * runny yolk or pink mince (`undercookedRecipes.ts`).
+ * PRO-1089: with someone who may be under 1 year old (0 to 2 with less than
+ * 12 months, or without the months), no recipe carrying something of the
+ * list that doesn't go in a baby's portion before the age of 1 (PRO-1035,
+ * `babyFlagsOf`: honey, soy, cured meat, strong salt, leafy greens, raw or
+ * marinated fish, whole nuts).
  */
 export async function loadMatchableRecipes(userId: string, db: any = defaultDb): Promise<RecipeWithCourse[]> {
   const visible = (await db.select().from(recipes).where(visibleRecipeWhere(await visibleAuthorIds(userId, db)))).filter(
@@ -203,7 +209,16 @@ export async function loadMatchableRecipes(userId: string, db: any = defaultDb):
     return d
   }
 
-  return allRecipes.map((r: any) => ({
+  const forBabyUnderOne = (r: any) =>
+    babyFlagsOf({
+      name: r.name,
+      ingredientNames: (ingredientsByRecipe.get(r.id) ?? []).map((i) => i.ingredientName),
+      stepTexts: stepTexts(r.id),
+      saltG: typeof r.nutritionPerServing?.saltG === 'number' ? r.nutritionPerServing.saltG : null,
+    }).length === 0
+  const pool = ficha.babyUnderOne ? allRecipes.filter(forBabyUnderOne) : allRecipes
+
+  return pool.map((r: any) => ({
     id: r.id,
     name: r.name,
     authorId: r.authorId ?? null,

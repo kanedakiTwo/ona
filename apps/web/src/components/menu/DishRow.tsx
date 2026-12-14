@@ -8,6 +8,7 @@
  */
 import { dishTimeLabel, type Dish } from "@ona/shared"
 import { Coffee, MoreHorizontal, Sparkles } from "lucide-react"
+import { CreatorCredit } from "./CreatorCredit"
 import { RepertoireMark } from "@/components/recipes/RepertoireMark"
 
 interface Props {
@@ -76,6 +77,7 @@ export function DishRow({ dish, onOpen, onOptions }: Props) {
         <span className="min-w-0 flex-1">
           {course && <span className="block text-[10px] uppercase tracking-[0.15em] text-ink-muted">{course}</span>}
           <span className="block truncate text-[14px] font-medium text-ink">{name}</span>
+          <CreatorCredit dish={dish} />
           {time && <span className="block text-[12px] text-ink-muted">{time}</span>}
           <RepertoireMark repertoire={dish.repertoire} className="mt-0.5" />
         </span>

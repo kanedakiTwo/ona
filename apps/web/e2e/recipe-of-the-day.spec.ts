@@ -8,7 +8,7 @@
  */
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { testDatabaseUrl } from './_catalogDrafts'
 
 type PgClient = {
@@ -38,6 +38,16 @@ function addDays(iso: string, days: number): string {
   const d = new Date(`${iso}T12:00:00Z`)
   d.setUTCDate(d.getUTCDate() + days)
   return d.toISOString().slice(0, 10)
+}
+
+/**
+ * The page's own <main>. The compiled web (PRO-1408) streams the page: for a
+ * moment React's hidden buffer (`<div hidden id="S:n">`, under <body>) holds
+ * a second copy of the article before swapping it in, and a test id alone
+ * finds both (a strict-mode error).
+ */
+function onPage(page: Page) {
+  return page.getByRole('main')
 }
 
 const API_URL = process.env.API_URL ?? 'http://localhost:8765'
@@ -88,11 +98,11 @@ test.describe('La receta del día', () => {
     expect(view.photos.vertical).toMatch(new RegExp(`/receta-del-dia/${today}/foto/vertical$`))
 
     await page.goto('/receta-del-dia')
-    const main = page.getByTestId('recipe-of-the-day')
+    const main = onPage(page).getByTestId('recipe-of-the-day')
     await expect(main.getByRole('heading', { level: 1, name: NAME })).toBeVisible()
     await expect(main.getByText('Receta de la tía Inventada')).toBeVisible()
-    await expect(page.getByTestId('recipe-of-the-day-ingredients').getByRole('listitem').first()).toBeVisible()
-    await expect(page.getByTestId('recipe-of-the-day-fallback')).toHaveCount(0)
+    await expect(onPage(page).getByTestId('recipe-of-the-day-ingredients').getByRole('listitem').first()).toBeVisible()
+    await expect(onPage(page).getByTestId('recipe-of-the-day-fallback')).toHaveCount(0)
     // Signed out: no login wall.
     expect(new URL(page.url()).pathname).toBe('/receta-del-dia')
     await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', NAME)
@@ -105,7 +115,7 @@ test.describe('La receta del día', () => {
   test('a later day without one shows the last, with its date', async ({ page }) => {
     const later = addDays(today, 3)
     await page.goto(`/receta-del-dia/${later}`)
-    await expect(page.getByTestId('recipe-of-the-day').getByRole('heading', { level: 1, name: NAME })).toBeVisible()
-    await expect(page.getByTestId('recipe-of-the-day-fallback')).toContainText('no tiene receta del día: esta es la última')
+    await expect(onPage(page).getByTestId('recipe-of-the-day').getByRole('heading', { level: 1, name: NAME })).toBeVisible()
+    await expect(onPage(page).getByTestId('recipe-of-the-day-fallback')).toContainText('no tiene receta del día: esta es la última')
   })
 })

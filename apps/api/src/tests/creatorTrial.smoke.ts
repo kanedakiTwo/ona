@@ -91,7 +91,11 @@ describe.skipIf(!reachable || !inBeta)('4 weeks free with a creator link (PRO-35
     const withLink = await register({ signupSource: 'cr-prueba' })
     expect(await trial(withLink.token)).toEqual({ trialDays: 28, firstChargeAt: '2027-01-12T11:00:00.000Z' })
     const without = await register()
-    expect(await trial(without.token)).toEqual({ trialDays: 14, firstChargeAt: '2026-12-29T11:00:00.000Z' })
+    // At least 15 days from today to the first charge (the legal notice): from
+    // 14 December at 12:00 that is past the 29th, so the 30th.
+    const minDays = Date.now() + 15 * 24 * 60 * 60 * 1000 > Date.parse('2026-12-29T11:00:00.000Z')
+    const firstChargeAt = minDays ? '2026-12-30T11:00:00.000Z' : '2026-12-29T11:00:00.000Z'
+    expect(await trial(without.token)).toEqual({ trialDays: 14, firstChargeAt })
   })
 
   it('`ref=crema` or `ref=cr` give nothing', async () => {

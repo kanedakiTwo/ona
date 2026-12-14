@@ -149,8 +149,10 @@ async function main() {
   } catch (err) {
     console.error('[undercooked-marks] failed:', err)
   }
-  // Idempotent, additive (D-1037): Cocina's «de diario» recipes (COC-513) get
-  // their hidden tag `diario`, read by the menu (PRO-1200) and the repertoire deck.
+  // Idempotent (D-1037): Cocina's «de diario» recipes (COC-513) get their
+  // hidden tag `diario`, read by the menu (PRO-1200) and the repertoire deck;
+  // the ones Cocina took off the list lose it, and «Pasta boloñesa vegetal»
+  // goes back to draft (E-176).
   try {
     await applyEverydayTags(db)
   } catch (err) {

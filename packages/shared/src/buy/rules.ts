@@ -38,6 +38,8 @@ export interface BuyRule {
   g?: number
   /** Grams that a recipe "u" means (ajo: a clove). Default: g. */
   ug?: number
+  /** What a recipe "u" is called when it isn't the sale unit [singular, plural]: ajo → diente (PRO-1307). */
+  uName?: [string, string]
   /** pieza: min units · peso: min grams. */
   min?: number
   /** peso: rounding step in grams (default 250; charcutería 50). */
@@ -147,7 +149,7 @@ const pantry = (key: string, names: BuyRule['names'], noun: string, unit: [strin
   pack(key, names, noun, unit, size, g, { shop: 'despensa', tier: 'despensa', ...extra })
 
 const FRUTERIA: BuyRule[] = [
-  piece('ajo', ['ajo', 'ajos', 'diente de ajo', 'dientes de ajo', 'cabeza de ajo', 'cabeza de ajos'], ['ajos', 'ajos'], 50, { unit: ['cabeza', 'cabezas'], ug: 5 }),
+  piece('ajo', ['ajo', 'ajos', 'diente de ajo', 'dientes de ajo', 'cabeza de ajo', 'cabeza de ajos'], ['ajos', 'ajos'], 50, { unit: ['cabeza', 'cabezas'], ug: 5, uName: ['diente', 'dientes'] }),
   piece('cebolla', ['cebolla', 'cebollas', 'cebolla blanca'], ['cebolla', 'cebollas'], 150, { kgAbove: 6, variants: [[/\b(morada|roja)\b/, 'cebolla morada']] }),
   piece('cebolla morada', ['cebolla morada', 'cebollas moradas', 'cebolla roja'], ['cebolla morada', 'cebollas moradas'], 150, { kgAbove: 6 }),
   piece('cebolleta', ['cebolleta', 'cebolletas', 'cebolla tierna'], ['cebolleta', 'cebolletas'], 100),
@@ -172,7 +174,7 @@ const FRUTERIA: BuyRule[] = [
   piece('lechuga', ['lechuga', 'lechugas', 'lechuga romana'], ['lechuga', 'lechugas'], 400),
   piece('cogollo', ['cogollo', 'cogollos', 'cogollos de tudela'], ['cogollo', 'cogollos'], 150),
   piece('alcachofa', ['alcachofa', 'alcachofas'], ['alcachofa', 'alcachofas'], 200),
-  piece('apio', ['apio', 'rama de apio', 'ramas de apio'], ['apio', 'apios'], 500, { half: 'medio apio', ug: 50 }),
+  piece('apio', ['apio', 'rama de apio', 'ramas de apio'], ['apio', 'apios'], 500, { half: 'medio apio', ug: 50, uName: ['rama', 'ramas'] }),
   piece('remolacha', ['remolacha', 'remolachas'], ['remolacha', 'remolachas'], 150),
   piece('aguacate', ['aguacate', 'aguacates'], ['aguacate', 'aguacates'], 200),
   piece('limon', ['limon', 'limones', 'zumo de limon'], ['limón', 'limones'], 120, { ug: 120 }),
@@ -195,7 +197,7 @@ const FRUTERIA: BuyRule[] = [
   piece('fresa', ['fresa', 'fresas', 'freson', 'fresones'], ['fresas', 'fresas'], 500, { unit: ['bandeja', 'bandejas'] }),
   piece('arandanos', ['arandano', 'arandanos'], ['arándanos', 'arándanos'], 125, { unit: ['tarrina', 'tarrinas'] }),
   piece('frambuesas', ['frambuesa', 'frambuesas'], ['frambuesas', 'frambuesas'], 125, { unit: ['tarrina', 'tarrinas'] }),
-  piece('champinones', ['champinon', 'champinones', 'champiñones'], ['champiñones', 'champiñones'], 250, { unit: ['bandeja', 'bandejas'] }),
+  piece('champinones', ['champinon', 'champinones', 'champiñones'], ['champiñones', 'champiñones'], 250, { unit: ['bandeja', 'bandejas'], ug: 20 }), // a recipe "u" is one mushroom, ~20 g (PRO-1307)
   piece('rucula', ['rucula', 'canonigos', 'brotes tiernos'], ['rúcula', 'rúcula'], 125, { unit: ['bolsa', 'bolsas'] }),
   piece('jengibre', ['jengibre', 'jengibre fresco'], ['jengibre', 'jengibre'], 50, { unit: ['trozo', 'trozos'] }),
   piece('esparragos', ['esparragos', 'esparragos trigueros', 'esparrago triguero'], ['espárragos trigueros', 'espárragos trigueros'], 250, { unit: ['manojo', 'manojos'] }),

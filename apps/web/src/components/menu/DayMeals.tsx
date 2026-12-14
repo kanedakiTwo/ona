@@ -29,6 +29,7 @@ import { menuRecipeHref } from "@/lib/menuReturn"
 import { trackSheetAction } from "@/lib/usageEvents"
 import { DAY_MEAL_ORDER, dishName, firstRecipeDish, mealEyebrow, slotDishParts, slotTimeLabel, type DaySlot, type MealKey } from "@/lib/menuDay"
 import { RecipeCover, mealIconFor } from "./RecipeCover"
+import { CreatorCredit } from "./CreatorCredit"
 import { RepertoireMark } from "@/components/recipes/RepertoireMark"
 import { ConfirmSheet, MenuSheet, SheetAction } from "./MenuSheet"
 import { NoDishSheets, type NoDishSheet } from "./NoDishSheets"
@@ -243,6 +244,7 @@ export function MealHero({
           {name}
         </Link>
       </h2>
+      <CreatorCredit dish={first} link />
       <SlotChips ctx={ctx} first={first} showEatenElsewhere />
       <ExtraDishLines ctx={ctx} handlers={handlers} readOnly={readOnly} size={layout === "card" ? "lg" : "md"} className="mt-1" />
     </div>
@@ -421,6 +423,7 @@ export function MealRow({
           {eyebrow}
         </span>
         <span className={`font-serif-text text-[20px] font-[650] leading-[1.15] text-ink ${first ? "" : "italic"}`}>{title}</span>
+        <CreatorCredit dish={first} />
         <SlotChips ctx={{ ...ctx, isLocked: false }} first={first} />
       </span>
     </>

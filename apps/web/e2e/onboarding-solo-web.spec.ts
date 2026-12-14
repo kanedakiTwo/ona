@@ -43,8 +43,10 @@ for (const linked of [false, true]) {
     await expect(page.getByTestId('onboarding-whatsapp-linked')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /por whatsapp/i })).toHaveCount(0)
     await expect(page.locator('body')).not.toContainText('Mimo te pregunta en el chat')
-    // The first question has nowhere to go back to.
-    await expect(page.getByRole('button', { name: 'Atrás' })).toBeDisabled()
+    // The first question has nowhere to go back to: «Atrás» is disabled (and invisible).
+    const back = page.getByRole('button', { name: 'Atrás', includeHidden: true })
+    await expect(back).toBeDisabled()
+    await expect(back).toBeHidden()
     expect(codes).toEqual([])
   })
 }

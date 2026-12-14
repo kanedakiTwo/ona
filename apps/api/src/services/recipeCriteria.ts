@@ -137,7 +137,7 @@ export function compileExclusions(exclude: readonly string[]): CompiledRestricti
 /**
  * PRO-1431 (Marta y Jorge, 2026-12-10): the minutes the menu and the ficha
  * show for a recipe (`workTotalLabel` in `@ona/shared`): the cook's own time
- * when it waits 5 minutes or less on top («15 min»), else the total («5 min
+ * when it waits `WAIT_SLACK_MINUTES` (5) or less on top («15 min»), else the total («5 min
  * tuyos · 45 en total» is 45). Mimo filtered by the total alone, so a dinner
  * the menu showed at 15 min (17 in total) wasn't «de 15» for him.
  */

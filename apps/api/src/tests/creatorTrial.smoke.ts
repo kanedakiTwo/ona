@@ -15,6 +15,7 @@ import { API_URL, reachable } from './smokeEnv.js'
 import { db } from '../db/connection.js'
 import { householdMembers, households, users, waitlistEntries } from '../db/schema.js'
 import { hashInviteToken, waitlistInviteToken } from '../services/waitlistInvites.js'
+import { firstChargeInstant } from '../services/billing.js'
 
 const tag = `crt${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 const inBeta = Date.now() < Date.parse('2026-12-15T00:00:00+01:00')
@@ -88,10 +89,15 @@ async function inviteFromWaitlist(email: string): Promise<string> {
 
 describe.skipIf(!reachable || !inBeta)('4 weeks free with a creator link (PRO-353)', () => {
   it('signing up with `signupSource: "cr-prueba"`: 28 days, first charge on 12 January; without it, 14 and 29 December', async () => {
+    // The first charge is also never sooner than the days a card needs before
+    // it (`firstChargeInstant`): late on the last beta days, 14 days from
+    // launch is too soon and it moves on a day (PRO-1476, CI of 2026-12-14).
+    // Early enough: 12 January with the link, 29 December without.
+    const expected = (trialDays: number) => firstChargeInstant({ userCreatedAt: null, now: new Date(), trialDays }).toISOString()
     const withLink = await register({ signupSource: 'cr-prueba' })
-    expect(await trial(withLink.token)).toEqual({ trialDays: 28, firstChargeAt: '2027-01-12T11:00:00.000Z' })
+    expect(await trial(withLink.token)).toEqual({ trialDays: 28, firstChargeAt: expected(28) })
     const without = await register()
-    expect(await trial(without.token)).toEqual({ trialDays: 14, firstChargeAt: '2026-12-29T11:00:00.000Z' })
+    expect(await trial(without.token)).toEqual({ trialDays: 14, firstChargeAt: expected(14) })
   })
 
   it('`ref=crema` or `ref=cr` give nothing', async () => {

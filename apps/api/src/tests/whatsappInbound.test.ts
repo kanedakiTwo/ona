@@ -20,6 +20,7 @@ import { API_SALDO_REPLY, setApiSaldoWriterForTests } from '../services/apiSaldo
 import { captionWithoutInvite, signupCaption, signupWords } from '../services/whatsapp/signupReply.js'
 import { COALESCE_WINDOW_MS } from '../services/whatsapp/coalesce.js'
 import { checkinReplyIdOfEmoji } from '../services/whatsapp/checkinButtons.js'
+import { PAUSE_ASK_KIND, avisoPauseState, avisosPausedBefore, type ActivityRow } from '../services/whatsapp/fatigue.js'
 import { listCodeReply, menuCodeReply, recognizeCodeIntent, type RunSkill } from '../services/assistant/codeReply.js'
 import { capNoticeWhatsApp } from '../services/capNotice.js'
 import type { ToolTrace } from '../services/assistant/types.js'
@@ -1888,5 +1889,51 @@ describe('2026-11-26: a PDF that is not the school menu goes to Mimo (the nutrit
     await processInbound(msg({ kind: 'image', text: 'la dieta de mi nutricionista', mediaId: 'IMG9', mimeType: 'image/jpeg' }), t.deps)
     expect(importRecipeFromImage).not.toHaveBeenCalled()
     expect((t.chat.mock.calls[0][3] as any).images).toHaveLength(1)
+  })
+})
+
+describe('processInbound — PRO-1435: an aviso answered while paused by silence', () => {
+  const tap = (replyId: string, text: string) => msg({ kind: 'interactive', text, replyId, rawType: 'interactive' })
+  const ago = (h: number) => new Date(NOW.getTime() - h * 60 * 60 * 1000)
+  const sentAt = ago(1)
+  // 3 avisos unanswered, then «¿Te sigo avisando?» and a check-in: every aviso waits.
+  const pausedRows = (): Array<ActivityRow & { wamid?: string | null }> => [
+    { direction: 'out', kind: 'cooking_reminder', status: 'sent', createdAt: ago(96) },
+    { direction: 'out', kind: 'dinner_checkin', status: 'sent', createdAt: ago(72) },
+    { direction: 'out', kind: 'shopping_reminder', status: 'sent', createdAt: ago(48) },
+    { direction: 'out', kind: PAUSE_ASK_KIND, status: 'sent', createdAt: ago(24) },
+    { direction: 'out', kind: 'dinner_checkin', status: 'sent', createdAt: sentAt },
+  ]
+  // The webhook stores the inbound row before processing it (routes/whatsapp.ts).
+  const received = (rows: Array<ActivityRow & { wamid?: string | null }>) => [...rows, { wamid: 'wamid.in', direction: 'in', kind: 'interactive', status: 'received', createdAt: NOW }]
+
+  it('a dinner rating button lifts the pause and the reply says so in one line', async () => {
+    const rows = pausedRows()
+    expect(avisoPauseState(rows, null, NOW)).toBe('paused')
+    const activity = received(rows)
+    const recordDinnerCheckin = vi.fn(async () => ({ name: 'Merluza en salsa' }))
+    const t = setup({
+      outboundKinds: new Map([['dinner_checkin', sentAt]]),
+      recordDinnerCheckin,
+      extra: { avisosWerePaused: async (_phone, wamid) => avisosPausedBefore(activity, wamid) },
+    })
+    await processInbound(tap('checkin:yes:5', 'Sí, ¡a repetir!'), t.deps)
+    expect(recordDinnerCheckin).toHaveBeenCalledWith('user-1', { cooked: true, rating: 5 }, sentAt)
+    expect(t.chat).not.toHaveBeenCalled()
+    expect(avisoPauseState(activity, null, NOW)).toBe('send')
+    expect(t.sent).toEqual([
+      { type: 'text', text: 'Apuntada la cena: *Merluza en salsa*, y que es para repetir.\nComo me has contestado, vuelvo a mandarte mis avisos.' },
+    ])
+  })
+
+  it('«Lo hago» while paused says it too; without a pause, no line', async () => {
+    const paused = setup({ extra: { avisosWerePaused: async (_p, wamid) => avisosPausedBefore(received(pausedRows()), wamid) } })
+    await processInbound(tap('cooking:ok', 'Lo hago'), paused.deps)
+    expect(paused.sent).toEqual([{ type: 'text', text: '¡Genial! Que salga rica la cena.\nComo me has contestado, vuelvo a mandarte mis avisos.' }])
+
+    const answered = [...pausedRows(), { wamid: 'wamid.before', direction: 'in', kind: 'text', status: 'processed', createdAt: ago(12) }]
+    const active = setup({ extra: { avisosWerePaused: async (_p, wamid) => avisosPausedBefore(received(answered), wamid) } })
+    await processInbound(tap('cooking:ok', 'Lo hago'), active.deps)
+    expect(active.sent).toEqual([{ type: 'text', text: '¡Genial! Que salga rica la cena.' }])
   })
 })

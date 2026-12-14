@@ -1,4 +1,4 @@
-import { QUICK_TOTAL_MINUTES, WEEKDAY_COOKING_CHOICES, timeBudgetsByDay, type DayTimeBudget, type WeekdayCookingChoice } from '@ona/shared'
+import { QUICK_TOTAL_MINUTES, WEEKDAY_COOKING_CHOICES, weekTimeBudgets, type WeekdayCookingChoice } from '@ona/shared'
 import { nameHasTerm, normalizeText } from './dietaryRestrictions.js'
 
 /**
@@ -59,21 +59,5 @@ export function signupTimeChoice(said: unknown, saved: unknown): { choice: Weekd
 /** Weekday cap (minutes, total time) for "Rapidez" / "Cocino poco" users with no time answer. */
 export const QUICK_WEEKDAY_PREP_MINUTES = QUICK_TOTAL_MINUTES
 
-/**
- * Per-day time limits for the week (0 = Monday), PRO-138. A stored
- * `time_available` wins — even an empty one, which is the onboarding's
- * «Sin prisa» (no limit). Without one, a user who chose priority "quick" or
- * cooks "rarely" gets ≤ 30 min in total Mon–Fri.
- */
-export function weekTimeBudgets(
-  timeAvailable: unknown,
-  user: { priority?: string | null; cookingFreq?: string | null },
-): Record<number, DayTimeBudget> {
-  if (timeAvailable && typeof timeAvailable === 'object' && !Array.isArray(timeAvailable)) {
-    return timeBudgetsByDay(timeAvailable)
-  }
-  const out: Record<number, DayTimeBudget> = {}
-  if (user.priority !== 'quick' && user.cookingFreq !== 'rarely') return out
-  for (let d = 0; d < 5; d++) out[d] = { mode: 'total', minutes: QUICK_WEEKDAY_PREP_MINUTES }
-  return out
-}
+/** Per-day time limits for the week (PRO-138): the rule lives in `@ona/shared`, shared with «Tu semana tipo». */
+export { weekTimeBudgets }

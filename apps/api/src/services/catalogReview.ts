@@ -14,6 +14,7 @@ import { db as defaultDb } from '../db/connection.js'
 import { ingredients, recipeIngredients, recipeSteps, recipes, type CatalogSourceInfo } from '../db/schema.js'
 import { record } from './auditLog.js'
 import { AUDIT_ISSUE_LABEL, type CatalogAuditIssue } from './catalogRecipeAudit.js'
+import { normalizeCreatorRef } from './creatorRecipes.js'
 import { catalogSourceCredit, previewDuplicates, reviewDecision, type HoldReason } from './catalogImport.js'
 import { allCatalogNames, publishBatch } from './catalogImportDb.js'
 import { wakeCatalogPhotos } from './catalogPhotos.js'
@@ -236,10 +237,12 @@ export interface CatalogSourcePatch {
   sourceUrl?: string | null
   /** The ficha's line under the title (D-067); null = no line. Absent = unchanged. */
   credit?: string | null
+  /** PRO-1194: the creator's `cr-<alias>` (her recipes go in the first menu of whoever comes with her link); null = none. Absent = unchanged. */
+  creatorRef?: string | null
 }
 
 export type CatalogSourceResult =
-  | { ok: true; id: string; name: string; sourceUrl: string | null; sourceCredit: string | null }
+  | { ok: true; id: string; name: string; sourceUrl: string | null; sourceCredit: string | null; creatorRef: string | null }
   | { ok: false; code: 'NOT_FOUND' }
 
 /**
@@ -275,10 +278,16 @@ export async function updateCatalogSource(id: string, patch: CatalogSourcePatch,
       before.credit = catalogSourceCredit(source)
       after.credit = catalogSourceCredit(catalogSource)
     }
+    if (patch.creatorRef !== undefined) {
+      catalogSource = { ...catalogSource, creatorRef: normalizeCreatorRef(patch.creatorRef) }
+      set.catalogSource = catalogSource as CatalogSourceInfo
+      before.creatorRef = source.creatorRef ?? null
+      after.creatorRef = catalogSource.creatorRef ?? null
+    }
     await tx.update(recipes).set(set).where(eq(recipes.id, id))
     await record({ adminId, action: 'catalog_recipe.source', targetType: 'recipe', targetId: id, payload: { name: row.name, before, after } }, tx)
     const sourceUrl = patch.sourceUrl !== undefined ? patch.sourceUrl : row.sourceUrl ?? null
-    return { ok: true, id, name: row.name, sourceUrl, sourceCredit: catalogSourceCredit(catalogSource) } as const
+    return { ok: true, id, name: row.name, sourceUrl, sourceCredit: catalogSourceCredit(catalogSource), creatorRef: catalogSource.creatorRef ?? null } as const
   })
 }
 

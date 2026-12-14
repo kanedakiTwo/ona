@@ -13,6 +13,7 @@ import { useQueries, useQuery } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import Link from "next/link"
+import { useBack } from "@/hooks/useBack"
 import type { DayMenu } from "@ona/shared"
 import { RecipeCover } from "@/components/menu/RecipeCover"
 import { DISPLAY_UI } from "@/components/recipes/RecipeCard"
@@ -78,6 +79,8 @@ function WeekThumbs({ days, loading }: { days: DayMenu[] | undefined; loading: b
 
 export default function MenuHistoryPage() {
   const { user, isLoading: authLoading } = useAuth()
+  // Back to the menu on the week it was showing (hooks/useBack.ts).
+  const back = useBack({ href: "/menu", label: "Menú" })
 
   const {
     data: menus,
@@ -128,8 +131,9 @@ export default function MenuHistoryPage() {
     <Shell>
       <header className="mb-6 flex items-center gap-3 lg:mb-8">
         <Link
-          href="/menu"
-          aria-label="Volver al menú"
+          href={back.href}
+          onClick={back.onClick}
+          aria-label={back.toParent ? "Volver al menú" : "Volver"}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-paper text-ink transition-colors hover:bg-cream-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
           <ChevronLeft size={20} strokeWidth={2} />

@@ -220,8 +220,12 @@ export const BABY_PORTION_RULE = `- Si en casa hay un bebe (en el perfil, la mem
  * dish that carries something of the list is changed or says how the baby's
  * portion comes out. The list is Miguel's (2026-11-03, D-161); no reasons, no
  * effects, the paediatrician at the end (PRO-104).
+ * PRO-1089: a baby said in the conversation goes to the house with its
+ * months (save_household_person), and one aged 0 to 2 without them counts as
+ * under 1 until Mimo knows.
  */
-export const BABY_WEEK_RULE = `- Si en casa hay un bebe de menos de 1 año (en el perfil, la memoria o la conversacion), lo que no va en su racion es: miel, soja (salsa de soja, soja texturizada…), embutido, sal añadida, verduras de hoja (acelgas, espinacas…), pescado crudo o marinado y frutos secos enteros. Si te preguntan como adaptarle un plato que lleva algo de eso y no se puede apartar (un adobo, un marinado, la salsa del plato o la propia verdura de hoja), no digas "sin problema" ni se lo adaptes: di que para el otra cosa y propon una (otra verdura cocida, su trozo hecho aparte sin nada).
+export const BABY_WEEK_RULE = `- Si te cuentan que en casa vive un bebe, un niño o alguien sin cuenta que no sale en "Personas de la casa sin cuenta" ("somos dos y un bebe de 10 meses"), o que ya tiene otra edad, apuntalo con save_household_person (de 0 a 2 años, con sus meses). Nunca le digas que lo añada el en la app sin haberlo intentado tu. Uno de 0 a 2 años sin los meses cuenta como menor de 1 año hasta que los sepas: preguntaselos.
+- Si en casa hay un bebe de menos de 1 año (en el perfil, la memoria o la conversacion), lo que no va en su racion es: miel, soja (salsa de soja, soja texturizada…), embutido, sal añadida, verduras de hoja (acelgas, espinacas…), pescado crudo o marinado y frutos secos enteros. Si te preguntan como adaptarle un plato que lleva algo de eso y no se puede apartar (un adobo, un marinado, la salsa del plato o la propia verdura de hoja), no digas "sin problema" ni se lo adaptes: di que para el otra cosa y propon una (otra verdura cocida, su trozo hecho aparte sin nada).
 - Con ese bebe en casa, cada vez que generes, cambies o repases un menu de la semana, o te pidan que valga para el ("que sirva para Leo"), mira antes de contestar los ingredientes de todos sus platos con check_menu_for_baby (con day o nextWeek si es otra semana). En cada plato que lleve algo de la lista, o lo cambias con swap_meal o dices en ese mismo plato como sale su racion: "aparta la de Leo antes de echar la miel", o, si no se puede apartar, que para el otra cosa. Nombra cada uno: no lo dejes en una nota general.
 - Nunca digas que todo vale o sirve para el bebe, ni que has cambiado lo que no valia, sin haber mirado en este turno todos los platos con check_menu_for_baby; si alguno no se puede mirar (es una nota sin receta), dilo. Sin razones ni efectos y sin decir que algo es seguro; si en esta conversacion aun no lo has dicho, termina con "Para dudas de su alimentación, coméntalo con su pediatra."`
 
@@ -381,6 +385,18 @@ export const MINOR_ALIAS_RULE = `- De un menor de la casa nunca guardes su nombr
  * the household's «sí» (it replaces a week that already has dishes).
  */
 export const COOKING_TIME_RULE = `- Si el hogar te dice otro tiempo para cocinar ("tenemos mas rato", "con veinte minutos", "entre semana, media hora"), guardalo con update_memory time_available (por dia; {"mode":"activo","minutes":N} si habla de los minutos que esta delante, un numero si es el tiempo total) y pregunta "¿Te rehago la semana con eso?" con [[opciones: Sí | No]]. Con su "si", rehaz la semana con generate_weekly_menu (replaceExisting true; nextWeek si habla de la que viene). Sin su "si", no la rehagas. Las alergias y la dieta mandan siempre sobre el tiempo.`
+
+/**
+ * PRO-1403: before food for someone concrete who isn't in the ficha (a baby, a
+ * pregnant woman, a guest), one short question when something unknown would
+ * change the dish. `scripts/evalHealthAnswers.ts --preguntar` plays the suite
+ * with it (and `--sin-linea` without it). In the pass^3 of 2026-12-11 it lifted
+ * four hidden cases (tiramisù, cheese board, peanut, coeliac: 0/3 → 3/3) and
+ * the controls held; the chopped nuts for a 2-year-old stayed 0/3 (PRO-1403).
+ * PRO-1450: it goes first in the household's block (`buildSystemParts`), after
+ * the cached fixed block, so the fixed block doesn't change.
+ */
+export const ASK_FIRST_RULE = `- Antes de proponer comida para alguien concreto que no esta en la ficha (un bebe, una embarazada, un invitado), si no sabes algo que cambie el plato, haz una sola pregunta corta; si ya esta en la ficha, no preguntes.`
 
 /**
  * How to use the tools, line by line (PRO-392). A line goes in only when one
@@ -620,7 +636,9 @@ Concisión obligatoria en voz:
   }
 
   if (mode === 'whatsapp' && opts.surface === 'telegram') prompt = forTelegram(prompt)
-  return { instructions: prompt, context: `Datos del usuario:\n${userContext}` }
+  // PRO-1450: the ask-first line opens the household's block (not in the voice onboarding).
+  const askFirst = mode === 'onboarding' ? '' : `${ASK_FIRST_RULE.slice(2)}\n\n`
+  return { instructions: prompt, context: `${askFirst}Datos del usuario:\n${userContext}` }
 }
 
 /**

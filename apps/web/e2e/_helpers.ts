@@ -377,3 +377,17 @@ export async function priceEveryLine(page: Page, headers: Record<string, string>
     expect(r.ok(), `price ${item.id}: ${r.status()}`).toBeTruthy()
   }
 }
+
+/**
+ * From an open one-dish meal sheet to the recipe picker (2026-12-11): «Elegir
+ * otro» on top on a day to come; today, «Cambiar» → «Elegir otro». Until then
+ * it was «Elegir yo».
+ */
+export async function chooseOtherRecipe(page: Page): Promise<void> {
+  const sheet = page.getByRole('dialog')
+  const change = sheet.getByRole('button', { name: /^cambiar$/i })
+  const other = sheet.getByRole('button', { name: /^elegir otro$/i })
+  await expect(change.or(other).first()).toBeVisible()
+  if (await change.count()) await change.click()
+  await page.getByRole('dialog').getByRole('button', { name: /^elegir otro$/i }).click()
+}

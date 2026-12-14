@@ -3,11 +3,13 @@
 import { Suspense, useState } from "react"
 import { Camera, PenLine } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
+import { noteReplace } from "@/lib/navHistory"
 import { useAuth } from "@/lib/auth"
 import { uploadRecipeImage, useCreateRecipe } from "@/hooks/useRecipes"
 import { useIngredientLines } from "@/hooks/useIngredientLines"
 import { NewRecipePhotoCard } from "@/components/recipes/form/NewRecipePhotoCard"
 import { LintFailureError } from "@/lib/api"
+import { DietQuestions, dietQuestionsOf, withIngredientLine, type DietQuestion } from "@/components/recipes/form/DietQuestions"
 import { PhotoRecipeUpload } from "@/components/recipes/PhotoRecipeUpload"
 import { UrlRecipeImport } from "@/components/recipes/UrlRecipeImport"
 import { IngredientLinesField, StepsTextField } from "@/components/recipes/form/RecipeTextFields"
@@ -16,7 +18,6 @@ import { FitChip, cycleFit } from "@/components/recipes/FitChip"
 import {
   Field,
   FieldError,
-  FORCE_PILL,
   FormCard,
   FormErrors,
   FormHeader,
@@ -131,9 +132,15 @@ function NewRecipePageInner() {
 
   // Per-field validation errors surfaced after a submit attempt.
   const [errors, setErrors] = useState<Record<string, string>>({})
-  // Set to true after the server rejects with lint errors. The next click
-  // re-submits with ?force=1 so the user can save the recipe anyway.
-  const [allowForce, setAllowForce] = useState(false)
+  // PRO-1116: a finding never stops the save (it stays on the recipe as
+  // «Revisa»). Only a step naming meat, fish, shellfish or an allergen not
+  // listed asks first: «Añadir» or «Guardar así».
+  const [dietQuestions, setDietQuestions] = useState<DietQuestion[]>([])
+
+  function addDietLine(q: DietQuestion) {
+    setIngredientText((t) => withIngredientLine(t, q.term))
+    setDietQuestions((qs) => qs.filter((x) => x !== q))
+  }
 
   function handlePhotoExtracted(data: ExtractedRecipe) {
     setName(data.name)
@@ -231,14 +238,13 @@ function NewRecipePageInner() {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    // The user picked between two type="submit" buttons. The secondary one
-    // carries name="force"; the primary doesn't. Read that from the native
-    // submitter — relying on closure state (allowForce) would be stale
-    // because state updates are async vs the click handler that fires
-    // before this runs.
+    // «Guardar así» (name="asis") saves without asking about the diet; the
+    // primary button asks first. Read from the native submitter: closure
+    // state would lag behind the click.
     const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
-    const useForce = submitter?.name === "force"
+    const asIs = submitter?.name === "asis"
     setErrors({})
+    setDietQuestions([])
 
     // The rest of the form first, with the lines standing in: nothing is
     // created while the name or the meal is missing.
@@ -285,7 +291,7 @@ function NewRecipePageInner() {
       return
     }
 
-    createRecipe.mutate({ ...parsed.data, force: useForce, ownPhoto: !!ownPhoto }, {
+    createRecipe.mutate({ ...parsed.data, force: true, askDiet: !asIs, ownPhoto: !!ownPhoto }, {
       onSuccess: async (created) => {
         // Own photo first, then away. If the upload fails the recipe is
         // still saved: the editor says so and offers both buttons again.
@@ -301,20 +307,27 @@ function NewRecipePageInner() {
         }
         // Land on the ficha with «Lista. He puesto…» and «Cambiar» (PRO-1114);
         // on the editor when the own photo didn't upload, to try again there.
-        router.push(photoFailed ? `/recipes/${created.id}/edit?foto=fallo` : `/recipes/${created.id}?creada=1`)
+        // In this form's place, so «‹» there goes back to where «Nueva receta»
+        // was opened (the menu, the catalogue), not to an empty form.
+        const dest = photoFailed ? `/recipes/${created.id}/edit?foto=fallo` : `/recipes/${created.id}?creada=1`
+        noteReplace(dest)
+        router.replace(dest)
       },
       onError: (err) => {
-        // If the server returned a typed lint failure, route each issue to
-        // the field that produced it AND surface a secondary "Guardar
-        // igualmente" path — these are advisory, not hard blockers.
+        // The diet question (PRO-1116), or what still can't be saved (a
+        // broken step → ingredient link), pinned to its field.
         if (err instanceof LintFailureError) {
+          const questions = dietQuestionsOf(err.issues)
+          if (questions) {
+            setDietQuestions(questions)
+            return
+          }
           const next: Record<string, string> = {}
           for (const issue of err.issues) {
             const key = issue.path && issue.path.length > 0 ? issue.path : "_form"
             if (!next[key]) next[key] = issue.message
           }
           setErrors(next)
-          setAllowForce(true)
           if (Object.keys(next).some((k) => !/^(name|ingredients|steps)\b/.test(k) && k !== "_form")) setMoreOpen(true)
         } else {
           setErrors({ _form: err.message ?? "Error al crear la receta." })
@@ -347,7 +360,7 @@ function NewRecipePageInner() {
       <div className="mx-auto max-w-[var(--page-max)] px-4 pb-10 pt-4 sm:px-5 lg:px-8 lg:pt-8">
         <FormHeader
           backHref="/recipes"
-          backLabel="Volver al catalogo"
+          backLabel="Volver al catálogo"
           eyebrow="Nueva entrada"
           title="Una nueva"
           accent="receta"
@@ -371,7 +384,10 @@ function NewRecipePageInner() {
         <div hidden={mode !== "import"} className={mode === "import" ? "mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-6" : "hidden"}>
           <PhotoRecipeUpload onExtracted={handlePhotoExtracted} />
           <UrlRecipeImport
-            onImported={(recipeId) => router.push(`/recipes/${recipeId}/edit`)}
+            onImported={(recipeId) => {
+              noteReplace(`/recipes/${recipeId}/edit`)
+              router.replace(`/recipes/${recipeId}/edit`)
+            }}
           />
         </div>
 
@@ -667,32 +683,14 @@ function NewRecipePageInner() {
             </MoreOptions>
           </div>
 
-          {/* Submit: error summary (+ "Guardar igualmente" after lint
-              warnings) and the sticky ink pill. */}
+          {/* Submit: error summary, the diet question (PRO-1116) and the
+              sticky ink pill. */}
           {/* The bar must be a direct child of the form: a sticky element
               only sticks inside its parent's box. */}
           <RequiredNote className="mt-4" />
           <div className="mt-6">
-            <FormErrors
-              errors={errors}
-              title={allowForce ? "Avisos" : "Faltan datos:"}
-              footnote={
-                allowForce
-                  ? 'Estos avisos no impiden guardar. Corrige y pulsa "Guardar receta" otra vez, o usa "Guardar igualmente" para aceptarlos tal cual.'
-                  : undefined
-              }
-            >
-              {allowForce && (
-                <button
-                  type="submit"
-                  name="force"
-                  disabled={createRecipe.isPending || resolving}
-                  className={FORCE_PILL}
-                >
-                  {createRecipe.isPending ? "Guardando..." : "Guardar igualmente"}
-                </button>
-              )}
-            </FormErrors>
+            <FormErrors errors={errors} title="Faltan datos:" />
+            <DietQuestions questions={dietQuestions} onAdd={addDietLine} pending={createRecipe.isPending || resolving} />
           </div>
           <SaveBar
             submitLabel={

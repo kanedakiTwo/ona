@@ -58,7 +58,7 @@ import { isShoppingReminderWindow } from './proactive.js'
 import { loadHouseholdAlertTimes, loadUserAlertPrefs, mergeAlertPrefs, setAlertPrefs } from '../notifications/alertPrefs.js'
 import { ratingToSave } from './checkinButtons.js'
 import { detectLanguage, type Lang } from './language.js'
-import { DORMANT_SKIPPED_KINDS, FATIGUE_KINDS, FATIGUE_STREAK, PAUSE_ASK_KIND, avisoPauseState, fatigueQuestion, isDormant, type FatigueKind } from './fatigue.js'
+import { DORMANT_SKIPPED_KINDS, FATIGUE_KINDS, FATIGUE_STREAK, PAUSE_ASK_KIND, avisoPauseState, avisosPausedBefore, fatigueQuestion, isDormant, type FatigueKind } from './fatigue.js'
 import { OPT_OUT_REASON_TAG, type OptOutReason } from './optOutReason.js'
 import { fallbackKindsToday, pushFallbackForProactive, type WhatsAppAlertState } from '../notifications/channels.js'
 import { fillRecipeNames } from '../menuNames.js'
@@ -366,6 +366,19 @@ export async function avisosMayGo(link: LinkWithUser, templateKind: string, now:
   } catch (err: any) {
     console.warn('[whatsapp] aviso pause not read (sending):', err?.message ?? err)
     return true
+  }
+}
+
+/**
+ * PRO-1435: were the avisos paused by silence before this inbound message?
+ * Its own row (already stored) is what lifts the pause. Never throws: false.
+ */
+export async function avisosWerePaused(phone: string, wamid: string, now: Date = new Date()): Promise<boolean> {
+  try {
+    return avisosPausedBefore(await store.avisoActivity(phone, new Date(now.getTime() - 180 * 24 * 60 * 60 * 1000)), wamid)
+  } catch (err: any) {
+    console.warn('[whatsapp] aviso pause not read (no line):', err?.message ?? err)
+    return false
   }
 }
 

@@ -3,7 +3,7 @@
  * the protein of each táper of the arroz ×8 when the ficha showed «PROTEÍNAS
  * 42.1 g», and gave 264 kcal of a salteado whose ficha says «Aún no podemos
  * calcular la nutrición de esta receta». get_recipe_details now carries the
- * ficha's «Nutrición por ración», or that it has none.
+ * ficha's «Nutrición por ración», or that it has none (exam case p-1448).
  */
 import { describe, expect, it } from 'vitest'
 import { recipeDetailsSummary, recipeNutritionLine } from '../services/assistant/skills.js'

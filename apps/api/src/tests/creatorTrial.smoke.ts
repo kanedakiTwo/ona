@@ -18,11 +18,7 @@ import { API_URL, reachable } from './smokeEnv.js'
 import { db } from '../db/connection.js'
 import { householdMembers, households, users, waitlistEntries } from '../db/schema.js'
 import { hashInviteToken, waitlistInviteToken } from '../services/waitlistInvites.js'
-<<<<<<< d2caeccc1a2be5c33b5c92f8556b6207f3630d7a
-import { firstChargeInstant } from '../services/billing.js'
-=======
 import { MIN_DAYS_CARD_TO_CHARGE } from '@ona/shared'
->>>>>>> 95e6b0faca4470890a83b679ad8031e708e3916a
 
 const tag = `crt${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 const inBeta = Date.now() < Date.parse('2026-12-15T00:00:00+01:00')
@@ -111,26 +107,12 @@ async function inviteFromWaitlist(email: string): Promise<string> {
   return token
 }
 
-<<<<<<< d2caeccc1a2be5c33b5c92f8556b6207f3630d7a
-describe.skipIf(!reachable || !inBeta)('4 weeks free with a creator link (PRO-353)', () => {
-  it('signing up with `signupSource: "cr-prueba"`: 28 days, first charge on 12 January; without it, 14 and 29 December', async () => {
-    // The first charge is also never sooner than the days a card needs before
-    // it (`firstChargeInstant`): late on the last beta days, 14 days from
-    // launch is too soon and it moves on a day (PRO-1476, CI of 2026-12-14).
-    // Early enough: 12 January with the link, 29 December without.
-    const expected = (trialDays: number) => firstChargeInstant({ userCreatedAt: null, now: new Date(), trialDays }).toISOString()
-    const withLink = await register({ signupSource: 'cr-prueba' })
-    expect(await trial(withLink.token)).toEqual({ trialDays: 28, firstChargeAt: expected(28) })
-    const without = await register()
-    expect(await trial(without.token)).toEqual({ trialDays: 14, firstChargeAt: expected(14) })
-=======
 describe.skipIf(!reachable)('4 weeks free with a creator link (PRO-353)', () => {
   it('signing up with `signupSource: "cr-prueba"`: 28 days (first charge on 12 January in the beta); without it, 14 (29 December)', async () => {
     const withLink = await register({ signupSource: 'cr-prueba' })
     await expectTrial(withLink.token, 28, '2027-01-12T11:00:00.000Z')
     const without = await register()
     await expectTrial(without.token, 14, '2026-12-29T11:00:00.000Z')
->>>>>>> 95e6b0faca4470890a83b679ad8031e708e3916a
   })
 
   it('`ref=crema` or `ref=cr` give nothing', async () => {

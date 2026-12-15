@@ -32,6 +32,7 @@ export async function restrictionConflicts(ctx: SkillContext, recipeId: string):
     .where(eq(recipeSteps.recipeId, recipeId))
   const stepTexts = [...(steps ?? [])].sort((a: any, b: any) => a.index - b.index).map((s: any) => s.text ?? '')
   const ingredientRows = (ings ?? []) as RestrictableRecipe['ingredients']
+  // A recipe id that isn't there has no allergens, ingredients or steps: no conflicts.
   const recipe: RestrictableRecipe = {
     allergens: row?.allergens ?? [],
     ingredients: ingredientRows,

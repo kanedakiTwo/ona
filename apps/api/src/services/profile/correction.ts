@@ -34,7 +34,7 @@ const FORMAT: Record<string, string> = {
   prep_habits: '["Pongo las legumbres en remojo la noche antes"] (lista de frases)',
   nutrition_principles: '["Aceite de oliva siempre"] (lista de frases)',
   restrictions: '["sin gluten","vegetariano"] (lista)',
-  time_available: '{"lunes":{"mode":"activo","minutes":20},"sabado":{"mode":"total","minutes":90}} (mode activo = minutos de trabajo, total = de principio a fin)',
+  time_available: '{"lunes":{"activo":20},"sabado":{"activo":30,"total":90}} (activo = minutos de trabajo, total = de principio a fin; cada día uno, los dos o ninguno)',
   meal_times: '{"lunch":"14:00","dinner":"21:00"}',
   cuisine_bias: '{"española":70,"italiana":30}',
   weekly_budget_eur: '80',

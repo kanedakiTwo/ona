@@ -1,4 +1,5 @@
 import { and, desc, eq, gt, gte, isNull, like, or, inArray } from 'drizzle-orm'
+import { markEmailConfirmed } from '../emailConfirmation.js'
 import { db } from '../../db/connection.js'
 import { users, whatsappLinkCodes, whatsappLinks, whatsappMessages } from '../../db/schema.js'
 import type { InboundMessage } from './webhookParser.js'
@@ -197,6 +198,8 @@ async function linkPhoneToUser(tx: Tx, phone: string, userId: string, profileNam
   // Proactive messages are opt-in: a new link starts with notify off and the
   // inbound flow asks right away (inbound.ts → COPY.optInPrompt).
   await tx.insert(whatsappLinks).values({ userId, phone, profileName, lastInboundAt: now, notify: false })
+  // Correo comprobado (specs/auth.md): connecting WhatsApp proves the account is a person.
+  await markEmailConfirmed(userId, 'whatsapp', tx as unknown as Parameters<typeof markEmailConfirmed>[2])
   await tx
     .update(whatsappMessages)
     .set({ userId })

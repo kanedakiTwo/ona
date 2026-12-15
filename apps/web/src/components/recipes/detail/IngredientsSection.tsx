@@ -35,6 +35,9 @@ interface Props {
    *     quantity rendered next to it in terracotta.
    *   - `add`    → extra rows appended at the bottom with a subtle highlight.
    * Pass `null`/undefined on the public/read-only path (no edit affordance).
+   * With changes, a line over the list says «Cambiado solo para vuestra casa
+   * · Deshacer todo» (asks first, inside the page); while editing, «Los
+   * cambios son solo para tu casa: …» (2026-12-15).
    */
   overrides?: IngredientOverride[] | null
   /**
@@ -89,6 +92,9 @@ export function IngredientsSection({
   const [editing, setEditing] = useState(false)
   const [editingRow, setEditingRow] = useState<string | null>(null)
   const [addingRow, setAddingRow] = useState(false)
+  // «Deshacer todo» asks first, inside the page (no browser dialog).
+  const [confirmUndoAll, setConfirmUndoAll] = useState(false)
+  const hasChanges = editable && safeOverrides.length > 0
   // PRO-1402: out of the editor a removed ingredient is not in the recipe.
   const groups = groupIngredientsBySection(
     editing
@@ -181,6 +187,56 @@ export function IngredientsSection({
       )}
 
       <div className={plain ? "space-y-5" : "space-y-6"}>
+        {/* 2026-12-15: the household's changes are only theirs — said in plain words. */}
+        {editable && editing && (
+          <p className="text-[13px] leading-snug text-[#4A4239]" data-testid="ingredients-edit-hint">
+            Los cambios son solo para tu casa: los verás aquí, al cocinar y en la lista
+          </p>
+        )}
+        {hasChanges && (
+          <div className="rounded-xl bg-[#F2EDE0] px-3 py-2 text-[13px] text-[#4A4239]" data-testid="ingredients-household-changes">
+            {confirmUndoAll ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>¿Quitar todos los cambios y volver a la receta original?</span>
+                <span className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOverridesChange?.([])
+                      setConfirmUndoAll(false)
+                      setEditingRow(null)
+                      setAddingRow(false)
+                    }}
+                    disabled={saving}
+                    className="min-h-10 font-semibold text-[#C65D38] underline underline-offset-4 disabled:opacity-40"
+                  >
+                    Sí, deshacer todo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmUndoAll(false)}
+                    className="min-h-10 text-[#4A4239] underline underline-offset-4"
+                  >
+                    Cancelar
+                  </button>
+                </span>
+              </div>
+            ) : (
+              <span className="flex flex-wrap items-center gap-x-1.5">
+                <span>Cambiado solo para vuestra casa</span>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => setConfirmUndoAll(true)}
+                  disabled={saving}
+                  className="min-h-10 font-medium text-[#1A1612] underline underline-offset-4 disabled:opacity-40"
+                >
+                  Deshacer todo
+                </button>
+              </span>
+            )}
+          </div>
+        )}
         {groups.map((group, gi) => (
           <div key={gi}>
             {group.section && (

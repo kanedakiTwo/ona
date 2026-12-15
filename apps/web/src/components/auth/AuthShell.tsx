@@ -129,10 +129,12 @@ export function AuthField({
   autoComplete,
   readOnly,
   hint,
+  onBlur,
 }: {
   label: string
   value: string
   onChange: (v: string) => void
+  onBlur?: () => void
   type?: string
   autoFocus?: boolean
   autoComplete?: string
@@ -154,6 +156,7 @@ export function AuthField({
         required
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
         autoFocus={autoFocus}
         autoComplete={autoComplete}
         readOnly={readOnly}

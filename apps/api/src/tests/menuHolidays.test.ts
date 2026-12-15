@@ -79,25 +79,25 @@ const rapido = { lunes: 30, martes: 30, miercoles: 30, jueves: 30, viernes: 30 }
 describe('time limits on a holiday', () => {
   it('a Thursday holiday in the household’s comunidad has no 30-minute limit; in another comunidad it keeps it', () => {
     const base = weekTimeBudgets(rapido, {})
-    expect(base[THURSDAY]).toEqual({ mode: 'total', minutes: 30 })
+    expect(base[THURSDAY]).toEqual({ total: 30 })
     expect(holidayTimeBudgets(base, WEEK, 'AR').budgets[THURSDAY]).toBeUndefined()
-    expect(holidayTimeBudgets(base, WEEK, 'MD').budgets[THURSDAY]).toEqual({ mode: 'total', minutes: 30 })
-    expect(holidayTimeBudgets(base, WEEK, null).budgets[THURSDAY]).toEqual({ mode: 'total', minutes: 30 })
+    expect(holidayTimeBudgets(base, WEEK, 'MD').budgets[THURSDAY]).toEqual({ total: 30 })
+    expect(holidayTimeBudgets(base, WEEK, null).budgets[THURSDAY]).toEqual({ total: 30 })
     // The other days don't change, and the input isn't touched.
-    expect(holidayTimeBudgets(base, WEEK, 'AR').budgets[2]).toEqual({ mode: 'total', minutes: 30 })
-    expect(base[THURSDAY]).toEqual({ mode: 'total', minutes: 30 })
+    expect(holidayTimeBudgets(base, WEEK, 'AR').budgets[2]).toEqual({ total: 30 })
+    expect(base[THURSDAY]).toEqual({ total: 30 })
   })
 
   it('takes Saturday’s limit when the household has one', () => {
-    const base: Record<number, DayTimeBudget> = { 3: { mode: 'total', minutes: 30 }, 5: { mode: 'activo', minutes: 45 } }
-    expect(holidayTimeBudgets(base, WEEK, 'CL').budgets[THURSDAY]).toEqual({ mode: 'activo', minutes: 45 })
+    const base: Record<number, DayTimeBudget> = { 3: { total: 30 }, 5: { activo: 45 } }
+    expect(holidayTimeBudgets(base, WEEK, 'CL').budgets[THURSDAY]).toEqual({ activo: 45 })
   })
 
   it('single-slot paths (Cambiar al azar…) apply the same rule', () => {
     const memory = { time_available: { value: rapido }, region: { value: 'AR' } }
     expect(slotTimeBudget(memory, WEEK, THURSDAY)).toBeNull()
-    expect(slotTimeBudget({ ...memory, region: { value: 'MD' } }, WEEK, THURSDAY)).toEqual({ mode: 'total', minutes: 30 })
-    expect(slotTimeBudget(memory, WEEK, 2)).toEqual({ mode: 'total', minutes: 30 })
+    expect(slotTimeBudget({ ...memory, region: { value: 'MD' } }, WEEK, THURSDAY)).toEqual({ total: 30 })
+    expect(slotTimeBudget(memory, WEEK, 2)).toEqual({ total: 30 })
   })
 
   it('the generator: the holiday Thursday takes long recipes in Aragón; in Madrid it keeps to the short ones (never empty, 2026-12-01)', () => {

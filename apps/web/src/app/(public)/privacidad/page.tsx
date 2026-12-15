@@ -39,6 +39,10 @@ export default function PrivacidadPage() {
           <H2>2. Qué datos tratamos</H2>
           <ul className="ml-5 list-disc space-y-2">
             <li><strong>Cuenta:</strong> nombre de usuario, email y contraseña (guardada cifrada, nunca en claro).</li>
+            <li data-testid="privacy-household-diet">
+              La dieta de tu casa (vegetariana, vegana o sin alcohol): la usamos para hacer tus menús, como el resto de
+              tus preferencias.
+            </li>
             <li>
               <strong>Datos de salud y alimentación:</strong> sexo, edad, peso, altura y nivel de actividad
               (para calcular tus calorías), alergias, intolerancias y restricciones (para que Mimoia no te
@@ -46,7 +50,9 @@ export default function PrivacidadPage() {
               datos de salud, y una dieta por motivos religiosos (como halal) revela tus creencias: solo los
               tratamos porque tú nos los das, con tu consentimiento explícito.{" "}
               <span data-testid="privacy-chat-allergies">
-                Lo das una sola vez, desde tu perfil o cuando Mimo te lo pide en el chat (en la web o por WhatsApp).
+                Lo das una vez: al marcar la primera alergia en el alta o en tu perfil, o cuando Mimo te lo pide en el
+                chat (en la web o por WhatsApp). Para tu edad, sexo, peso, altura y nivel de actividad te pedimos un
+                permiso aparte, en tu perfil, solo si quieres que calculemos tus calorías.
                 A partir de ahí, Mimo anota en la ficha de tu casa las alergias, intolerancias y cosas que no podéis
                 comer que le cuentes, y te avisa cada vez. Puedes borrar cualquiera, o retirar el permiso y borrarlas
                 todas, en tu perfil o diciéndoselo a Mimo. Si le cuentas a Mimo una alergia sin habernos dado ese
@@ -148,8 +154,8 @@ export default function PrivacidadPage() {
             explícito (art. 9.2.a RGPD), que puedes retirar en cualquier momento borrando esos datos o tu cuenta.{" "}
             <span data-testid="privacy-religious-diet-basis">
               Los datos de salud y, si la indicas, tu dieta por motivos religiosos los tratamos solo con tu
-              consentimiento explícito (art. 9.2.a RGPD), que nos das aparte, una única vez (desde tu perfil o con el
-              botón del chat), y que puedes retirar cuando quieras en tu perfil o pidiéndoselo a Mimo. Si lo retiras,
+              consentimiento explícito (art. 9.2.a RGPD), que nos das aparte (al marcar una alergia en el alta, en tu
+              perfil o con el botón del chat; el de los datos físicos, en tu perfil), y que puedes retirar cuando quieras en tu perfil o pidiéndoselo a Mimo. Si lo retiras,
               los borramos.
             </span>{" "}
             Los avisos proactivos por WhatsApp solo se envían si los activas; por Telegram, al conectarlo, salvo que ya

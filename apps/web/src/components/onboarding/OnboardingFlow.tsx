@@ -57,6 +57,7 @@ import { FieldLabel } from "@/components/FieldLabel"
 import { readFreeRestrictions } from "@/lib/readFreeRestrictions"
 import { Accent, OnboardingHeader, OnboardingShell } from "./OnboardingShell"
 import { NoComemosPicker, pendingDislike, restrictionsToSave, type NoComemosConsent, type NoComemosValue } from "./NoComemosPicker"
+import { isOtherDiet } from "@/lib/noComemos"
 import { postTasteOffer, useTasteStatus } from "@/hooks/useTaste"
 import { RepertoireIntake } from "@/components/taste/RepertoireIntake"
 import { onboardingStepKey, trackUsage } from "@/lib/usageEvents"
@@ -129,7 +130,7 @@ function joinList(items: string[], last: string): string {
 /** Pure: the lines of «Así lo he entendido» that come from the screens themselves (what they don't eat, what they cook often). */
 export function understoodLines(v: { noComemos: NoComemosValue; consent: NoComemosConsent; often: string[] }): string[] {
   const dietLabels = v.noComemos.diets
-    .filter((d) => d !== "halal" || v.consent.religion)
+    .filter((d) => (d === "halal" ? v.consent.religion : !isOtherDiet(d) || v.consent.health))
     .map((d) => HOUSEHOLD_DIETS.find((x) => x.value === d)?.label.toLowerCase() ?? d)
   const allergyLabels = v.consent.health ? v.noComemos.allergies.map((a) => ALLERGY_PRESETS.find((p) => p.value === a)?.label.toLowerCase() ?? a) : []
   const out: string[] = []

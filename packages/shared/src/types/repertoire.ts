@@ -40,6 +40,23 @@ export const REPERTOIRE_ANSWER_LABELS: Record<RepertoireAnswer, string> = {
 }
 
 /**
+ * The four answers a card shows since the prueba de cero (2026-12-11): «A
+ * menudo · A veces · Me apetece probarlo · No es para nosotros». «Mejor en
+ * fin de semana» went: the menu deduces it from each day's time (a dish that
+ * doesn't fit a weekday's time goes to the weekend). «Me apetece probarlo» is
+ * `wantSometimes`: a new dish now and then, not two weeks running. The other
+ * keys stay valid for answers saved before.
+ */
+export const REPERTOIRE_CARD_ANSWERS = ['often', 'sometimes', 'wantSometimes', 'notForUs'] as const satisfies readonly RepertoireAnswer[]
+
+export const REPERTOIRE_CARD_LABELS: Record<(typeof REPERTOIRE_CARD_ANSWERS)[number], string> = {
+  often: 'A menudo',
+  sometimes: 'A veces',
+  wantSometimes: 'Me apetece probarlo',
+  notForUs: 'No es para nosotros',
+}
+
+/**
  * How an answer is stored as a verdict (`recipe_verdicts`), so the menu
  * generator reads it with no new values: «A menudo», «A veces» and «Mejor en
  * fin de semana» are the repertoire (love; the last one on Saturday and

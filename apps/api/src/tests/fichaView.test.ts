@@ -34,7 +34,7 @@ const EXAMPLES: Record<string, unknown> = {
   'household.kids_2_to_10': 1,
   region: 'MD',
   caprichos_per_week: 3,
-  time_available: { lunes: { mode: 'activo', minutes: 20 } },
+  time_available: { lunes: { activo: 20 } },
   meal_times: { lunch: '14:00', dinner: '21:00' },
   cuisine_bias: { española: 70, italiana: 30 },
   restrictions: ['sin lactosa'],

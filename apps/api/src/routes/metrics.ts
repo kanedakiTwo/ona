@@ -8,6 +8,7 @@ import { loadCapHits } from '../services/capHits.js'
 import { loadApiSaldo } from '../services/apiSaldo.js'
 import { loadApiPace } from '../services/spendPace.js'
 import { loadDraftRecipes } from '../services/draftRecipes.js'
+import { loadPlanGrantsSummary } from '../services/planGrants.js'
 import { loadFeatureUsageReport } from '../services/featureUsageReport.js'
 import { loadAssistantFlags } from '../services/assistantFlags.js'
 import { basketGapsForToken, basketSendsForToken, loadBasketGaps, loadBasketSends } from '../services/basketExtension.js'
@@ -21,7 +22,9 @@ import { flagsForAgents } from '../services/agentView.js'
  *     reached a spend cap this Madrid month (PRO-1090, services/capHits.ts),
  *     `apiSaldo`: since when Anthropic has no credit (PRO-1101, services/apiSaldo.ts),
  *     `apiPace`: the month's API spend against its pace line (D-1040, services/spendPace.ts),
- *     and `recipes`: drafts waiting for Miguel, by batch (PRO-1119, services/draftRecipes.ts);
+ *     `recipes`: drafts waiting for Miguel, by batch (PRO-1119, services/draftRecipes.ts),
+ *     and `planGrants`: the gifted Esencial seats — total, in use, free and a
+ *     short list by household id prefix (services/planGrants.ts; null if the read fails);
  *   - GET /admin/usage?days=28[&includeInternal=1] — product analytics from
  *     `usage_events`: counts per day and event, active households, activation
  *     funnel (specs/metrics.md "Usage events"), and `mimoCache`: Mimo's cache
@@ -56,14 +59,15 @@ const flag = (raw: unknown) => raw === '1' || raw === 'true'
 router.get('/admin/metrics', metricsAuth, async (req, res) => {
   try {
     const weeks = intParam(req.query.weeks, 8, 1, 52)
-    const [metrics, capHits, apiSaldo, apiPace, recipes] = await Promise.all([
+    const [metrics, capHits, apiSaldo, apiPace, recipes, planGrants] = await Promise.all([
       loadBusinessMetrics({ weeks, includeInternal: flag(req.query.includeInternal) }),
       loadCapHits(),
       loadApiSaldo(),
       loadApiPace(),
       loadDraftRecipes(),
+      loadPlanGrantsSummary(),
     ])
-    res.json({ ...metrics, capHits, apiSaldo, apiPace, recipes })
+    res.json({ ...metrics, capHits, apiSaldo, apiPace, recipes, planGrants })
   } catch (err: any) {
     console.error('[metrics] failed:', err?.message ?? err)
     res.status(500).json({ error: 'Internal server error' })

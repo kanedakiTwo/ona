@@ -35,6 +35,8 @@ export const MENU_NOTICE_ORDER = [
   "whatsapp",
   /** `SeanEllisCard`. */
   "sean-ellis",
+  /** `EmailConfirmNotice`: the email still to confirm (soft; «Ahora no» hides it for a day). */
+  "email",
   /** `AccountAccessNotice`: Gratis, the first charge, the founder price, the trial's last days. */
   "billing",
 ] as const

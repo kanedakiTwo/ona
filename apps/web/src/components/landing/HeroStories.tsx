@@ -65,11 +65,13 @@ export const STORIES: Story[] = [
   },
   {
     day: "Martes",
-    img: "/images/recipes/bacalao-con-tomate.jpg",
-    alt: "Bacalao con tomate",
+    // Legal (2026-12-15): the swap must have no egg at all — the catalogue's «Bacalao con
+    // tomate» is covered with mayonnaise; «Merluza a la gallega» has none (checked in production).
+    img: `${CATALOGUE_PHOTO}/36b4f962-56ae-4532-bdd0-60affb280daf.jpg`,
+    alt: "Merluza a la gallega",
     user: "Lucas es alérgico al huevo.",
     mimo: "Apuntado, y cambiado el plato.",
-    card: { kind: "swap", day: "Viernes", from: "Tortilla de patatas", to: "Bacalao con tomate" },
+    card: { kind: "swap", day: "Viernes", from: "Tortilla de patatas", to: "Merluza a la gallega" },
   },
   {
     day: "Miércoles",

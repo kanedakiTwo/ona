@@ -105,3 +105,15 @@ test('reduced motion: the stories never move by themselves; a tap shows the next
   await page.getByTestId('hero-pase-tap').click()
   await expect(pase).toHaveAttribute('data-active', '1')
 })
+
+test('the allergy message swaps to a dish with no egg and the label line sits under the frame (Legal, 2026-12-15)', async ({ page }) => {
+  await page.goto('/')
+  const pase = page.getByTestId('hero-pase')
+  await expect(pase).toHaveAttribute('data-active', '0', { timeout: 15_000 })
+  await pase.getByRole('button', { name: 'Mensaje 4 de 6' }).click()
+  await expect(page.getByTestId('hero-pase-mimo')).toHaveText('Apuntado, y cambiado el plato.')
+  const body = page.getByTestId('hero-pase-body')
+  await expect(body).toContainText('Merluza a la gallega')
+  await expect(body).not.toContainText('Bacalao con tomate')
+  await expect(page.getByTestId('hero-pase-alergias')).toHaveText('Con alergias, revisa siempre las etiquetas de lo que compras.')
+})

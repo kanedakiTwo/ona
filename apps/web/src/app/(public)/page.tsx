@@ -153,6 +153,9 @@ function Hero() {
           transition={{ duration: 1.2, ease: [0.19, 1, 0.22, 1] }}
         >
           <HeroStories />
+          <p className="mt-2 text-center text-xs text-[#1A1612]/60" data-testid="hero-pase-alergias">
+            Con alergias, revisa siempre las etiquetas de lo que compras.
+          </p>
         </motion.div>
       </div>
 

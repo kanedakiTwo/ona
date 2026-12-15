@@ -4,8 +4,10 @@
  * «¿Hay algo que no coméis?» of the sign-up (prueba de cero, 2026-12-11; Legal
  * the same day): three short blocks.
  *
- * 1. «En casa somos…»: vegetarianos, veganos, halal, sin alcohol. Halal opens
- *    its own permission line; the other three need none.
+ * 1. «En casa somos…»: vegetarianos, veganos, halal, sin alcohol and «Otra…».
+ *    Halal opens its own permission line; the other three need none. What is
+ *    written in «Otra…» («sin cerdo», «pescetarianos») goes with the
+ *    allergies' permission (`otherDiet`).
  * 2. «Alergias e intolerancias»: active from the start. The first one tapped
  *    opens, once, the permission line under the block («Sí, doy mi permiso»
  *    / «No, gracias» / «Más información»). Nothing of health leaves the
@@ -32,7 +34,7 @@ import {
 } from "@ona/shared"
 import { cn } from "@/lib/utils"
 import { ConsentLine } from "@/components/ConsentLine"
-import { MAX_TAG, type NoComemosConsent, type NoComemosValue } from "@/lib/noComemos"
+import { MAX_TAG, isOtherDiet, otherDiet, type NoComemosConsent, type NoComemosValue } from "@/lib/noComemos"
 
 export { pendingDislike, restrictionsToSave, type NoComemosConsent, type NoComemosValue } from "@/lib/noComemos"
 
@@ -69,6 +71,8 @@ export function NoComemosPicker({
   const [error, setError] = useState("")
   const [otherOpen, setOtherOpen] = useState(false)
   const [other, setOther] = useState("")
+  const [dietOtherOpen, setDietOtherOpen] = useState(false)
+  const [dietOther, setDietOther] = useState("")
   /** «¿Es alergia o intolerancia?» about what was typed in the dislikes box. */
   const [asking, setAsking] = useState<{ text: string; preset: string | null } | null>(null)
 
@@ -107,7 +111,19 @@ export function NoComemosPicker({
 
   function declineHealth() {
     setHealthLine("declined")
-    onChange({ ...value, allergies: [] })
+    onChange({ ...value, allergies: [], diets: value.diets.filter((d) => !isOtherDiet(d)) })
+  }
+
+  function addOtherDiet() {
+    const r = otherDiet(dietOther)
+    setDietOther("")
+    if (!r) return
+    if (r.kind === "chip") toggleDiet(r.diet, true)
+    else if (r.kind === "asks") setAsking({ text: r.text, preset: r.preset })
+    else if (!value.diets.includes(r.text)) {
+      if (!consent.health) setHealthLine("open")
+      onChange({ ...value, diets: [...value.diets, r.text] })
+    }
   }
 
   function declineReligion() {
@@ -158,8 +174,10 @@ export function NoComemosPicker({
   }
 
   const pendingHealth = !consent.health
+  const ownDiets = value.diets.filter(isOtherDiet)
+  const healthData = value.allergies.length > 0 || ownDiets.length > 0
   const waiting =
-    (healthLine === "open" && value.allergies.length > 0 && !consent.health) ||
+    (healthLine === "open" && healthData && !consent.health) ||
     (religionLine === "open" && value.diets.includes("halal") && !consent.religion) ||
     asking !== null
   useEffect(() => onPendingChange?.(waiting), [waiting, onPendingChange])
@@ -177,7 +195,28 @@ export function NoComemosPicker({
             </button>
           )
         })}
+        {ownDiets.map((d) => (
+          <button key={d} type="button" aria-pressed onClick={() => toggleDiet(d)} aria-label={`Quitar ${d}`} className={cn(chip(true, pendingHealth), "inline-flex items-center gap-1")}>
+            {d} <X size={13} aria-hidden="true" />
+          </button>
+        ))}
+        <button type="button" aria-expanded={dietOtherOpen} onClick={() => setDietOtherOpen((o) => !o)} className={chip(false)}>
+          Otra…
+        </button>
       </div>
+      {dietOtherOpen && (
+        <input
+          type="text"
+          aria-label="Otra forma de comer"
+          value={dietOther}
+          maxLength={MAX_TAG}
+          onChange={(e) => setDietOther(e.target.value)}
+          onKeyDown={(e) => onKey(e, addOtherDiet)}
+          onBlur={addOtherDiet}
+          placeholder="Escríbela (p. ej. sin cerdo, pescetarianos)"
+          className={cn(FIELD, "mt-3")}
+        />
+      )}
       {value.diets.includes("halal") && <p className="mt-2 text-[13px] leading-snug text-ink-muted">{HALAL_HINT}</p>}
       {religionLine === "open" && value.diets.includes("halal") && (
         <ConsentLine
@@ -228,7 +267,7 @@ export function NoComemosPicker({
           className={cn(FIELD, "mt-3")}
         />
       )}
-      {healthLine === "open" && value.allergies.length > 0 && (
+      {healthLine === "open" && healthData && (
         <ConsentLine
           testId="health-consent-line"
           className="mt-3"
@@ -239,7 +278,7 @@ export function NoComemosPicker({
           onNo={declineHealth}
         />
       )}
-      {healthLine === "declined" && value.allergies.length === 0 && (
+      {healthLine === "declined" && !healthData && (
         <p role="status" className="mt-2 text-[13px] text-ink-muted">
           {HEALTH_CONSENT_DECLINED}
         </p>

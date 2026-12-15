@@ -17,7 +17,8 @@ import { minServingsFloor, minServingsStart, MIN_SERVINGS_MAX, stepMinServings }
 import { useAuth } from "@/lib/auth"
 import { useUser } from "@/hooks/useUser"
 import { householdToDinersOrNull } from "@/lib/recipeView"
-import { useHouseholdCustomTags, useRecipeNotes, useSaveRecipeNotes } from "@/hooks/useRecipeNotes"
+import { useMutationState } from "@tanstack/react-query"
+import { recipeNotesSaveKey, useHouseholdCustomTags, useRecipeNotes, useSaveRecipeNotes } from "@/hooks/useRecipeNotes"
 
 interface Props {
   recipeId: string
@@ -39,7 +40,16 @@ export function RecipeNotesSection({ recipeId }: Props) {
     }) ?? 2
   // null = untouched: open when one of the options already has something.
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null)
-  const [minSave, setMinSave] = useState<"idle" | "saving" | "saved">("idle")
+  // «Guardando…» / «Guardado» for the last save of the minimum servings. Read
+  // from the mutation cache, not local state: the first save moves the
+  // page's servings scaler, the recipe reloads and this block remounts.
+  const minSaves = useMutationState({
+    filters: { mutationKey: recipeNotesSaveKey(recipeId) },
+    select: (m) => ({ status: m.state.status, min: Boolean(m.state.variables && "minServings" in (m.state.variables as object)) }),
+  }).filter((m) => m.min)
+  const lastMinSave = minSaves[minSaves.length - 1]
+  const minSave: "idle" | "saving" | "saved" =
+    lastMinSave?.status === "pending" ? "saving" : lastMinSave?.status === "success" ? "saved" : "idle"
 
   const [editingNotes, setEditingNotes] = useState(false)
   const [notesDraft, setNotesDraft] = useState("")
@@ -170,10 +180,7 @@ export function RecipeNotesSection({ recipeId }: Props) {
             householdServings={householdServings}
             disabled={save.isPending || (Boolean(user) && profilePending)}
             status={minSave}
-            onChange={(minServings) => {
-              setMinSave("saving")
-              save.mutate({ minServings }, { onSuccess: () => setMinSave("saved"), onError: () => setMinSave("idle") })
-            }}
+            onChange={(minServings) => save.mutate({ minServings })}
           />
 
           {/* Substitutions */}

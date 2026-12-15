@@ -69,6 +69,7 @@ import { householdNoteInline, householdNoteLines, loadHouseholdRecipeNotes, type
 import { loadMatchableRecipes } from '../matchableRecipes.js'
 import { unlistedDietMentions } from '../stepDietMentions.js'
 import { generationSkips, loadPreviousWeek, saveWeekRow, unskipDay, withoutPastMeals } from '../menuWeek.js'
+import { menuSlotSet } from '../menuSlotWrite.js'
 import { askedBeforeMenu, buttonAsksForWeek, claimMenuGeneration } from '../menuRequestGuard.js'
 import { loadCreatorFirstMenu } from '../creatorRecipes.js'
 import { cookingFreqForMealCounts, placeSignupDishes, recipeForDish, weekTypeForMealCounts, type PlacedDish, type SignupDish } from '../signupFirstMenu.js'
@@ -1784,7 +1785,7 @@ const swapMeal: SkillDefinition = {
         const created = await createDishRecipe(userId, params.recipeName, params.newRecipe)
         if (created) {
           days[dayIndex][meal] = slotWithDishes(days[dayIndex][meal], [{ kind: 'recipe', recipeId: created.id, recipeName: created.name }])
-          const [updatedNew] = await db.update(menus).set({ days, skippedDays: unskipDay(menu.skippedDays, dayIndex) }).where(eq(menus.id, menu.id)).returning()
+          const [updatedNew] = await db.update(menus).set(menuSlotSet(dayIndex, meal, days[dayIndex][meal])).where(eq(menus.id, menu.id)).returning()
           if (dishNow(updatedNew, dayIndex, meal) !== created.name) return notSaved(slotLabel)
           return {
             data: { ...updatedNew, change: changeOf(t, meal, created.name), recipeId: created.id },
@@ -1796,7 +1797,7 @@ const swapMeal: SkillDefinition = {
         days[dayIndex][meal] = slotWithDishes(days[dayIndex][meal], [{ kind: 'note', text: note }])
         const [updatedNote] = await db
           .update(menus)
-          .set({ days, skippedDays: unskipDay(menu.skippedDays, dayIndex) })
+          .set(menuSlotSet(dayIndex, meal, days[dayIndex][meal]))
           .where(eq(menus.id, menu.id))
           .returning()
         const closest = chosen ? ` Lo mas parecido que si hay es "${chosen.name}".` : ''
@@ -1827,7 +1828,7 @@ const swapMeal: SkillDefinition = {
       days[dayIndex][meal] = slotWithDishes(days[dayIndex][meal], [{ kind: 'recipe', recipeId: chosen.id, recipeName: chosen.name }])
       const [updatedManual] = await db
         .update(menus)
-        .set({ days, skippedDays: unskipDay(menu.skippedDays, dayIndex) })
+        .set(menuSlotSet(dayIndex, meal, days[dayIndex][meal]))
         .where(eq(menus.id, menu.id))
         .returning()
       if (dishNow(updatedManual, dayIndex, meal) !== chosen.name) return notSaved(slotLabel)
@@ -1892,9 +1893,10 @@ const swapMeal: SkillDefinition = {
     // Update the menu (the slot keeps its «Solo hoy», PRO-102)
     days[dayIndex][meal] = slotWithDishes(days[dayIndex][meal], [{ kind: 'recipe', recipeId: newRecipe.id, recipeName: newRecipe.name, ...fromWeekTypeOf(wtType, newRecipe) }])
 
+    // PRO-1480: only this slot, in the row as it is now (another swap of the turn may be saving another).
     const [updated] = await db
       .update(menus)
-      .set({ days, skippedDays: unskipDay(menu.skippedDays, dayIndex) })
+      .set(menuSlotSet(dayIndex, meal, days[dayIndex][meal]))
       .where(eq(menus.id, menu.id))
       .returning()
 

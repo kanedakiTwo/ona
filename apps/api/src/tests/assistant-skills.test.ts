@@ -15,6 +15,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { skills } from '../services/assistant/skills.js'
 import type { SkillDefinition } from '../services/assistant/types.js'
+import { PgDialect } from 'drizzle-orm/pg-core'
+import type { SQL } from 'drizzle-orm'
 
 // ─── Mock service heavy-lifters that the skills delegate into ─────────────
 
@@ -162,6 +164,9 @@ function recordingDb(sets: any[], ...responses: any[]) {
   })
   return node
 }
+
+/** The SQL and params of a `.set(…)` value written with `sql` (PRO-1480: one slot of the row as it is). */
+const rendered = (value: SQL) => new PgDialect().sqlToQuery(value)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -860,18 +865,32 @@ describe('swap_meal', () => {
     const sets: any[] = []
     const db = recordingDb(sets, [menu], [{ id: 'r-ar', name: 'Arroz de limpieza', authorId: 'u-1' }], [{ restrictions: [] }], [{ ...menu, days: [...days] }])
     const r = await skill.handler({ day: 'el sábado', meal: 'lunch', recipeName: 'arroz de limpieza' }, ctx(db)).finally(() => vi.useRealTimers())
-    expect(sets.at(-1)).toMatchObject({ skippedDays: [3] })
+    // PRO-1480: the save takes the day out of «sin cocinar» in the row as it is now.
+    expect(rendered(sets.at(-1).skippedDays)).toMatchObject({ sql: 'array_remove("menus"."skipped_days", $1::integer)', params: [5] })
     expect(r.summary).toContain('He puesto "Arroz de limpieza" en la comida del sábado 24 de octubre.')
     expect(r.summary).toContain('El sábado 24 de octubre estaba marcado sin cocinar: ya vuelve a estar activo.')
   })
 
-  it('a day that was not skipped: skippedDays stays as it was and nothing is said', async () => {
+  // PRO-1480: Mimo's swaps of one turn run at once; each writes only its slot,
+  // in the row as it is when it saves (before, the whole week read at the start).
+  it('writes only its slot, never the whole week it read', async () => {
+    const days: any[] = Array.from({ length: 7 }, () => ({}))
+    const menu = { id: 'm-1', days, skippedDays: [] }
+    const sets: any[] = []
+    const db = recordingDb(sets, [menu], [{ id: 'r-ar', name: 'Arroz de limpieza', authorId: 'u-1' }], [{ restrictions: [] }], [{ ...menu, days: [...days] }])
+    await skill.handler({ dayIndex: 2, meal: 'dinner', recipeName: 'arroz de limpieza' }, ctx(db))
+    expect(rendered(sets.at(-1).days)).toMatchObject({
+      sql: 'jsonb_set("menus"."days", $1::text[], $2::jsonb, true)',
+      params: ['{2,dinner}', JSON.stringify({ dishes: [{ kind: 'recipe', recipeId: 'r-ar', recipeName: 'Arroz de limpieza' }] })],
+    })
+  })
+
+  it('a day that was not skipped: nothing is said', async () => {
     const days: any[] = Array.from({ length: 7 }, () => ({}))
     const menu = { id: 'm-1', days, skippedDays: [3] }
     const sets: any[] = []
     const db = recordingDb(sets, [menu], [{ id: 'r-ar', name: 'Arroz de limpieza', authorId: 'u-1' }], [{ restrictions: [] }], [{ ...menu, days: [...days] }])
     const r = await skill.handler({ dayIndex: 1, meal: 'lunch', recipeName: 'arroz de limpieza' }, ctx(db))
-    expect(sets.at(-1)).toMatchObject({ skippedDays: [3] })
     expect(r.summary).not.toContain('sin cocinar')
   })
 

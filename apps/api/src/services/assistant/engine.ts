@@ -524,8 +524,7 @@ export async function runToolLoop(params: {
     } catch (err) {
       console.warn('[assistant] onToolStart failed (ignored):', err)
     }
-    const results: Anthropic.ToolResultBlockParam[] = []
-    for (const toolUse of toolUses) {
+    const runOne = async (toolUse: Anthropic.ToolUseBlock): Promise<ExecutedTool> => {
       const skill = params.skills.find((s) => s.name === toolUse.name)
       let result: SkillResult
       let isError = false
@@ -551,18 +550,42 @@ export async function runToolLoop(params: {
           isError = true
         }
       }
-      executed.push({ name: toolUse.name, input: toolUse.input, result, isError, ms: Date.now() - started, round: round + 1 })
-      results.push({
-        type: 'tool_result',
-        tool_use_id: toolUse.id,
-        content: result.summary,
-        ...(isError ? { is_error: true } : {}),
-      })
+      return { name: toolUse.name, input: toolUse.input, result, isError, ms: Date.now() - started, round: round + 1 }
     }
+    // PRO-1480: the tools of a round that can run side by side (reads, dish
+    // swaps) go at once; the rest after them, one by one in the model's order.
+    // Trace and results keep the model's order.
+    const done: ExecutedTool[] = new Array(toolUses.length)
+    const together = toolUses.map((t, i) => (runsInParallel(t.name, t.input) ? i : -1)).filter((i) => i >= 0)
+    await Promise.all(together.map(async (i) => { done[i] = await runOne(toolUses[i]) }))
+    for (let i = 0; i < toolUses.length; i += 1) if (!done[i]) done[i] = await runOne(toolUses[i])
+    executed.push(...done)
+    const results: Anthropic.ToolResultBlockParam[] = done.map((e, i) => ({
+      type: 'tool_result',
+      tool_use_id: toolUses[i].id,
+      content: e.result.summary,
+      ...(e.isError ? { is_error: true } : {}),
+    }))
 
     messages.push({ role: 'assistant', content: content as any })
     messages.push({ role: 'user', content: results })
   }
+}
+
+/** Reads that keep state of their own (the cooking mode and its timers) stay in line. */
+const STATEFUL_READS: ReadonlySet<string> = new Set(['start_cooking_mode', 'set_timer', 'cooking_step'])
+
+/**
+ * PRO-1480 (Mimo's reviewer, 2026-12-14: four dish swaps in a row, past
+ * 20 s): may this call run at the same time as the others of its round?
+ * Reads, and `swap_meal`, which writes only its own slot in one statement
+ * (`saveMenuSlot`); with `notWanted` it also writes the ficha, so it waits.
+ * Every other change reads and writes whole rows (the menu, the ficha, the
+ * memory) and would undo another one's write.
+ */
+export function runsInParallel(name: string, input: unknown): boolean {
+  if (name === 'swap_meal') return (input as { notWanted?: unknown } | null)?.notWanted !== true
+  return READ_ONLY_TOOLS.has(name) && !STATEFUL_READS.has(name)
 }
 
 interface ExecutedTool {

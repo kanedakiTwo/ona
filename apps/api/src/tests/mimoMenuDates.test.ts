@@ -48,6 +48,8 @@ import { appSkills } from '../services/assistant/appSkills.js'
 import { buildSystemParts } from '../services/assistant/systemPrompt.js'
 import { generateMenu } from '../services/menuGenerator.js'
 import { menus, recipes } from '../db/schema.js'
+import { SQL } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
 import type { AppApi } from '../services/assistant/appApi.js'
 
 // 2026-10-12 is a Monday. 10:00 UTC = 12:00 Madrid (CEST, UTC+2).
@@ -127,6 +129,20 @@ function valuesIn(cond: any, out: unknown[] = []): unknown[] {
   if (Array.isArray(cond.__and)) for (const c of cond.__and) valuesIn(c, out)
   return out
 }
+/** PRO-1480: `menuSlotSet` writes one slot (`jsonb_set`) and unskips its day (`array_remove`): done here on the row. */
+function withSlotWrites(row: { days: any[]; skippedDays?: number[] }, set: Record<string, any>): Record<string, unknown> {
+  const out = { ...set }
+  if (set.days instanceof SQL) {
+    const [path, json] = new PgDialect().sqlToQuery(set.days).params as [string, string]
+    const [d, meal] = path.slice(1, -1).split(',')
+    out.days = row.days.map((day, i) => (i === Number(d) ? { ...day, [meal]: JSON.parse(json) } : day))
+  }
+  if (set.skippedDays instanceof SQL) {
+    const [d] = new PgDialect().sqlToQuery(set.skippedDays).params as [number]
+    out.skippedDays = (row.skippedDays ?? []).filter((x) => x !== d)
+  }
+  return out
+}
 function weekDb(rows: Array<{ id: string; weekStart: string; days: any[] }>, catalogue: Array<{ id: string; name: string }>) {
   const log: Q[] = []
   const answer = (q: Q) => {
@@ -135,7 +151,7 @@ function weekDb(rows: Array<{ id: string; weekStart: string; days: any[] }>, cat
     if (q.ops.update) {
       const row = rows.find((r) => vals.includes(r.id))
       if (!row) return []
-      Object.assign(row, q.ops.set?.[0] ?? {})
+      Object.assign(row, withSlotWrites(row, q.ops.set?.[0] ?? {}))
       return [row]
     }
     if (q.ops.insert) return [{ id: 'nuevo' }]

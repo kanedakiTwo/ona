@@ -7,7 +7,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test'
-import { registerFreshUser, walkAltaToRestrictions } from './_helpers'
+import { finishAlta, registerFreshUser, walkAltaToRestrictions } from './_helpers'
 
 const API_URL = process.env.API_URL ?? 'http://localhost:8765'
 
@@ -42,8 +42,7 @@ async function onboard(page: Page, consent: boolean) {
     await line.getByRole('button', { name: 'Sí, doy mi permiso' }).click()
     await expect(line).toHaveCount(0)
   }
-  await page.getByRole('button', { name: /^empezar$/i }).click()
-  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+  await finishAlta(page)
 }
 
 test.beforeEach(async ({ page }) => {
@@ -123,11 +122,10 @@ test('«No, gracias» unmarks the allergies and nothing of health leaves the bro
   await page.getByRole('button', { name: 'No, solo no nos gusta' }).click()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   const onboarding = page.waitForRequest((r) => r.method() === 'POST' && /\/user\/[^/]+\/onboarding$/.test(r.url()))
-  await page.getByRole('button', { name: /^empezar$/i }).click()
+  await finishAlta(page)
   const body = JSON.parse((await onboarding).postData() ?? '{}')
   expect(body.restrictions).toEqual(['vegetariano'])
   expect(body.dislikes).toEqual(['coliflor', 'gambas'])
-  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
   expect(sent.filter((x) => x === 'consent')).toEqual([])
   expect(sent.join(' ')).not.toContain('lactosa')
 

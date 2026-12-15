@@ -6,7 +6,7 @@
  * Perfil.
  */
 import { test, expect, type Page } from '@playwright/test'
-import { registerFreshUser, walkAltaToRestrictions } from './_helpers'
+import { finishAlta, registerFreshUser, walkAltaToRestrictions } from './_helpers'
 
 const API_URL = process.env.API_URL ?? 'http://localhost:8765'
 
@@ -39,8 +39,7 @@ test('«Otra…» in «Alergias e intolerancias»: active from the start, it ask
   // A second allergy doesn't ask again.
   await page.getByRole('button', { name: 'Gluten', exact: true }).click()
   await expect(line).toHaveCount(0)
-  await page.getByRole('button', { name: /^empezar$/i }).click()
-  await expect(page).toHaveURL(/\/menu/, { timeout: 45_000 })
+  await finishAlta(page)
 
   const saved = await savedRestrictions(page)
   expect(saved).toEqual(expect.arrayContaining(['sin gluten', 'higado']))

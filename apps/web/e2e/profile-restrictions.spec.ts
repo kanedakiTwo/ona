@@ -7,7 +7,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test'
-import { registerFreshUser, walkAltaToRestrictions } from './_helpers'
+import { finishAlta, registerFreshUser, walkAltaToRestrictions } from './_helpers'
 
 const API_URL = process.env.API_URL ?? 'http://localhost:8765'
 
@@ -24,8 +24,7 @@ async function onboardWithGlutenFree(page: Page) {
   await page.getByRole('button', { name: 'Gluten', exact: true }).click()
   await page.getByTestId('health-consent-line').getByRole('button', { name: 'Sí, doy mi permiso' }).click()
   await expect(page.getByTestId('health-consent-line')).toHaveCount(0)
-  await page.getByRole('button', { name: /^empezar$/i }).click()
-  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+  await finishAlta(page)
 }
 
 test.beforeEach(async ({ page }) => {
@@ -85,8 +84,7 @@ test('PRO-144: «sin alcohol» is a chip in onboarding and in the profile, and i
   await page.getByRole('button', { name: 'Gluten', exact: true }).click()
   await page.getByTestId('health-consent-line').getByRole('button', { name: 'Sí, doy mi permiso' }).click()
   await expect(page.getByTestId('health-consent-line')).toHaveCount(0)
-  await page.getByRole('button', { name: /^empezar$/i }).click()
-  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+  await finishAlta(page)
 
   const s = await session(page)
   let account = await (await page.request.get(`${API_URL}/user/${s.userId}`, { headers: s.auth })).json()

@@ -20,6 +20,21 @@ export async function walkAltaToRestrictions(page: Page): Promise<void> {
   await expect(page.getByTestId('onboarding-restrictions')).toBeVisible()
 }
 
+/**
+ * «Empezar» on the last screen of the sign-up, then the wait: with nothing
+ * to read it goes to /menu by itself; with what it understood (a diet, an
+ * allergy, a dislike) it waits for «Ver mi menú».
+ */
+export async function finishAlta(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^empezar$/i }).click()
+  const view = page.getByTestId('onboarding-wait').getByRole('button', { name: 'Ver mi menú' })
+  await expect
+    .poll(async () => /\/menu/.test(page.url()) || (await view.isVisible()), { timeout: 60_000 })
+    .toBe(true)
+  if (!/\/menu/.test(page.url())) await view.click()
+  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+}
+
 /** Unique-per-run identifier — keeps DB state from colliding between specs. */
 export function uniqueId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`

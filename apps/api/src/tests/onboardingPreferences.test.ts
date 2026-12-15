@@ -31,17 +31,17 @@ describe('favourite dishes', () => {
 })
 
 describe('weekly time limits (PRO-138)', () => {
-  const total30 = { mode: 'total', minutes: 30 }
+  const total30 = { total: 30 }
 
   it('"quick" or "rarely" with no answer → 30 min in total on weekdays only', () => {
     const quick = weekTimeBudgets(undefined, { priority: 'quick' })
     expect(quick).toEqual({ 0: total30, 1: total30, 2: total30, 3: total30, 4: total30 })
-    expect(weekTimeBudgets(null, { cookingFreq: 'rarely' })[0]).toEqual({ mode: 'total', minutes: QUICK_WEEKDAY_PREP_MINUTES })
+    expect(weekTimeBudgets(null, { cookingFreq: 'rarely' })[0]).toEqual({ total: QUICK_WEEKDAY_PREP_MINUTES })
   })
 
   it('a stored time_available wins, in both shapes; other answers change nothing', () => {
-    expect(weekTimeBudgets({ miercoles: 45 }, { priority: 'quick' })).toEqual({ 2: { mode: 'total', minutes: 45 } })
-    expect(weekTimeBudgets({ lunes: { mode: 'activo', minutes: 20 } }, {})).toEqual({ 0: { mode: 'activo', minutes: 20 } })
+    expect(weekTimeBudgets({ miercoles: 45 }, { priority: 'quick' })).toEqual({ 2: { total: 45 } })
+    expect(weekTimeBudgets({ lunes: { activo: 20 } }, {})).toEqual({ 0: { activo: 20 } })
     expect(weekTimeBudgets(undefined, { priority: 'healthy', cookingFreq: 'daily' })).toEqual({})
   })
 

@@ -1,0 +1,129 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index a5ea5d1c..e4b06bc2 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -395,6 +395,17 @@ jobs:
+           echo "shards: ${{ needs.e2e-shard.result }}"
+           test "${{ needs.e2e-shard.result }}" = "success"
+ 
++  # ─── Examen de Mimo de un paquete (E-185) ─────────────────────────
++  # Una rama de paquete (claude/…paquete…) que toca a Mimo no sale en verde
++  # sin el examen fijo y la suite de seguridad frente a master
++  # (examen-mimo.yml → scripts/examen-paquete.sh). Las demás ramas lo saltan.
++  mimo-exam:
++    name: Examen de Mimo (paquete)
++    needs: test
++    if: github.event_name == 'push' && contains(github.ref_name, 'paquete')
++    uses: ./.github/workflows/examen-mimo.yml
++    secrets: inherit
++
+   # ─── Production liveness smoke (master only) ──────────────────────
+   # Read-only checks against the live Railway services: GETs plus one
+   # POST /login with bogus credentials (rejected; nothing is written).
+diff --git a/.github/workflows/examen-mimo.yml b/.github/workflows/examen-mimo.yml
+new file mode 100644
+index 00000000..7a6d877a
+--- /dev/null
++++ b/.github/workflows/examen-mimo.yml
+@@ -0,0 +1,101 @@
++name: Examen de Mimo
++
++# E-185: el examen fijo de Mimo y la suite de seguridad (alergias y
++# medicación) de un paquete frente a master, antes de publicarlo
++# (scripts/examen-paquete.sh). ci.yml lo llama en cada push a una rama de
++# paquete (claude/…paquete…) que toca a Mimo, así que su «verde» lo
++# incluye; a mano, «Run workflow» con la rama.
++#
++# Va por «Mimo remoto» (D-168): las rondas esperan en la base de staging
++# (el secreto STAGING_DATABASE_URL, el mismo de sync-staging-catalog.yml) y
++# las contesta la oficina con la suscripción. Si la oficina no las contesta,
++# la sonda del script lo dice enseguida y el job sale en rojo: sin medir no
++# se publica.
++on:
++  workflow_call:
++  workflow_dispatch:
++    inputs:
++      rama:
++        description: 'La rama del paquete (claude/…)'
++        required: true
++        type: string
++
++permissions:
++  contents: read
++
++env:
++  NODE_VERSION: '22'
++  PNPM_VERSION: '10.33.0'
++
++jobs:
++  examen:
++    name: Examen de Mimo frente a master
++    runs-on: ubuntu-latest
++    # Dos pasadas del examen y de la suite, a dos rondas a la vez: horas, no minutos.
++    timeout-minutes: 300
++    env:
++      RAMA: ${{ inputs.rama || github.ref_name }}
++    steps:
++      - uses: actions/checkout@v4
++        with:
++          ref: ${{ inputs.rama || github.ref }}
++          fetch-depth: 0
++
++      - uses: pnpm/action-setup@v4
++        with:
++          version: ${{ env.PNPM_VERSION }}
++
++      - uses: actions/setup-node@v4
++        with:
++          node-version: ${{ env.NODE_VERSION }}
++          cache: 'pnpm'
++
++      - name: Install dependencies
++        run: pnpm install --frozen-lockfile
++
++      - name: ¿Toca a Mimo?
++        id: toca
++        # Lanzado a mano, siempre; en un push, solo si cambia algo de Mimo (MIMO_PATHS, examenPaquete.ts).
++        run: |
++          if [ "${{ github.event_name }}" = workflow_dispatch ]; then echo "si=true" >> "$GITHUB_OUTPUT"; exit 0; fi
++          if git diff --name-only origin/master...HEAD | pnpm --filter @ona/api exec tsx scripts/examenPaquete.ts --toca-mimo; then
++            echo "si=true" >> "$GITHUB_OUTPUT"
++          else
++            echo "::notice title=Examen de Mimo::El paquete no toca a Mimo: no hace falta el examen."
++            echo "si=false" >> "$GITHUB_OUTPUT"
++          fi
++
++      - name: Examen y seguridad, master frente a la rama
++        if: steps.toca.outputs.si == 'true'
++        env:
++          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
++        # Los motivos van también como anotación (::error::), que estado_ci de Mimoia HQ lee sin token.
++        run: |
++          if [ -z "$DATABASE_URL" ]; then
++            echo "::error title=Examen de Mimo::Falta el secreto STAGING_DATABASE_URL en GitHub: sin él no se puede pasar el examen y el paquete no se publica."
++            exit 1
++          fi
++          set -o pipefail
++          code=0
++          scripts/examen-paquete.sh "$RAMA" --salida="$RUNNER_TEMP/examen" 2>&1 | tee "$RUNNER_TEMP/examen.log" || code=$?
++          v="$(ls "$RUNNER_TEMP"/examen/*-veredicto-*.json 2>/dev/null | head -1 || true)"
++          if [ -n "$v" ]; then
++            node -e '
++              const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
++              const nota = `nota ${v.nota.base} → ${v.nota.rama}`
++              if (v.publicable) console.log(`::notice title=Examen de Mimo::Se puede publicar: ${nota}; no baja ningún caso de seguridad.`)
++              else console.log(`::error title=Examen de Mimo::No se puede publicar (${nota}): ${v.motivos.join("; ")}`)
++            ' "$v"
++          elif [ "$code" -ne 0 ]; then
++            echo "::error title=Examen de Mimo::Sin medir: $(grep '✗' "$RUNNER_TEMP/examen.log" | tail -1)"
++          fi
++          exit "$code"
++
++      - name: Los informes
++        if: always() && steps.toca.outputs.si == 'true'
++        uses: actions/upload-artifact@v4
++        with:
++          name: examen-mimo
++          path: ${{ runner.temp }}/examen
++          if-no-files-found: ignore
++          retention-days: 30

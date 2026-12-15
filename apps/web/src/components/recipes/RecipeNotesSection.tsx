@@ -64,7 +64,12 @@ export function RecipeNotesSection({ recipeId }: Props) {
   }, [data])
 
   const rating = data?.rating ?? null
-  const showMore = moreOpen ?? Boolean(data?.minServings != null || data?.substitutions || (data?.customTags?.length ?? 0) > 0)
+  const hasMore = Boolean(data?.minServings != null || data?.substitutions || (data?.customTags?.length ?? 0) > 0)
+  // Opened by itself once, it stays open (clearing the last option mustn't fold it away).
+  useEffect(() => {
+    if (moreOpen === null && hasMore) setMoreOpen(true)
+  }, [moreOpen, hasMore])
+  const showMore = moreOpen ?? hasMore
 
   function setRating(next: number) {
     const value = next === rating ? null : next

@@ -67,13 +67,27 @@ export interface MessageGuide {
    * last messages of its kind already said (listed in the prompt, checked in code).
    */
   formulas?: ReadonlyArray<readonly [RegExp, string]>
+  /**
+   * PRO-1479: formulas it never says (listed in the prompt, checked in code).
+   * Folded text.
+   */
+  vetoed?: ReadonlyArray<readonly [RegExp, string]>
 }
 
 /** PRO-1327 (reviewer: «dejarlo apuntado» in almost every check-in). Folded text. */
 export const NOTE_IT_FORMULAS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:apunt|anot)[a-z]*/, '«apuntar» / «anotar» («lo apunto», «dejarlo apuntado», «para anotarlo»)'],
   [/\bregistr[a-z]*/, '«registrar»'],
-  [/\bbasta(?:ra)? (?:con )?un toque\b|\bcon un toque\b|\bun toque y\b/, '«basta un toque» / «con un toque»'],
+]
+
+/**
+ * PRO-1479 (reviewer, `aviso.dinner_checkin.formula_repetida`, back after
+ * PRO-1327: «basta un toque» once in a row was still almost every check-in,
+ * the fixed text said it too). Folded text.
+ */
+export const DINNER_CHECKIN_VETOED: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bbasta(?:ra|ria)? (?:con )?(?:un|solo un|un solo) toque\b|\b(?:con|de|en) (?:un|solo un|un solo) toque\b|\bun toque y\b|\bun (?:solo )?toque basta\b/, '«basta un toque» / «con un toque» / «en un toque»'],
+  [/\b(?:just |only )?one tap\b|\ba (?:single |quick )?tap\b/, '«just one tap»'],
 ]
 
 export const MESSAGE_GUIDES: Record<GuidedKind, MessageGuide> = {
@@ -99,6 +113,7 @@ export const MESSAGE_GUIDES: Record<GuidedKind, MessageGuide> = {
     asks: true,
     oneQuestion: true,
     formulas: NOTE_IT_FORMULAS,
+    vetoed: DINNER_CHECKIN_VETOED,
   },
   shopping_reminder: {
     purpose: 'Recordar, el día que este hogar suele comprar, que tiene la lista de la compra a mano.',
@@ -286,6 +301,7 @@ export function validateGuided(
   const seen = new Set(previous.flatMap(sentencesOf))
   if (sentencesOf(t).some((s) => seen.has(s))) return { ok: false, reason: 'repeats' }
   if (lastAvisos.length > 0 && openingOf(t) && openingOf(t) === openingOf(lastAvisos[0])) return { ok: false, reason: 'same_opening' }
+  if (saysVetoed(t, guide)) return { ok: false, reason: 'vetoed_formula' }
   if (repeatsFormula(t, guide, previous)) return { ok: false, reason: 'repeated_formula' }
   if (spec.dishes?.length && agreementMismatch(t, spec.dishes)) return { ok: false, reason: 'agreement' }
   return { ok: true }
@@ -297,6 +313,13 @@ export function repeatsFormula(text: string, guide: MessageGuide, previous: read
   const t = fold(text)
   const before = previous.map(fold)
   return guide.formulas.some(([re]) => re.test(t) && before.some((p) => re.test(p)))
+}
+
+/** PRO-1479: says one of the formulas its kind never says. */
+export function saysVetoed(text: string, guide: MessageGuide): boolean {
+  if (!guide.vetoed?.length) return false
+  const t = fold(text)
+  return guide.vetoed.some(([re]) => re.test(t))
 }
 
 // ─── Prompt (pure) ──────────────────────────────────────────────
@@ -311,13 +334,15 @@ export function guidedSystemPrompt(kind: GuidedKind, language: 'es' | 'en' = 'es
   const formulas = g.formulas?.length
     ? `\n- Fórmulas que no se repiten: si un mensaje anterior de este tipo ya usó una, no la uses:\n${g.formulas.map(([, label]) => `  - ${label}`).join('\n')}`
     : ''
+  // PRO-1479: the ones it never says.
+  const vetoed = g.vetoed?.length ? `\n- Fórmulas vetadas: no las uses nunca, ni parecidas:\n${g.vetoed.map(([, label]) => `  - ${label}`).join('\n')}` : ''
   return `Escribes un mensaje de WhatsApp que Mimo manda por su cuenta a un hogar. No es una plantilla: es una guía. Escríbelo cada vez con palabras nuevas.
 
 Guía de este mensaje:
 - Para qué sirve: ${g.purpose}
 - Tiene que llevar sí o sí: ${g.mustCarry}
 - Tono: ${g.tone}
-- Largo máximo: ${g.maxChars} caracteres.${g.asks ? '\n- Termina con la pregunta (los botones de debajo la responden).' : ''}${formulas}${lang}
+- Largo máximo: ${g.maxChars} caracteres.${g.asks ? '\n- Termina con la pregunta (los botones de debajo la responden).' : ''}${formulas}${vetoed}${lang}
 
 ${COMMON_RULES}`
 }

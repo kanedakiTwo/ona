@@ -103,7 +103,8 @@ describe('¿hiciste la cena?: el plato y una sola pregunta al final', () => {
     expect(t).toContain('*Merluza en salsa verde*')
     expect(questions(t)).toBe(1)
     expect(t.trim().endsWith('?')).toBe(true)
-    expect(t).toMatch(/un toque/i)
+    // PRO-1479: no «basta un toque» (it became the check-in's muletilla).
+    expect(t).not.toMatch(/un toque/i)
     expect(m.messages[0].type).toBe('buttons')
   })
 })

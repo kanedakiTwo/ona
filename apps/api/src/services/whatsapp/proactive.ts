@@ -395,7 +395,8 @@ export function dinnerCheckinGuide(name: string): GuideSpec {
       'Una sola pregunta, con un único «?»: qué tal salió hoy esa cena. Los botones de debajo dicen si gustó, si no, o si no la hicieron: no preguntes nada más.',
       'Habla de «la cena» (el botón dice «No la hice»), con el nombre del plato al lado.',
       // PRO-1337 (D-1029): the dish by its name, and it ends in that one question (a tap answers it).
-      'Termina con esa pregunta; si cabe (y el último no lo dijo), di que basta un toque.',
+      // PRO-1479: without «basta un toque» (it became the muletilla once PRO-1327 removed «lo apunto»).
+      'Termina con esa pregunta.',
       // PRO-1327: no reason for asking («para apuntarlo»): the question is enough.
       'No expliques para qué preguntas (nada de «para dejarlo apuntado» ni «para anotarlo»).',
       `Botones debajo: «${CHECKIN_BUTTONS[0].title}» / «${CHECKIN_BUTTONS[1].title}» / «${CHECKIN_BUTTONS[2].title}»`,
@@ -410,7 +411,8 @@ export function formatDinnerCheckin(name: string, lang: Lang = 'es'): OutboundMe
     type: 'buttons',
     // PRO-1337 (D-1029): the dish, and it ends in the one question the buttons answer.
     // PRO-1327: without «lo apunto» (the writer copied it from here, day after day).
-    text: lang === 'en' ? `Just one tap: how did tonight's dinner go (*${name}*)?` : `Basta un toque: ¿qué tal ha salido hoy la cena (*${name}*)?`,
+    // PRO-1479: nor «basta un toque» (every fixed check-in said it).
+    text: lang === 'en' ? `How did tonight's dinner go (*${name}*)?` : `¿Qué tal ha salido hoy la cena (*${name}*)?`,
     buttons: CHECKIN_BUTTONS.map((b) => ({ ...b })),
   }
 }

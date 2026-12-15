@@ -18,6 +18,7 @@ import { loadAccessFacts } from '../services/accountAccess.js'
 import { createDbTrialEmailRepo } from '../services/trialEmails.js'
 import { createDbOfferRepo } from '../services/founderOffer.js'
 import { createGrant, householdPlan, listLiveGrants, liveGrantFor, revokeGrant } from '../services/planGrants.js'
+import { loadRefinerCandidate } from '../services/profile/refiner.js'
 
 const tag = `pg${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 const DAY = 24 * 60 * 60 * 1000
@@ -52,6 +53,9 @@ describe.skipIf(!reachable)('plazas regaladas', () => {
     expect(facts?.grant?.endsAt.toISOString()).toBe(endsAt.toISOString())
     expect(await householdPlan(a.householdId, now)).toEqual({ plan: 'esencial', source: 'grant' })
     expect(await householdPlan(b.householdId, now)).toBeNull()
+    // The ficha's refiner reads a started seat as a subscription (after the beta it skips households without one).
+    expect((await loadRefinerCandidate(a.householdId))?.subscriptionStatus).toBe('active')
+    expect((await loadRefinerCandidate(b.householdId))?.subscriptionStatus).toBeNull()
 
     // Last real use: a later passive event doesn't move it, a later message to Mimo does
     // (signing up already counts as use).

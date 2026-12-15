@@ -792,11 +792,21 @@ export interface RefinerCandidate {
   subscriptionStatus: string | null
 }
 
+/**
+ * SQL: the household's latest subscription status, or `active` while it has a
+ * started «plaza regalada» (Esencial without Stripe, specs/billing.md): a
+ * gifted household gets the ficha's refiner like a subscribed one.
+ */
+const subscriptionStatusSql = sql`CASE
+  WHEN EXISTS (SELECT 1 FROM plan_grants pg WHERE pg.household_id = h.id AND pg.revoked_at IS NULL AND pg.starts_at <= now() AND pg.ends_at > now()) THEN 'active'
+  ELSE (SELECT s.status FROM subscriptions s WHERE s.household_id = h.id ORDER BY s.created_at DESC LIMIT 1)
+END AS subscription_status`
+
 /** Every household with its owner and its latest subscription status. */
 export async function listRefinerCandidates(db: Db = defaultDb): Promise<RefinerCandidate[]> {
   const rows = rowsOf(await db.execute(sql`
     SELECT h.id AS household_id, h.owner_id, (u.suspended_at IS NOT NULL) AS owner_suspended,
-           (SELECT s.status FROM subscriptions s WHERE s.household_id = h.id ORDER BY s.created_at DESC LIMIT 1) AS subscription_status
+           ${subscriptionStatusSql}
       FROM households h JOIN users u ON u.id = h.owner_id
      ORDER BY h.created_at, h.id
   `))
@@ -1233,7 +1243,7 @@ export type RealtimeOutcome =
 export async function loadRefinerCandidate(householdId: string, db: Db = defaultDb): Promise<RefinerCandidate | null> {
   const rows = rowsOf(await db.execute(sql`
     SELECT h.id AS household_id, h.owner_id, (u.suspended_at IS NOT NULL) AS owner_suspended,
-           (SELECT s.status FROM subscriptions s WHERE s.household_id = h.id ORDER BY s.created_at DESC LIMIT 1) AS subscription_status
+           ${subscriptionStatusSql}
       FROM households h JOIN users u ON u.id = h.owner_id
      WHERE h.id = ${householdId}::uuid
   `))

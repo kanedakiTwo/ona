@@ -29,6 +29,7 @@ const BARE_ROUTES = new Set([
   "/register",
   "/reset",
   "/recuperar",
+  "/confirmar-correo",
   "/onboarding",
   "/mesa",
   "/newsletter/baja",

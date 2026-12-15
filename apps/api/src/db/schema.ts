@@ -49,6 +49,15 @@ export const users = pgTable('users', {
    */
   firstStepsPending: boolean('first_steps_pending').notNull().default(false),
   /**
+   * When the account proved its email (specs/auth.md → «Correo comprobado»):
+   * the welcome email's «Confirma tu correo» button, or linking WhatsApp.
+   * Only POST /register writes null; the column default is now(), so every
+   * account created before it existed (and any row inserted another way)
+   * counts as confirmed. While null: a small Mimo cap and no emails but the
+   * confirmation and the password reset.
+   */
+  emailConfirmedAt: timestamp('email_confirmed_at', { withTimezone: true }).defaultNow(),
+  /**
    * The one WhatsApp reminder card on /menu (PRO-107): stamped the first time
    * it is shown, so it never shows again (nor after «Ahora no»).
    */

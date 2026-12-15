@@ -91,6 +91,16 @@ export const MIMO_PLAN_CREDITS: Record<PlanKey, number> = {
   plus: mimoCreditsFromEur(MIMO_PLAN_CAP_EUR.plus),
 }
 
+/**
+ * Mimo's cap while the account hasn't confirmed its email (specs/auth.md →
+ * «Correo comprobado»): 1 euro, 1.000 credits, a sixth of Esencial's. Enough
+ * for the first days; confirming (the welcome email's button, or connecting
+ * WhatsApp) gives the plan's. It keeps an account made with a made-up email
+ * from spending a whole month of Mimo.
+ */
+export const MIMO_UNCONFIRMED_CAP_EUR = 1
+export const MIMO_UNCONFIRMED_CREDITS = mimoCreditsFromEur(MIMO_UNCONFIRMED_CAP_EUR)
+
 /** «6.000», «15.000»: always grouped with a dot (`toLocaleString('es-ES')` leaves four figures ungrouped). */
 export function formatMimoCredits(credits: number): string {
   return String(Math.round(credits)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')

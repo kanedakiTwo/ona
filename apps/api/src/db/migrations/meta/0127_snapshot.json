@@ -10407,6 +10407,13 @@
           "notNull": true,
           "default": false
         },
+        "email_confirmed_at": {
+          "name": "email_confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
         "whatsapp_nudge_at": {
           "name": "whatsapp_nudge_at",
           "type": "timestamp with time zone",

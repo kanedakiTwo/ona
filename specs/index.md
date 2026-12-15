@@ -6,7 +6,7 @@ Quick reference to all system specs for Mimoia. Search-optimized with keywords.
 
 ## [Authentication](./auth.md)
 
-Registration, login, logout, JWT tokens, session management, onboarding flow, password hashing, public vs protected routes (one rule: open-page list in `lib/routeAccess.ts`, every other page signed out → `/login?next=<path+query>`, protected by default, sin cuenta, redirect to login, RootShell), AuthProvider, demo user, username/email login, bcrypt, `?next=` return path on login/register (safeNext, no open redirect), «Primeros pasos» guide on /menu for new accounts (first_steps_pending, POST /user/:id/first-steps, FirstStepsGuide, PRO-07).
+Registration, login, logout, JWT tokens, session management, correo comprobado (confirm email, «Confirma tu correo», `/confirmar-correo`, `email_confirmed_at`, «Reenviar», 1.000 créditos sin confirmar, `canonicalEmail` «+algo» y puntos de Gmail, «¿Querías decir…?» `suggestEmailFix`, `email_confirmed`), onboarding flow, password hashing, public vs protected routes (one rule: open-page list in `lib/routeAccess.ts`, every other page signed out → `/login?next=<path+query>`, protected by default, sin cuenta, redirect to login, RootShell), AuthProvider, demo user, username/email login, bcrypt, `?next=` return path on login/register (safeNext, no open redirect), «Primeros pasos» guide on /menu for new accounts (first_steps_pending, POST /user/:id/first-steps, FirstStepsGuide, PRO-07).
 
 **Source**: `apps/api/src/routes/auth.ts`, `apps/api/src/middleware/auth.ts`, `apps/web/src/lib/auth.tsx`, `apps/web/src/lib/routeAccess.ts`, `apps/web/src/components/shared/RootShell.tsx`, `apps/web/src/app/(auth)/`, `apps/web/src/app/onboarding/`
 

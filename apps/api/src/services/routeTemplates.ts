@@ -57,12 +57,9 @@ export const API_ROUTE_TEMPLATES: readonly string[] = [
   '/admin/plan-grants/:x/revoke',
   '/admin/price-survey',
   '/admin/recipe-gaps',
-<<<<<<< db586ea31beca90a762bc5f13724868e5f90a376
   '/admin/recipe-usage',
-=======
   '/admin/recipes/:x/ingredient-roles',
   '/admin/recipes/ingredient-roles/pending',
->>>>>>> 8b669ea6af1349d7abb03d6c77650a57bd6380b4
   '/admin/regen-output',
   '/admin/usage',
   '/admin/users',

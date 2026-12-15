@@ -31,7 +31,7 @@ function tokenRoutes(): { files: string[]; routes: string[] } {
 }
 
 describe('routes open to the read token', () => {
-  it('are exactly these fifteen GETs: a new one needs its token view checked (services/agentView.ts) and this list updated', () => {
+  it('are exactly these sixteen GETs: a new one needs its token view checked (services/agentView.ts) and this list updated', () => {
     const { files, routes } = tokenRoutes()
     expect(files).toEqual([
       'appErrors.ts',

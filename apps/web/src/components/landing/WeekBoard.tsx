@@ -255,7 +255,12 @@ export default function WeekBoard() {
         >
           {PROMISES.map((p, i) => (
             <span key={p}>
-              {i > 0 && <span className="px-2 text-[#95D5B2]">·</span>}
+              {i > 0 && (
+                <>
+                  {" "}
+                  <span className="px-1 text-[#95D5B2]">·</span>{" "}
+                </>
+              )}
               <span className="whitespace-nowrap">{p}</span>
             </span>
           ))}

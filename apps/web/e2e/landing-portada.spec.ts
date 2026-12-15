@@ -47,8 +47,10 @@ test('landing: the new value line, the label of the crema, the three steps and t
   await expect(board.getByText('Legumbre').first()).toBeVisible()
   await expect(board.getByText('Pescado').first()).toBeVisible()
   await expect(board.getByTestId('week-promises')).toContainText(
-    'No pensar la cena·Menos tiempo·Sano y variado·Tirar menos·Recetas a vuestra medida',
+    /No pensar la cena\s*·\s*Menos tiempo\s*·\s*Sano y variado\s*·\s*Tirar menos\s*·\s*Recetas a vuestra medida/,
   )
+  // Nothing on the page is wider than the phone.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
   // The manifesto below is warm black, not a second green band.
   const manifestoBg = await page.locator('#manifiesto').evaluate((el) => getComputedStyle(el).backgroundColor)

@@ -82,14 +82,14 @@ export function ownAllergies(restrictions: readonly string[]): string[] {
 
 function weekdayCookingOf(v: unknown): WeekdayCookingChoice | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null
-  const budgets = Object.values(v as Record<string, any>).filter((b) => b && typeof b.minutes === 'number' && b.minutes > 0)
+  const days = COOKING_WEEKDAYS.map((d) => toDayTimeBudget((v as Record<string, unknown>)[d]))
+  const budgets = days.filter((b): b is NonNullable<typeof b> => b != null)
   if (!budgets.length) return 'sin_prisa'
   // «Lo mínimo»: 20 minutes of work or less, the seven days («Poco rato de
   // trabajo» is the same 20 minutes, Monday to Friday only: it falls below).
-  const days = COOKING_WEEKDAYS.map((d) => toDayTimeBudget((v as Record<string, unknown>)[d]))
-  if (days.every((b) => b && b.mode === 'activo' && b.minutes <= MINIMAL_ACTIVE_MINUTES)) return 'lo_minimo'
-  if (budgets.some((b) => b.mode !== 'activo' && b.minutes <= 30)) return 'rapido'
-  if (budgets.some((b) => b.mode === 'activo' && b.minutes <= 20)) return 'poco_trabajo'
+  if (days.every((b) => b?.activo && b.activo <= MINIMAL_ACTIVE_MINUTES)) return 'lo_minimo'
+  if (budgets.some((b) => b.total && b.total <= 30)) return 'rapido'
+  if (budgets.some((b) => b.activo && b.activo <= 20)) return 'poco_trabajo'
   return 'sin_prisa'
 }
 

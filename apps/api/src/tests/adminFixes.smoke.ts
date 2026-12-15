@@ -146,7 +146,8 @@ describe.skipIf(!reachable)('the office’s admin routes against Postgres (PRO-1
     const [house] = await db.insert(households).values({ name: `Casa ${tag}`, ownerId: USER_ID }).returning({ id: households.id })
     createdHouseholds.push(house.id)
     const [me] = await db.select({ primary: users.primaryHouseholdId }).from(users).where(eq(users.id, USER_ID))
-    await db.update(users).set({ primaryHouseholdId: house.id }).where(eq(users.id, USER_ID))
+    // The smoke user signs up unconfirmed (1.000 credits until then): this test is about the household cap.
+    await db.update(users).set({ primaryHouseholdId: house.id, emailConfirmedAt: new Date() }).where(eq(users.id, USER_ID))
     try {
       const plan = env.ADVISOR_MONTHLY_BUDGET_EUR
       const cap = Math.min(plan * 2, maxMimoCapEur())

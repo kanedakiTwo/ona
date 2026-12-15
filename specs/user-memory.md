@@ -42,7 +42,7 @@ Stable forever — never rename, only add. Adding a key is a one-line change in 
 | `restrictions` | `string[]` | non-empty strings; e.g. `['sin gluten', 'sin lactosa']` |
 | `dislikes` | `string[]` | e.g. `['cilantro', 'hígado']` |
 | `equipment` | `string[]` | e.g. `['horno', 'freidora de aire', 'olla express']` |
-| `time_available` | `{ [weekday-spanish]: minutes 0..480 \| { mode: 'total'\|'activo', minutes 0..480 } }` | weekdays: lunes, martes, miercoles, jueves, viernes, sabado, domingo. A number = minutes in total; `activo` = minutes of work (the rest can cook by itself). Missing day / 0 = no limit; `{}` = «Sin prisa» from the onboarding. The memory page shows «lunes: 20 min de trabajo» and the editor keeps each day's mode (PRO-138) |
+| `time_available` | `{ [weekday-spanish]: { activo?: 0..480, total?: 0..480 } }` (older, still read: minutes 0..480 = total; `{ mode: 'total'\|'activo', minutes }`) | weekdays: lunes, martes, miercoles, jueves, viernes, sabado, domingo. Two limits a day, each optional (2026-12-15): `activo` = minutes of work (the rest can cook by itself), `total` = to the table; a recipe keeps to both. Missing day / 0 = no limit; `{}` = «Sin prisa» from the onboarding. Mimo's `update_memory` changes only the days and the limit it names (`mergeTimeAvailable`; 0 takes one away). The memory page shows «lunes: 20 min de trabajo · 45 min en total» and its editor has «preparar» and «total» per day (PRO-138) |
 | `weekly_budget_eur` | number 0..5000 | |
 | `cuisine_bias` | `{ [cuisine]: 0..100 }` | slider per cuisine — only values ≥70 surface in the digest |
 | `cooking_skill` | `'easy'\|'medium'\|'advanced'` | |

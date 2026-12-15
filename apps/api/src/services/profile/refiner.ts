@@ -38,6 +38,8 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   HEALTH_PROFILE_FACT_TYPES,
+  accountAccess,
+  trialDaysFor,
   MEMORY_KEYS,
   MULTI_VALUED_PROFILE_FACT_TYPES,
   PORTRAIT_MAX_WORDS,
@@ -62,6 +64,7 @@ import {
   users,
 } from '../../db/schema.js'
 import { isBeta } from '../billing.js'
+import { creatorRefsSql } from '../creatorTrial.js'
 import { recordCost, anthropicUnits } from '../costLedger.js'
 import { addDays, madridMidnightUtc, madridParts } from '../madridTime.js'
 import { spendCapStatus } from '../spendCap.js'
@@ -288,7 +291,7 @@ Reglas (el código las comprueba y descarta lo que no las cumpla):
 Sujetos: "hogar" (todo el hogar), "P1"… o "X1"….
 Tipos y formato de "valueJson" (JSON válido):
 - dislikes, equipment, notes, prep_habits, nutrition_principles: lista de frases cortas, p. ej. ["horno","freidora de aire"]
-- time_available: {"lunes":{"mode":"total","minutes":30}} (mode "total" o "activo"); meal_times: {"dinner":"21:30"}
+- time_available: {"lunes":{"activo":20,"total":45}} (activo = minutos de trabajo, total = hasta la mesa; cada uno opcional); meal_times: {"dinner":"21:30"}
 - cuisine_bias: {"mexicana":80} (0–100); cooking_skill: "easy" | "medium" | "advanced"; weekly_budget_eur: número; household.adults, household.kids_2_to_10: número
 - fixed_dish: {"dish":"pizza","days":["viernes"],"meal":"dinner"}
 - skipped_meal: {"days":["sabado","domingo"],"meal":"lunch","reason":"comen fuera"}
@@ -741,11 +744,22 @@ export type SkipReason = 'no_activity' | 'paused' | 'not_subscribed' | 'spend_ca
  * trial, or in the beta (before launch day). Never a paused one, nor one
  * whose owner's account is suspended.
  */
-export function refinerEligibility(input: { now: Date; subscriptionStatus: string | null; ownerSuspended: boolean }): { ok: true } | { ok: false; reason: SkipReason } {
+export function refinerEligibility(input: {
+  now: Date
+  subscriptionStatus: string | null
+  ownerSuspended: boolean
+  /** When the household was created: with it, a household in its free trial (no subscription, no card) counts too. */
+  householdCreatedAt?: Date | string | null
+  /** `trialDaysFor(…)` of the household (28 with a creator's link). */
+  trialDays?: number
+}): { ok: true } | { ok: false; reason: SkipReason } {
   if (input.ownerSuspended) return { ok: false, reason: 'suspended' }
   if (input.subscriptionStatus === 'paused') return { ok: false, reason: 'paused' }
   if (isBeta(input.now)) return { ok: true }
   if (input.subscriptionStatus && (REFINER_SUBSCRIPTION_STATUSES as readonly string[]).includes(input.subscriptionStatus)) return { ok: true }
+  // The 14-day trial without a card has no subscription row at all (accountAccess): it is «in trial» too.
+  if (input.householdCreatedAt !== undefined
+    && accountAccess({ householdCreatedAt: input.householdCreatedAt, paid: false, now: input.now, trialDays: input.trialDays }).state === 'trial') return { ok: true }
   return { ok: false, reason: 'not_subscribed' }
 }
 
@@ -790,22 +804,43 @@ export interface RefinerCandidate {
   ownerId: string
   ownerSuspended: boolean
   subscriptionStatus: string | null
+  /** For the trial without a card (refinerEligibility). */
+  householdCreatedAt?: Date | string | null
+  trialDays?: number
 }
 
-/** Every household with its owner and its latest subscription status. */
-export async function listRefinerCandidates(db: Db = defaultDb): Promise<RefinerCandidate[]> {
-  const rows = rowsOf(await db.execute(sql`
-    SELECT h.id AS household_id, h.owner_id, (u.suspended_at IS NOT NULL) AS owner_suspended,
-           (SELECT s.status FROM subscriptions s WHERE s.household_id = h.id ORDER BY s.created_at DESC LIMIT 1) AS subscription_status
-      FROM households h JOIN users u ON u.id = h.owner_id
-     ORDER BY h.created_at, h.id
-  `))
-  return rows.map((r) => ({
+/** A candidate row (listRefinerCandidates, loadRefinerCandidate). */
+function candidateOf(r: any): RefinerCandidate {
+  return {
     householdId: String(r.household_id),
     ownerId: String(r.owner_id),
     ownerSuspended: r.owner_suspended === true || r.owner_suspended === 't',
     subscriptionStatus: r.subscription_status ?? null,
-  }))
+    householdCreatedAt: r.household_created_at ?? null,
+    trialDays: trialDaysFor(r.creator_refs ?? null),
+  }
+}
+
+/**
+ * SQL: the household's latest subscription status, or `active` while it has a
+ * started «plaza regalada» (Esencial without Stripe, specs/billing.md): a
+ * gifted household gets the ficha's refiner like a subscribed one.
+ */
+const subscriptionStatusSql = sql`CASE
+  WHEN EXISTS (SELECT 1 FROM plan_grants pg WHERE pg.household_id = h.id AND pg.revoked_at IS NULL AND pg.starts_at <= now() AND pg.ends_at > now()) THEN 'active'
+  ELSE (SELECT s.status FROM subscriptions s WHERE s.household_id = h.id ORDER BY s.created_at DESC LIMIT 1)
+END AS subscription_status`
+
+/** Every household with its owner and its latest subscription status. */
+export async function listRefinerCandidates(db: Db = defaultDb): Promise<RefinerCandidate[]> {
+  const rows = rowsOf(await db.execute(sql`
+    SELECT h.id AS household_id, h.owner_id, (u.suspended_at IS NOT NULL) AS owner_suspended, h.created_at AS household_created_at,
+           ${creatorRefsSql('h')} AS creator_refs,
+           ${subscriptionStatusSql}
+      FROM households h JOIN users u ON u.id = h.owner_id
+     ORDER BY h.created_at, h.id
+  `))
+  return rows.map(candidateOf)
 }
 
 /** The ficha of a household now, with short references (F1, X1) in a stable order. */
@@ -974,7 +1009,7 @@ export async function selectHouseholdsToRefine(day: string, now: Date, deps: Pic
   const skipped: Partial<Record<SkipReason, number>> = {}
   const skip = (r: SkipReason) => { skipped[r] = (skipped[r] ?? 0) + 1 }
   for (const c of await deps.listCandidates()) {
-    const ok = refinerEligibility({ now, subscriptionStatus: c.subscriptionStatus, ownerSuspended: c.ownerSuspended })
+    const ok = refinerEligibility({ now, subscriptionStatus: c.subscriptionStatus, ownerSuspended: c.ownerSuspended, householdCreatedAt: c.householdCreatedAt, trialDays: c.trialDays })
     if (!ok.ok) { skip(ok.reason); continue }
     if (await deps.capExceeded(c.ownerId, now)) { skip('spend_cap'); continue }
     const signals = await deps.collectSignals(c.householdId, day)
@@ -1232,14 +1267,15 @@ export type RealtimeOutcome =
 /** The household's candidate row (owner, suspension, latest plan). */
 export async function loadRefinerCandidate(householdId: string, db: Db = defaultDb): Promise<RefinerCandidate | null> {
   const rows = rowsOf(await db.execute(sql`
-    SELECT h.id AS household_id, h.owner_id, (u.suspended_at IS NOT NULL) AS owner_suspended,
-           (SELECT s.status FROM subscriptions s WHERE s.household_id = h.id ORDER BY s.created_at DESC LIMIT 1) AS subscription_status
+    SELECT h.id AS household_id, h.owner_id, (u.suspended_at IS NOT NULL) AS owner_suspended, h.created_at AS household_created_at,
+           ${creatorRefsSql('h')} AS creator_refs,
+           ${subscriptionStatusSql}
       FROM households h JOIN users u ON u.id = h.owner_id
      WHERE h.id = ${householdId}::uuid
   `))
   const r = rows[0]
   if (!r) return null
-  return { householdId: String(r.household_id), ownerId: String(r.owner_id), ownerSuspended: r.owner_suspended === true || r.owner_suspended === 't', subscriptionStatus: r.subscription_status ?? null }
+  return candidateOf(r)
 }
 
 /**
@@ -1297,7 +1333,7 @@ export async function refineHouseholdNow(householdId: string, trigger: RealtimeT
   const d = deps ?? defaultRealtimeDeps()
   const c = await d.candidate(householdId)
   if (!c) return { status: 'skipped', reason: 'no_household' }
-  const ok = refinerEligibility({ now, subscriptionStatus: c.subscriptionStatus, ownerSuspended: c.ownerSuspended })
+  const ok = refinerEligibility({ now, subscriptionStatus: c.subscriptionStatus, ownerSuspended: c.ownerSuspended, householdCreatedAt: c.householdCreatedAt, trialDays: c.trialDays })
   if (!ok.ok) return { status: 'skipped', reason: ok.reason }
   if (await d.capExceeded(c.ownerId, now)) return { status: 'skipped', reason: 'spend_cap' }
   const day = madridParts(now).isoDate

@@ -38,7 +38,16 @@ export interface WelcomeEmailInput {
    * has nothing to connect it with.
    */
   whatsapp?: boolean
+  /**
+   * Correo comprobado (specs/auth.md): the link of «Confirma tu correo». With
+   * it, the button confirms the email and then opens the menu; without it
+   * (an admin's own email, already confirmed), «Abrir Mimoia».
+   */
+  confirmUrl?: string
 }
+
+/** The line under «Confirma tu correo». */
+export const CONFIRM_BUTTON_LINE = 'Con este botón confirmas que el correo es tuyo y entras en tu menú.'
 
 function hello(name?: string | null): string {
   const n = name?.trim()
@@ -58,7 +67,8 @@ export function welcomeEmail(i: WelcomeEmailInput): EmailMessage {
   const whatsapp = i.whatsapp ?? false
   const withWhatsApp = (steps: string[]) => (whatsapp ? [...steps, WHATSAPP_STEP] : steps)
   const common = {
-    button: { label: `Abrir ${BRAND_NAME}`, url: `${web}/menu` },
+    button: i.confirmUrl ? { label: 'Confirma tu correo', url: i.confirmUrl } : { label: `Abrir ${BRAND_NAME}`, url: `${web}/menu` },
+    ...(i.confirmUrl ? { after: [CONFIRM_BUTTON_LINE] } : {}),
     from: MIGUEL,
     footer: [`Te escribo porque acabas de crear tu cuenta en ${BRAND_NAME}.`],
     assets: brandAssets(web),

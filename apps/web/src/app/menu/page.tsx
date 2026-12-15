@@ -19,6 +19,7 @@ import { MonthMenuCard } from "@/components/recipes/MonthMenuCard"
 import { PriceSurveySheet } from "@/components/menu/PriceSurveySheet"
 import { WhatsAppNudgeCard } from "@/components/menu/WhatsAppNudgeCard"
 import { SeanEllisCard } from "@/components/menu/SeanEllisCard"
+import { EmailConfirmNotice } from "@/components/menu/EmailConfirmNotice"
 import { AutoplanCard } from "@/components/menu/AutoplanCard"
 import { PendingSignUpCard } from "@/components/menu/PendingSignUpCard"
 import { AccountAccessNotice } from "@/components/billing/AccountAccessNotice"
@@ -665,6 +666,7 @@ export default function MenuPage() {
       userId={user.id}
       ready={Boolean(menu) && !menuLoading && !isPastWeek && !blankWeek && !generating && !tasteStatus.isPending && !repertoireOffer.pending && !tasteIntroOpen}
       dishIsToday={dishIsToday}
+      dishDay={selectedDay}
       // Nothing today: step 1 shows the next dish, on its day.
       onOpen={() => {
         if (!showWeekGrid && selectedDay === todayIndex && nextDish) goToDish(nextDish)
@@ -962,9 +964,10 @@ export default function MenuPage() {
                 <PendingSignUpCard />
                 <NoHealthDataNotice />
                 <AfinaNoticeCard />
-                <RepertoireMenuCard />
+                <RepertoireMenuCard weekStart={weekStart} />
                 <WhatsAppNudgeCard />
                 <SeanEllisCard />
+                <EmailConfirmNotice />
                 {favoritesNotice}
                 {statusCard}
                 {adjustCard}
@@ -1006,9 +1009,10 @@ export default function MenuPage() {
             <AccountAccessNotice />
             <NoHealthDataNotice />
             <AfinaNoticeCard />
-            <RepertoireMenuCard />
+            <RepertoireMenuCard weekStart={weekStart} />
             <WhatsAppNudgeCard />
             <SeanEllisCard />
+            <EmailConfirmNotice />
             {statusCard}
             {adjustCard}
           </div>
@@ -1046,9 +1050,10 @@ export default function MenuPage() {
 
       <NoHealthDataNotice />
       <AfinaNoticeCard />
-      <RepertoireMenuCard />
+      <RepertoireMenuCard weekStart={weekStart} />
       <WhatsAppNudgeCard />
       <SeanEllisCard />
+      <EmailConfirmNotice />
 
       {!showWeekGrid && (
         <WeekStrip

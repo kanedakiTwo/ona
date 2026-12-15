@@ -46,7 +46,9 @@ export function holidayRelaxedDay(before: Record<number, DayTimeBudget>, after: 
   const b = before[dayIndex]
   if (!b) return false
   const a = after[dayIndex]
-  return !a || a.mode !== b.mode || a.minutes > b.minutes
+  if (!a) return true
+  // A limit gone, or longer than it was.
+  return (!!b.activo && (!a.activo || a.activo > b.activo)) || (!!b.total && (!a.total || a.total > b.total))
 }
 
 /**

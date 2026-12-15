@@ -4,16 +4,17 @@ import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { motion, useScroll, useTransform, useInView, animate } from "motion/react"
-import { ArrowUpRight, ArrowRight } from "lucide-react"
+import { ArrowUpRight } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import WaitlistSection, { WAITLIST_ANCHOR } from "@/components/waitlist/WaitlistSection"
 import { useRegistrationMode, useSignupCta } from "@/hooks/useRegistrationMode"
 import { rememberSignupAttribution } from "@/lib/signupAttribution"
+import HeroStories from "@/components/landing/HeroStories"
+import WeekBoard from "@/components/landing/WeekBoard"
 
 /* ═══════════════════════════════════════════
    Premium Unsplash food photography
    ═══════════════════════════════════════════ */
-const HERO_IMG = "https://images.unsplash.com/photo-1490645935967-10de6ba17061?w=1600&q=85&auto=format&fit=crop"
 const STEP1_IMG = "https://images.unsplash.com/photo-1466637574441-749b8f19452f?w=900&q=80&auto=format&fit=crop"
 const STEP2_IMG = "https://images.unsplash.com/photo-1547592180-85f173990554?w=900&q=80&auto=format&fit=crop"
 const STEP3_IMG = "https://images.unsplash.com/photo-1542838132-92c53300491e?w=900&q=80&auto=format&fit=crop"
@@ -43,7 +44,7 @@ export default function LandingPage() {
       <Problem />
       <Steps />
       <Opinionated />
-      <Differential />
+      <WeekBoard />
       <Manifesto />
       <Counter />
       {registration === "open" ? null : <WaitlistSection />}
@@ -61,8 +62,6 @@ function Hero() {
     target: containerRef,
     offset: ["start start", "end start"],
   })
-  const y = useTransform(scrollYProgress, [0, 1], [0, 200])
-  const scale = useTransform(scrollYProgress, [0, 1], [1, 1.08])
   const opacity = useTransform(scrollYProgress, [0, 0.7], [1, 0])
   const heroCta = useSignupCta(`#${WAITLIST_ANCHOR}`, "Quiero mi semana pensada", null)
 
@@ -118,9 +117,10 @@ function Hero() {
 
           <motion.p
             variants={fadeUp}
-            className="mt-10 max-w-md text-base leading-relaxed text-[#4A4239] md:text-lg"
+            className="mt-8 max-w-md text-base leading-relaxed text-[#4A4239] md:mt-10 md:text-lg"
+            data-testid="hero-subtitle"
           >
-            Una pechuga a la plancha también cuenta. Mimoia os piensa la semana con lo que ya cocináis, para no comer siempre lo mismo, os hace la lista de la compra y os avisa por WhatsApp cuando toca descongelar. Si un día no te apetece algo, le dices «cámbiame el jueves».
+            Cada semana, Mimoia te deja pensado qué coméis cada día y hecha la lista de la compra, con platos sencillos de los que ya hacéis en casa. Menos pensar, menos tiempo en la cocina y menos comida a la basura.
           </motion.p>
 
           <motion.div variants={fadeUp} className="mt-10 flex flex-wrap items-center gap-4">
@@ -145,57 +145,17 @@ function Hero() {
           </motion.p>
         </motion.div>
 
-        {/* Right column — image */}
+        {/* Right column — «la semana de Mimo en seis mensajes» (the first is the crema de calabaza) */}
         <motion.div
           className="relative md:col-span-5"
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 1.2, ease: [0.19, 1, 0.22, 1] }}
         >
-          <div className="relative aspect-[4/5] overflow-hidden rounded-[28px]">
-            <motion.div
-              className="absolute inset-0"
-              style={{ y, scale }}
-            >
-              <img
-                src={HERO_IMG}
-                alt="Una cena de casa preparada"
-                className="h-full w-full object-cover"
-              />
-            </motion.div>
-            <div className="absolute inset-0 bg-gradient-to-t from-[#1A1612]/30 via-transparent to-transparent" />
-            <motion.div
-              className="absolute bottom-6 left-6 right-6 flex items-center justify-between rounded-2xl bg-[#FAF6EE]/95 px-4 py-3 backdrop-blur-sm"
-              initial={{ y: 40, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.8, duration: 0.8, ease: [0.19, 1, 0.22, 1] }}
-            >
-              <div>
-                <div className="text-[9px] uppercase tracking-[0.2em] text-[#7A7066]">Esta noche cenáis</div>
-                <div className="font-display text-base text-[#1A1612]">Crema de calabaza y tortilla</div>
-              </div>
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#2D6A4F] text-white">
-                <ArrowRight size={14} />
-              </div>
-            </motion.div>
-          </div>
-
-          <motion.div
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 1.1, duration: 0.6 }}
-            className="absolute -left-4 top-12 hidden rotate-[-6deg] rounded-full bg-[#FAF6EE] px-4 py-2 text-[10px] uppercase tracking-[0.18em] shadow-[0_8px_24px_-8px_rgba(26,22,18,0.18)] md:block"
-          >
-            Mimoia · 19:02 · WhatsApp
-          </motion.div>
-          <motion.div
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 1.2, duration: 0.6 }}
-            className="absolute -right-4 bottom-32 hidden rotate-[5deg] rounded-full bg-[#2D6A4F] px-4 py-2 text-[10px] uppercase tracking-[0.18em] text-white md:block"
-          >
-            ✓ Sin cebolla para Lucas
-          </motion.div>
+          <HeroStories />
+          <p className="mt-2 text-center text-xs text-[#1A1612]/60" data-testid="hero-pase-alergias">
+            Con alergias, revisa siempre las etiquetas de lo que compras.
+          </p>
         </motion.div>
       </div>
 
@@ -314,7 +274,7 @@ function Steps() {
       num: "01",
       eyebrow: "Una vez",
       title: "Cuéntale cómo sois en casa.",
-      desc: "Cuántos sois, cómo cocináis, cuánto tiempo tenéis entre semana y quién no come qué. Por la app o por WhatsApp, como te sea más cómodo.",
+      desc: "Cuántos sois, cómo cocináis, cuánto tiempo tenéis entre semana y quién no come qué. Te lo pregunta Mimoia al darte de alta, en dos minutos.",
       img: STEP1_IMG,
     },
     {
@@ -342,13 +302,13 @@ function Steps() {
             <h2 className="text-editorial-lg">
               <span className="font-italic italic">Tres</span> pasos.
               <br />
-              Y luego, casi nada.
+              Y luego, solo cocinar.
             </h2>
             {/* Subtitle is rendered to the right (md:col-start-8). */}
           </div>
           <div className="md:col-span-5 md:col-start-8">
             <p className="text-base leading-relaxed text-[#4A4239]">
-              Lo contrario de esas apps que te piden apuntar cada caloría y cada vaso de agua. Aquí le cuentas a Mimoia cómo sois en casa una vez, y ella se encarga del resto.
+              Le cuentas a Mimoia cómo sois en casa una vez, y ella se encarga del resto.
             </p>
           </div>
         </div>
@@ -502,84 +462,9 @@ function Opinionated() {
 }
 
 /* ═══════════════════════════════════════════
-   04 — Differential
-   ═══════════════════════════════════════════ */
-function Differential() {
-  const ref = useRef<HTMLDivElement>(null)
-  const inView = useInView(ref, { once: true, amount: 0.2 })
-
-  // `plans`: only the trial and the paid plans have it (Legal, PRO-1190), so it links to the prices.
-  const rows: { tracking: string; ona: string; plans?: boolean }[] = [
-    { tracking: "Apuntas lo que ya comiste", ona: "Piensa lo que vais a comer" },
-    { tracking: "Cuentan las calorías de una persona", ona: "Piensa en toda la casa" },
-    { tracking: "Te piden algo cada día", ona: "Dos minutos a la semana" },
-    { tracking: "Tienes que acordarte de abrir la app", ona: "Te deja la semana hecha cada jueves" },
-    { tracking: "La lista de la compra la haces tú", ona: "La lista sale sola, y se la puedes mandar a tus tiendas" },
-    { tracking: "Empiezan de cero cada vez", ona: "Recuerda lo que le vas contando", plans: true },
-  ]
-
-  return (
-    <section ref={ref} className="py-24 md:py-32">
-      <div className="public-container">
-        <div className="mb-16 grid grid-cols-1 items-end gap-6 md:grid-cols-12">
-          <div className="md:col-span-7">
-            <div className="text-eyebrow mb-4">Capítulo 04</div>
-            <h2 className="text-editorial-lg">
-              Mimoia no es una app de <span className="font-italic italic">dietas</span>.
-            </h2>
-          </div>
-          <div className="md:col-span-4 md:col-start-9">
-            <p className="text-base leading-relaxed text-[#4A4239]">
-              Las apps de calorías miden lo que ya comiste. Mimoia piensa <em className="font-italic">lo que vais a comer</em>.
-            </p>
-          </div>
-        </div>
-
-        <div className="overflow-hidden rounded-[24px] border border-[#DDD6C5]">
-          <div className="grid grid-cols-2 border-b border-[#DDD6C5] bg-[#F2EDE0]">
-            <div className="p-6 md:p-8">
-              <div className="text-eyebrow text-[#7A7066]">Las apps de calorías</div>
-              <div className="mt-1 font-display text-2xl text-[#7A7066] line-through decoration-1">MyFitnessPal · Yazio</div>
-            </div>
-            <div className="border-l border-[#DDD6C5] p-6 md:p-8">
-              <div className="text-eyebrow text-[#2D6A4F]">Mimoia</div>
-              <div className="mt-1 font-display text-2xl text-[#1A1612]">Tu semana pensada</div>
-            </div>
-          </div>
-          {rows.map((row, i) => (
-            <motion.div
-              key={i}
-              initial={{ opacity: 0, x: -20 }}
-              animate={inView ? { opacity: 1, x: 0 } : {}}
-              transition={{ delay: i * 0.08, duration: 0.6 }}
-              className="grid grid-cols-2 border-b border-[#DDD6C5] last:border-0"
-            >
-              <div className="flex items-start gap-3 p-6 text-[#7A7066] md:p-8">
-                <span className="mt-1 text-base">✕</span>
-                <span className="text-sm leading-snug md:text-base">{row.tracking}</span>
-              </div>
-              <div className="flex items-start gap-3 border-l border-[#DDD6C5] bg-[#FAF6EE] p-6 md:p-8">
-                <span className="mt-1 text-base text-[#2D6A4F]">✓</span>
-                <span className="text-sm font-medium leading-snug text-[#1A1612] md:text-base">
-                  {row.ona}
-                  {row.plans && (
-                    <>
-                      {" · "}
-                      <PlansLink testId="differential-plans-link" />
-                    </>
-                  )}
-                </span>
-              </div>
-            </motion.div>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
-/* ═══════════════════════════════════════════
    05 — Manifesto (where we come from, the mission, little by little)
+   Warm black since the week board above it took the forest green
+   (2026-12-15): never two green bands in a row.
    The «poco a poco» pillar only claims what the menu learns from today —
    what you tell Mimo, favourites, vetoed recipes — never "every change".
    ═══════════════════════════════════════════ */
@@ -639,22 +524,22 @@ function Manifesto() {
     <section
       id="manifiesto"
       ref={ref}
-      className="relative scroll-mt-20 overflow-hidden bg-[#1B4332] px-6 py-28 text-[#FAF6EE] md:px-10 md:py-40"
+      className="relative scroll-mt-20 overflow-hidden bg-[#1A1612] px-6 py-28 text-[#FAF6EE] md:px-10 md:py-40"
     >
       <motion.div
-        className="animate-blob absolute -right-32 top-1/2 h-96 w-96 -translate-y-1/2 bg-[#2D6A4F] opacity-30"
+        className="animate-blob absolute -right-32 top-1/2 h-96 w-96 -translate-y-1/2 bg-[#C65D38] opacity-15"
         style={{ y: y1 }}
       />
       <motion.div
-        className="animate-blob absolute -left-24 bottom-0 h-72 w-72 bg-[#52B788] opacity-20"
+        className="animate-blob absolute -left-24 bottom-0 h-72 w-72 bg-[#4A4239] opacity-40"
         style={{ animationDelay: "-4s", y: y2 }}
       />
 
       <div className="relative mx-auto max-w-6xl">
         <div className="text-center">
-          <div className="text-eyebrow mb-8 text-[#95D5B2]!">Manifiesto</div>
+          <div className="text-eyebrow mb-8 text-[#E0917D]!">Manifiesto</div>
           <h2 className="text-editorial-lg mx-auto max-w-4xl text-[#FAF6EE]">
-            Que comer <span className="font-italic italic text-[#52B788]">casero</span> no dependa de
+            Que comer <span className="font-italic italic text-[#E0917D]">casero</span> no dependa de
             saber cocinar ni de tener tiempo.
           </h2>
         </div>
@@ -668,7 +553,7 @@ function Manifesto() {
         >
           {pillars.map((p) => (
             <motion.div key={p.eyebrow} variants={fadeUp} className="border-t border-[#FAF6EE]/20 pt-6">
-              <div className="text-eyebrow mb-4 text-[#95D5B2]!">{p.eyebrow}</div>
+              <div className="text-eyebrow mb-4 text-[#E0917D]!">{p.eyebrow}</div>
               <p className="text-base leading-relaxed text-[#FAF6EE]/75">{p.body}</p>
             </motion.div>
           ))}

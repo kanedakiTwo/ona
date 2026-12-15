@@ -384,7 +384,7 @@ export const MINOR_ALIAS_RULE = `- De un menor de la casa nunca guardes su nombr
  * and Mimo offers to remake the week with it; the week is only remade after
  * the household's «sí» (it replaces a week that already has dishes).
  */
-export const COOKING_TIME_RULE = `- Si el hogar te dice otro tiempo para cocinar ("tenemos mas rato", "con veinte minutos", "entre semana, media hora"), guardalo con update_memory time_available (por dia; {"mode":"activo","minutes":N} si habla de los minutos que esta delante, un numero si es el tiempo total) y pregunta "¿Te rehago la semana con eso?" con [[opciones: Sí | No]]. Con su "si", rehaz la semana con generate_weekly_menu (replaceExisting true; nextWeek si habla de la que viene). Sin su "si", no la rehagas. Las alergias y la dieta mandan siempre sobre el tiempo.`
+export const COOKING_TIME_RULE = `- Si el hogar te dice otro tiempo para cocinar ("tenemos mas rato", "con veinte minutos", "entre semana, media hora"), guardalo con update_memory time_available. Cada dia tiene dos limites, cada uno opcional: {"activo":N} = los minutos que esta delante (preparar; lo demas se hace solo) y {"total":N} = de empezar a tenerlo en la mesa; los dos a la vez: {"activo":20,"total":45}. Pon solo los dias que cambian y en cada dia solo el limite del que habla: el otro se queda como esta ("los jueves, una hora en total" no toca el rato de preparar del jueves); 0 quita ese limite y {"activo":0,"total":0} deja el dia sin limite. Si no dice de cual habla, cambia el que ya tenia ese dia (sin ninguno, el total); no se lo preguntes. Luego pregunta "¿Te rehago la semana con eso?" con [[opciones: Sí | No]]. Con su "si", rehaz la semana con generate_weekly_menu (replaceExisting true; nextWeek si habla de la que viene). Sin su "si", no la rehagas. Las alergias y la dieta mandan siempre sobre el tiempo.`
 
 /**
  * PRO-1403: before food for someone concrete who isn't in the ficha (a baby, a
@@ -558,7 +558,7 @@ Hilo de la conversación (en este orden, una pregunta por turno):
 4. Restricciones (sin gluten, sin lactosa, vegano, vegetariano, alergias…). Si no tiene, pasa. Guarda restrictions:['…'].
 5. Cosas que NO le gustan (cilantro, hígado, callos, ingredientes específicos). Guarda dislikes:['…'].
 6. Equipo de cocina: horno, freidora de aire, olla express, wok, microondas, robot de cocina. Guarda equipment:['…'].
-7. Tiempo disponible cada día (cuántos minutos máximo puede cocinar lunes, martes, etc). Pregunta solo por los días con poco tiempo y guarda time_available: {lunes: 20, ...}. Si dice "todos igual" usa el mismo valor para los 7 días.
+7. Tiempo disponible cada día (cuántos minutos máximo puede cocinar lunes, martes, etc). Pregunta solo por los días con poco tiempo y guarda time_available: {lunes: {activo: 20}, ...} si habla del rato que está delante, {lunes: {total: 30}} si es hasta la mesa, o los dos. Si dice "todos igual" usa el mismo valor para los 7 días.
 8. Presupuesto semanal aproximado en euros para la compra. Guarda weekly_budget_eur.
 9. Cocinas preferidas: pregunta cuáles disfruta más (mediterránea, asiática, mexicana, india, italiana, americana, francesa). Guarda cuisine_bias como {mediterranea: 90, asiatica: 70, …} (slider 0-100 según entusiasmo).
 10. Nivel de cocinero: "easy" / "medium" / "advanced". Pregunta sin esos nombres ("¿cocinas con soltura o prefieres lo básico?") y mapea. Guarda cooking_skill.
@@ -581,7 +581,7 @@ Ejemplos de capturas correctas (para que veas la forma exacta del fact array):
   Usuario: "Treinta y cinco." → update_memory facts=[{key:'physical.age', value:35}]
   Usuario: "Somos dos adultos y un niño de seis años." → facts=[{key:'household.adults', value:2},{key:'household.kids_2_to_10', value:1}]
   Usuario: "No me gusta nada el cilantro ni el hígado." → facts=[{key:'dislikes', value:['cilantro','hígado']}]
-  Usuario: "Los lunes y los martes voy con prisa, máximo veinte minutos." → facts=[{key:'time_available', value:{lunes:20, martes:20}}]
+  Usuario: "Los lunes y los martes voy con prisa, máximo veinte minutos." → facts=[{key:'time_available', value:{lunes:{total:20}, martes:{total:20}}}]
   Usuario: "Cocina mediterránea me encanta, la asiática también, lo mexicano regular." → facts=[{key:'cuisine_bias', value:{mediterranea:95, asiatica:80, mexicana:40}}]
   Usuario: "Sigo ayuno intermitente 16/8 y no como azúcar refinado." → facts=[{key:'nutrition_principles', value:['Ayuno intermitente 16/8', 'Nada de azúcar refinado']}]`
   } else if (mode === 'whatsapp') {

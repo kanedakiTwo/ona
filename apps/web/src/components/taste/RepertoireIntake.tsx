@@ -9,11 +9,10 @@
  *    available on their plan or at all, text only, with a soft line).
  *    «Siguiente» works with the box empty («No sé, de todo» also counts);
  *    «Saltar» closes it (and the one-time card on /menu with it).
- * 2. While the API builds the deck from that answer (`POST
- *    /taste/repertoire/deck`; after ~8 s it answers with the default deck),
- *    «¿Cómo cocináis entre semana?» with the cooking formats, multi-choice
- *    (`POST /taste/repertoire/formats`), covers the wait; if the deck still
- *    isn't there at «Siguiente», «Preparando tus platos…».
+ * 2. «Preparando tus platos…» while the API builds the deck from that
+ *    answer (`POST /taste/repertoire/deck`; after ~8 s it answers with the
+ *    default deck). «¿Cómo cocináis entre semana?» with the cooking formats
+ *    went on 2026-12-11 (the prueba de cero: the cards say it).
  * 3. The cards, «¿Cocináis algo parecido a esto?», with four answers
  *    (`TasteSwiper mode="repertoire"`, `POST /taste/repertoire/answer` per
  *    card) and «Ya está» always there.
@@ -30,9 +29,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Loader2, Mic, Square } from "lucide-react"
 import {
-  COOKING_FORMATS,
-  COOKING_FORMAT_LABELS,
-  type CookingFormat,
+  type RepertoireAnswer,
   type RepertoireCard,
   type RepertoireDeckResponse,
   type RepertoireSource,
@@ -47,13 +44,12 @@ import {
   postRepertoireAnswer,
   postRepertoireDeck,
   postRepertoireDismiss,
-  postRepertoireFormats,
 } from "@/hooks/useRepertoire"
 import { Accent, OnboardingHeader } from "@/components/onboarding/OnboardingShell"
 import { trackUsage } from "@/lib/usageEvents"
 import { TasteSwiper } from "./TasteSwiper"
 
-type Screen = "say" | "formats" | "waiting" | "cards"
+type Screen = "say" | "waiting" | "cards"
 export type RepertoireIntakeEnd = "hecho" | "saltado"
 
 const PILL =
@@ -74,15 +70,46 @@ function Lead({ children }: { children: ReactNode }) {
   return <p className="mt-2 text-[14px] leading-relaxed text-ink-muted">{children}</p>
 }
 
-export function RepertoireIntake({ source, onDone }: { source: RepertoireSource; onDone: (end: RepertoireIntakeEnd) => void }) {
+export function RepertoireIntake({
+  source,
+  onDone,
+  alta,
+}: {
+  source: RepertoireSource
+  onDone: (end: RepertoireIntakeEnd) => void
+  /**
+   * The sign-up (prueba de cero, 2026-12-11): «¿Qué soléis cocinar en
+   * casa?» is question 4 and the cards question 5, with the flow's progress
+   * on top. `text` / `onText`: the box lives in the flow (its draft, and the
+   * free text the sign-up sends); `atCards`: after a reload on the cards,
+   * straight to them with the deck built again from `text`; `onSaid`: the
+   * box was answered (the flow saves the step); `onAnswer`: each card's
+   * answer, for «Así lo he entendido».
+   */
+  alta?: {
+    eyebrow: (screen: "say" | "cards") => string
+    text: string
+    onText: (t: string) => void
+    atCards: boolean
+    /** «Corregir algo» after the cards: the text again, then the menu (no second deck). */
+    cardsDone?: boolean
+    onSaid: () => void
+    onAnswer: (card: RepertoireCard, answer: RepertoireAnswer) => void
+  }
+}) {
   const qc = useQueryClient()
   const more = source === "mas"
-  const [screen, setScreen] = useState<Screen>(more ? "waiting" : "say")
-  const [text, setText] = useState("")
-  const [formats, setFormats] = useState<CookingFormat[]>([])
+  const [screen, setScreen] = useState<Screen>(more || alta?.atCards ? "waiting" : "say")
+  const [ownText, setOwnText] = useState("")
+  const text = alta ? alta.text : ownText
+  const setText = (next: string | ((t: string) => string)) => {
+    const value = typeof next === "function" ? next(text) : next
+    if (alta) alta.onText(value)
+    else setOwnText(value)
+  }
   const [cards, setCards] = useState<RepertoireCard[]>([])
   const deck = useRef<Promise<RepertoireDeckResponse | null> | null>(null)
-  const eyebrow = source === "alta" ? "Primeros pasos" : "Tu menú"
+  const eyebrow = alta ? alta.eyebrow("say") : source === "alta" ? "Primeros pasos" : "Tu menú"
   // How long the open question takes and whether the microphone was used (`repertoire_said`).
   const shownAt = useRef(0)
   const usedVoice = useRef(false)
@@ -157,11 +184,13 @@ export function RepertoireIntake({ source, onDone }: { source: RepertoireSource;
     finish("saltado")
   }
 
-  function afterSay() {
+  function afterSay(said = text) {
     trackSaid("siguiente")
     recorder.cancel()
-    deck.current = postRepertoireDeck(text, source).catch(() => null)
-    setScreen("formats")
+    if (alta?.cardsDone) return alta.onSaid()
+    deck.current = postRepertoireDeck(said, source).catch(() => null)
+    alta?.onSaid()
+    void showDeck()
   }
 
   async function showDeck() {
@@ -174,15 +203,11 @@ export function RepertoireIntake({ source, onDone }: { source: RepertoireSource;
     setScreen("cards")
   }
 
-  async function afterFormats() {
-    postRepertoireFormats(formats, source).catch(() => {})
-    await showDeck()
-  }
-
-  // «¿Añadimos más…?»: the deck right away, without the open question.
+  // «¿Añadimos más…?»: the deck right away, without the open question. The sign-up
+  // reloaded on the cards: the deck again, from what they had written.
   useEffect(() => {
-    if (!more || deck.current) return
-    deck.current = postRepertoireDeck("", source).catch(() => null)
+    if (!(more || alta?.atCards) || deck.current) return
+    deck.current = postRepertoireDeck(more ? "" : text, source).catch(() => null)
     void showDeck()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [more])
@@ -194,8 +219,11 @@ export function RepertoireIntake({ source, onDone }: { source: RepertoireSource;
         deck={cards}
         onAnswer={(card, answer) => {
           postRepertoireAnswer(card.recipeId, answer, source).catch(() => {})
+          alta?.onAnswer(card, answer)
         }}
         onDone={() => finish("hecho")}
+        doneLabel={alta ? "Ya está: hacer mi menú" : undefined}
+        eyebrow={alta ? alta.eyebrow("cards") : undefined}
       />
     )
   }
@@ -209,43 +237,6 @@ export function RepertoireIntake({ source, onDone }: { source: RepertoireSource;
     )
   }
 
-  if (screen === "formats") {
-    return (
-      <div className="flex flex-1 flex-col px-4 lg:px-0" data-testid="repertoire-formats">
-        <div className="flex-1 pb-8 pt-6 lg:pt-10">
-          <OnboardingHeader eyebrow={eyebrow}>
-            ¿Cómo cocináis <Accent>entre semana</Accent>?
-          </OnboardingHeader>
-          <Lead>Marca lo que más se repite. Si no lo tienes claro, sigue.</Lead>
-          <div className="mt-6 flex flex-wrap gap-2">
-            {COOKING_FORMATS.map((f) => {
-              const selected = formats.includes(f)
-              return (
-                <button
-                  key={f}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => setFormats((all) => (selected ? all.filter((x) => x !== f) : [...all, f]))}
-                  className={cn(
-                    "min-h-[44px] rounded-full border px-4 text-[14px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
-                    selected ? "border-ink bg-ink text-cream" : "border-border bg-paper text-ink hover:border-ink",
-                  )}
-                >
-                  {COOKING_FORMAT_LABELS[f]}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-        <div className={BAR}>
-          <button type="button" onClick={() => void afterFormats()} className={PILL}>
-            Siguiente
-          </button>
-        </div>
-      </div>
-    )
-  }
-
   const listening = recorder.recording
   return (
     <div className="flex flex-1 flex-col px-4 lg:px-0" data-testid="repertoire-say">
@@ -255,14 +246,22 @@ export function RepertoireIntake({ source, onDone }: { source: RepertoireSource;
             ¿Qué soléis <Accent>cocinar</Accent> en casa?
           </span>
         </OnboardingHeader>
-        <Lead>Cuéntamelo como te salga: lo que cocináis entre semana, lo que más se repite. Así tu menú se parece a tu casa.</Lead>
+        <Lead>
+          {alta
+            ? "Cuéntamelo como te salga: los platos que más se repiten y si algún día es distinto."
+            : "Cuéntamelo como te salga: lo que cocináis entre semana, lo que más se repite. Así tu menú se parece a tu casa."}
+        </Lead>
         <textarea
           aria-labelledby="repertoire-say-title"
           value={text}
           onChange={(e) => setText(e.target.value.slice(0, MAX_TEXT))}
           maxLength={MAX_TEXT}
           rows={5}
-          placeholder="Lentejas, tortilla, pescado a la plancha con ensalada, pasta los miércoles…"
+          placeholder={
+            alta
+              ? "Lentejas, tortilla, pescado a la plancha con ensalada, pasta los miércoles… Los martes llego tarde; los jueves cenamos dos."
+              : "Lentejas, tortilla, pescado a la plancha con ensalada, pasta los miércoles…"
+          }
           aria-describedby="repertoire-say-health"
           className="mt-6 w-full rounded-2xl border border-border bg-paper px-4 py-3 text-[16px] leading-snug text-ink placeholder:text-ink-light transition-colors focus:border-ink focus:outline-none"
         />
@@ -305,15 +304,15 @@ export function RepertoireIntake({ source, onDone }: { source: RepertoireSource;
         )}
       </div>
       <div className={BAR}>
-        <button type="button" onClick={afterSay} disabled={listening || transcribing} className={PILL}>
+        <button type="button" onClick={() => afterSay()} disabled={listening || transcribing} className={PILL}>
           Siguiente
         </button>
         <button
           type="button"
-          onClick={skip}
+          onClick={alta ? () => afterSay("") : skip}
           className="mt-1 flex h-11 w-full items-center justify-center rounded-full text-[15px] font-medium text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
-          Saltar
+          {alta ? "No sé, de todo un poco" : "Saltar"}
         </button>
       </div>
     </div>

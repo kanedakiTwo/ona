@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest'
 import { dislikeKind, isNoConsentDiet, needsHealthConsent, timeAvailableForAnswers, HEALTH_CONSENT_SHORT_VERSION, consentCoversPhysical, consentCoversReligiousDiet } from '@ona/shared'
 import { allowedRestrictions, consentScope, filterHealthProfileFields, restrictionAllowed, withdrawalKeeps } from '../services/healthConsent.js'
 import { mergeDislikes, onboardingTimeAvailable } from '../services/onboarding.js'
-import { restrictionsToSave, pendingDislike } from '../../../web/src/lib/noComemos'
+import { restrictionsToSave, pendingDislike, otherDiet } from '../../../web/src/lib/noComemos'
 
 const none = { health: false, religion: false, physical: false }
 const past = new Date('2026-12-01')
@@ -71,6 +71,20 @@ describe('the screen: nothing of health leaves before «Sí, doy mi permiso»', 
     expect(restrictionsToSave(v, { health: false, religion: false })).toEqual(['vegetariano'])
     expect(restrictionsToSave(v, { health: true, religion: false })).toEqual(['vegetariano', 'sin gluten', 'kiwi'])
     expect(restrictionsToSave(v, { health: true, religion: true })).toEqual(['vegetariano', 'halal', 'sin gluten', 'kiwi'])
+  })
+  it('«Otra…» in «En casa somos…»: a diet of its own goes only with the health permission, like the API', () => {
+    const o = { diets: ['vegano', 'sin cerdo'], allergies: [], dislikes: [] }
+    expect(restrictionsToSave(o, { health: false, religion: false })).toEqual(['vegano'])
+    expect(restrictionsToSave(o, { health: true, religion: false })).toEqual(['vegano', 'sin cerdo'])
+    expect(allowedRestrictions(['vegano', 'sin cerdo'], { health: false, religion: false, physical: false })).toEqual(['vegano'])
+  })
+
+  it('«Otra…»: a chip diet marks its chip, halal its own, an allergen asks first, the rest is its own diet', () => {
+    expect(otherDiet('Veganos')).toEqual({ kind: 'chip', diet: 'vegano' })
+    expect(otherDiet('musulmanes')).toEqual({ kind: 'chip', diet: 'halal' })
+    expect(otherDiet('marisco')).toEqual({ kind: 'asks', text: 'marisco', preset: 'marisco' })
+    expect(otherDiet('Sin cerdo.')).toEqual({ kind: 'own', text: 'sin cerdo' })
+    expect(otherDiet('  ')).toBeNull()
   })
 })
 

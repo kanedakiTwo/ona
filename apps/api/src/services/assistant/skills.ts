@@ -20,11 +20,7 @@ import { nutrientsToPercentages, TARGET_MACROS, detectSeason, recipeDishesOf, is
 import type { DayMenu, Meal, NutrientBalance, WeekPlan } from '@ona/shared'
 import { fridgeTextOf, parseWeekPlanAnswer, weekPlanIsEmpty, weekPlanSchema } from '@ona/shared'
 import { describeWeekPlan } from '../weekPlan.js'
-<<<<<<< f60c21d0dcb87bbe5fc617a83f836091f68498be
-import { COOKING_STYLES, dishTimeLabel, MINIMAL_ACTIVE_MINUTES, WEEKDAY_COOKING_CHOICES, householdMultiplier, isCookingStyle } from '@ona/shared'
-=======
-import { COOKING_STYLES, MINIMAL_ACTIVE_MINUTES, WEEKDAY_COOKING_CHOICES, householdMultiplier, isCookingStyle, mergeTimeAvailable } from '@ona/shared'
->>>>>>> 95e6b0faca4470890a83b679ad8031e708e3916a
+import { COOKING_STYLES, dishTimeLabel, MINIMAL_ACTIVE_MINUTES, WEEKDAY_COOKING_CHOICES, householdMultiplier, isCookingStyle, mergeTimeAvailable } from '@ona/shared'
 import { generateMenu } from '../menuGenerator.js'
 import { loadSlotPickContext, pickForSlot, slotPickOptions } from '../menuSlotPick.js'
 import { isCapricho } from '../menuCaprichos.js'

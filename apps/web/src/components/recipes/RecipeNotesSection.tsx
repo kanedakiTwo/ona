@@ -15,6 +15,7 @@ import { useEffect, useState } from "react"
 import { ChevronDown, Pencil, Star, X } from "lucide-react"
 import { minServingsFloor, minServingsStart, MIN_SERVINGS_MAX, stepMinServings } from "@ona/shared"
 import { useAuth } from "@/lib/auth"
+import { useUser } from "@/hooks/useUser"
 import { householdToDinersOrNull } from "@/lib/recipeView"
 import { useHouseholdCustomTags, useRecipeNotes, useSaveRecipeNotes } from "@/hooks/useRecipeNotes"
 
@@ -26,9 +27,16 @@ export function RecipeNotesSection({ recipeId }: Props) {
   const { data, isLoading } = useRecipeNotes(recipeId)
   const save = useSaveRecipeNotes(recipeId)
   const { user } = useAuth()
-  // The household's servings (what the list buys anyway); 2 when unknown.
+  // The household's servings (what the list buys anyway), from the fresh
+  // profile (the signed-in copy can predate a change on another device); 2 when unknown.
+  const { data: profile, isPending: profilePending } = useUser(user?.id)
+  const num = (v: unknown) => (typeof v === "number" ? v : undefined)
   const householdServings =
-    householdToDinersOrNull({ adults: user?.adults, kidsCount: user?.kidsCount, householdSize: user?.householdSize }) ?? 2
+    householdToDinersOrNull({
+      adults: num(profile?.adults) ?? user?.adults,
+      kidsCount: num(profile?.kidsCount) ?? user?.kidsCount,
+      householdSize: user?.householdSize,
+    }) ?? 2
   // null = untouched: open when one of the options already has something.
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null)
   const [minSave, setMinSave] = useState<"idle" | "saving" | "saved">("idle")
@@ -160,7 +168,7 @@ export function RecipeNotesSection({ recipeId }: Props) {
           <MinServingsField
             value={data?.minServings ?? null}
             householdServings={householdServings}
-            disabled={save.isPending}
+            disabled={save.isPending || (Boolean(user) && profilePending)}
             status={minSave}
             onChange={(minServings) => {
               setMinSave("saving")

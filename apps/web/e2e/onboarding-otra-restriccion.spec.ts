@@ -27,7 +27,7 @@ test('«Otra…» in «Alergias e intolerancias»: active from the start, it ask
   await page.goto('/onboarding')
   await walkAltaToRestrictions(page)
 
-  await page.getByRole('button', { name: 'Otra…' }).click()
+  await page.getByRole('group', { name: 'Alergias e intolerancias' }).getByRole('button', { name: 'Otra…' }).click()
   const other = page.getByLabel('Otra alergia o intolerancia')
   await expect(other).toBeEnabled()
   await other.fill('higado')
@@ -47,4 +47,30 @@ test('«Otra…» in «Alergias e intolerancias»: active from the start, it ask
   await page.goto('/profile/casa/alergias')
   const box = page.getByTestId('household-allergies')
   await expect(box.getByText('higado', { exact: true })).toBeVisible({ timeout: 20_000 })
+})
+
+test('«Otra…» in «En casa somos…»: a diet of its own becomes a chip, asks the permission and is saved', async ({ page }) => {
+  test.setTimeout(90_000)
+  await registerFreshUser(page)
+  await page.goto('/onboarding')
+  await walkAltaToRestrictions(page)
+
+  const diets = page.getByRole('group', { name: 'En casa somos' })
+  await diets.getByRole('button', { name: 'Otra…' }).click()
+  const other = page.getByLabel('Otra forma de comer')
+  await other.fill('sin cerdo')
+  await other.press('Enter')
+  await expect(diets.getByRole('button', { name: 'Quitar sin cerdo' })).toBeVisible()
+  // «Veganos» typed there marks its chip instead.
+  await other.fill('veganos')
+  await other.press('Enter')
+  await expect(diets.getByRole('button', { name: 'Veganos', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const line = page.getByTestId('health-consent-line')
+  await expect(line).toBeVisible()
+  await line.getByRole('button', { name: 'Sí, doy mi permiso' }).click()
+  await finishAlta(page)
+
+  const saved = await savedRestrictions(page)
+  expect(saved).toContain('vegano')
+  expect(saved.some((r) => r.includes('cerdo'))).toBe(true)
 })

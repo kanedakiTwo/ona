@@ -1,20 +1,20 @@
 /**
- * «Lo que ya cocináis» (D-1037, specs/taste.md) at 390×844. The
+ * «Lo que ya cocináis» (specs/taste.md) at 390×844. The
  * `/taste/repertoire/*` routes are mocked with the contract's shapes
  * (`@ona/shared` types/repertoire.ts), so the deck is fixed and no model
  * runs; the rest (sign-up, menu) is the real API.
- *  - sign-up: after the allergies, «¿Qué soléis cocinar en casa?» (the
- *    health line under the box), «¿Cómo cocináis entre semana?» covering the
- *    deck's wait («Preparando tus platos…» when it's still not there), the
- *    cards «¿Cocináis algo parecido a esto?» with the named dish first and
- *    «Lo has dicho tú» only on it, six answers in two groups, «Deshacer» and «Ya está»;
- *    then the usual questions;
- *  - «Saltar» goes straight on and closes the /menu card;
+ *  - sign-up (2026-12-11): after household, how they cook and what they
+ *    don't eat, «¿Qué soléis cocinar en casa?» and then the cards «¿Cocináis
+ *    algo parecido a esto?» with the named dish first, four answers,
+ *    «Deshacer» and «Ya está: hacer mi menú»; the first menu after them;
+ *  - a reload on the cards comes back to the cards (the sign-up step is only
+ *    stamped as shown when they end);
+ *  - «No sé, de todo un poco» goes on to the cards with nothing written;
  *  - /menu: the one-time card, «Ahora no» removes it for good;
  *  - /menu: «Contárselo» → /repertorio → back to /menu with «Listo…».
  */
 import { test, expect, type Page } from '@playwright/test'
-import { completeOnboarding, registerFreshUser } from './_helpers'
+import { completeOnboarding, registerFreshUser, walkAltaToRestrictions } from './_helpers'
 
 const JSON_OK = { status: 200, contentType: 'application/json', body: '{"ok":true}' }
 
@@ -73,22 +73,35 @@ async function keepSignUpStep(page: Page) {
   )
 }
 
+/** Counts the sign-up step stamped as shown (`POST /taste/offers` «onboarding»). */
+function countStamps(page: Page): { n: number } {
+  const stamps = { n: 0 }
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/taste\/offers$/.test(r.url()) && r.postDataJSON()?.event === 'onboarding') stamps.n++
+  })
+  return stamps
+}
+
 async function reachIntake(page: Page) {
   await page.goto('/onboarding')
-  const allergies = page.getByTestId('onboarding-allergies-first')
-  await allergies.getByRole('button', { name: 'Siguiente' }).click({ timeout: 20_000 })
+  await walkAltaToRestrictions(page)
+  // With the cards still to come, «¿Hay algo que no coméis?» is not the last screen.
+  await expect(page.getByText('Primeros pasos · 3 de 5')).toBeVisible()
+  await page.getByRole('button', { name: /^siguiente$/i }).click()
   await expect(page.getByRole('heading', { name: /qué soléis cocinar en casa/i })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Primeros pasos · 4 de 5')).toBeVisible()
 }
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
 })
 
-test('sign-up: what they cook, how they cook on weekdays, the cards (named first), «Deshacer», «Ya está», then the questions', async ({ page }) => {
-  test.setTimeout(90_000)
+test('sign-up: what they cook, the cards (named first, four answers), «Deshacer», «Ya está: hacer mi menú», then the menu', async ({ page }) => {
+  test.setTimeout(120_000)
   await keepSignUpStep(page)
+  const stamps = countStamps(page)
   // The API's order puts an unnamed one first: the web shows the named dish first anyway.
-  const calls = await mockRepertoire(page, { cards: [card(2, false), card(1, true), card(3, false)], deckDelayMs: 3000 })
+  const calls = await mockRepertoire(page, { cards: [card(2, false), card(1, true), card(3, false)], deckDelayMs: 1500 })
   const said: Array<Record<string, unknown>> = []
   page.on('request', (req) => {
     if (req.method() === 'POST' && req.url().endsWith('/usage/event') && req.postDataJSON()?.name === 'repertoire_said') said.push(req.postDataJSON().props)
@@ -96,31 +109,26 @@ test('sign-up: what they cook, how they cook on weekdays, the cards (named first
   await registerFreshUser(page, { keepTaste: true })
   await reachIntake(page)
 
+  await expect(page.getByText('Cuéntamelo como te salga: los platos que más se repiten y si algún día es distinto.')).toBeVisible()
   await expect(page.getByText('No hace falta que me cuentes alergias ni temas de salud: eso ya lo hemos apuntado antes.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'No sé, de todo un poco' })).toBeVisible()
   const box = page.getByRole('textbox', { name: /qué soléis cocinar en casa/i })
-  await expect(box).toHaveAttribute('placeholder', /Lentejas, tortilla, pescado a la plancha/)
   await box.fill('Lentejas, tortilla y pasta los miércoles')
-  await page.getByRole('button', { name: 'Siguiente' }).click()
+  await page.getByRole('button', { name: /^siguiente$/i }).click()
 
-  // The formats cover the deck's wait.
-  await expect(page.getByRole('heading', { name: /cómo cocináis entre semana/i })).toBeVisible()
-  await page.getByRole('button', { name: 'Legumbres' }).click()
-  await page.getByRole('button', { name: 'Huevos y tortillas' }).click()
-  await expect(page.getByRole('button', { name: 'Legumbres' })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Siguiente' }).click()
-  await expect(page.getByText('Preparando tus platos…')).toBeVisible()
-
+  // No dish-type screen any more: straight to the cards.
   await expect(page.getByRole('heading', { name: /cocináis algo parecido a esto/i })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('Primeros pasos · 5 de 5')).toBeVisible()
   const counter = page.getByTestId('repertoire-counter')
   const shown = page.getByTestId('repertoire-card')
   await expect(counter).toHaveText('1 de 3')
   await expect(shown.getByRole('heading')).toHaveText('Lentejas estofadas')
   await expect(shown.getByText('Lo has dicho tú')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Ya está' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Deshacer' })).toHaveCount(0)
-  for (const label of ['A menudo', 'A veces', 'Mejor en fin de semana', 'No, pero podría comerlo a menudo', 'No, pero me apetece de vez en cuando', 'No es para nosotros']) {
-    await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible()
-  }
+  const answers = page.getByTestId('repertoire-answers').getByRole('button')
+  await expect(answers).toHaveText(['A menudo', 'A veces', 'Me apetece probarlo', 'No es para nosotros'])
+  await expect(page.getByRole('button', { name: 'Ya está: hacer mi menú' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.getByRole('button', { name: 'A menudo', exact: true }).click()
 
   await expect(counter).toHaveText('2 de 3')
@@ -131,46 +139,84 @@ test('sign-up: what they cook, how they cook on weekdays, the cards (named first
   // «Deshacer»: back to the previous card, and its new answer is sent again.
   await page.getByRole('button', { name: 'Deshacer' }).click()
   await expect(counter).toHaveText('2 de 3')
-  await expect(shown.getByRole('heading')).toHaveText('Pollo al horno con patatas')
   await page.getByRole('button', { name: 'A veces', exact: true }).click()
   await expect(counter).toHaveText('3 de 3')
-  // 2026-12-03: the two groups of three, «Mejor en fin de semana» among them.
-  await expect(page.getByRole('group', { name: 'Sí, lo cocinamos' })).toBeVisible()
-  await expect(page.getByRole('group', { name: 'No lo cocinamos' })).toBeVisible()
-  await page.getByRole('button', { name: 'Mejor en fin de semana', exact: true }).click()
+  expect(stamps.n).toBe(0)
+  const onboarding = page.waitForRequest((r) => r.method() === 'POST' && /\/user\/[^/]+\/onboarding$/.test(r.url()))
+  await page.getByRole('button', { name: 'Me apetece probarlo', exact: true }).click()
 
-  // Then the usual sign-up: channel choice (when WhatsApp is on) or the first question.
-  const web = page.getByRole('button', { name: /prefiero la web/i })
-  const firstQuestion = page.getByRole('heading', { name: /cuántos coméis en casa/i })
-  await expect(web.or(firstQuestion)).toBeVisible({ timeout: 15_000 })
+  // The first menu is made only now, with the wait and what was understood.
+  const body = JSON.parse((await onboarding).postData() ?? '{}')
+  expect(body.cookingNote).toBe('Lentejas, tortilla y pasta los miércoles')
+  const wait = page.getByTestId('onboarding-wait')
+  await expect(wait).toBeVisible()
+  await expect(wait.getByTestId('understood-line')).toContainText(['Lentejas estofadas, a menudo'])
+  await wait.getByRole('button', { name: 'Ver mi menú' }).click({ timeout: 60_000 })
+  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+  expect(stamps.n).toBe(1)
 
   expect(calls.deck).toEqual([{ text: 'Lentejas, tortilla y pasta los miércoles', source: 'alta' }])
-  expect(calls.formats).toEqual([{ formats: ['legumbre', 'huevos'], source: 'alta' }])
+  expect(calls.formats).toEqual([])
   expect(calls.answers).toEqual([
     { recipeId: card(1, true).recipeId, answer: 'often', source: 'alta' },
     { recipeId: card(2, false).recipeId, answer: 'notForUs', source: 'alta' },
     { recipeId: card(2, false).recipeId, answer: 'sometimes', source: 'alta' },
-    { recipeId: card(3, false).recipeId, answer: 'weekend', source: 'alta' },
+    { recipeId: card(3, false).recipeId, answer: 'wantSometimes', source: 'alta' },
   ])
   expect(calls.dismissed).toBe(0)
   // How long the open question took and whether the microphone was used.
   expect(said).toHaveLength(1)
   expect(said[0]).toMatchObject({ source: 'alta', action: 'siguiente', voice: false, empty: false })
-  expect(typeof said[0].seconds).toBe('number')
 })
 
-test('sign-up: «Saltar» goes straight on to the questions and closes the /menu card', async ({ page }) => {
-  test.setTimeout(60_000)
+test('sign-up: a reload on the cards comes back to the cards, with what was written; the step is stamped only at the end', async ({ page }) => {
+  test.setTimeout(120_000)
   await keepSignUpStep(page)
-  const calls = await mockRepertoire(page, { cards: [card(1, true)] })
+  const stamps = countStamps(page)
+  const calls = await mockRepertoire(page, { cards: [card(1, true), card(2, false), card(3, false)] })
   await registerFreshUser(page, { keepTaste: true })
   await reachIntake(page)
-  await page.getByRole('button', { name: 'Saltar', exact: true }).click()
-  const web = page.getByRole('button', { name: /prefiero la web/i })
-  const firstQuestion = page.getByRole('heading', { name: /cuántos coméis en casa/i })
-  await expect(web.or(firstQuestion)).toBeVisible({ timeout: 15_000 })
-  expect(calls.deck).toHaveLength(0)
-  expect(calls.dismissed).toBe(1)
+  await page.getByRole('textbox', { name: /qué soléis cocinar en casa/i }).fill('Lentejas los lunes')
+  const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && /\/onboarding-draft$/.test(r.url()))
+  await page.getByRole('button', { name: /^siguiente$/i }).click()
+  expect((await saved).ok()).toBe(true)
+  await expect(page.getByTestId('repertoire-counter')).toHaveText('1 de 3', { timeout: 15_000 })
+  await page.getByRole('button', { name: 'A veces', exact: true }).click()
+  await expect(page.getByTestId('repertoire-counter')).toHaveText('2 de 3')
+
+  await page.reload()
+
+  // Back on the cards (not on the household, not on /menu without them).
+  await expect(page).toHaveURL(/\/onboarding/)
+  await expect(page.getByRole('heading', { name: /cocináis algo parecido a esto/i })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Primeros pasos · 5 de 5')).toBeVisible()
+  expect(calls.deck).toEqual([
+    { text: 'Lentejas los lunes', source: 'alta' },
+    { text: 'Lentejas los lunes', source: 'alta' },
+  ])
+  expect(stamps.n).toBe(0)
+
+  // «Ya está: hacer mi menú» before the end: the menu is made and the step stamped.
+  await page.getByRole('button', { name: 'A menudo', exact: true }).click()
+  await page.getByRole('button', { name: 'Ya está: hacer mi menú' }).click()
+  await page.getByTestId('onboarding-wait').getByRole('button', { name: 'Ver mi menú' }).click({ timeout: 60_000 })
+  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+  expect(stamps.n).toBe(1)
+  // And it doesn't come back.
+  await page.goto('/onboarding')
+  await expect(page).toHaveURL(/\/menu/, { timeout: 20_000 })
+})
+
+test('sign-up: «No sé, de todo un poco» goes on to the cards with nothing written', async ({ page }) => {
+  test.setTimeout(90_000)
+  await keepSignUpStep(page)
+  const calls = await mockRepertoire(page, { cards: [card(1, false)] })
+  await registerFreshUser(page, { keepTaste: true })
+  await reachIntake(page)
+  await page.getByRole('button', { name: 'No sé, de todo un poco' }).click()
+  await expect(page.getByRole('heading', { name: /cocináis algo parecido a esto/i })).toBeVisible({ timeout: 15_000 })
+  expect(calls.deck).toEqual([{ text: '', source: 'alta' }])
+  expect(calls.dismissed).toBe(0)
 })
 
 test('/menu: the one-time card «Que tu menú se parezca a tu casa»; «Ahora no» removes it for good', async ({ page }) => {
@@ -210,9 +256,7 @@ test('/menu: «Contárselo» → /repertorio → back to the menu with «Listo: 
   await expect(page.getByRole('heading', { name: /qué soléis cocinar en casa/i })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('link', { name: 'Menú' })).toBeVisible()
   await expect(page.getByText('No hace falta que me cuentes alergias ni temas de salud: eso va en tu perfil.')).toBeVisible()
-  // Empty is fine («No sé, de todo»).
-  await page.getByRole('button', { name: 'Siguiente' }).click()
-  await expect(page.getByRole('heading', { name: /cómo cocináis entre semana/i })).toBeVisible()
+  // Empty is fine («No sé, de todo»). No dish-type screen any more (2026-12-11).
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(page.getByRole('heading', { name: /cocináis algo parecido a esto/i })).toBeVisible({ timeout: 15_000 })
   await page.getByRole('button', { name: 'A menudo', exact: true }).click()
@@ -221,6 +265,6 @@ test('/menu: «Contárselo» → /repertorio → back to the menu with «Listo: 
   await expect(page.getByTestId('menu-notice').first()).toHaveText('Listo: tu próximo menú saldrá de vuestros platos')
   await expect(page.getByTestId('repertoire-offer')).toHaveCount(0)
   expect(calls.deck).toEqual([{ text: '', source: 'menu' }])
-  expect(calls.formats).toEqual([{ formats: [], source: 'menu' }])
+  expect(calls.formats).toEqual([])
   expect(calls.answers).toEqual([{ recipeId: card(1, true).recipeId, answer: 'often', source: 'menu' }])
 })

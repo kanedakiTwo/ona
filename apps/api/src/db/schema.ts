@@ -117,6 +117,18 @@ export const users = pgTable('users', {
   healthConsentVersion: text('health_consent_version'),
   healthConsentWithdrawnAt: timestamp('health_consent_withdrawn_at', { withTimezone: true }),
   /**
+   * Legal 2026-12-11: «halal» has its own permission when the health one
+   * doesn't name it (v4, the sign-up's short line; or none), and the physical
+   * data theirs, given in Perfil. Same record as the health one: in force when
+   * `*_at` is later than `*_withdrawn_at`.
+   */
+  religionConsentAt: timestamp('religion_consent_at', { withTimezone: true }),
+  religionConsentVersion: text('religion_consent_version'),
+  religionConsentWithdrawnAt: timestamp('religion_consent_withdrawn_at', { withTimezone: true }),
+  physicalConsentAt: timestamp('physical_consent_at', { withTimezone: true }),
+  physicalConsentVersion: text('physical_consent_version'),
+  physicalConsentWithdrawnAt: timestamp('physical_consent_withdrawn_at', { withTimezone: true }),
+  /**
    * «No tengo ninguna» on «Tus alergias y tu dieta» (PRO-347): the person
    * said they have no allergy nor diet. Not health data, so it needs no
    * consent; cleared when restrictions are saved or the consent withdrawn.

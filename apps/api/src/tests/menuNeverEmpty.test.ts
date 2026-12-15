@@ -6,8 +6,9 @@
  *
  * - A slot is never left empty while some recipe fits the allergies and the
  *   diet: the time limit is loosened first, then the season and the repeats.
- * - The repertoire is out of the day's time limit (`fitsTimeBudget`), as it
- *   already was out of the work cap.
+ * - The recipe matcher can leave a recipe out of the day's time limit
+ *   (`timeBudgetExempt`); since 2026-12-11 the weekly draw no longer does it
+ *   for the repertoire: a long dish of theirs goes to the weekend.
  */
 import { describe, it, expect } from 'vitest'
 import type { DayMenu, DayTimeBudget } from '@ona/shared'
@@ -70,12 +71,32 @@ describe('the repertoire is out of the day’s time limit (fitsTimeBudget)', () 
     expect(matchRecipes([tortilla], { ...base, timeBudgetExempt: new Set(['t']) })).toEqual([tortilla])
   })
 
-  it('in the weekly draw, a household’s repertoire dish of 40 minutes comes out on a weekday with «rápido»', () => {
-    const macarrones = recipe('r', 'Macarrones de casa', 40, ['macarrones', 'tomate'])
+  // 2026-12-11 (new sign-up, «En finde» no longer asked): the weekly draw
+  // keeps the household's repertoire inside each day's time, so a long dish
+  // of theirs goes to the weekend by itself. A dish whose work fits («Puede
+  // quedarse algo haciéndose solo»: limit on hands-on time) still comes out on
+  // weekdays.
+  it('in the weekly draw, a 40-minute repertoire dish goes to the weekend with 30 minutes in total on weekdays', () => {
+    const macarrones = recipe('r', 'Macarrones de casa', 40, ['macarrones', 'tomate'], { activeTime: 35, prepTime: 35 })
     const others = Array.from({ length: 30 }, (_, i) => recipe(`o${i}`, `Plato ${i}`, 20, ['patata']))
-    let weekdayHits = 0
+    let weekendHits = 0
     for (let n = 0; n < 20; n++) {
       const { days } = buildRandomMenu(defaultTemplate(), [macarrones, ...others], 'winter', [], new Set(['r']), {}, undefined, undefined, undefined, undefined, undefined, quickWeekdays,
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, new Set(['r']))
+      const has = (d: DayMenu) => Object.values(d).some((s) => s?.dishes.some((x) => (x as { recipeId: string }).recipeId === 'r'))
+      expect(days.slice(0, 5).some(has)).toBe(false)
+      if (days.slice(5).some(has)) weekendHits++
+    }
+    expect(weekendHits).toBeGreaterThan(0)
+  })
+
+  it('with the limit on hands-on time, the same 40-minute dish (10 of work) comes out on weekdays', () => {
+    const macarrones = recipe('r', 'Macarrones de casa', 40, ['macarrones', 'tomate'])
+    const others = Array.from({ length: 30 }, (_, i) => recipe(`o${i}`, `Plato ${i}`, 20, ['patata']))
+    const handsOn: Record<number, DayTimeBudget> = Object.fromEntries([0, 1, 2, 3, 4].map((d) => [d, { activo: 20 } as DayTimeBudget]))
+    let weekdayHits = 0
+    for (let n = 0; n < 20; n++) {
+      const { days } = buildRandomMenu(defaultTemplate(), [macarrones, ...others], 'winter', [], new Set(['r']), {}, undefined, undefined, undefined, undefined, undefined, handsOn,
         undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, new Set(['r']))
       if (days.slice(0, 5).some((d) => Object.values(d).some((s) => s?.dishes.some((x) => (x as { recipeId: string }).recipeId === 'r')))) weekdayHits++
     }

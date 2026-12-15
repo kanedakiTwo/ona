@@ -149,6 +149,40 @@ export function timeAvailableForChoice(choice: WeekdayCookingChoice): Partial<Re
   return out
 }
 
+// ─── The sign-up's two time questions (prueba de cero, 2026-12-11) ───
+
+/**
+ * «¿Cuánto rato quieres estar cocinando?» — the minutes of the cook's own
+ * time, in this order; «Menos de 20 minutos» comes marked. Replaced the four
+ * answers of `WEEKDAY_COOKING_CHOICES` (they mixed the work and the time to
+ * the table, and let pick only one).
+ */
+export const COOK_MINUTES_CHOICES = [20, 30, 60] as const
+export type CookMinutesChoice = (typeof COOK_MINUTES_CHOICES)[number]
+
+export const COOK_MINUTES_LABELS: Record<CookMinutesChoice, string> = {
+  20: 'Menos de 20 minutos',
+  30: 'Una media hora',
+  60: 'Hasta una hora',
+}
+
+/** «¿Puede quedarse algo haciéndose solo?» — «Sí» comes marked. */
+export const LEAVE_COOKING_LABELS = { yes: 'Sí', no: 'No, lo quiero pronto en la mesa' } as const
+
+/**
+ * The `time_available` the two answers store: Monday to Friday, the minutes
+ * they want to be cooking — of their own work when something can be left
+ * cooking by itself («Sí»: an oven dish of 1 h with 15 min of work fits), of
+ * the whole recipe when they want it soon on the table («No»). The weekend,
+ * no limit («sin prisa»). Each day is the default of that day in «Tu semana
+ * tipo», which changes it day by day.
+ */
+export function timeAvailableForAnswers(minutes: CookMinutesChoice, leaveCooking: boolean): Partial<Record<CookingWeekday, DayTimeBudget>> {
+  const out: Partial<Record<CookingWeekday, DayTimeBudget>> = {}
+  for (const d of COOKING_WEEKDAYS.slice(0, 5)) out[d] = leaveCooking ? { activo: minutes } : { total: minutes }
+  return out
+}
+
 /**
  * Per-day time limits the menu uses (0 = Monday), PRO-138. A stored
  * `time_available` wins — even an empty one, which is the onboarding's

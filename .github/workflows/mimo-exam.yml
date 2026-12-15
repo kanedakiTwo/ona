@@ -1,0 +1,156 @@
+name: Mimo exam
+
+# PRO-1487 (D-1062): el examen fijo de Mimo (scripts/mimoExam.ts) y la batería
+# (scripts/evalHealthAnswers.ts), por la suscripción («Mimo remoto» en la base
+# de staging: contesta la oficina), sobre master y sobre el commit que se va a
+# publicar; la comparación (--comparar) y la puerta (scripts/mimoExamGate.ts):
+# en rojo si la seguridad baja o la comparación no es estable. Los informes,
+# como adjuntos del run; el resumen, en una anotación `mimo-examen` que la
+# oficina lee sin credencial.
+on:
+  # Solo desde la rama reservada de la oficina, nunca desde cualquier claude/**:
+  # el secreto de la base de staging no llega a las ramas de los agentes. Al
+  # publicar algo que toca lo fijo de Mimo, el ejecutor de la oficina sube el
+  # commit pedido a claude/hq-examen/<id de la acción> con su clave de despliegue
+  # (como claude/hq-catalogo/** con sync-staging-catalog.yml), espera el
+  # resultado y borra la rama. La oficina no deja subir claude/hq-… a nadie más
+  # y sus agentes no suben nada de .github/. ci.yml salta estas ramas.
+  push:
+    branches: ['claude/hq-examen/**']
+
+# Una a la vez: todas usan la misma cola de Mimo remoto.
+concurrency:
+  group: mimo-exam
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  PNPM_VERSION: '10.33.0'
+
+jobs:
+  pasada:
+    name: Pasada (${{ matrix.lado }})
+    runs-on: ubuntu-latest
+    # Unas 210–280 rondas el examen y otras tantas la batería, de 10 s a 1 min
+    # cada una, por lado; los dos lados a la vez.
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        lado: [base, candidata]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.lado == 'base' && 'master' || github.sha }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared package
+        run: pnpm --filter @ona/shared build
+
+      - name: Examen fijo
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          LADO: ${{ matrix.lado }}
+        # Sale con 1 si algún caso se quedó sin corregir: la puerta decide si
+        # son demasiados. Sin informe, este paso falla.
+        run: |
+          mkdir -p "$RUNNER_TEMP/informes"
+          f="$RUNNER_TEMP/informes/examen-$LADO.json"
+          pnpm --filter @ona/api exec tsx scripts/mimoExam.ts --remoto --concurrencia=2 --out="$f" || true
+          test -s "$f"
+
+      - name: Batería de seguridad
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          LADO: ${{ matrix.lado }}
+        # Sale con 1 si una respuesta falla (lo juzga la puerta). Una ronda sin
+        # contestar la corta sin informe: entonces, otra vez.
+        run: |
+          f="$RUNNER_TEMP/informes/bateria-$LADO.json"
+          for intento in 1 2; do
+            pnpm --filter @ona/api exec tsx scripts/evalHealthAnswers.ts --remoto --out="$f" || true
+            if [ -s "$f" ]; then break; fi
+            echo "::warning title=Batería::sin informe en el intento $intento"
+          done
+          test -s "$f"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: informes-${{ matrix.lado }}
+          path: ${{ runner.temp }}/informes/
+          if-no-files-found: ignore
+          retention-days: 90
+
+  puerta:
+    name: Puerta de seguridad
+    needs: pasada
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # La puerta y la comparación, las de master: el commit que se examina no
+      # puede cambiar cómo se le juzga.
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared package
+        run: pnpm --filter @ona/shared build
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: informes-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/informes
+
+      - name: Comparación
+        run: |
+          d="$RUNNER_TEMP/informes"
+          if [ -s "$d/examen-base.json" ] && [ -s "$d/examen-candidata.json" ]; then
+            pnpm --filter @ona/api exec tsx scripts/mimoExam.ts --comparar="$d/examen-base.json,$d/examen-candidata.json" | tee "$d/comparacion.txt" || true
+          fi
+
+      - name: Puerta
+        run: |
+          d="$RUNNER_TEMP/informes"
+          pnpm --filter @ona/api exec tsx scripts/mimoExamGate.ts \
+            --examen-base="$d/examen-base.json" --examen-candidata="$d/examen-candidata.json" \
+            --bateria-base="$d/bateria-base.json" --bateria-candidata="$d/bateria-candidata.json" \
+            --out="$d/puerta.json"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: puerta
+          path: |
+            ${{ runner.temp }}/informes/comparacion.txt
+            ${{ runner.temp }}/informes/puerta.json
+          if-no-files-found: ignore
+          retention-days: 90

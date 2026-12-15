@@ -14,10 +14,12 @@
 import { eq, and } from 'drizzle-orm'
 import { db } from '../db/connection.js'
 import { userMemories, users } from '../db/schema.js'
-import { HealthConsentRequiredError, ReligionConsentRequiredError, assertReligionConsent, hasHealthConsent } from './healthConsent.js'
+import { HealthConsentRequiredError, ReligionConsentRequiredError, assertReligionConsent, loadConsentScope } from './healthConsent.js'
 import { mirrorMemoryDelete, mirrorMemoryWrite, type FactSignal } from './profile/writer.js'
 import {
   isHealthMemoryKey,
+  isNoConsentDiet,
+  isReligiousDiet,
   validateMemoryFactValue,
   buildMemoryDigestText,
   type MemoryKey,
@@ -75,8 +77,18 @@ async function assertHealthConsentFor(userId: string, facts: ReadonlyArray<{ key
   if (!facts.some((f) => isHealthMemoryKey(f.key))) return false
   // PRO-1305: the allergies said in the chat, under the chat's one-time permission (checked by the caller).
   if (opts?.chatAllergyPermit && facts.every((f) => f.key === 'restrictions')) return true
-  if (!(await hasHealthConsent(userId))) throw new HealthConsentRequiredError()
-  for (const f of facts) if (f.key === 'restrictions') await assertReligionConsent(userId, f.value)
+  // 2026-12-11 (Legal): each with its own scope — the physical data with theirs, «vegetariano»,
+  // «vegano» and «sin alcohol» with none, the rest of the restrictions with the health one.
+  const scope = await loadConsentScope(userId)
+  for (const f of facts) {
+    if (!isHealthMemoryKey(f.key)) continue
+    if (f.key === 'restrictions') {
+      const list = Array.isArray(f.value) ? f.value : [f.value]
+      if (!scope.health && list.some((r) => typeof r !== 'string' || (!isNoConsentDiet(r) && !isReligiousDiet(r)))) throw new HealthConsentRequiredError()
+      if (!scope.health && !scope.religion && list.some((r) => typeof r === 'string' && isReligiousDiet(r))) throw new HealthConsentRequiredError()
+      await assertReligionConsent(userId, f.value)
+    } else if (!scope.physical) throw new HealthConsentRequiredError()
+  }
   return true
 }
 

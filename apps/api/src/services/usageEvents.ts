@@ -24,7 +24,7 @@
 import type { NextFunction, Request, Response } from 'express'
 import { sql } from 'drizzle-orm'
 import { db } from '../db/connection.js'
-import { ALERT_KINDS, WEEKDAY_COOKING_CHOICES, carrefourLinks, isHealthMemoryKey, isMenuSheetAction, splitFridgeAnswer, type BasketSendResult, type CarrefourLineInput, type WeekTypeSlot } from '@ona/shared'
+import { ALERT_KINDS, WEEKDAY_COOKING_CHOICES, isFirstStepKey, carrefourLinks, isHealthMemoryKey, isMenuSheetAction, splitFridgeAnswer, type BasketSendResult, type CarrefourLineInput, type WeekTypeSlot } from '@ona/shared'
 import { detectSocialPlatform } from './sources/social.js'
 import { detectSourceType } from './sources/sourceType.js'
 
@@ -47,6 +47,8 @@ export const USAGE_EVENTS = [
   'meal_cooked',
   'mimo_message',
   'whatsapp_linked',
+  // Correo comprobado (specs/auth.md): the account proved its email, `via` email (the welcome's button) or whatsapp (linking the phone). Passive.
+  'email_confirmed',
   'invite_shared',
   'shop_order_prepared',
   'carrefour_click',
@@ -106,6 +108,9 @@ export const USAGE_EVENTS = [
   'repertoire_formats',
   'repertoire_said',
   'repertoire_menu',
+  // «¿Rehago la semana que viene con vuestros platos?» after the cards out of the sign-up (`source` menu · mas):
+  // next week redone with them (POST /menu/generate `repertoireRedo`).
+  'repertoire_week_redone',
   // PRO-1341 (D-1033): «la hago» / «la compro» for a base (`props.base` = its slug, `props.choice` make · buy, `props.from` ficha · mimo).
   'base_choice_set',
   // PRO-313 (Telegram, pieces 2 and 3): the chat linked from «Iniciar» (`props.avisos` = they come here), unlinked from
@@ -114,6 +119,10 @@ export const USAGE_EVENTS = [
   'telegram_unlinked',
   'telegram_avisos_changed',
   'telegram_aviso_sent',
+  // «Plazas regaladas» (11-dic, specs/billing.md): an admin gave a seat of Esencial; one was freed
+  // (`props.reason` sin_uso · admin). Done by the team or the rotation, not by the household.
+  'plan_grant_given',
+  'plan_grant_freed',
 ] as const
 export type UsageEventName = (typeof USAGE_EVENTS)[number]
 
@@ -138,6 +147,11 @@ export const PASSIVE_USAGE_EVENTS: ReadonlySet<string> = new Set<UsageEventName>
   'telegram_unlinked',
   'telegram_avisos_changed',
   'telegram_aviso_sent',
+  // Plazas regaladas: the team gives or frees a seat; the household did nothing.
+  'plan_grant_given',
+  'plan_grant_freed',
+  // Proving the email is not using Mimoia.
+  'email_confirmed',
 ])
 
 /**
@@ -473,18 +487,17 @@ const ROUTE_EVENTS: RouteEvent[] = [
   {
     method: 'POST',
     re: /^\/user\/[^/]+\/onboarding\/?$/,
-    event: (req) => {
-      const choice = req.body?.weekdayCooking
-      return (WEEKDAY_COOKING_CHOICES as readonly unknown[]).includes(choice) ? { name: 'onboarding_completed', props: { weekdayCooking: choice } } : { name: 'onboarding_completed' }
-    },
+    event: (req) => ({ name: 'onboarding_completed', ...onboardingCompletedProps(req.body) }),
   },
   {
     method: 'POST',
     re: /^\/user\/[^/]+\/first-steps\/?$/,
     event: (req) => {
       const outcome = req.body?.outcome
-      if (outcome === 'completed') return { name: 'first_steps_completed' }
-      if (outcome === 'skipped') return { name: 'first_steps_skipped' }
+      // 2026-12-15: the step they were on (menu, compra, recetas, perfil, mimo): where people leave it.
+      const step = isFirstStepKey(req.body?.step) ? { props: { step: req.body.step } } : {}
+      if (outcome === 'completed') return { name: 'first_steps_completed', ...step }
+      if (outcome === 'skipped') return { name: 'first_steps_skipped', ...step }
       return null
     },
   },
@@ -715,6 +728,21 @@ function caprichosProp(data: any): UsageProps {
   return typeof data?.caprichos === 'number' ? { caprichos: data.caprichos } : {}
 }
 
+/**
+ * Pure: the web sign-up's fixed answers on `onboarding_completed` (never
+ * text): since 2026-12-11 the minutes (`cookMinutes`: 20, 30, 60), whether
+ * something can be left cooking (`leaveCooking`) and the batch day
+ * (`batch`); an older app's `weekdayCooking` as before.
+ */
+export function onboardingCompletedProps(body: any): { props?: UsageProps } {
+  const props: UsageProps = {}
+  if ([20, 30, 60].includes(body?.cookMinutes)) props.cookMinutes = body.cookMinutes
+  if (typeof body?.leaveCooking === 'boolean') props.leaveCooking = body.leaveCooking
+  if (body?.cookingStyle === 'batch' || body?.cookingStyle === 'daily') props.batch = body.cookingStyle === 'batch'
+  if ((WEEKDAY_COOKING_CHOICES as readonly unknown[]).includes(body?.weekdayCooking)) props.weekdayCooking = body.weekdayCooking
+  return Object.keys(props).length ? { props } : {}
+}
+
 /** WhatsApp sign-up: the time saved and whether nobody said it (`complete_onboarding`'s data). */
 function signupTimeProps(data: any): { props?: UsageProps } {
   const choice = data?.weekdayCooking
@@ -791,7 +819,14 @@ export function recordSkillUsage(
 // ─── Events the web sends itself (PRO-120) ─────────────────────────
 
 /** «Primeros pasos» on the web, in the order they're shown (the WhatsApp sign-up is one conversation: see specs/metrics.md). */
-export const ONBOARDING_STEPS = ['afina', 'canal', 'hogar', 'quien_compra', 'invitar', 'frecuencia', 'cocina', 'tiempo', 'dieta', 'prioridad'] as const
+/**
+ * Since 2026-12-11 (the prueba de cero) the sign-up is hogar, cocina, dieta,
+ * platos («¿Qué soléis cocinar en casa?») and afina (the cards, at the end).
+ * The steps that went stay after them, for the windows that still have them:
+ * canal (alta solo en la web), quien_compra and invitar (out of the sign-up),
+ * frecuencia and prioridad (2026-11-03), tiempo (its own screen until 2026-12-11).
+ */
+export const ONBOARDING_STEPS = ['hogar', 'cocina', 'dieta', 'platos', 'afina', 'canal', 'quien_compra', 'invitar', 'frecuencia', 'tiempo', 'prioridad'] as const
 export const ONBOARDING_STEP_ACTIONS = ['visto', 'hecho'] as const
 export const USAGE_SCREENS = [
   'menu',

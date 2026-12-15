@@ -240,9 +240,9 @@ describe('M4 · what is left from outside the repertoire is never greens on thei
 describe('time is loosened step by step: double first, then none (hogar 11b: a 140-minute dish on a Friday)', () => {
   it('a 50-minute dish within double a 30-minute limit wins before the limit goes', () => {
     const seen: Array<number | null> = []
-    relaxedFind({ meal: 'dinner', season: 'winter', usedRecipeIds: new Set(), restrictions: [], favoriteRecipeIds: new Set(), timeBudget: { mode: 'total', minutes: 30 } }, (o) => {
-      seen.push(o.timeBudget?.minutes ?? null)
-      return o.timeBudget?.minutes === 60 ? 'found' : undefined
+    relaxedFind({ meal: 'dinner', season: 'winter', usedRecipeIds: new Set(), restrictions: [], favoriteRecipeIds: new Set(), timeBudget: { total: 30 } }, (o) => {
+      seen.push(o.timeBudget?.total ?? null)
+      return o.timeBudget?.total === 60 ? 'found' : undefined
     })
     expect(seen).toEqual([30, 60])
   })

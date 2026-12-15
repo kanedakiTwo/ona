@@ -12,7 +12,7 @@ import { onboardingCookingFreq, saveOnboarding } from '../services/onboarding.js
 import { buildAnalysisUserText } from '../services/onboardingMemoryAnalysis.js'
 import { cookingContextLine } from '../services/assistant/contextLoader.js'
 import { COPY, WHATSAPP_ONBOARDING_QUESTIONS } from '../services/whatsapp/inbound.js'
-import { COOKING_STEP, onboardingOrder, resumeStep, RESTRICTIONS_STEP, WEB_STEPS } from '../../../web/src/lib/onboardingSteps'
+import { CARDS_STEP, COOKING_STEP, onboardingOrder, resumeStep, RESTRICTIONS_STEP, SAY_STEP, WEB_STEPS } from '../../../web/src/lib/onboardingSteps'
 import { onboardingStepKey } from '../../../web/src/lib/usagePaths'
 
 /** db.update(users).set(row).where(...).returning(...) → keeps `row`; nothing else may be called. */
@@ -114,21 +114,24 @@ describe('what Mimo reads about the household', () => {
   })
 })
 
-describe('the web questions', () => {
-  it('household, how they cook (with the weekday time, one screen since 2026-12-11) and allergies; the funnel keeps the names', () => {
-    expect(WEB_STEPS.map(onboardingStepKey)).toEqual(['hogar', 'quien_compra', 'invitar', 'tiempo', 'dieta'])
-    // The merged screen is step 4; the funnel counts it as «cocina» (3) and «tiempo» (4) (OnboardingFlow `stepKeys`).
-    expect([3, COOKING_STEP].map(onboardingStepKey)).toEqual(['cocina', 'tiempo'])
-    expect(onboardingOrder(false)).toEqual([1, COOKING_STEP, RESTRICTIONS_STEP])
-    // Allergies answered before «Afina tu menú»: two questions.
-    expect(onboardingOrder(true)).toEqual([1, COOKING_STEP])
-    // PRO-383: 2 adults also get «¿Quién hace la compra?» (onboardingShopper.test.ts).
-    expect(onboardingOrder({ allergiesAnswered: true, adults: 2 })).toEqual([1, 7, COOKING_STEP])
+describe('the web questions (prueba de cero, 2026-12-11)', () => {
+  it('five questions: household, how they cook, what they don\'t eat, what they usually cook, the cards; the funnel names them', () => {
+    expect(WEB_STEPS.map(onboardingStepKey)).toEqual(['hogar', 'cocina', 'dieta', 'platos', 'afina'])
+    expect(onboardingOrder()).toEqual([1, COOKING_STEP, RESTRICTIONS_STEP, SAY_STEP, CARDS_STEP])
+    // The cards already done (an earlier sign-up, /menu's card): three questions.
+    expect(onboardingOrder({ cards: false })).toEqual([1, COOKING_STEP, RESTRICTIONS_STEP])
   })
 
-  it('a draft left on a step that is gone resumes on the next one (3, how they cook, on the merged screen)', () => {
+  it('a reload goes back to where it was, the cards included (the step is in the draft)', () => {
     expect(resumeStep(null)).toBe(1)
-    expect([1, 2, 3, 4, 5, 6].map((step) => resumeStep({ step }))).toEqual([1, 4, 4, 4, 5, 5])
+    expect(resumeStep({ step: CARDS_STEP })).toBe(CARDS_STEP)
+    expect(resumeStep({ step: SAY_STEP })).toBe(SAY_STEP)
+    // The cards done meanwhile: the last question.
+    expect(resumeStep({ step: CARDS_STEP }, { cards: false })).toBe(RESTRICTIONS_STEP)
+  })
+
+  it('a draft left on a step that is gone resumes on the next one', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map((step) => resumeStep({ step }))).toEqual([1, 4, 4, 4, 5, 5, 4, 4])
   })
 })
 

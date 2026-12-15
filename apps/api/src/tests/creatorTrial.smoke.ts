@@ -7,7 +7,10 @@
  * Runs in CI's smoke job (`scripts/test-smoke.sh` locally).
  *
  * Needs REGISTRATION_MODE=open (CI's smoke job sets it); skips when the API
- * isn't reachable. Written for the beta (before 2026-12-15).
+ * isn't reachable. Valid before and after launch day (2026-12-15): in the
+ * beta the first charge is a fixed day (29 December, 12 January with the
+ * link); from launch day on the trial counts from the sign-up, so the first
+ * charge is that many days from now (at least `MIN_DAYS_CARD_TO_CHARGE`).
  */
 import { describe, expect, it } from 'vitest'
 import { and, eq } from 'drizzle-orm'
@@ -16,6 +19,7 @@ import { API_URL, reachable } from './smokeEnv.js'
 import { db } from '../db/connection.js'
 import { householdMembers, households, users, waitlistEntries } from '../db/schema.js'
 import { hashInviteToken, waitlistInviteToken } from '../services/waitlistInvites.js'
+import { MIN_DAYS_CARD_TO_CHARGE } from '@ona/shared'
 
 const tag = `crt${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 const inBeta = Date.now() < Date.parse('2026-12-15T00:00:00+01:00')
@@ -47,6 +51,23 @@ async function trial(token: string) {
   const r = await call('GET', '/billing', undefined, token)
   expect(r.status).toBe(200)
   return { trialDays: r.body.access.trialDays as number, firstChargeAt: r.body.firstChargeAt as string }
+}
+
+const DAY_MS = 86_400_000
+
+/** `trialDays`, and the first charge: the beta's fixed day, or (from launch day) that many days from a sign-up made now. */
+async function expectTrial(token: string, trialDays: number, betaFirstChargeAt: string) {
+  const t = await trial(token)
+  expect(t.trialDays).toBe(trialDays)
+  if (inBeta) {
+    expect(t.firstChargeAt).toBe(betaFirstChargeAt)
+    return
+  }
+  // Noon (Madrid) of the day the trial ends, never before the card's 15 days.
+  const days = (Date.parse(t.firstChargeAt) - Date.now()) / DAY_MS
+  const from = Math.max(trialDays, MIN_DAYS_CARD_TO_CHARGE)
+  expect(days).toBeGreaterThanOrEqual(from - 0.01)
+  expect(days).toBeLessThan(from + 1.01)
 }
 
 async function primaryHousehold(userId: string): Promise<string> {
@@ -87,15 +108,24 @@ async function inviteFromWaitlist(email: string): Promise<string> {
   return token
 }
 
+<<<<<<< fbf17c7caf35a7d9fea9cc818fc149a3aa64f366
 describe.skipIf(!reachable || !inBeta)('4 weeks free with a creator link (PRO-353)', () => {
   it('signing up with `signupSource: "cr-prueba"`: 28 days, first charge on 12 January; without it, 14 and 29 December (30 from 14 December at noon)', async () => {
+=======
+describe.skipIf(!reachable)('4 weeks free with a creator link (PRO-353)', () => {
+  it('signing up with `signupSource: "cr-prueba"`: 28 days (first charge on 12 January in the beta); without it, 14 (29 December)', async () => {
+>>>>>>> 95e6b0faca4470890a83b679ad8031e708e3916a
     const withLink = await register({ signupSource: 'cr-prueba' })
-    expect(await trial(withLink.token)).toEqual({ trialDays: 28, firstChargeAt: '2027-01-12T11:00:00.000Z' })
+    await expectTrial(withLink.token, 28, '2027-01-12T11:00:00.000Z')
     const without = await register()
+<<<<<<< fbf17c7caf35a7d9fea9cc818fc149a3aa64f366
     // From 14 December at noon, the 15 days between card and charge win (`firstChargeInstant`): 30 December.
     const cardRuleWins = Date.now() + MIN_DAYS_CARD_TO_CHARGE * 24 * 60 * 60 * 1000 > Date.parse('2026-12-29T11:00:00.000Z')
     const expected = cardRuleWins ? '2026-12-30T11:00:00.000Z' : '2026-12-29T11:00:00.000Z'
     expect(await trial(without.token)).toEqual({ trialDays: 14, firstChargeAt: expected })
+=======
+    await expectTrial(without.token, 14, '2026-12-29T11:00:00.000Z')
+>>>>>>> 95e6b0faca4470890a83b679ad8031e708e3916a
   })
 
   it('`ref=crema` or `ref=cr` give nothing', async () => {
@@ -112,7 +142,7 @@ describe.skipIf(!reachable || !inBeta)('4 weeks free with a creator link (PRO-35
     const u = await register({ waitlistToken }, email)
     const [stored] = await db.select({ a: users.signupAttribution }).from(users).where(eq(users.id, u.id))
     expect(stored.a?.source ?? null).toBeNull()
-    expect(await trial(u.token)).toEqual({ trialDays: 28, firstChargeAt: '2027-01-12T11:00:00.000Z' })
+    await expectTrial(u.token, 28, '2027-01-12T11:00:00.000Z')
 
     // A waitlist row with another ref: nothing.
     const other = testEmail('wl2')

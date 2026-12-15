@@ -64,13 +64,13 @@ describe('«Lo mínimo»: the answer and its limit', () => {
     expect(MINIMAL_ACTIVE_MINUTES).toBe(20)
     const stored = timeAvailableForChoice('lo_minimo')
     expect(Object.keys(stored)).toEqual([...COOKING_WEEKDAYS])
-    for (const d of COOKING_WEEKDAYS) expect(stored[d]).toEqual({ mode: 'activo', minutes: 20 })
+    for (const d of COOKING_WEEKDAYS) expect(stored[d]).toEqual({ activo: 20 })
     expect(Object.keys(weekTimeBudgets(stored, {})).map(Number)).toEqual([0, 1, 2, 3, 4, 5, 6])
   })
 
   it('the other answers keep the weekend «sin prisa»', () => {
     expect(Object.keys(timeAvailableForChoice('rapido'))).toEqual(['lunes', 'martes', 'miercoles', 'jueves', 'viernes'])
-    expect(timeAvailableForChoice('poco_trabajo').lunes).toEqual({ mode: 'activo', minutes: 20 })
+    expect(timeAvailableForChoice('poco_trabajo').lunes).toEqual({ activo: 20 })
     expect(timeAvailableForChoice('sin_prisa')).toEqual({})
   })
 
@@ -78,7 +78,7 @@ describe('«Lo mínimo»: the answer and its limit', () => {
     const base = { adults: 2, kidsCount: 0, restrictions: [], cookingStyle: 'daily', weeklyBudgetEur: null, cuisineBias: null, swappedTypes: [] }
     expect(twinProfile({ ...base, timeAvailable: timeAvailableForChoice('lo_minimo') } as any).weekdayCooking).toBe('lo_minimo')
     expect(twinProfile({ ...base, timeAvailable: timeAvailableForChoice('poco_trabajo') } as any).weekdayCooking).toBe('poco_trabajo')
-    expect(twinProfile({ ...base, timeAvailable: { lunes: { mode: 'activo', minutes: 15 } } } as any).weekdayCooking).toBe('poco_trabajo')
+    expect(twinProfile({ ...base, timeAvailable: { lunes: { activo: 15 } } } as any).weekdayCooking).toBe('poco_trabajo')
   })
 })
 

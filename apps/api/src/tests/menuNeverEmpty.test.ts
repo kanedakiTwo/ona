@@ -31,7 +31,7 @@ function recipe(id: string, name: string, totalTime: number, ingredients: string
   } as RecipeWithCourse
 }
 
-const quickWeekdays: Record<number, DayTimeBudget> = Object.fromEntries([0, 1, 2, 3, 4].map((d) => [d, { mode: 'total', minutes: 30 } as DayTimeBudget]))
+const quickWeekdays: Record<number, DayTimeBudget> = Object.fromEntries([0, 1, 2, 3, 4].map((d) => [d, { total: 30 } as DayTimeBudget]))
 
 const slotsOf = (days: DayMenu[]) => days.flatMap((d, i) => (['lunch', 'dinner'] as const).map((m) => ({ day: i, meal: m, dishes: d?.[m]?.dishes ?? [] })))
 
@@ -63,7 +63,7 @@ describe('a lunch or dinner is never left empty while a recipe fits the allergie
 
 describe('the repertoire is out of the day’s time limit (fitsTimeBudget)', () => {
   const tortilla = recipe('t', 'Tortilla de patatas', 38, ['huevo', 'patata'])
-  const base = { meal: 'dinner' as const, season: 'winter' as const, usedRecipeIds: new Set<string>(), restrictions: [], favoriteRecipeIds: new Set<string>(), dayIndex: 1, timeBudget: { mode: 'total', minutes: 30 } as DayTimeBudget }
+  const base = { meal: 'dinner' as const, season: 'winter' as const, usedRecipeIds: new Set<string>(), restrictions: [], favoriteRecipeIds: new Set<string>(), dayIndex: 1, timeBudget: { total: 30 } as DayTimeBudget }
 
   it('a 38-minute repertoire dish passes a 30-minute weekday; another recipe doesn’t', () => {
     expect(matchRecipes([tortilla], base)).toEqual([])

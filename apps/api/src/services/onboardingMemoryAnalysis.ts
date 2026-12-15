@@ -125,7 +125,7 @@ const WEEKDAY_COOKING: Record<WeekdayCookingChoice, string> = {
 export const ANALYSIS_SYSTEM_PROMPT = `Eres Mimo, el asistente de Mimoia, un planificador de menús semanales para hogares en España. Una persona acaba de terminar el alta. Lee sus respuestas y guarda en su memoria, con la herramienta update_memory, lo que sirva para hacerle mejores menús.
 
 Claves que puedes usar (y su formato):
-- time_available: objeto día → límite. Días: ${COOKING_WEEKDAYS.join(', ')}. Cada valor es {"mode":"total","minutes":N} (tiempo total de la receta) o {"mode":"activo","minutes":N} (minutos de trabajo; el resto se hace solo: fuego lento, horno, reposo). Pon SOLO los días que su texto cambie respecto a su respuesta de entre semana (ya guardada). Para quitar el límite de un día, minutes 0.
+- time_available: objeto día → límite. Días: ${COOKING_WEEKDAYS.join(', ')}. Cada día tiene dos límites, cada uno opcional: {"activo":N} (minutos de trabajo; el resto se hace solo: fuego lento, horno, reposo) y {"total":N} (tiempo total de la receta, hasta la mesa); los dos: {"activo":N,"total":M}. Pon SOLO los días que su texto cambie respecto a su respuesta de entre semana (ya guardada), y en cada día solo el límite que cambie: el otro se queda. 0 quita ese límite; {"activo":0,"total":0}, el día sin límite.
 - meal_times: objeto comida → "HH:MM" (breakfast, lunch, snack, dinner). Solo si da una hora.
 - prep_habits: frases cortas sobre hábitos de preparación ("Pone las legumbres en remojo la noche antes").
 - dislikes, equipment: listas de ingredientes que no le gustan / aparatos de cocina que tiene.

@@ -288,7 +288,7 @@ Reglas (el código las comprueba y descarta lo que no las cumpla):
 Sujetos: "hogar" (todo el hogar), "P1"… o "X1"….
 Tipos y formato de "valueJson" (JSON válido):
 - dislikes, equipment, notes, prep_habits, nutrition_principles: lista de frases cortas, p. ej. ["horno","freidora de aire"]
-- time_available: {"lunes":{"mode":"total","minutes":30}} (mode "total" o "activo"); meal_times: {"dinner":"21:30"}
+- time_available: {"lunes":{"activo":20,"total":45}} (activo = minutos de trabajo, total = hasta la mesa; cada uno opcional); meal_times: {"dinner":"21:30"}
 - cuisine_bias: {"mexicana":80} (0–100); cooking_skill: "easy" | "medium" | "advanced"; weekly_budget_eur: número; household.adults, household.kids_2_to_10: número
 - fixed_dish: {"dish":"pizza","days":["viernes"],"meal":"dinner"}
 - skipped_meal: {"days":["sabado","domingo"],"meal":"lunch","reason":"comen fuera"}

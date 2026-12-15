@@ -1,12 +1,13 @@
 -- «Tu semana tipo», 2026-12-15: the households that never answered the time
 -- question (signed up before it existed) and so cooked with no limit get «Lo
--- mínimo», the answer the sign-up comes marked with (`timeAvailableForChoice
--- ('lo_minimo')`): 20 minutes of the cook's own work, every day. Only users
+-- mínimo», the answer the sign-up comes marked with: 20 minutes of the cook's
+-- own work Monday to Friday, the weekend with no limit («sin prisa»), as the
+-- sign-up's two time questions store it. Only users
 -- with no `time_available` at all: an answer, even «Sin prisa» (`{}`), stays;
 -- «Rapidez» / «Cocino poco» keep their ≤ 30 min in total Monday to Friday
 -- (`weekTimeBudgets`). Menus already made are not touched.
 INSERT INTO "user_memories" ("user_id", "key", "value", "source", "confidence")
-SELECT u."id", 'time_available', '{"lunes":{"activo":20},"martes":{"activo":20},"miercoles":{"activo":20},"jueves":{"activo":20},"viernes":{"activo":20},"sabado":{"activo":20},"domingo":{"activo":20}}'::jsonb, 'onboarding', 1
+SELECT u."id", 'time_available', '{"lunes":{"activo":20},"martes":{"activo":20},"miercoles":{"activo":20},"jueves":{"activo":20},"viernes":{"activo":20}}'::jsonb, 'onboarding', 1
 FROM "users" u
 WHERE u."onboarding_done" = true
   AND u."priority" IS DISTINCT FROM 'quick'

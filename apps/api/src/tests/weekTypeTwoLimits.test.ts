@@ -96,9 +96,11 @@ describe('a household that never answered the time question gets «Lo mínimo» 
   const sql = readFileSync(join(__dirname, '../db/migrations/0129_time_lo_minimo.sql'), 'utf8')
   const value = JSON.parse(sql.match(/'(\{.*\})'::jsonb/)![1])
 
-  it('writes exactly the sign-up’s «Lo mínimo»: 20 min of work, the seven days', () => {
-    expect(value).toEqual(timeAvailableForChoice('lo_minimo'))
-    expect(Object.values(timeBudgetsByDay(value))).toEqual(Array.from({ length: 7 }, () => ({ activo: 20 })))
+  it('writes the sign-up’s «Lo mínimo» Monday to Friday (20 min of work) and leaves the weekend with no limit', () => {
+    const weekdays = Object.fromEntries(Object.entries(timeAvailableForChoice('lo_minimo')).slice(0, 5))
+    expect(value).toEqual(weekdays)
+    expect(Object.keys(value)).toEqual(['lunes', 'martes', 'miercoles', 'jueves', 'viernes'])
+    expect(timeBudgetsByDay(value)).toEqual(Object.fromEntries([0, 1, 2, 3, 4].map((d) => [d, { activo: 20 }])))
   })
 
   it('only where nothing is saved (an answer, even «Sin prisa», stays), and no menu is touched', () => {
@@ -110,11 +112,12 @@ describe('a household that never answered the time question gets «Lo mínimo» 
     expect(statements).not.toMatch(/\bUPDATE\b|\bDELETE\b/i)
   })
 
-  it('the menu then keeps every day to 20 min of work; an explicit «Sin prisa» still has no limit', () => {
+  it('the menu then keeps Monday to Friday to 20 min of work, the weekend free; an explicit «Sin prisa» still has no limit', () => {
     const t = weekTimeBudgets(value, {})
-    expect([0, 1, 2, 3, 4, 5, 6].map((d) => t[d])).toEqual(Array.from({ length: 7 }, () => ({ activo: 20 })))
-    const ids = weekIds([...Array.from({ length: 14 }, (_, i) => recipe(`facil${i}`, 15, 90)), recipe('largo', 45, 60)], t)
-    expect(ids).not.toContain('largo')
+    expect([0, 1, 2, 3, 4, 5, 6].map((d) => t[d])).toEqual([...Array.from({ length: 5 }, () => ({ activo: 20 })), undefined, undefined])
+    const days: DayMenu[] = buildRandomMenu(lunchDinner, [...Array.from({ length: 14 }, (_, i) => recipe(`facil${i}`, 15, 90)), recipe('largo', 45, 60)], 'winter', [], new Set(), {}, undefined, undefined, undefined, undefined, undefined, t).days
+    const weekday = days.slice(0, 5).flatMap((d) => Object.values(d).flatMap((s) => (s?.dishes ?? []).flatMap((x) => (x.kind === 'recipe' ? [x.recipeId] : []))))
+    expect(weekday).not.toContain('largo')
     expect(weekTimeBudgets({}, {})).toEqual({})
   })
 })

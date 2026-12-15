@@ -12,6 +12,7 @@
  */
 import { Suspense, useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { useBack } from "@/hooks/useBack"
 import { useSearchParams } from "next/navigation"
 import { ChevronLeft, RefreshCw, Store } from "lucide-react"
 import { useAuth } from "@/lib/auth"
@@ -64,6 +65,8 @@ function ExpiredLinkBanner() {
 
 export default function CompraPage() {
   const { user, isLoading: authLoading } = useAuth()
+  // «‹» back to where it was opened (the list, the menu…), or the list (hooks/useBack.ts).
+  const back = useBack({ href: "/shopping", label: "Lista" })
   const { data: shops } = useShops()
   const { data: orders, isLoading } = useShopOrders(true)
   const prepare = usePrepareShopOrders()
@@ -100,8 +103,8 @@ export default function CompraPage() {
     <div className="bg-[#FAF6EE] min-h-screen pb-24 lg:mx-auto lg:max-w-[900px]">
       <header className="px-5 pt-8 pb-5">
         <div className="flex items-baseline justify-between">
-          <Link href="/shopping" className="inline-flex items-center gap-1 text-eyebrow text-[#7A7066] hover:text-[#C65D38]">
-            <ChevronLeft size={14} /> Lista
+          <Link href={back.href} onClick={back.onClick} className="inline-flex items-center gap-1 text-eyebrow text-[#7A7066] hover:text-[#C65D38]">
+            <ChevronLeft size={14} /> {back.label}
           </Link>
           <Link href="/compra/tiendas" className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] text-[#7A7066] hover:text-[#1A1612]">
             <Store size={12} /> Tus tiendas{shops?.length ? ` (${shops.length})` : ""}

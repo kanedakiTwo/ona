@@ -118,7 +118,7 @@ export default function WaitlistSection() {
               <span className="text-[#C65D38]">✦</span>Si alguien de tu casa se apunta con tu enlace, entráis antes. Y juntos.
             </li>
             <li className="flex gap-3">
-              <span className="text-[#C65D38]">✦</span>Gratis durante la beta. Te borras con un clic, cuando quieras.
+              <span className="text-[#C65D38]">✦</span>Gratis durante la beta. Te das de baja cuando quieras.
             </li>
           </ul>
         </div>

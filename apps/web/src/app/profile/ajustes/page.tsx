@@ -136,7 +136,7 @@ function MimoBlock() {
       {showWhatsApp && whatsapp.data && (
         <ProfileCard id="whatsapp" icon={MessageCircle} title="WhatsApp" status={whatsapp.data.linked ? 'Conectado' : 'Sin conectar'}>
           <p className="mt-3 text-[13px] leading-snug text-ink-muted">
-            Todo lo que hace el asistente, desde tu WhatsApp: escríbele, mándale audios o compártele recetas.
+            Todo lo que hace el asistente, desde tu WhatsApp: escríbele o mándale un audio.
           </p>
           <div className="mt-3">
             <WhatsAppCard status={whatsapp.data} />

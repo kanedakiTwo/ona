@@ -31,7 +31,8 @@ function names(list: string[]): string {
   return `${list.slice(0, -1).join(", ")} y ${list[list.length - 1]}`
 }
 
-export function HouseholdAllergiesNotice({ made = false }: { /** Over a week already made (`WeekAdjustCard`, 2026-12-09): saying it reviews that week (PRO-364). */ made?: boolean } = {}) {
+/** The household's answer and whether the warning shows (someone hasn't said their allergies and diet). */
+export function useHouseholdAllergies() {
   const { user } = useAuth()
   const { data } = useQuery({
     queryKey: ["household-allergies", user?.id],
@@ -39,7 +40,12 @@ export function HouseholdAllergiesNotice({ made = false }: { /** Over a week alr
     enabled: !!user?.id,
     staleTime: 30_000,
   })
-  if (!data || (data.meAnswered && data.pending.length === 0)) return null
+  return { data, shows: Boolean(data && !(data.meAnswered && data.pending.length === 0)) }
+}
+
+export function HouseholdAllergiesNotice({ made = false }: { /** Over a week already made (`WeekAdjustCard`, 2026-12-09): saying it reviews that week (PRO-364). */ made?: boolean } = {}) {
+  const { data, shows } = useHouseholdAllergies()
+  if (!data || !shows) return null
 
   return (
     <div

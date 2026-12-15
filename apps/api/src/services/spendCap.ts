@@ -1,6 +1,7 @@
 import { env } from '../config/env.js'
 import { db as defaultDb } from '../db/connection.js'
 import { getUserMonthlySpendEur } from './costLedger.js'
+import { mimoCapsFor } from './householdMimoCap.js'
 import { capOverrideEur } from './capOverrides.js'
 import { householdMimoCapEur } from './householdMimoCap.js'
 import { underMonthlyPace } from './spendPace.js'
@@ -48,16 +49,18 @@ export async function spendCapStatus(
 }
 
 /**
- * The general cap, raised to the household's Mimo cap when that is higher
- * (PRO-1290): a household given more Mimo isn't stopped here first.
+ * The general cap, raised to the person's Mimo cap when that is higher: the
+ * household's set by hand (PRO-1290), else their plan's (Plus 15 euros > 10 euros,
+ * Miguel 2026-12-11). Mimo's cap is never stopped here first.
  */
 async function generalCapEur(userId: string, db: any): Promise<number> {
   const general = env.USER_MONTHLY_SPEND_CAP_EUR
   if (!(general > 0)) return general
-  const household = await householdMimoCapEur(userId, db)
-  return household != null ? Math.max(general, household) : general
+  const caps = await mimoCapsFor(userId, db)
+  return Math.max(general, caps.householdEur ?? caps.planEur)
 }
 
-export function spendCapMessage(capEur: number): string {
-  return `Has llegado al límite de uso de la IA de este mes (${capEur.toFixed(0)} €). Se renueva el día 1.`
+/** What the user reads when the cap on all paid AI stops a route (no figure: users never see euros). */
+export function spendCapMessage(): string {
+  return 'Has llegado al límite de uso de la IA de este mes. Se renueva el día 1.'
 }

@@ -10,11 +10,15 @@
  * the screen that changes it. Each screen saves its own: no «Guardar cambios».
  * Account, alerts, plan and privacy live in Ajustes; «Mis recetas» and
  * «Recetarios» in Recetas; the pantry in Cocinar.
+ *
+ * Reenfoque (2026-12-11): no «Aparatos», «Nivel», «Cocinas» nor «Lo que os
+ * importa» (the beliefs) rows. The data stays and Mimo still reads it;
+ * /profile/memoria and /profile/creencias still open by their address.
  */
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
-import { ChevronRight, Settings } from 'lucide-react'
+import { ChevronRight, MessageSquareHeart, Settings } from 'lucide-react'
 import { InviteHouseholdButton } from '@/components/referrals/InviteHouseholdButton'
 import { DISPLAY_UI } from '@/components/recipes/RecipeCard'
 import { FoundingBadge } from '@/components/profile/FoundingBadge'
@@ -32,9 +36,10 @@ import { useFicha } from '@/hooks/useFicha'
 import { useHouseholdPeople } from '@/hooks/useHouseholdPeople'
 import { useWhatsAppStatus } from '@/hooks/useWhatsApp'
 import { useAuth } from '@/lib/auth'
+import { FEEDBACK_INVITE, FEEDBACK_LABEL } from '@/lib/feedbackInvite'
 import { api, type ApiError } from '@/lib/api'
 import { factsCountLabel, portraitOpening, recentlyLearnt, visibleQuestion } from '@/lib/ficha'
-import { cuisinesLine, dislikesOfHouse, listLine, skillLine, timeLine } from '@/lib/profileSummary'
+import { dislikesOfHouse, listLine, timeLine } from '@/lib/profileSummary'
 
 export default function ProfilePage() {
   const { user, isLoading: authLoading } = useAuth()
@@ -72,6 +77,7 @@ export default function ProfilePage() {
         {/* PRO-163: another household, not someone of this one (that's «Invitar» in «Quién come»). */}
         <div className="mt-8 px-5 mb-24 lg:mt-10 lg:max-w-[580px] lg:px-0">
           <InviteHouseholdButton place="perfil" />
+          <FeedbackRow />
         </div>
       </div>
     </div>
@@ -165,6 +171,25 @@ function LearntStrip() {
   )
 }
 
+/**
+ * «Danos tu opinión» on a phone (2026-12-11, specs/feedback.md): the floating
+ * pill is gone; the desktop sidebar has its own item. Mimo opens and asks.
+ */
+function FeedbackRow() {
+  const mimo = useMimo()
+  return (
+    <button
+      type="button"
+      onClick={() => mimo.open({ say: FEEDBACK_INVITE })}
+      data-testid="profile-feedback"
+      className="mt-4 inline-flex min-h-[44px] items-center gap-2 text-[14px] font-semibold text-ink hover:underline md:hidden"
+    >
+      <MessageSquareHeart size={17} strokeWidth={1.9} aria-hidden="true" className="text-terracotta" />
+      {FEEDBACK_LABEL}
+    </button>
+  )
+}
+
 /** A profile section: its kicker and a paper list of rows. */
 function Section({ id, title, children, after }: { id: string; title: string; children: ReactNode; after?: ReactNode }) {
   return (
@@ -200,7 +225,7 @@ function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`
 }
 
-/** «Cómo cocináis»: tiempo, aparatos and nivel (the memory), then the style (PRO-217). */
+/** «Cómo cocináis»: the time (the memory), then the style (PRO-217). */
 function HowYouCook() {
   const memory = useUserMemory()
   const m = memory.data
@@ -216,41 +241,25 @@ function HowYouCook() {
       }
     >
       <Row href="/profile/memoria#rutina" title="Tiempo" status={show(timeLine(m?.time_available?.value))} />
-      <Row href="/profile/memoria#cocina" title="Aparatos" status={show(listLine(m?.equipment?.value))} />
-      <Row href="/profile/memoria#cocina" title="Nivel" status={show(skillLine(m?.cooking_skill?.value))} />
     </Section>
   )
 }
 
-/** «Lo que os gusta»: cocinas, «No os gusta», «Lo que os importa» (Creencias) and «Afina tu menú». */
+/** «Lo que os gusta»: «No os gusta» and «Afina tu menú». */
 function WhatYouLike() {
   const memory = useUserMemory()
   const people = useHouseholdPeople()
   const taste = useTasteStatus()
   const m = memory.data
-  const principles = m?.nutrition_principles?.value
-  const principlesCount = Array.isArray(principles) ? principles.length : m ? 0 : null
   const dislikes =
     people.data || m ? dislikesOfHouse([...(people.data?.people.map((p) => p.dislikes) ?? []), m?.dislikes?.value as string[] | undefined]) : null
 
   return (
     <Section id="profile-likes" title="Lo que os gusta">
-      <Row href="/profile/memoria#rutina" title="Cocinas" status={m == null ? LOADING : cuisinesLine(m.cuisine_bias?.value) ?? UNSAID} />
       <Row
         href="/profile/quien/me"
         title="No os gusta"
         status={dislikes == null ? LOADING : listLine(dislikes) ?? 'Nada apuntado'}
-      />
-      <Row
-        href="/profile/creencias"
-        title="Lo que os importa"
-        status={
-          principlesCount == null
-            ? LOADING
-            : principlesCount === 0
-              ? 'Ninguna creencia todavía'
-              : listLine(principles, 2) ?? plural(principlesCount, 'principio', 'principios')
-        }
       />
       <Row
         href="/afinar"

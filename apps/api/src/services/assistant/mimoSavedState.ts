@@ -153,6 +153,8 @@ function inputOf(call: StateToolCall): Record<string, any> {
 }
 
 const str = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim() : null)
+/** The ingredients a change_recipe_ingredients call puts in (not the ones it removes). */
+const addedIngredients = (xs: unknown) => (Array.isArray(xs) ? xs.filter((c) => !c?.remove).map((c) => c?.ingredient) : [])
 const names = (xs: unknown) => (Array.isArray(xs) ? xs.map((x) => str(typeof x === 'string' ? x : x?.name)).filter((x): x is string => !!x) : [])
 
 /** Herramientas que ponen un plato en el menú. */
@@ -172,10 +174,10 @@ export function savedItemsOf(trace: readonly StateToolCall[]): SavedItem[] {
       if (nombre || recipeIngredients.length) items.push({ donde: 'menu', herramienta: t.name, nombre: nombre ?? '', ingredientes: recipeIngredients })
     } else if (t.name === 'add_shopping_items') {
       for (const n of names(p.items)) items.push({ donde: 'lista', herramienta: t.name, nombre: n, ingredientes: [] })
-    } else if (t.name === 'create_recipe' || t.name === 'edit_recipe' || t.name === 'update_recipe_notes') {
+    } else if (t.name === 'create_recipe' || t.name === 'edit_recipe' || t.name === 'update_recipe_notes' || t.name === 'change_recipe_ingredients') {
       const nombre = str(p.name) ?? str(p.recipeName) ?? ''
       const extra = [str(p.notes), str(p.tips), str(p.note)].filter((x): x is string => !!x)
-      items.push({ donde: 'receta', herramienta: t.name, nombre, ingredientes: [...names(p.ingredients), ...recipeIngredients, ...extra] })
+      items.push({ donde: 'receta', herramienta: t.name, nombre, ingredientes: [...names(p.ingredients), ...recipeIngredients, ...extra, ...names(addedIngredients(p.changes))] })
     }
   }
   return items

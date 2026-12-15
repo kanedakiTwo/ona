@@ -40,7 +40,7 @@ export const COOKING_STYLE_QUESTION = '¿Cómo cocináis en casa?'
 export const COOKING_STYLE_LABELS: Record<CookingStyle, string> = {
   daily: 'Cocino cada día',
   cook_and_reuse: 'Cocino unos días y aprovecho para otros',
-  batch: 'Batch cooking: cocino una o dos veces y dejo hecha la semana',
+  batch: 'Cocino una o dos veces y dejo hecha la semana',
   improvise: 'Improviso: decido cada día',
 }
 

@@ -88,7 +88,7 @@ test('legal notice: date and amount, and the link opens the cancel flow', async 
   await page.goto('/menu')
   const notice = page.getByTestId('charge-notice')
   await expect(notice).toBeVisible({ timeout: 15_000 })
-  await expect(notice).toContainText('El 2 de febrero de 2027 te cobraremos 4,99 €')
+  await expect(notice).toContainText('El 2 de febrero de 2027 se te cobrarán 4,99 €')
   await notice.getByRole('link', { name: 'Ver o cancelar mi suscripción' }).click()
 
   await expect(page).toHaveURL(/\/profile\/suscripcion\?cancelar=1/)

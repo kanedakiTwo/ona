@@ -221,7 +221,7 @@ export default function RegisterPage() {
         {/* 23-nov: the email is what people type to log in, so it is the «username» the
             password manager saves with the password (with the nickname there, iPhone's
             Keychain never filled the login form). */}
-        <AuthField label="Nombre de usuario" value={username} onChange={setUsername} autoFocus autoComplete="nickname" />
+        <AuthField label="Tu nombre" value={username} onChange={setUsername} autoFocus autoComplete="nickname" />
 
         <AuthField
           label="Email"

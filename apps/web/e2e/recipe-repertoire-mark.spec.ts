@@ -1,6 +1,7 @@
 /**
- * «Lo cocinamos en casa» on the recipe (specs/taste.md) at 390×844: «A
- * menudo» marks it («Lo cocináis» under the title), it stays after a
+ * «¿Lo cocináis en casa?» on the recipe (specs/taste.md) at 390×844: a
+ * folded line at the end of the ficha (reenfoque, 2026-12-11; it was under
+ * the title), never in the first screen. Opened, «A menudo» marks it («Lo cocináis» under the title), it stays after a
  * reload, «A veces» changes it and «Quitar» takes it out. The writes
  * (`POST /taste/repertoire/answer`, `DELETE /taste/repertoire/:id`) are
  * mocked with the contract's shapes (`RepertoireMarkResponse`) and the real
@@ -60,7 +61,7 @@ async function open(page: Page, path: string) {
   }
 }
 
-test('«Lo cocinamos en casa»: A menudo, A veces and Quitar on the recipe', async ({ page }) => {
+test('«¿Lo cocináis en casa?»: folded at the end; A menudo, A veces and Quitar', async ({ page }) => {
   test.setTimeout(240_000)
   await page.setViewportSize({ width: 390, height: 844 })
   await registerFreshUser(page)
@@ -73,8 +74,16 @@ test('«Lo cocinamos en casa»: A menudo, A veces and Quitar on the recipe', asy
 
   await open(page, `/recipes/${recipe.id}`)
   const control = page.getByTestId('repertoire-control')
-  await expect(control).toBeVisible({ timeout: 15_000 })
-  await expect(control.getByRole('heading', { name: 'Lo cocinamos en casa' })).toBeVisible()
+  await expect(control).toBeAttached({ timeout: 15_000 })
+  // At the end of the ficha (below the open tab, not under the title) and folded.
+  // Not `not.toBeInViewport()`: on a short recipe the folded line fits in the first screen.
+  await expect(control).toHaveJSProperty('open', false)
+  await expect(control.getByRole('button', { name: 'A menudo' })).toBeHidden()
+  const panelBox = (await page.getByRole('tabpanel').first().boundingBox())!
+  const controlBox = (await control.boundingBox())!
+  expect(controlBox.y).toBeGreaterThanOrEqual(panelBox.y + panelBox.height - 1)
+  await expect(page.getByText('Lo cocinamos en casa')).toHaveCount(0)
+  await control.getByText('¿Lo cocináis en casa?').click()
   const often = control.getByRole('button', { name: 'A menudo' })
   const sometimes = control.getByRole('button', { name: 'A veces' })
   const mark = page.getByTestId('repertoire-mark')
@@ -90,6 +99,7 @@ test('«Lo cocinamos en casa»: A menudo, A veces and Quitar on the recipe', asy
 
   // It stays after a reload (the API sends it like `is_favorite`).
   await page.reload()
+  await page.getByTestId('repertoire-control').getByText('¿Lo cocináis en casa?').click({ timeout: 15_000 })
   await expect(page.getByTestId('repertoire-control').getByRole('button', { name: 'A menudo' })).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
   await expect(page.getByTestId('repertoire-mark')).toBeVisible()
 

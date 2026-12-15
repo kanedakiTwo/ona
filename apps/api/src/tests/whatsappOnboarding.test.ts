@@ -6,9 +6,9 @@
  * first menu. The inbound side is covered in whatsappInbound.test.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { buildSystemPrompt, WHATSAPP_ONBOARDING_PROMPT } from '../services/assistant/systemPrompt.js'
+import { buildSystemPrompt, COOKING_TIME_RULE, toolInstructions, WHATSAPP_ONBOARDING_PROMPT } from '../services/assistant/systemPrompt.js'
 import { skills } from '../services/assistant/skills.js'
-import { COPY, countWord, WHATSAPP_ONBOARDING_QUESTIONS } from '../services/whatsapp/inbound.js'
+import { COPY, countWord, WHATSAPP_DISHES_QUESTION, WHATSAPP_ONBOARDING_QUESTIONS } from '../services/whatsapp/inbound.js'
 
 const completeOnboarding = skills.find((s) => s.name === 'complete_onboarding')!
 
@@ -32,8 +32,9 @@ describe('WhatsApp onboarding prompt', () => {
     expect(buildSystemPrompt('ctx', 'text', { onboarding: true })).not.toContain(WHATSAPP_ONBOARDING_PROMPT)
   })
 
-  it('19-nov: the four questions go to complete_onboarding; dishes and dislikes are optional', () => {
-    expect(WHATSAPP_ONBOARDING_PROMPT).toMatch(/las cuatro preguntas del alta/)
+  it('the sign-up questions go to complete_onboarding; dishes and dislikes are optional (reenfoque, 2026-12-11)', () => {
+    expect(WHATSAPP_ONBOARDING_PROMPT).toMatch(/ya le has hecho las preguntas del alta/)
+    expect(WHATSAPP_ONBOARDING_PROMPT).toMatch(/si en casa aun no teniamos ninguno de sus platos, tambien tres platos/)
     expect(WHATSAPP_ONBOARDING_PROMPT).toMatch(/lunches y dinners/)
     expect(WHATSAPP_ONBOARDING_PROMPT).toMatch(/"6 cenas y 1 comida" son dinners 6 y lunches 1/)
     expect(WHATSAPP_ONBOARDING_PROMPT).toMatch(/favoriteDishes/)
@@ -63,11 +64,32 @@ describe('WhatsApp onboarding prompt', () => {
   })
 })
 
+// Reenfoque (2026-12-11): the sign-up never asks the time; «Lo mínimo» by default.
+describe('the time to cook', () => {
+  it('in the sign-up: passed on if said, never asked', () => {
+    expect(WHATSAPP_ONBOARDING_PROMPT).toMatch(/pasalo a complete_onboarding en weekdayCooking/)
+    expect(WHATSAPP_ONBOARDING_PROMPT).toMatch(/Si no lo dice, no lo preguntes: la herramienta pone «Lo mínimo»/)
+    const desc = (completeOnboarding.parameters as any).properties.weekdayCooking
+    expect(desc.enum).toEqual(['lo_minimo', 'rapido', 'poco_trabajo', 'sin_prisa'])
+    expect(desc.description).toMatch(/omitelo/)
+  })
+
+  it('later: saved, then «¿Te rehago la semana con eso?», remade only with a yes; allergies and diet first', () => {
+    expect(COOKING_TIME_RULE).toContain('"¿Te rehago la semana con eso?" con [[opciones: Sí | No]]')
+    expect(COOKING_TIME_RULE).toMatch(/update_memory time_available/)
+    expect(COOKING_TIME_RULE).toMatch(/Con su "si", rehaz la semana con generate_weekly_menu \(replaceExisting true/)
+    expect(COOKING_TIME_RULE).toMatch(/Sin su "si", no la rehagas/)
+    expect(COOKING_TIME_RULE).toMatch(/Las alergias y la dieta mandan siempre sobre el tiempo/)
+    expect(toolInstructions(new Set(['update_memory']))).toContain(COOKING_TIME_RULE)
+    expect(toolInstructions(new Set(['get_todays_menu']))).not.toContain(COOKING_TIME_RULE)
+  })
+})
+
 describe('complete_onboarding', () => {
   it('exists, and takes no health fields to save (PRO-1041: the said allergies only shape the first menu)', () => {
     expect(completeOnboarding).toBeDefined()
     const props = Object.keys((completeOnboarding.parameters as any).properties)
-    expect(props.sort()).toEqual(['adults', 'cookingFreq', 'cookingStyle', 'dinners', 'dislikes', 'favoriteDishes', 'kidsCount', 'lunches', 'priority', 'restrictions_said', 'shopper'])
+    expect(props.sort()).toEqual(['adults', 'cookingFreq', 'cookingStyle', 'dinners', 'dislikes', 'favoriteDishes', 'kidsCount', 'lunches', 'priority', 'restrictions_said', 'shopper', 'weekdayCooking'])
     expect((completeOnboarding.parameters as any).properties.restrictions_said.description).toMatch(/solo a este menu y no se guardan/)
     expect((completeOnboarding.parameters as any).required).toEqual(['adults', 'kidsCount'])
     // «Lo que no entra» is tastes, never allergies.
@@ -103,14 +125,16 @@ describe('complete_onboarding', () => {
 })
 
 describe('PRO-245: the WhatsApp sign-up asks what it announces', () => {
-  it('the first message announces exactly as many questions as it lists (four since 19-nov), and complete_onboarding needs only the first two', () => {
-    const m = COPY.linkedOnboarding(null)
-    const announced = m.match(/solo necesito saber (\S+) cosas/)?.[1]
-    const listed = m.match(/^\*\d+\.\* /gm) ?? []
-    expect(listed.length).toBe(WHATSAPP_ONBOARDING_QUESTIONS.length)
-    expect(announced).toBe(countWord(listed.length))
-    expect(announced).toBe('cuatro')
-    for (const q of WHATSAPP_ONBOARDING_QUESTIONS) expect(m).toContain(q)
+  it('the first message announces exactly as many questions as it lists (two, three with the dishes), and complete_onboarding needs only the first two', () => {
+    for (const askDishes of [true, false]) {
+      const m = COPY.linkedOnboarding(null, { askDishes })
+      const announced = m.match(/me faltan (\S+) cosas/)?.[1]
+      const listed = m.match(/^\*\d+\.\* /gm) ?? []
+      expect(listed.length).toBe(WHATSAPP_ONBOARDING_QUESTIONS.length + (askDishes ? 1 : 0))
+      expect(announced).toBe(countWord(listed.length))
+      for (const q of WHATSAPP_ONBOARDING_QUESTIONS) expect(m).toContain(q)
+      expect(m.includes(WHATSAPP_DISHES_QUESTION)).toBe(askDishes)
+    }
     const required = (completeOnboarding.parameters as { required: string[] }).required
     expect([...required].sort()).toEqual(['adults', 'kidsCount'])
   })

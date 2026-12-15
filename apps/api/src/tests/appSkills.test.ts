@@ -489,7 +489,7 @@ describe('shopping, pantry, staples', () => {
 
     it('each line under its week; a line of both weeks says what each asks', () => {
       expect(shoppingListSummary(list, TODAY)).toBe(
-        'Te faltan 4 cosas. Esta semana: Tomate cherry (250 g). La que viene: Pimiento rojo (2 unidades). ' +
+        'Te faltan 4 cosas. Esta semana: Tomate cherry (1 tarrina, 250 g). La que viene: Pimiento rojo (2 unidades). ' +
           'Para las dos semanas: Huevo (44 unidades) [19 unidades esta semana, 25 unidades la que viene]. A mano o básicos (sin semana): Pan de barra. Ya comprado (1): Calabacín. En casa (1): Sal.',
       )
     })

@@ -6,6 +6,7 @@ export { PREP_METHODS, PREP_METHOD_HOURS_BEFORE, prepRequirementSchema } from '.
 export type {
   Recipe,
   RecipeShoppingIssue,
+  RecipeReviewNote,
   RecipeBaseUse,
   RecipeBaseInfo,
   RecipeIngredient,
@@ -69,15 +70,22 @@ export {
   timeBudgetsByDay,
   formatDayTimeBudget,
   WEEKDAY_COOKING_CHOICES,
+  WEEKDAY_COOKING_LABELS,
+  MINIMAL_ACTIVE_MINUTES,
   QUICK_TOTAL_MINUTES,
   LITTLE_WORK_ACTIVE_MINUTES,
   timeAvailableForChoice,
+  weekTimeBudgets,
+  timeAvailableWithDay,
   recipeTotalMinutes,
   recipeActiveMinutes,
   fitsTimeBudget,
   EVERYDAY_WORK_MINUTES,
   fitsEverydayWork,
   workTimeLabel,
+  WAIT_SLACK_MINUTES,
+  workTotalLabel,
+  dishTimeLabel,
   prepCookShort,
   weekWorkMinutes,
   minutesText,
@@ -374,7 +382,7 @@ export type { OrderQty, OrderQtyInput, ResolvedRule } from './buy/convert.js'
 export { CARREFOUR_SEARCH_URL, carrefourSearchUrl, carrefourLinks } from './buy/carrefour.js'
 export type { CarrefourLineInput } from './buy/carrefour.js'
 export { buyableUnitFor, unitAfterQuantity, quantityHintFor, RECIPE_UNIT_LABELS } from './buy/recipeUnits.js'
-export { shoppingGroupOf, isNotBought, catalogAisleFix, proteinAisleByName, listAisleFor } from './buy/listGroup.js'
+export { shoppingGroupOf, isNotBought, catalogAisleFix, sameListProduct, proteinAisleByName, listAisleFor, exactBuyRule, listPieceGrams, listBuyAs } from './buy/listGroup.js'
 export type { ShoppingGroup } from './buy/listGroup.js'
 export { basketBaseName, basketLineOrigin, basketMayBeInCart, basketSearch, basketSnapshot, extensionKey, isLiveBasketSend, orderMembers, buildExtensionBasket, sourceItemsForBasketKey } from './buy/extensionBasket.js'
 export type { OrderMember, OrderMemberInput } from './buy/extensionBasket.js'
@@ -518,6 +526,12 @@ export {
   isGrantActive,
   grantLastDayLabel,
   grantSummary,
+  MIMO_CREDITS_PER_EUR,
+  MIMO_PLAN_CAP_EUR,
+  MIMO_PLAN_CREDITS,
+  mimoCreditsFromEur,
+  mimoCreditsFromMicros,
+  formatMimoCredits,
 } from './types/plans.js'
 export type {
   PlanKey,
@@ -534,6 +548,7 @@ export type {
   CheckoutRequest,
   SubscriptionStatus,
   BillingState,
+  MimoCredits,
   SubscriptionSummary,
   AccessState,
   AccountAccess,
@@ -680,6 +695,10 @@ export {
   PROFILE_CHANGE_ACTIONS,
   PERSON_AGE_BANDS,
   isMinorAgeBand,
+  MAX_AGE_MONTHS,
+  birthMonthFor,
+  ageMonthsOf,
+  mayBeUnderOneYear,
   NEW_PROFILE_FACT_TYPES,
   PROFILE_FACT_TYPES,
   NEW_PROFILE_FACT_VALUE_SCHEMAS,
@@ -860,3 +879,5 @@ export type { BatchCookItem } from './utils/batchDay.js'
 export { moveSlotInWeek, dishKey, slotKey, MENU_CHANGED_CODE, withLock, swapLocks } from './utils/menuSlots.js'
 export type { MenuSheetName, MenuSheetAction } from './constants/menuSheets.js'
 export { MENU_SHEETS, MENU_SHEET_ACTIONS, isMenuSheetAction } from './constants/menuSheets.js'
+export { MESA_NO_REASONS, MESA_NO_REASON_LABEL, mesaNoSchema, mesaTagsPatchSchema } from './types/mesa.js'
+export type { MesaNoReason, MesaNoInput, MesaTagsPatch, MesaRecipe, MesaQueue } from './types/mesa.js'

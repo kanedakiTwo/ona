@@ -33,7 +33,7 @@ vi.mock('../middleware/auth.js', () => ({
 }))
 vi.mock('../services/accountAccess.js', () => ({ requirePaidPlan: () => (_req: any, _res: any, next: any) => next() }))
 vi.mock('../services/advisorBudget.js', () => ({
-  BUDGET_WARNING_LINE: 'Te queda poco de Mimo este mes; se renueva el día 1.',
+  BUDGET_WARNING_LINE: 'Te quedan pocos créditos de Mimo este mes; se renuevan el día 1.',
   checkAdvisorBudget: budget,
   crossesBudgetWarning: (before: number, added: number, cap: number) => before < cap * 0.8 && before + added >= cap * 0.8,
   recordAdvisorUsage,
@@ -108,16 +108,16 @@ describe('POST /assistant/:userId/chat con el tope agotado (PRO-1302)', () => {
 
     const first = await post({ message: 'Cámbiame la cena del jueves', history: [] })
     expect(first.status).toBe(429)
-    expect(first.json).toMatchObject({ code: 'ADVISOR_BUDGET_EXCEEDED', error: capNoticeApp(6), capEur: 6 })
+    expect(first.json).toMatchObject({ code: 'ADVISOR_BUDGET_EXCEEDED', error: capNoticeApp(6000), capEur: 6 })
     const second = await post({ message: '¿Y algo con pescado?', history: [] })
-    expect(second.json.error).toBe(capNoticeAppShort(6))
+    expect(second.json.error).toBe(capNoticeAppShort(6000))
     expect(chatMock).not.toHaveBeenCalled()
     expect(recordAdvisorUsage).not.toHaveBeenCalled()
   })
 
   it('el aviso dice qué sigue funcionando y dónde están el menú y la lista', () => {
-    expect(capNoticeApp(6)).toContain('«¿qué hay hoy?», «mándame el menú», «la lista de la compra» y, en el modo cocina, «siguiente»')
-    expect(capNoticeApp(6)).toContain('en Menú y en Compra')
+    expect(capNoticeApp(6000)).toContain('«¿qué hay hoy?», «mándame el menú», «la lista de la compra» y, en el modo cocina, «siguiente»')
+    expect(capNoticeApp(6000)).toContain('en Menú y en Compra')
   })
 
   it('el tope de toda la IA también: lo que contesta el código sigue', async () => {
@@ -125,7 +125,7 @@ describe('POST /assistant/:userId/chat con el tope agotado (PRO-1302)', () => {
     spendCap.mockResolvedValue({ exceeded: true, spentEur: 21, capEur: 20 })
     expect((await post({ message: 'qué comemos hoy', history: [] })).status).toBe(200)
     const r = await post({ message: 'hola', history: [] })
-    expect(r.json).toMatchObject({ code: 'SPEND_CAP_EXCEEDED', error: capNoticeApp(20) })
+    expect(r.json).toMatchObject({ code: 'SPEND_CAP_EXCEEDED', error: capNoticeApp(null) })
     expect(capHit.record).toHaveBeenCalledWith(expect.objectContaining({ cap: 'ia', channel: 'app' }))
   })
 
@@ -134,7 +134,7 @@ describe('POST /assistant/:userId/chat con el tope agotado (PRO-1302)', () => {
     recordAdvisorUsage.mockResolvedValueOnce(200_000)
     const r = await post({ message: 'Cámbiame el jueves por merluza', history: [] })
     expect(r.status).toBe(200)
-    expect(r.json.message).toBe(`Hecho: el jueves, merluza en salsa.\n\n${capNoticeApp(6)}`)
+    expect(r.json.message).toBe(`Hecho: el jueves, merluza en salsa.\n\n${capNoticeApp(6000)}`)
     expect(capHit.record).toHaveBeenCalledOnce()
   })
 
@@ -153,10 +153,10 @@ describe('POST /assistant/:userId/chat con el tope agotado (PRO-1302)', () => {
     ]
     const yes = await post({ message: 'sí', history })
     expect(yes.status).toBe(200)
-    expect(yes.json.message).toBe(`Hecho: el jueves, merluza en salsa.\n\n${capNoticeApp(6)}`)
+    expect(yes.json.message).toBe(`Hecho: el jueves, merluza en salsa.\n\n${capNoticeApp(6000)}`)
     const again = await post({ message: 'y el viernes', history: [...history, { role: 'user', content: 'sí' }, { role: 'assistant', content: '¿Algo más?' }] })
     expect(again.status).toBe(429)
-    expect(again.json.error).toBe(capNoticeAppShort(6))
+    expect(again.json.error).toBe(capNoticeAppShort(6000))
     expect(chatMock).toHaveBeenCalledTimes(2)
   })
 })

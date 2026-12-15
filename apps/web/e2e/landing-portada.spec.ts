@@ -23,7 +23,7 @@ test('landing: the new value line, the label of the crema, the three steps and t
   expect(cta!.y + cta!.height).toBeLessThanOrEqual(844)
 
   await expect(page.getByTestId('hero-rotulo')).toHaveText(
-    'Esta noche cenáis: Crema de calabaza · Mañana: Tortilla de bacalao',
+    'Esta noche cenáis: Crema de calabaza · Mañana: Tortilla de patatas',
   )
   await expect(page.getByTestId('hero-pase-mimo')).toHaveText('Ya tienes pensada la semana que viene.')
 

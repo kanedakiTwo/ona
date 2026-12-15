@@ -12,7 +12,7 @@
  * - Reduced motion: nothing moves by itself; a tap shows the next message.
  *
  * The first message is the hero's «foto grande»: the crema de calabaza with
- * «Esta noche cenáis: Crema de calabaza · Mañana: Tortilla de bacalao».
+ * «Esta noche cenáis: Crema de calabaza · Mañana: Tortilla de patatas».
  * PHOTOS: placeholders from the catalogue (landscape, cropped to 4:5); swap
  * each `img` for its new vertical photo when it exists.
  */
@@ -69,7 +69,7 @@ export const STORIES: Story[] = [
     alt: "Bacalao con tomate",
     user: "Lucas es alérgico al huevo.",
     mimo: "Apuntado, y cambiado el plato.",
-    card: { kind: "swap", day: "Viernes", from: "Tortilla de bacalao", to: "Bacalao con tomate" },
+    card: { kind: "swap", day: "Viernes", from: "Tortilla de patatas", to: "Bacalao con tomate" },
   },
   {
     day: "Miércoles",
@@ -203,7 +203,7 @@ function StoryBody({ story }: { story: Story }) {
         <p className="rounded-2xl bg-[#FAF6EE]/95 px-4 py-3 leading-snug" data-testid="hero-rotulo">
           <span className="block text-[9px] uppercase tracking-[0.2em] text-[#6E655B]">Esta noche cenáis:</span>{" "}
           <span className="font-display text-base">Crema de calabaza</span>{" "}
-          <span className="text-sm text-[#4A4239]">· Mañana: Tortilla de bacalao</span>
+          <span className="text-sm text-[#4A4239]">· Mañana: Tortilla de patatas</span>
         </p>
       )}
       {story.card?.kind === "list" && (

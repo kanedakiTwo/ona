@@ -16,7 +16,7 @@
  */
 import { dishTypeInfo } from '../constants/dishTypes.js'
 import type { Meal } from '../constants/enums.js'
-import { dayTimeBudget, formatDayTimeBudget } from './cookingTime.js'
+import { dayTimeBudget, formatDayTimeBudget, sameDayTimeBudget } from './cookingTime.js'
 import { stableSlotJson, fullWeekTypeDays, weekTypeOptionLabel, weekTypeOptionsFor, weekTypeSlotAt, type WeekTypeDays, type WeekTypeOption } from './weekType.js'
 
 export type WeekTypeCellKind = 'legumbre' | 'pescado' | 'taper' | 'fuera' | 'cole' | 'fijo' | 'plato' | 'libre'
@@ -144,7 +144,7 @@ export function summarizeWeekType(
   if (coleDays.length) notes.push(`Comen en el cole ${dayLettersLabel(coleDays)}`)
   const weekday = [0, 1, 2, 3, 4].map((d) => dayTimeBudget(opts.timeAvailable, d))
   const w0 = weekday[0]
-  if (w0 && weekday.every((b) => b && b.mode === w0.mode && b.minutes === w0.minutes)) {
+  if (w0 && weekday.every((b) => b && sameDayTimeBudget(b, w0))) {
     notes.push(`${formatDayTimeBudget(w0)} entre semana`)
   }
   return { meals, cells, isDefault, notes }

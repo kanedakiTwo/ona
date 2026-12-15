@@ -15,7 +15,7 @@ import {
   shopperInvites,
 } from '@ona/shared'
 import { factSentence, factTopic } from '../services/profile/view.js'
-import { onboardingOrder, resumeStep, SHOPPER_INVITE_STEP, SHOPPER_STEP } from '../../../web/src/lib/onboardingSteps'
+import { onboardingOrder, resumeStep } from '../../../web/src/lib/onboardingSteps'
 
 describe('the question', () => {
   it('three answers, word for word, and only for 2 adults or more', () => {
@@ -39,28 +39,15 @@ describe('the question', () => {
   })
 })
 
-describe('the web steps', () => {
-  const base = { allergiesAnswered: false, inviteOffer: true }
-
-  it('1 adult: no question, no invitation', () => {
-    expect(onboardingOrder({ ...base, adults: 1, shopper: 'other' })).toEqual([1, 4, 5])
+describe('the web steps (2026-12-11: out of the sign-up)', () => {
+  it('the sign-up no longer asks it nor offers the invitation, with any number of adults', () => {
+    expect(onboardingOrder()).not.toContain(7)
+    expect(onboardingOrder()).not.toContain(8)
   })
 
-  it('2 adults: the question right after the household; the invitation only after «Otra persona» or «Nos turnamos»', () => {
-    expect(onboardingOrder({ ...base, adults: 2, shopper: null })).toEqual([1, SHOPPER_STEP, 4, 5])
-    expect(onboardingOrder({ ...base, adults: 2, shopper: 'me' })).toEqual([1, SHOPPER_STEP, 4, 5])
-    expect(onboardingOrder({ ...base, adults: 2, shopper: 'other' })).toEqual([1, SHOPPER_STEP, SHOPPER_INVITE_STEP, 4, 5])
-    expect(onboardingOrder({ ...base, adults: 3, shopper: 'shared' })).toEqual([1, SHOPPER_STEP, SHOPPER_INVITE_STEP, 4, 5])
-  })
-
-  it('the invitation is offered once (PRO-261): already shown or not the owner, it is skipped', () => {
-    expect(onboardingOrder({ ...base, adults: 2, shopper: 'other', inviteOffer: false })).toEqual([1, SHOPPER_STEP, 4, 5])
-  })
-
-  it('a draft left on the question or the invitation resumes on the question; with 1 adult, on how they cook', () => {
-    expect(resumeStep({ step: SHOPPER_STEP, adults: 2 })).toBe(SHOPPER_STEP)
-    expect(resumeStep({ step: SHOPPER_INVITE_STEP, adults: 2 })).toBe(SHOPPER_STEP)
-    expect(resumeStep({ step: SHOPPER_STEP, adults: 1 })).toBe(4)
+  it('a draft left on the question or the invitation resumes on how they cook', () => {
+    expect(resumeStep({ step: 7 })).toBe(4)
+    expect(resumeStep({ step: 8 })).toBe(4)
   })
 })
 

@@ -34,9 +34,9 @@ test('open: «Ver planes» under the hero goes to the prices in «Cómo funciona
   await expect(page.getByTestId('como-funciona-gratis-leaves-out')).toContainText('Sin Mimo (chat y voz)')
 })
 
-test('the final CTA and «Recuerda lo que le vas contando» link to the same prices', async ({ page }) => {
+test('the final CTA and the week board link to the same prices', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTestId('final-plans-link')).toHaveAttribute('href', '/como-funciona#precios')
-  await expect(page.getByTestId('differential-plans-link')).toHaveAttribute('href', '/como-funciona#precios')
-  await expect(page.getByText('Te deja la semana hecha cada jueves')).toHaveCount(1)
+  // Since 2026-12-15 the week board (with Mimo's notes) replaces the comparison table and carries its link.
+  await expect(page.getByTestId('week-plans-link')).toHaveAttribute('href', '/como-funciona#precios')
 })

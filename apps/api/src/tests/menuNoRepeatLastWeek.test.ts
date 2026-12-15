@@ -57,7 +57,7 @@ describe('a catalogue dish of last week goes after the ones that did not come ou
     const nuts = Array.from({ length: 10 }, (_, i) => recipe(`n${i}`, `Ensalada con nueces ${i}`, 15, ['nueces', 'lechuga']))
     const meat = Array.from({ length: 20 }, (_, i) => recipe(`m${i}`, `Pollo al horno ${i}`, 20, ['pollo', 'patata']))
     const restrictions = ['vegano', 'sin frutos secos']
-    const quick: Record<number, DayTimeBudget> = Object.fromEntries([0, 1, 2, 3, 4].map((d) => [d, { mode: 'total', minutes: 30 } as DayTimeBudget]))
+    const quick: Record<number, DayTimeBudget> = Object.fromEntries([0, 1, 2, 3, 4].map((d) => [d, { total: 30 } as DayTimeBudget]))
     const base = { meal: 'lunch' as const, season: 'winter' as const, usedRecipeIds: new Set<string>(), restrictions, favoriteRecipeIds: new Set<string>(), dayIndex: 0 }
     // The allergy and the diet leave the 14 vegan dishes only.
     expect(matchRecipes([...vegan, ...nuts, ...meat], base).map((r) => r.id).sort()).toEqual(vegan.map((r) => r.id).sort())

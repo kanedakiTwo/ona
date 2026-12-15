@@ -474,7 +474,7 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
                 )}
               </OnboardingHeader>
               <div className="mt-4 h-1 overflow-hidden rounded-full bg-border" role="progressbar" aria-label="Preparando tu menú" aria-busy={!menuReady}>
-                <div className={cn("h-1 rounded-full bg-forest transition-all duration-[2500ms]", menuReady ? "w-full" : "w-2/3 animate-pulse")} />
+                <div className={cn("h-1 rounded-full bg-ink transition-all duration-[2500ms]", menuReady ? "w-full" : "w-2/3 animate-pulse")} />
               </div>
               {(understood || lines.length > 0) && (
                 <>

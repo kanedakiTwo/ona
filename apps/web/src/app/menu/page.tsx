@@ -665,6 +665,7 @@ export default function MenuPage() {
       userId={user.id}
       ready={Boolean(menu) && !menuLoading && !isPastWeek && !blankWeek && !generating && !tasteStatus.isPending && !repertoireOffer.pending && !tasteIntroOpen}
       dishIsToday={dishIsToday}
+      dishDay={selectedDay}
       // Nothing today: step 1 shows the next dish, on its day.
       onOpen={() => {
         if (!showWeekGrid && selectedDay === todayIndex && nextDish) goToDish(nextDish)

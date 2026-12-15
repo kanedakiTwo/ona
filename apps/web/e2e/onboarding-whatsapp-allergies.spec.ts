@@ -3,7 +3,7 @@
  * Mimo built the first menu in the chat without allergies (health data never
  * goes through WhatsApp), so a short «Tu menú está listo» screen asks for them
  * with the separate consent box; with something added the week is rebuilt
- * without it. Then /menu with the two-step «Primeros pasos» (no step about
+ * without it. Then /menu with the four-step «Primeros pasos» (no step about
  * Mimo's web button: they talk to Mimo by WhatsApp). At 390×844.
  * /whatsapp/* is mocked; the chat's complete_onboarding is played through the
  * real API (onboarding without restrictions + this week's menu).
@@ -127,16 +127,20 @@ test('WhatsApp sign-up → «Tu menú está listo» → sin gluten + consent →
   expect(ids.length).toBeGreaterThan(0)
   expect(ids.filter((id) => !fits.has(id))).toEqual([])
 
-  // «Primeros pasos» in two steps: the dish's «Empezar a cocinar» (today's or the next) and the list, not Mimo's button.
+  // «Primeros pasos» in four steps: the menu, the list, Recetas and Perfil — not Mimo's button
+  // (they already talk to Mimo by WhatsApp).
   const guide = page.getByTestId('first-steps')
   await expect(guide).toBeVisible({ timeout: 20_000 })
   const dialog = guide.getByRole('dialog')
-  await expect(dialog).toContainText('1 de 2')
-  await expect(dialog.getByRole('heading')).toHaveText(/^(Esto es lo de hoy\. Tócalo y te lo cuento paso a paso\.|Este es el próximo\. Tócalo y te lo cuento\.)$/)
-  await dialog.getByRole('button', { name: 'Siguiente' }).click()
-  await expect(dialog).toContainText('2 de 2')
-  await expect(dialog.getByRole('heading')).toHaveText('Aquí tienes la lista de la compra: se hace sola')
-  await dialog.getByRole('button', { name: 'Entendido' }).click()
+  const titles = ['Este es tu menú de la semana', 'La lista de la compra se hace sola', 'Tus recetas también caben', 'En Perfil, vuestra casa']
+  for (const [i, title] of titles.entries()) {
+    await expect(dialog).toContainText(`${i + 1} de 4`)
+    await expect(dialog.getByRole('heading')).toHaveText(title)
+    if (i < titles.length - 1) await dialog.getByRole('button', { name: 'Siguiente' }).click()
+  }
+  const done = page.waitForRequest((r) => r.method() === 'POST' && /\/user\/[^/]+\/first-steps$/.test(r.url()))
+  await dialog.getByRole('button', { name: 'Ver mi menú' }).click()
+  expect((await done).postDataJSON()).toEqual({ outcome: 'completed', step: 'perfil' })
   await expect(guide).toHaveCount(0)
 })
 
@@ -149,6 +153,6 @@ test('without ticking anything, «Ver mi menú» goes to /menu and keeps Mimo’
   })
   await page.getByTestId('onboarding-menu-ready').getByRole('button', { name: 'Ver mi menú' }).click()
   await expect(page).toHaveURL(/\/menu/, { timeout: 20_000 })
-  await expect(page.getByTestId('first-steps').getByRole('dialog')).toContainText('1 de 2', { timeout: 20_000 })
+  await expect(page.getByTestId('first-steps').getByRole('dialog')).toContainText('1 de 4', { timeout: 20_000 })
   expect(generated).toEqual([])
 })

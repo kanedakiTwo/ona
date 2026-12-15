@@ -1,15 +1,21 @@
 "use client"
 
 /**
- * "Mis notas" — household-shared personal notes block on the recipe detail
- * page. 1-5 star rating + free-form notes + free-form substitutions. PR 7.
+ * "Tus notas" — household-shared personal notes block on the recipe detail
+ * page: 1-5 star rating and free-form notes in sight; the rest (minimum
+ * servings, substitutions, own tags) behind «Más opciones» (2026-12-15),
+ * open by itself when one of them already has something.
  *
  * Inline-edit pattern: tap the rating stars to set/clear; tap the text
  * blocks to edit, blur to save. Per-(household, recipe) row; any household
- * member can read or write.
+ * member can read or write. «Editado por…» only when someone else in the
+ * household made the last change.
  */
 import { useEffect, useState } from "react"
-import { Pencil, Star, X } from "lucide-react"
+import { ChevronDown, Pencil, Star, X } from "lucide-react"
+import { minServingsFloor, minServingsStart, MIN_SERVINGS_MAX, stepMinServings } from "@ona/shared"
+import { useAuth } from "@/lib/auth"
+import { householdToDinersOrNull } from "@/lib/recipeView"
 import { useHouseholdCustomTags, useRecipeNotes, useSaveRecipeNotes } from "@/hooks/useRecipeNotes"
 
 interface Props {
@@ -19,6 +25,13 @@ interface Props {
 export function RecipeNotesSection({ recipeId }: Props) {
   const { data, isLoading } = useRecipeNotes(recipeId)
   const save = useSaveRecipeNotes(recipeId)
+  const { user } = useAuth()
+  // The household's servings (what the list buys anyway); 2 when unknown.
+  const householdServings =
+    householdToDinersOrNull({ adults: user?.adults, kidsCount: user?.kidsCount, householdSize: user?.householdSize }) ?? 2
+  // null = untouched: open when one of the options already has something.
+  const [moreOpen, setMoreOpen] = useState<boolean | null>(null)
+  const [minSave, setMinSave] = useState<"idle" | "saving" | "saved">("idle")
 
   const [editingNotes, setEditingNotes] = useState(false)
   const [notesDraft, setNotesDraft] = useState("")
@@ -33,6 +46,7 @@ export function RecipeNotesSection({ recipeId }: Props) {
   }, [data])
 
   const rating = data?.rating ?? null
+  const showMore = moreOpen ?? Boolean(data?.minServings != null || data?.substitutions || (data?.customTags?.length ?? 0) > 0)
 
   function setRating(next: number) {
     const value = next === rating ? null : next
@@ -68,9 +82,9 @@ export function RecipeNotesSection({ recipeId }: Props) {
     <section className="mt-10 rounded-2xl border border-[#DDD6C5] bg-[#FFFEFA] p-5 space-y-5">
       <div className="flex items-center justify-between">
         <div className="text-eyebrow text-[#7A7066]">Tus notas</div>
-        {data?.lastEditedByUsername && (
-          <div className="text-[10px] uppercase tracking-[0.1em] text-[#A39A8E]">
-            editado por {data.lastEditedByUsername}
+        {data?.lastEditedByUsername && data.lastEditedByUserId && data.lastEditedByUserId !== user?.id && (
+          <div className="text-[10px] uppercase tracking-[0.1em] text-[#A39A8E]" data-testid="notes-edited-by">
+            Editado por {data.lastEditedByUsername}
           </div>
         )}
       </div>
@@ -113,13 +127,6 @@ export function RecipeNotesSection({ recipeId }: Props) {
         </div>
       </div>
 
-      {/* Minimum servings */}
-      <MinServingsField
-        value={data?.minServings ?? null}
-        disabled={save.isPending}
-        onChange={(minServings) => save.mutate({ minServings })}
-      />
-
       {/* Notes */}
       <NoteField
         label="Notas personales"
@@ -136,27 +143,54 @@ export function RecipeNotesSection({ recipeId }: Props) {
         onSave={saveNotes}
       />
 
-      {/* Substitutions */}
-      <NoteField
-        label="Sustituciones tuyas"
-        placeholder="Sin cebolla, con puerro. La nata por leche evaporada."
-        value={data?.substitutions ?? null}
-        draft={subsDraft}
-        editing={editingSubs}
-        onDraftChange={setSubsDraft}
-        onStartEdit={() => setEditingSubs(true)}
-        onCancel={() => {
-          setSubsDraft(data?.substitutions ?? "")
-          setEditingSubs(false)
-        }}
-        onSave={saveSubs}
-      />
+      {/* «Más opciones»: minimum servings, substitutions, own tags (2026-12-15). */}
+      <div>
+        <button
+          type="button"
+          onClick={() => setMoreOpen(!showMore)}
+          aria-expanded={showMore}
+          className="group inline-flex min-h-11 items-center gap-1.5 text-[13px] font-medium text-[#4A4239] hover:text-[#1A1612]"
+        >
+          Más opciones
+          <ChevronDown size={15} aria-hidden className={`transition-transform ${showMore ? "rotate-180" : ""}`} />
+        </button>
+      </div>
+      {showMore && (
+        <div className="space-y-5" data-testid="notes-more-options">
+          <MinServingsField
+            value={data?.minServings ?? null}
+            householdServings={householdServings}
+            disabled={save.isPending}
+            status={minSave}
+            onChange={(minServings) => {
+              setMinSave("saving")
+              save.mutate({ minServings }, { onSuccess: () => setMinSave("saved"), onError: () => setMinSave("idle") })
+            }}
+          />
 
-      {/* Custom tags (PR 8B) */}
-      <CustomTagsField
-        tags={data?.customTags ?? []}
-        onChange={(next) => save.mutate({ customTags: next })}
-      />
+          {/* Substitutions */}
+          <NoteField
+            label="Sustituciones tuyas"
+            placeholder="Sin cebolla, con puerro. La nata por leche evaporada."
+            value={data?.substitutions ?? null}
+            draft={subsDraft}
+            editing={editingSubs}
+            onDraftChange={setSubsDraft}
+            onStartEdit={() => setEditingSubs(true)}
+            onCancel={() => {
+              setSubsDraft(data?.substitutions ?? "")
+              setEditingSubs(false)
+            }}
+            onSave={saveSubs}
+          />
+
+          {/* Custom tags (PR 8B) */}
+          <CustomTagsField
+            tags={data?.customTags ?? []}
+            onChange={(next) => save.mutate({ customTags: next })}
+          />
+        </div>
+      )}
     </section>
   )
 }
@@ -340,43 +374,71 @@ function NoteField({
 }
 
 /**
- * "Siempre la cocino para al menos N": some dishes (lentejas, cocido,
- * lasaña) are only worth making in a big pot; whatever is left is kept or
- * frozen. The shopping list then buys at least N servings each time the
- * recipe is cooked (specs/recipes.md → Minimum servings).
+ * «¿La haces siempre en cantidad para guardar?» (recipe_notes.min_servings):
+ * some dishes (lentejas, cocido, lasaña) are only worth making in a big pot;
+ * whatever is left is kept or frozen. «Sí» starts the counter at the
+ * household's servings + 2 and it never goes below + 1 (below that a minimum
+ * does nothing); each change saves and says «Guardado». The shopping list
+ * then buys for at least N each time it is cooked (specs/recipes.md →
+ * Minimum servings).
  */
 function MinServingsField({
   value,
+  householdServings,
   disabled,
+  status,
   onChange,
 }: {
   value: number | null
+  householdServings: number
   disabled: boolean
+  status: "idle" | "saving" | "saved"
   onChange: (next: number | null) => void
 }) {
-  const step = (delta: number) => onChange(Math.min(24, Math.max(1, (value ?? 4) + delta)))
+  const question = "¿La haces siempre en cantidad para guardar?"
+  const floor = minServingsFloor(householdServings)
+  const choice = (on: boolean) =>
+    `min-h-10 rounded-full border px-4 text-[13px] font-medium transition-colors disabled:opacity-50 ${
+      on ? "border-[#1A1612] bg-[#1A1612] text-[#FAF6EE]" : "border-[#DDD6C5] text-[#4A4239] hover:border-[#1A1612]"
+    }`
   return (
-    <div>
-      <div className="mb-2 text-[10px] uppercase tracking-[0.18em] text-[#7A7066]">Raciones mínimas</div>
-      {value == null ? (
+    <div data-testid="min-servings">
+      <p id="min-servings-question" className="mb-2 text-[14px] text-[#1A1612]">{question}</p>
+      <div role="group" aria-labelledby="min-servings-question" className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => onChange(4)}
+          aria-pressed={value != null}
           disabled={disabled}
-          className="text-left text-[13px] text-[#4A4239] underline decoration-[#DDD6C5] underline-offset-4 hover:text-[#1A1612] disabled:opacity-50"
+          onClick={() => value == null && onChange(minServingsStart(householdServings))}
+          className={choice(value != null)}
         >
-          Siempre la cocino para más gente (guardo o congelo lo que sobra)
+          Sí
         </button>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2 text-[13px] text-[#4A4239]">
-          <span>Siempre la cocino para al menos</span>
+        <button
+          type="button"
+          aria-pressed={value == null}
+          disabled={disabled}
+          onClick={() => value != null && onChange(null)}
+          className={choice(value == null)}
+        >
+          No
+        </button>
+        {status !== "idle" && (
+          <span role="status" className="ml-1 text-[12px] font-medium text-[#2D6A4F]" data-testid="min-servings-status">
+            {status === "saving" ? "Guardando…" : "Guardado"}
+          </span>
+        )}
+      </div>
+      {value != null && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-[#4A4239]">
+          <span>Para al menos</span>
           <div className="inline-flex items-center rounded-full border border-[#DDD6C5]">
             <button
               type="button"
               aria-label="Una ración menos"
-              onClick={() => step(-1)}
-              disabled={disabled || value <= 1}
-              className="px-3 py-1 text-[#1A1612] disabled:opacity-40"
+              onClick={() => onChange(stepMinServings(value, -1, householdServings))}
+              disabled={disabled || value <= floor}
+              className="min-h-10 px-3 text-[#1A1612] disabled:opacity-40"
             >
               −
             </button>
@@ -386,23 +448,17 @@ function MinServingsField({
             <button
               type="button"
               aria-label="Una ración más"
-              onClick={() => step(1)}
-              disabled={disabled || value >= 24}
-              className="px-3 py-1 text-[#1A1612] disabled:opacity-40"
+              onClick={() => onChange(stepMinServings(value, 1, householdServings))}
+              disabled={disabled || value >= MIN_SERVINGS_MAX}
+              className="min-h-10 px-3 text-[#1A1612] disabled:opacity-40"
             >
               +
             </button>
           </div>
-          <span>raciones.</span>
-          <button
-            type="button"
-            onClick={() => onChange(null)}
-            disabled={disabled}
-            className="text-[10px] uppercase tracking-[0.12em] text-[#7A7066] hover:text-[#1A1612]"
-          >
-            Quitar
-          </button>
-          <p className="w-full text-[12px] text-[#7A7066]">La lista de la compra compra para {value} cada vez que la cocinas; lo que sobre, a la nevera o al congelador.</p>
+          <span>raciones</span>
+          <p className="w-full text-[12px] text-[#7A7066]">
+            La lista comprará para {value} cada vez; lo que sobre, a la nevera o al congelador.
+          </p>
         </div>
       )}
     </div>

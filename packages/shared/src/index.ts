@@ -371,7 +371,13 @@ export {
   householdToDiners,
   householdSizeToCounts,
   KID_PORTION_FRACTION,
+  MIN_SERVINGS_MAX,
+  minServingsFloor,
+  minServingsStart,
+  stepMinServings,
 } from './utils/household.js'
+export { FIRST_STEP_KEYS, firstStepKeysFor, isFirstStepKey } from './firstSteps.js'
+export type { FirstStepKey } from './firstSteps.js'
 export type { HouseholdSnapshot } from './utils/household.js'
 
 export { formatQty, prettyName, capitalize, ingredientDisplayName } from './utils/shopFormat.js'

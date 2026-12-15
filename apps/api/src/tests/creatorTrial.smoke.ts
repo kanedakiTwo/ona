@@ -59,7 +59,11 @@ async function expectTrial(token: string, trialDays: number, betaFirstChargeAt: 
   const t = await trial(token)
   expect(t.trialDays).toBe(trialDays)
   if (inBeta) {
-    expect(t.firstChargeAt).toBe(betaFirstChargeAt)
+    // At least 15 days from today to the first charge (the legal notice): from
+    // 14 December at 12:00 the 29th is too close, so the 30th (PRO-1334).
+    const tooClose = Date.now() + MIN_DAYS_CARD_TO_CHARGE * DAY_MS > Date.parse(betaFirstChargeAt)
+    const expected = tooClose ? new Date(Date.parse(betaFirstChargeAt) + DAY_MS).toISOString() : betaFirstChargeAt
+    expect(t.firstChargeAt).toBe(expected)
     return
   }
   // Noon (Madrid) of the day the trial ends, never before the card's 15 days.
@@ -112,15 +116,7 @@ describe.skipIf(!reachable)('4 weeks free with a creator link (PRO-353)', () => 
     const withLink = await register({ signupSource: 'cr-prueba' })
     await expectTrial(withLink.token, 28, '2027-01-12T11:00:00.000Z')
     const without = await register()
-<<<<<<< 5e3f8d7426ef3160a272aba886d33195d9f920ff
-    // At least 15 days from today to the first charge (the legal notice): from
-    // 14 December at 12:00 that is past the 29th, so the 30th.
-    const minDays = Date.now() + 15 * 24 * 60 * 60 * 1000 > Date.parse('2026-12-29T11:00:00.000Z')
-    const firstChargeAt = minDays ? '2026-12-30T11:00:00.000Z' : '2026-12-29T11:00:00.000Z'
-    expect(await trial(without.token)).toEqual({ trialDays: 14, firstChargeAt })
-=======
     await expectTrial(without.token, 14, '2026-12-29T11:00:00.000Z')
->>>>>>> 95e6b0faca4470890a83b679ad8031e708e3916a
   })
 
   it('`ref=crema` or `ref=cr` give nothing', async () => {

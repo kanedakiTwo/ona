@@ -473,10 +473,7 @@ const ROUTE_EVENTS: RouteEvent[] = [
   {
     method: 'POST',
     re: /^\/user\/[^/]+\/onboarding\/?$/,
-    event: (req) => {
-      const choice = req.body?.weekdayCooking
-      return (WEEKDAY_COOKING_CHOICES as readonly unknown[]).includes(choice) ? { name: 'onboarding_completed', props: { weekdayCooking: choice } } : { name: 'onboarding_completed' }
-    },
+    event: (req) => ({ name: 'onboarding_completed', ...onboardingCompletedProps(req.body) }),
   },
   {
     method: 'POST',
@@ -715,6 +712,21 @@ function caprichosProp(data: any): UsageProps {
   return typeof data?.caprichos === 'number' ? { caprichos: data.caprichos } : {}
 }
 
+/**
+ * Pure: the web sign-up's fixed answers on `onboarding_completed` (never
+ * text): since 2026-12-11 the minutes (`cookMinutes`: 20, 30, 60), whether
+ * something can be left cooking (`leaveCooking`) and the batch day
+ * (`batch`); an older app's `weekdayCooking` as before.
+ */
+export function onboardingCompletedProps(body: any): { props?: UsageProps } {
+  const props: UsageProps = {}
+  if ([20, 30, 60].includes(body?.cookMinutes)) props.cookMinutes = body.cookMinutes
+  if (typeof body?.leaveCooking === 'boolean') props.leaveCooking = body.leaveCooking
+  if (body?.cookingStyle === 'batch' || body?.cookingStyle === 'daily') props.batch = body.cookingStyle === 'batch'
+  if ((WEEKDAY_COOKING_CHOICES as readonly unknown[]).includes(body?.weekdayCooking)) props.weekdayCooking = body.weekdayCooking
+  return Object.keys(props).length ? { props } : {}
+}
+
 /** WhatsApp sign-up: the time saved and whether nobody said it (`complete_onboarding`'s data). */
 function signupTimeProps(data: any): { props?: UsageProps } {
   const choice = data?.weekdayCooking
@@ -791,7 +803,14 @@ export function recordSkillUsage(
 // ─── Events the web sends itself (PRO-120) ─────────────────────────
 
 /** «Primeros pasos» on the web, in the order they're shown (the WhatsApp sign-up is one conversation: see specs/metrics.md). */
-export const ONBOARDING_STEPS = ['afina', 'canal', 'hogar', 'quien_compra', 'invitar', 'frecuencia', 'cocina', 'tiempo', 'dieta', 'prioridad'] as const
+/**
+ * Since 2026-12-11 (the prueba de cero) the sign-up is hogar, cocina, dieta,
+ * platos («¿Qué soléis cocinar en casa?») and afina (the cards, at the end).
+ * The steps that went stay after them, for the windows that still have them:
+ * canal (alta solo en la web), quien_compra and invitar (out of the sign-up),
+ * frecuencia and prioridad (2026-11-03), tiempo (its own screen until 2026-12-11).
+ */
+export const ONBOARDING_STEPS = ['hogar', 'cocina', 'dieta', 'platos', 'afina', 'canal', 'quien_compra', 'invitar', 'frecuencia', 'tiempo', 'prioridad'] as const
 export const ONBOARDING_STEP_ACTIONS = ['visto', 'hecho'] as const
 export const USAGE_SCREENS = [
   'menu',

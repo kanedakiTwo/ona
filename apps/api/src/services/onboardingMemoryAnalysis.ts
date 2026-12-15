@@ -101,6 +101,9 @@ export interface OnboardingAnswers {
   favoriteDishes?: string[]
   priority?: string | null
   weekdayCooking?: WeekdayCookingChoice | null
+  /** 2026-12-11: the two time questions (they replaced `weekdayCooking` in the web sign-up). */
+  cookMinutes?: number | null
+  leaveCooking?: boolean | null
   cookingNote?: string | null
 }
 
@@ -155,10 +158,14 @@ export function buildAnalysisUserText(a: OnboardingAnswers): string {
     `Hogar: ${a.adults} adulto(s)${a.kidsCount ? ` y ${a.kidsCount} niño(s) de 2 a 10 años` : ''}.`,
     a.cookingFreq ? `Cuánto cocina: ${FREQ[a.cookingFreq] ?? a.cookingFreq}.` : null,
     a.cookingStyle ? `Cómo cocinan en casa: ${COOKING_STYLE_LABELS[a.cookingStyle]}.` : null,
-    a.weekdayCooking ? `Entre semana, cómo le gusta cocinar: ${WEEKDAY_COOKING[a.weekdayCooking]}.${a.weekdayCooking === 'lo_minimo' ? '' : ' El fin de semana, sin prisa.'}` : null,
+    a.cookMinutes && typeof a.leaveCooking === 'boolean'
+      ? `Entre semana quiere estar cocinando ${a.cookMinutes === 60 ? 'hasta una hora' : a.cookMinutes === 30 ? 'una media hora' : 'menos de 20 minutos'}${a.leaveCooking ? ' de trabajo; puede quedarse algo haciéndose solo' : ' en total: lo quiere pronto en la mesa'} (lunes a viernes). El fin de semana, sin prisa.`
+      : null,
+    !a.cookMinutes && a.weekdayCooking ? `Entre semana, cómo le gusta cocinar: ${WEEKDAY_COOKING[a.weekdayCooking]}.${a.weekdayCooking === 'lo_minimo' ? '' : ' El fin de semana, sin prisa.'}` : null,
     a.favoriteDishes?.length ? `Platos que le encantan: ${a.favoriteDishes.join(', ')}.` : null,
     a.priority ? `Qué quiere que priorice: ${PRIORITY[a.priority] ?? a.priority}.` : null,
-    a.cookingNote?.trim() ? `Su caso, con sus palabras: «${a.cookingNote.trim().slice(0, 500)}»` : null,
+    // 2026-12-11: «¿Qué soléis cocinar en casa?», the one free box (the dishes of home and the different days).
+    a.cookingNote?.trim() ? `Lo que suelen cocinar y su caso, con sus palabras: «${a.cookingNote.trim().slice(0, 2000)}»` : null,
   ].filter(Boolean)
   return `<respuestas>\n${lines.join('\n')}\n</respuestas>`
 }

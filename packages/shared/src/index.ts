@@ -59,6 +59,7 @@ export type {
   TimeBudgetMode,
   DayTimeBudget,
   WeekdayCookingChoice,
+  CookMinutesChoice,
   RecipeTimes,
 } from './types/cookingTime.js'
 export {
@@ -75,6 +76,10 @@ export {
   QUICK_TOTAL_MINUTES,
   LITTLE_WORK_ACTIVE_MINUTES,
   timeAvailableForChoice,
+  COOK_MINUTES_CHOICES,
+  COOK_MINUTES_LABELS,
+  LEAVE_COOKING_LABELS,
+  timeAvailableForAnswers,
   weekTimeBudgets,
   timeAvailableWithDay,
   recipeTotalMinutes,
@@ -324,10 +329,23 @@ export {
   isReligiousDiet,
   HALAL_HINT,
   RELIGION_CONSENT_NOTE,
+  HEALTH_CONSENT_SHORT_VERSION,
+  HEALTH_CONSENT_LINE,
+  HEALTH_CONSENT_MORE,
+  HEALTH_CONSENT_DECLINED,
+  RELIGION_CONSENT_VERSION,
+  RELIGION_CONSENT_LINE,
+  RELIGION_CONSENT_MORE,
+  RELIGION_CONSENT_DECLINED,
+  PHYSICAL_CONSENT_VERSION,
+  PHYSICAL_CONSENT_LINE,
+  PHYSICAL_CONSENT_MORE,
+  consentCoversPhysical,
 } from './constants/healthConsent.js'
 export type { HealthConsentState } from './constants/healthConsent.js'
 export { silencesSafety, stripSilencing, SAFETY_FIRST_RULE } from './constants/safetyFirst.js'
-export { RESTRICTION_PRESETS, saysNone, unionRestrictions } from './constants/restrictions.js'
+export { RESTRICTION_PRESETS, HOUSEHOLD_DIETS, ALLERGY_PRESETS, NO_CONSENT_DIETS, isNoConsentDiet, needsHealthConsent, dislikeKind, saysNone, unionRestrictions } from './constants/restrictions.js'
+export type { DislikeKind } from './constants/restrictions.js'
 export type { RestrictionPreset } from './constants/restrictions.js'
 
 // Utils
@@ -637,6 +655,8 @@ export {
   isRepertoireFrequency,
   REPERTOIRE_ANSWER_LABELS,
   REPERTOIRE_ANSWER_VERDICT,
+  REPERTOIRE_CARD_ANSWERS,
+  REPERTOIRE_CARD_LABELS,
   COOKING_FORMATS,
   COOKING_FORMAT_LABELS,
   REPERTOIRE_REASON_KIND,

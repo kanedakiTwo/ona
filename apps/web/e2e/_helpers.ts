@@ -6,15 +6,18 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import { listSafeDay, madridMondayIn, pinnedDay } from './_clock'
 
 /**
- * PRO-383: with 2 adults or more (2 is the default) the web sign-up asks
- * «¿Quién hace la compra?» right after the household. Answer it («Yo» skips
- * the invitation) and go on.
+ * The web sign-up (2026-12-11) up to «¿Hay algo que no coméis?»: household
+ * and «¿Cómo cocináis entre semana?» as they come (the simplest marked).
+ * With `registerFreshUser` the cards count as shown, so «¿Hay algo que no
+ * coméis?» is the last screen and its button says «Empezar». Call it on
+ * /onboarding.
  */
-export async function answerShopper(page: Page, label: 'Yo' | 'Otra persona de casa' | 'Nos turnamos' = 'Yo'): Promise<void> {
-  const step = page.getByTestId('onboarding-shopper')
-  await expect(step.getByRole('heading', { name: /quién hace la compra/i })).toBeVisible()
-  await step.getByRole('button', { name: label, exact: true }).click()
-  await page.getByRole('button', { name: /siguiente/i }).click()
+export async function walkAltaToRestrictions(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: /cuántos coméis en casa/i })).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: /^siguiente$/i }).click()
+  await expect(page.getByTestId('onboarding-cooking')).toBeVisible()
+  await page.getByRole('button', { name: /^siguiente$/i }).click()
+  await expect(page.getByTestId('onboarding-restrictions')).toBeVisible()
 }
 
 /** Unique-per-run identifier — keeps DB state from colliding between specs. */

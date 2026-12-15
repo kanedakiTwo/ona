@@ -24,7 +24,7 @@
 import type { NextFunction, Request, Response } from 'express'
 import { sql } from 'drizzle-orm'
 import { db } from '../db/connection.js'
-import { ALERT_KINDS, WEEKDAY_COOKING_CHOICES, carrefourLinks, isHealthMemoryKey, isMenuSheetAction, splitFridgeAnswer, type BasketSendResult, type CarrefourLineInput, type WeekTypeSlot } from '@ona/shared'
+import { ALERT_KINDS, WEEKDAY_COOKING_CHOICES, isFirstStepKey, carrefourLinks, isHealthMemoryKey, isMenuSheetAction, splitFridgeAnswer, type BasketSendResult, type CarrefourLineInput, type WeekTypeSlot } from '@ona/shared'
 import { detectSocialPlatform } from './sources/social.js'
 import { detectSourceType } from './sources/sourceType.js'
 
@@ -494,8 +494,10 @@ const ROUTE_EVENTS: RouteEvent[] = [
     re: /^\/user\/[^/]+\/first-steps\/?$/,
     event: (req) => {
       const outcome = req.body?.outcome
-      if (outcome === 'completed') return { name: 'first_steps_completed' }
-      if (outcome === 'skipped') return { name: 'first_steps_skipped' }
+      // 2026-12-15: the step they were on (menu, compra, recetas, perfil, mimo): where people leave it.
+      const step = isFirstStepKey(req.body?.step) ? { props: { step: req.body.step } } : {}
+      if (outcome === 'completed') return { name: 'first_steps_completed', ...step }
+      if (outcome === 'skipped') return { name: 'first_steps_skipped', ...step }
       return null
     },
   },

@@ -39,6 +39,9 @@ const itemClass = (isActive: boolean) =>
     isActive ? "bg-[#1A1612] text-[#FAF6EE]" : "text-[#4A4239] hover:bg-[#F2EDE0]"
   }`
 
+/** What the «Primeros pasos» guide on /menu lights up (FirstStepsGuide). */
+const FIRST_STEPS_TARGET: Record<string, string | undefined> = { "/shopping": "shopping", "/recipes": "recipes", "/profile": "profile" }
+
 export default function DesktopSidebar() {
   const { user, logout } = useAuth()
   const pathname = usePathname()
@@ -67,7 +70,7 @@ export default function DesktopSidebar() {
             <TransitionLink
               key={item.href}
               href={item.href}
-              data-first-steps={item.href === "/shopping" ? "shopping" : undefined}
+              data-first-steps={FIRST_STEPS_TARGET[item.href]}
               onClick={() => { if (!isActive) haptic.light() }}
               className={itemClass(isActive)}
               aria-current={isActive ? "page" : undefined}

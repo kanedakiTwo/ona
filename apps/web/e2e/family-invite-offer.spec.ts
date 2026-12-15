@@ -3,7 +3,7 @@
  * «Ofrecer la invitación»): the invitation is offered once the first time
  * the shopping list opens; «Te preparo el mensaje» turns into «Enviar por
  * WhatsApp» with the link. It doesn't come back. 390×844. The sign-up's
- * moment is «¿Quién hace la compra?» since PRO-383 (onboarding-shopper.spec.ts).
+ * question «¿Quién hace la compra?» left the sign-up on 2026-12-11: this is the moment.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { registerFreshUser, skipFirstSteps, skipTasteOffer } from './_helpers'

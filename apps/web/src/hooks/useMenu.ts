@@ -220,7 +220,8 @@ export function useGenerateMenu() {
     // PRO-377: `onlyFavorites` («Rehacer la semana con mis favoritas»); the
     // answer says how many dishes are not favourites (`favoritesShort`).
     // 2026-12-09: `auto` — the page opened a week nobody filled and fills it with the semana tipo.
-    mutationFn: (params: { userId: string; weekStart: string; empty?: boolean; force?: boolean; weekPlan?: WeekPlan; onlyFavorites?: boolean; auto?: boolean }) =>
+    // `repertoireRedo` — «¿Rehago la semana que viene con vuestros platos?» after the cards (/repertorio).
+    mutationFn: (params: { userId: string; weekStart: string; empty?: boolean; force?: boolean; weekPlan?: WeekPlan; onlyFavorites?: boolean; auto?: boolean; repertoireRedo?: "menu" | "mas" }) =>
       api.post<Menu & { favoritesShort?: number }>("/menu/generate", params),
     onError: (err) => {
       // 409 MENU_NOT_EMPTY: the week has dishes we didn't know about (an

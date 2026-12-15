@@ -1,13 +1,18 @@
 /**
  * Perfil → Suscripción (specs/billing.md), against the real API. CI runs
- * without Stripe keys, so payments are off: the hub shows the beta, and the
- * page says it'll be possible soon and links to /precios. Mobile.
+ * without Stripe keys, so payments are off: the hub shows the beta (before
+ * launch day) or a new household's trial (from launch day on, `LAUNCH_DATE`:
+ * «Sin plan» on the hub, «Estás en tu prueba de 14 días…» on the page), and
+ * the page says paying will be possible soon and links to /precios. Mobile.
  */
 
 import { test, expect } from '@playwright/test'
+import { LAUNCH_DATE, TRIAL_DAYS } from '@ona/shared'
 import { completeOnboarding, registerFreshUser } from './_helpers'
 
-test('profile → Suscripción: beta on Plus, payments not open yet', async ({ page }) => {
+const beta = () => Date.now() < Date.parse(`${LAUNCH_DATE}T00:00:00+01:00`)
+
+test('profile → Suscripción: the beta on Plus or, from launch day, the trial; payments not open yet', async ({ page }) => {
   test.setTimeout(60_000)
   await page.setViewportSize({ width: 390, height: 844 })
   await registerFreshUser(page)
@@ -15,14 +20,15 @@ test('profile → Suscripción: beta on Plus, payments not open yet', async ({ p
 
   await page.goto('/profile/ajustes')
   const link = page.getByRole('link', { name: /Suscripción/ })
-  await expect(link).toContainText('Beta: Plus gratis', { timeout: 10_000 })
+  await expect(link).toContainText(beta() ? 'Beta: Plus gratis' : 'Sin plan', { timeout: 10_000 })
   // A tap that lands while the page is still hydrating can be lost (it failed
   // now and then on master, PRO-304): tap again until the route changes.
   await expect(async () => {
     if (!/\/profile\/suscripcion/.test(page.url())) await link.click({ timeout: 2_000 }).catch(() => {})
     await expect(page).toHaveURL(/\/profile\/suscripcion/, { timeout: 3_000 })
   }).toPass({ timeout: 20_000 })
-  await expect(page.getByText(/tienes Plus gratis hasta el 15 de diciembre/)).toBeVisible()
+  if (beta()) await expect(page.getByText(/tienes Plus gratis hasta el 15 de diciembre/)).toBeVisible()
+  else await expect(page.getByTestId('subscription-trial')).toContainText(`Estás en tu prueba de ${TRIAL_DAYS} días: dura hasta el`)
   await expect(page.getByText(/Muy pronto podrás dejar tu plan pagado/)).toBeVisible()
   await expect(async () => {
     if (!/\/precios/.test(page.url())) await page.getByRole('link', { name: 'Precios' }).click({ timeout: 2_000 }).catch(() => {})

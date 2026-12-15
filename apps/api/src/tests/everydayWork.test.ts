@@ -98,8 +98,8 @@ describe('the matcher: the cap on top of the household\'s limit', () => {
     expect(matchRecipes(pool, base).map((r) => r.id)).toEqual(['cocido', 'lasana', 'tortilla'])
   })
   it('the stricter wins: «20 min de trabajo» of the household, or «30 min en total»', () => {
-    expect(matchRecipes(pool, { ...base, workCap: 30, timeBudget: { mode: 'activo', minutes: 20 } }).map((r) => r.id)).toEqual(['cocido'])
-    expect(matchRecipes(pool, { ...base, workCap: 30, timeBudget: { mode: 'total', minutes: 30 } }).map((r) => r.id)).toEqual(['tortilla'])
+    expect(matchRecipes(pool, { ...base, workCap: 30, timeBudget: { activo: 20 } }).map((r) => r.id)).toEqual(['cocido'])
+    expect(matchRecipes(pool, { ...base, workCap: 30, timeBudget: { total: 30 } }).map((r) => r.id)).toEqual(['tortilla'])
   })
   it('the exempt recipes (the household\'s own choice) never drop', () => {
     expect(matchRecipes(pool, { ...base, workCap: 30, workCapExempt: new Set(['lasana']) }).map((r) => r.id)).toEqual(['cocido', 'lasana', 'tortilla'])
@@ -107,7 +107,7 @@ describe('the matcher: the cap on top of the household\'s limit', () => {
   it('nothing within the cap → the search again without it', () => {
     const find = (o: MatcherOptions) => matchRecipes([lasana], o)[0]
     expect(withWorkCapFallback({ ...base, workCap: 30 }, find)).toBe(lasana)
-    expect(withWorkCapFallback({ ...base, workCap: 30, timeBudget: { mode: 'activo', minutes: 20 } }, find)).toBeUndefined()
+    expect(withWorkCapFallback({ ...base, workCap: 30, timeBudget: { activo: 20 } }, find)).toBeUndefined()
   })
 })
 

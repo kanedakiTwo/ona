@@ -40,13 +40,9 @@ type Db = typeof import('../../db/connection.js').db
 
 /**
  * The tags the boot step adds to a name: «lactosa» for a PRO-332 milk word,
-<<<<<<< d5cc9ebcff7432f33f52ecd6e441c730161b5764
- * «apio» for a broth, «sulfitos» for raisins (PRO-363), «gluten» for a
- * PRO-1334 dough or pasta shape, and the tags of a compound preparation
-=======
- * «apio» for a broth and «sulfitos» for raisins (PRO-363), «sesamo» for
- * sesame (PRO-1062), and the tags of a compound preparation
->>>>>>> 919b4045c719d52e15bc130b5738d3a27f71dd21
+ * «apio» for a broth, «sulfitos» for raisins (PRO-363), «sesamo» for
+ * sesame (PRO-1062), «gluten» for a PRO-1334 dough or pasta shape, and the
+ * tags of a compound preparation
  * (`compoundPreparationTags`), each only when `stored` lacks it; else [].
  * Sorted.
  */
@@ -60,12 +56,9 @@ export function missingNameAllergens(name: string, stored: readonly string[] | n
   if (!have.has('lactosa') && PRO332_MILK_TERMS.some((t) => nameHasTerm(n, t)) && inferred.includes('lactosa'))
     missing.push('lactosa')
   if (!have.has('sulfitos') && PRO363_SULFITE_TERMS.some((t) => nameHasTerm(n, t))) missing.push('sulfitos')
-<<<<<<< d5cc9ebcff7432f33f52ecd6e441c730161b5764
+  if (!have.has('sesamo') && inferred.includes('sesamo')) missing.push('sesamo')
   if (!have.has('gluten') && PRO1334_GLUTEN_TERMS.some((t) => nameHasTerm(n, t)) && inferred.includes('gluten'))
     missing.push('gluten')
-=======
-  if (!have.has('sesamo') && inferred.includes('sesamo')) missing.push('sesamo')
->>>>>>> 919b4045c719d52e15bc130b5738d3a27f71dd21
   // 2026-12-01: compound sauces («alioli» had no egg in production).
   for (const t of compoundPreparationTags(n)) if (!have.has(t) && !missing.includes(t)) missing.push(t)
   return missing.sort()

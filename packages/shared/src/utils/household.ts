@@ -59,3 +59,25 @@ export function householdSizeToCounts(
       return { adults: 2, kidsCount: 0 }
   }
 }
+
+/**
+ * Recipe detail, «¿La haces siempre en cantidad para guardar?» (recipe_notes.min_servings):
+ * a minimum only means something above what the household eats anyway. The
+ * counter starts at the household's servings + 2 and never goes below + 1;
+ * the API caps it at 24.
+ */
+export const MIN_SERVINGS_MAX = 24
+
+export function minServingsFloor(householdServings: number): number {
+  const house = Number.isFinite(householdServings) && householdServings >= 1 ? Math.round(householdServings) : 1
+  return Math.min(MIN_SERVINGS_MAX, house + 1)
+}
+
+export function minServingsStart(householdServings: number): number {
+  return Math.min(MIN_SERVINGS_MAX, minServingsFloor(householdServings) + 1)
+}
+
+/** One tap of − / + on the counter, kept between the floor and the cap. */
+export function stepMinServings(current: number, delta: number, householdServings: number): number {
+  return Math.min(MIN_SERVINGS_MAX, Math.max(minServingsFloor(householdServings), current + delta))
+}

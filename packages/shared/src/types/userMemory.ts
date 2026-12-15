@@ -15,7 +15,7 @@
  * ("APUNTA que odio el cilantro" → 1.0).
  */
 import { z } from 'zod'
-import { dayTimeBudgetSchema, timeBudgetsByDay, COOKING_WEEKDAYS } from './cookingTime.js'
+import { dayTimeBudgetSchema, formatDayTimeBudget, timeBudgetsByDay, COOKING_WEEKDAYS } from './cookingTime.js'
 import { SPANISH_REGIONS, SPANISH_REGION_CODES, isSpanishRegion, type SpanishRegion } from '../constants/holidays.js'
 import { silencesSafety } from '../constants/safetyFirst.js'
 
@@ -45,8 +45,9 @@ export const MEMORY_KEYS = [
   'dislikes',
   // Kitchen capability
   'equipment',
-  // Time budget per weekday: minutes (total) or { mode: 'total'|'activo',
-  // minutes } (PRO-138, types/cookingTime.ts). Missing day / 0 = no limit.
+  // Time per weekday: { activo?, total? } minutes, the two limits (older
+  // values: minutes in total or { mode, minutes }; PRO-138,
+  // types/cookingTime.ts). Missing day / 0 = no limit.
   'time_available',
   // Weekly budget in euros
   'weekly_budget_eur',
@@ -208,17 +209,10 @@ export function buildMemoryDigestText(memory: UserMemory): string {
     .map(([k]) => k)
   if (liked.length > 0) lines.push(`Prefiere cocina: ${liked.join(', ')}.`)
 
-  // PRO-138: a day's limit is on the total time or on the hands-on time.
-  const budgets = timeBudgetsByDay(m.time_available?.value)
-  const tight = Object.entries(budgets)
-    .filter(([_, b]) => b.mode === 'total' && b.minutes <= 30)
-    .map(([i]) => COOKING_WEEKDAYS[Number(i)])
-  if (tight.length > 0) lines.push(`Días con poco tiempo (≤30 min): ${tight.join(', ')}.`)
-  const littleWork = Object.entries(budgets)
-    .filter(([_, b]) => b.mode === 'activo')
-    .map(([i, b]) => `${COOKING_WEEKDAYS[Number(i)]} (${b.minutes} min)`)
-  if (littleWork.length > 0) {
-    lines.push(`Días con poco rato de trabajo (el total da igual, puede dejar algo al fuego o en el horno): ${littleWork.join(', ')}.`)
+  // PRO-138: each day, a limit on the hands-on time, on the total time, or both (2026-12-15).
+  const dayTimes = Object.entries(timeBudgetsByDay(m.time_available?.value)).map(([i, b]) => `${COOKING_WEEKDAYS[Number(i)]} (${formatDayTimeBudget(b)})`)
+  if (dayTimes.length > 0) {
+    lines.push(`Tiempo para cocinar por día (de trabajo = el rato que está delante, el resto se hace solo; en total = hasta la mesa; los días que no salen, sin límite): ${dayTimes.join(', ')}.`)
   }
 
   // PRO-1289: «sin avisos», «no me preguntes»… never reach Mimo nor the menu.

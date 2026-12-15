@@ -108,31 +108,31 @@ describe('matchRecipes: time budget (user_memories.time_available, PRO-138)', ()
 
   it('total mode: 20 min of prep but 120 in total does not fit in 30', () => {
     const stew = { ...base, id: 'stew', prepTime: 20, totalTime: 120 }
-    expect(matchRecipes([stew], { ...baseOptions, timeBudget: { mode: 'total', minutes: 30 } })).toHaveLength(0)
+    expect(matchRecipes([stew], { ...baseOptions, timeBudget: { total: 30 } })).toHaveLength(0)
   })
 
   it('total mode without totalTime uses prep + cook', () => {
     const a = { ...base, id: 'a', prepTime: 10, cookTime: 15 }
     const b = { ...base, id: 'b', prepTime: 10, cookTime: 40 }
-    expect(ids(matchRecipes([a, b], { ...baseOptions, timeBudget: { mode: 'total', minutes: 30 } }))).toEqual(['a'])
+    expect(ids(matchRecipes([a, b], { ...baseOptions, timeBudget: { total: 30 } }))).toEqual(['a'])
   })
 
   it('work mode: 15 min of work and 200 in total fits in 20', () => {
     const cocido = { ...base, id: 'cocido', prepTime: 20, activeTime: 15, totalTime: 200 }
-    expect(ids(matchRecipes([cocido], { ...baseOptions, timeBudget: { mode: 'activo', minutes: 20 } }))).toEqual(['cocido'])
+    expect(ids(matchRecipes([cocido], { ...baseOptions, timeBudget: { activo: 20 } }))).toEqual(['cocido'])
   })
 
   it('work mode without activeTime uses prepTime', () => {
     const a = { ...base, id: 'a', prepTime: 15, totalTime: 90 }
     const b = { ...base, id: 'b', prepTime: 35, totalTime: 50 }
-    expect(ids(matchRecipes([a, b], { ...baseOptions, timeBudget: { mode: 'activo', minutes: 20 } }))).toEqual(['a'])
+    expect(ids(matchRecipes([a, b], { ...baseOptions, timeBudget: { activo: 20 } }))).toEqual(['a'])
   })
 
   it('a recipe without the time the limit is about does not pass on a limited day', () => {
     const none = { ...base, id: 'none' }
     const onlyCook = { ...base, id: 'onlyCook', cookTime: 10 }
-    expect(matchRecipes([none], { ...baseOptions, timeBudget: { mode: 'total', minutes: 30 } })).toHaveLength(0)
-    expect(matchRecipes([none, onlyCook], { ...baseOptions, timeBudget: { mode: 'activo', minutes: 30 } })).toHaveLength(0)
+    expect(matchRecipes([none], { ...baseOptions, timeBudget: { total: 30 } })).toHaveLength(0)
+    expect(matchRecipes([none, onlyCook], { ...baseOptions, timeBudget: { activo: 30 } })).toHaveLength(0)
   })
 
   it('without a limit every recipe passes, timed or not', () => {
@@ -142,7 +142,7 @@ describe('matchRecipes: time budget (user_memories.time_available, PRO-138)', ()
     ]
     expect(matchRecipes(recipes, baseOptions)).toHaveLength(2)
     expect(matchRecipes(recipes, { ...baseOptions, timeBudget: null })).toHaveLength(2)
-    expect(matchRecipes(recipes, { ...baseOptions, timeBudget: { mode: 'total', minutes: 0 } })).toHaveLength(2)
+    expect(matchRecipes(recipes, { ...baseOptions, timeBudget: { total: 0 } })).toHaveLength(2)
   })
 
   it('legacy maxPrepMinutes is a total-time limit', () => {

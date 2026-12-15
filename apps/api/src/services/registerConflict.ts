@@ -12,6 +12,17 @@ export const REGISTER_EMAIL_TAKEN = {
   error: 'Ya hay una cuenta con este email. Entra con tu contraseña o, si no la recuerdas, pide una nueva.',
 } as const
 
+/**
+ * Correo comprobado (specs/auth.md): the same mailbox as an account that
+ * exists («ana+x@…», or in Gmail «a.na@…», is «ana@…»). Same code, so the web
+ * offers «Entrar» and «¿Has olvidado la contraseña?».
+ */
+export const REGISTER_SAME_MAILBOX = {
+  code: 'EMAIL_TAKEN',
+  error:
+    'Ya hay una cuenta con este correo: con «+algo» (o, en Gmail, con puntos) es el mismo. Entra con el correo de siempre o, si no recuerdas la contraseña, pide una nueva.',
+} as const
+
 export const REGISTER_USERNAME_TAKEN = {
   code: 'USERNAME_TAKEN',
   error: 'Ese nombre de usuario ya lo usa otra persona. Prueba con otro.',

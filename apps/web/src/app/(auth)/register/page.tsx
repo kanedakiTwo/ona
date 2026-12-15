@@ -15,7 +15,7 @@ import { ArrowRight } from "lucide-react"
 import { Accent, AUTH_PILL, AuthError, AuthField, AuthFooterLink, AuthHeading, AuthShell } from "@/components/auth/AuthShell"
 import { FieldMark, RequiredNote } from "@/components/FieldLabel"
 import { useAuth } from "@/lib/auth"
-import { NEWSLETTER_OPT_IN_HINT, NEWSLETTER_OPT_IN_LABEL } from "@ona/shared"
+import { NEWSLETTER_OPT_IN_HINT, NEWSLETTER_OPT_IN_LABEL, suggestEmailFix } from "@ona/shared"
 import { signupAttributionForRegister } from "@/lib/signupAttribution"
 
 const HERO_IMG = "https://images.unsplash.com/photo-1466637574441-749b8f19452f?w=1200&q=85&auto=format&fit=crop"
@@ -26,6 +26,8 @@ export default function RegisterPage() {
 
   const [username, setUsername] = useState("")
   const [email, setEmail] = useState("")
+  // «¿Querías decir …@gmail.com?» (Correo comprobado): a suggestion on leaving the field, never a block.
+  const [emailFix, setEmailFix] = useState<string | null>(null)
   const [password, setPassword] = useState("")
   const [ageConfirmed, setAgeConfirmed] = useState(false)
   const [newsletterOptIn, setNewsletterOptIn] = useState(false)
@@ -228,12 +230,33 @@ export default function RegisterPage() {
           type="email"
           value={email}
           onChange={(v) => {
-            if (!emailFixed) setEmail(v)
+            if (emailFixed) return
+            setEmail(v)
+            setEmailFix(null)
+          }}
+          onBlur={() => {
+            if (!emailFixed) setEmailFix(suggestEmailFix(email))
           }}
           autoComplete="username"
           readOnly={emailFixed}
           hint={emailFixed ? "Es el correo de tu invitación: no se puede cambiar." : undefined}
         />
+        {emailFix && (
+          <p data-testid="email-typo" className="-mt-3 text-[13px] text-ink-mid">
+            ¿Querías decir{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setEmail(emailFix)
+                setEmailFix(null)
+              }}
+              className="min-h-[44px] font-semibold text-terracotta-deep underline underline-offset-4"
+            >
+              {emailFix}
+            </button>
+            ?
+          </p>
+        )}
 
         <AuthField
           label="Contraseña"

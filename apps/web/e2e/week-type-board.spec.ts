@@ -4,9 +4,12 @@
  * columns, the panel on the right only while something is selected):
  *   - no white «Toca un hueco…» card any more;
  *   - the time goes per day and starts as the sign-up's answer, or ours when
- *     there is none («Sin prisa», the tests' sign-up); Thursday → «Hasta una hora» and «No, lo
- *     quiero pronto en la mesa» saves `time_available.jueves` = 60 min in
- *     total and leaves the other days as they were;
+ *     there is none («Sin prisa»: the tests' sign-up sends no time answer; the
+ *     real households that never answered got «Lo mínimo» with migration
+ *     0129); since 2026-12-15 a day keeps both limits at once: Thursday →
+ *     «Preparar: Hasta 20 min» and «Total: Hasta una hora» saves
+ *     `time_available.jueves` = { activo: 20, total: 60 } and leaves the other
+ *     days as they were; then «Preparar: Sin límite» keeps only the total;
  *   - Thursday dinner: one more diner (in terracotta: not the household's
  *     number) and «¿Cenáis en casa? → Este día no» («No cenamos en casa»).
  * Unit side: apps/api/src/tests/weekTypeBoard.test.ts.
@@ -45,15 +48,36 @@ async function run(page: Page, desktop: boolean) {
   const dayTime = panel.getByTestId('wt-day-time')
   await expect(dayTime).toContainText('El tiempo de los jueves')
 
+  // Both limits, each in its own row of chips.
+  const prep = dayTime.getByRole('group', { name: 'Tiempo para preparar' })
+  const total = dayTime.getByRole('group', { name: 'Tiempo total, hasta la mesa' })
+  await expect(dayTime.getByText('¿Puede quedarse algo haciéndose solo?')).toHaveCount(0)
   let saved = page.waitForResponse((r) => r.url().endsWith('/memory') && r.request().method() === 'PATCH')
-  await dayTime.getByRole('button', { name: 'Hasta una hora' }).click()
+  await prep.getByRole('button', { name: 'Hasta 20 min' }).click()
   await saved
+  await expect(prep.getByRole('button', { name: 'Hasta 20 min' })).toHaveAttribute('aria-pressed', 'true')
   saved = page.waitForResponse((r) => r.url().endsWith('/memory') && r.request().method() === 'PATCH')
-  await dayTime.getByRole('button', { name: 'No, lo quiero pronto en la mesa' }).click()
+  await total.getByRole('button', { name: 'Hasta una hora' }).click()
   await saved
-  await expect.poll(async () => (await memory())?.jueves).toEqual({ mode: 'total', minutes: 60 })
+  await expect.poll(async () => (await memory())?.jueves).toEqual({ activo: 20, total: 60 })
+  await expect(prep.getByRole('button', { name: 'Hasta 20 min' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(total.getByRole('button', { name: 'Hasta una hora' })).toHaveAttribute('aria-pressed', 'true')
   const after = await memory()
   for (const day of ['lunes', 'martes', 'miercoles', 'viernes', 'sabado', 'domingo']) expect(after?.[day]).toEqual(before?.[day])
+  await expect(time).toHaveAttribute('aria-label', /preparar como mucho 20 min y como mucho 1 h en total/)
+  if (desktop) {
+    await expect(time).toContainText('20 min')
+    await expect(time).toContainText('1 h')
+  } else {
+    await expect(time).toContainText('Prep. 20 min · Total 1 h')
+    await page.screenshot({ path: test.info().outputPath('semana-tipo-dos-tiempos-390.png') })
+  }
+
+  // «Preparar: Sin límite» keeps the total alone.
+  saved = page.waitForResponse((r) => r.url().endsWith('/memory') && r.request().method() === 'PATCH')
+  await prep.getByRole('button', { name: 'Sin límite' }).click()
+  await saved
+  await expect.poll(async () => (await memory())?.jueves).toEqual({ total: 60 })
   await expect(time).toHaveAttribute('aria-label', /como mucho 1 h en total/)
   if (!desktop) await expect(time).toContainText('1 h en total')
 

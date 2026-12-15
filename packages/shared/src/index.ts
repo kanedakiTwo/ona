@@ -339,6 +339,7 @@ export type { FirstMenuWeeks } from './utils/firstMenuWeeks.js'
 export { FOLD_FROM, foldIngredientName, hasSameIngredientName } from './utils/ingredientSearch.js'
 export { RECIPE_SEARCH_STOPWORDS, recipeSearchWords, matchesRecipeSearch, recipeSearchRank } from './utils/recipeSearch.js'
 export { detectSeason, isInSeason } from './utils/seasons.js'
+export { canonicalEmail, mailboxDomains, suggestEmailFix } from './utils/email.js'
 export {
   SEASONAL_PRODUCE,
   SEASONAL_PRODUCE_MIN_RECIPES,
@@ -520,6 +521,8 @@ export {
   MIMO_CREDITS_PER_EUR,
   MIMO_PLAN_CAP_EUR,
   MIMO_PLAN_CREDITS,
+  MIMO_UNCONFIRMED_CAP_EUR,
+  MIMO_UNCONFIRMED_CREDITS,
   mimoCreditsFromEur,
   mimoCreditsFromMicros,
   formatMimoCredits,

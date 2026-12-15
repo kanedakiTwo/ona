@@ -834,6 +834,13 @@
       "when": 1797093506703,
       "tag": "0123_household_person_birth_month",
       "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1797336902939,
+      "tag": "0125_email_confirmation",
+      "breakpoints": true
     }
   ]
 }

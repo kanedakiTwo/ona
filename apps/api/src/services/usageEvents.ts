@@ -47,6 +47,8 @@ export const USAGE_EVENTS = [
   'meal_cooked',
   'mimo_message',
   'whatsapp_linked',
+  // Correo comprobado (specs/auth.md): the account proved its email, `via` email (the welcome's button) or whatsapp (linking the phone). Passive.
+  'email_confirmed',
   'invite_shared',
   'shop_order_prepared',
   'carrefour_click',
@@ -138,6 +140,8 @@ export const PASSIVE_USAGE_EVENTS: ReadonlySet<string> = new Set<UsageEventName>
   'telegram_unlinked',
   'telegram_avisos_changed',
   'telegram_aviso_sent',
+  // Proving the email is not using Mimoia.
+  'email_confirmed',
 ])
 
 /**

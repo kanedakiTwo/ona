@@ -105,6 +105,7 @@ router.get('/user/:id', async (req: AuthRequest, res) => {
         priority: users.priority,
         onboardingDone: users.onboardingDone,
         firstStepsPending: users.firstStepsPending,
+        emailConfirmedAt: users.emailConfirmedAt,
         healthConsentAt: users.healthConsentAt,
         healthConsentVersion: users.healthConsentVersion,
         healthConsentWithdrawnAt: users.healthConsentWithdrawnAt,
@@ -126,7 +127,7 @@ router.get('/user/:id', async (req: AuthRequest, res) => {
     // stored key is from a previous month (the next regen will reset it).
     const monthKey = new Date().toISOString().slice(0, 7)
     const used = user.imageGenMonthKey === monthKey ? (user.imageGenCount ?? 0) : 0
-    const { imageGenMonthKey: _omit1, imageGenCount: _omit2, ...rest } = user
+    const { imageGenMonthKey: _omit1, imageGenCount: _omit2, emailConfirmedAt, ...rest } = user
     // PRO-178: whether /menu sends the account back to the sign-up, and
     // where the sign-up in progress was left.
     const status = await onboardingStatus(user.id)
@@ -137,6 +138,8 @@ router.get('/user/:id', async (req: AuthRequest, res) => {
       // PRO-1042: the sign-up still to do, offered apart when a menu is already there.
       onboardingPending: status?.onboardingPending ?? !user.onboardingDone,
       hasMenu: status?.hasMenu ?? false,
+      // Correo comprobado (specs/auth.md): /menu's soft notice with «Reenviar» while false.
+      emailConfirmed: emailConfirmedAt != null,
       onboardingDraft: status?.onboardingDraft ?? null,
       imageGenQuota: { used, limit: env.IMAGE_GEN_MONTHLY_LIMIT, monthKey },
     })

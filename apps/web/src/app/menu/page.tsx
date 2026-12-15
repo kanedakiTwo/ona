@@ -19,6 +19,7 @@ import { MonthMenuCard } from "@/components/recipes/MonthMenuCard"
 import { PriceSurveySheet } from "@/components/menu/PriceSurveySheet"
 import { WhatsAppNudgeCard } from "@/components/menu/WhatsAppNudgeCard"
 import { SeanEllisCard } from "@/components/menu/SeanEllisCard"
+import { EmailConfirmNotice } from "@/components/menu/EmailConfirmNotice"
 import { AutoplanCard } from "@/components/menu/AutoplanCard"
 import { PendingSignUpCard } from "@/components/menu/PendingSignUpCard"
 import { AccountAccessNotice } from "@/components/billing/AccountAccessNotice"
@@ -965,6 +966,7 @@ export default function MenuPage() {
                 <RepertoireMenuCard />
                 <WhatsAppNudgeCard />
                 <SeanEllisCard />
+                <EmailConfirmNotice />
                 {favoritesNotice}
                 {statusCard}
                 {adjustCard}
@@ -1009,6 +1011,7 @@ export default function MenuPage() {
             <RepertoireMenuCard />
             <WhatsAppNudgeCard />
             <SeanEllisCard />
+            <EmailConfirmNotice />
             {statusCard}
             {adjustCard}
           </div>
@@ -1049,6 +1052,7 @@ export default function MenuPage() {
       <RepertoireMenuCard />
       <WhatsAppNudgeCard />
       <SeanEllisCard />
+      <EmailConfirmNotice />
 
       {!showWeekGrid && (
         <WeekStrip

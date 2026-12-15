@@ -98,13 +98,19 @@ export async function submitLoginForm(page: Page, creds: Pick<TestCreds, 'userna
  * account without the health-data consent gets «No tenemos tus alergias…»,
  * which would hold back the notice each spec is about. It is marked as seen
  * on this browser; `health-consent.spec.ts` passes `{ keepHealthNotice: true }`.
+ *
+ * The account starts with its email unconfirmed (Correo comprobado,
+ * specs/auth.md), so /menu would also offer «Confirma tu correo»; it is
+ * hidden on this browser as «Ahora no» does; `email-confirm.spec.ts` passes
+ * `{ keepEmailNotice: true }`.
  */
 export async function registerFreshUser(
   page: Page,
-  opts: { keepFirstSteps?: boolean; keepTaste?: boolean; keepHealthNotice?: boolean; emailDomain?: string } = {},
+  opts: { keepFirstSteps?: boolean; keepTaste?: boolean; keepHealthNotice?: boolean; keepEmailNotice?: boolean; emailDomain?: string } = {},
 ): Promise<TestCreds> {
   const fresh = freshCreds()
   if (!opts.keepHealthNotice) await page.addInitScript(() => localStorage.setItem('ona.health.notice.seen', '1'))
+  if (!opts.keepEmailNotice) await page.addInitScript(() => localStorage.setItem('ona.emailNotice.hiddenUntil', String(Date.now() + 864e5)))
   // Red de tiendas: @red.test.local accounts are the only ones with RED_TIENDAS_EMAILS in CI.
   const creds = opts.emailDomain ? { ...fresh, email: `${fresh.username}@${opts.emailDomain}` } : fresh
   await page.goto('/register')
@@ -390,4 +396,24 @@ export async function chooseOtherRecipe(page: Page): Promise<void> {
   await expect(change.or(other).first()).toBeVisible()
   if (await change.count()) await change.click()
   await page.getByRole('dialog').getByRole('button', { name: /^elegir otro$/i }).click()
+}
+
+/**
+ * Correo comprobado (specs/auth.md): open the «Confirma tu correo» link of the
+ * last email sent to `email` (the welcome or «Reenviar»), read from the fake
+ * Resend of global-setup.ts. Needs `E2E_MAIL_URL` (CI and test-e2e.sh); returns
+ * false without it so the caller can skip.
+ */
+export async function confirmEmailFromMail(page: Page, email: string): Promise<boolean> {
+  const mailUrl = process.env.E2E_MAIL_URL
+  if (!mailUrl) return false
+  let path: string | undefined
+  await expect(async () => {
+    const msgs = (await (await page.request.get(`${mailUrl}/__messages?to=${encodeURIComponent(email)}`)).json()) as Array<{ text: string }>
+    path = [...msgs].reverse().map((m) => m.text.match(/\/confirmar-correo\?t=[\w.%-]+/)?.[0]).find(Boolean)
+    expect(path, 'an email with the «Confirma tu correo» link').toBeTruthy()
+  }).toPass({ timeout: 15_000 })
+  await page.goto(path!)
+  await expect(page.getByTestId('email-confirmed')).toBeVisible({ timeout: 15_000 })
+  return true
 }

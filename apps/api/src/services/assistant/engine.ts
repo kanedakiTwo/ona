@@ -368,6 +368,52 @@ export function withLastToolCached<T extends object>(tools: readonly T[]): T[] {
   })
 }
 
+/**
+ * PRO-1472: the API rejects a request where a 1-hour breakpoint comes after a
+ * 5-minute one (order: tools, system, messages), and the turn went without a
+ * reply. A turn with fewer tools (`withoutTools`) or with `more_tools` puts a
+ * 5-minute breakpoint on the tools while the instructions keep their hour.
+ * Copy of the request where every 1-hour breakpoint after a 5-minute one goes
+ * down to 5 minutes; the rest is returned as it came.
+ */
+export function withCacheTtlsInOrder<S, T, M>(req: { system: S; tools: T; messages: M }): { system: S; tools: T; messages: M } {
+  let seenShort = false
+  const walk = (v: any): any => {
+    if (Array.isArray(v)) {
+      let changed = false
+      const out = v.map((x) => {
+        const y = walk(x)
+        if (y !== x) changed = true
+        return y
+      })
+      return changed ? out : v
+    }
+    if (!v || typeof v !== 'object') return v
+    let out = v
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'cache_control') continue
+      const y = walk(x)
+      if (y !== x) out = out === v ? { ...v, [k]: y } : Object.assign(out, { [k]: y })
+    }
+    const cc = v.cache_control
+    if (cc && typeof cc === 'object') {
+      if (cc.ttl === '1h') {
+        if (seenShort) {
+          const { ttl: _ttl, ...short } = cc
+          out = out === v ? { ...v, cache_control: short } : Object.assign(out, { cache_control: short })
+        }
+      } else {
+        seenShort = true
+      }
+    }
+    return out
+  }
+  const tools = walk(req.tools)
+  const system = walk(req.system)
+  const messages = walk(req.messages)
+  return { ...req, system, tools, messages }
+}
+
 /** Copy of `messages` with a cache breakpoint on the last block, so later rounds of the same turn reuse the prefix. */
 export function withLastMessageCached(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
   if (messages.length === 0) return messages
@@ -425,15 +471,17 @@ export async function runToolLoop(params: {
   const onlyToKnow = asksOnlyToKnow(lastUserText(params.messages))
 
   for (let round = 0; ; round += 1) {
+    // PRO-1472: never a 1-hour breakpoint behind a 5-minute one.
+    const cached = withCacheTtlsInOrder({ system: params.system, tools, messages: withLastMessageCached(messages) })
     const response = await params.client.messages.create(
       {
         model,
         max_tokens: ASSISTANT_MAX_TOKENS,
         output_config: { effort },
         fallbacks: 'default',
-        system: params.system,
-        messages: withLastMessageCached(messages),
-        tools,
+        system: cached.system,
+        messages: cached.messages,
+        tools: cached.tools,
         ...(round >= maxRounds ? { tool_choice: { type: 'none' } } : {}),
       },
       { headers: { 'anthropic-beta': FALLBACK_BETA } },

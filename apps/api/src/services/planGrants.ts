@@ -207,6 +207,58 @@ export async function listLiveGrants(db: Db = defaultDb): Promise<GrantListItem[
   }))
 }
 
+/**
+ * `planGrants` of GET /admin/metrics (the HQ brief and «¿cuántas plazas
+ * quedan?»): the seats, how many are live (active or waiting), how many are
+ * free, and a short list. The household goes by the first 8 characters of its
+ * id, like `capHits`: no names, emails or reasons reach the agents.
+ */
+export interface PlanGrantsSummary {
+  total: number
+  enUso: number
+  libres: number
+  lista: Array<{
+    hogar: string
+    /** First day of the seat, YYYY-MM-DD (Madrid). */
+    desde: string
+    /** Last day the seat counts, YYYY-MM-DD (Madrid): the day before it ends. */
+    hasta: string
+    activa: boolean
+    /** Days without real use (21 frees it); null while it hasn't started. */
+    diasSinUso: number | null
+  }>
+}
+
+/** Pure: the live seats → the shape of `planGrants`. */
+export function buildPlanGrantsSummary(grants: Array<Pick<GrantListItem, 'householdId' | 'startsAt' | 'endsAt' | 'lastRealUseAt'>>, now: Date): PlanGrantsSummary {
+  const enUso = grants.length
+  return {
+    total: PLAN_GRANT_SEATS,
+    enUso,
+    libres: Math.max(0, PLAN_GRANT_SEATS - enUso),
+    lista: grants.map((g) => {
+      const activa = g.startsAt.getTime() <= now.getTime()
+      return {
+        hogar: g.householdId.slice(0, 8),
+        desde: madridParts(g.startsAt).isoDate,
+        hasta: madridParts(new Date(g.endsAt.getTime() - 1)).isoDate,
+        activa,
+        diasSinUso: activa ? idleDays(g, g.lastRealUseAt, now) : null,
+      }
+    }),
+  }
+}
+
+/** `planGrants` for /admin/metrics. Never throws: a failed read gives null (the rest of the metrics still go). */
+export async function loadPlanGrantsSummary(now: Date = new Date(), db: Db = defaultDb): Promise<PlanGrantsSummary | null> {
+  try {
+    return buildPlanGrantsSummary(await listLiveGrants(db), now)
+  } catch (err) {
+    console.warn('[plan-grants] metrics summary failed:', (err as Error)?.message ?? err)
+    return null
+  }
+}
+
 /** The household to give a seat to: by id, or the primary household of the account with that email. */
 export async function findGrantHousehold(
   q: { householdId?: string; email?: string },

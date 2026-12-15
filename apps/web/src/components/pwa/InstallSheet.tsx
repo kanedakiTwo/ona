@@ -84,7 +84,7 @@ export default function InstallSheet() {
 
             <h2 className="font-display text-2xl text-ink">Añade Mimoia a tu inicio</h2>
             <p className="mt-2 text-sm text-ink-soft">
-              Cocina sin pestañas: abre Mimoia con un toque desde tu pantalla de inicio.
+              Abre Mimoia con un toque desde tu pantalla de inicio.
             </p>
 
             {isIOS ? (
@@ -93,7 +93,7 @@ export default function InstallSheet() {
                 <ol className="mt-2 space-y-2">
                   <li className="flex items-center gap-2">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-cream font-medium text-ink">1</span>
-                    Toca <Share2 size={14} className="inline align-middle" /> en la barra de Safari
+                    Toca <Share2 size={14} className="inline align-middle" /> Compartir en tu navegador (en Chrome y Edge está en la barra de la dirección)
                   </li>
                   <li className="flex items-center gap-2">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-cream font-medium text-ink">2</span>

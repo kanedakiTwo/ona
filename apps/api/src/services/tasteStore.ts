@@ -5,7 +5,7 @@
  * menu generator reads, and the memory writes of «¿Qué es lo que no?».
  */
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
-import type { TasteProteinGroup, TasteReason, TasteStatus, TasteVerdict, TasteVerdictRow } from '@ona/shared'
+import { detectSeason, REPERTOIRE_ANSWER_VERDICT, REPERTOIRE_REASON_KIND, type CookingFormat, type RepertoireAnswer, type RepertoireFrequency, type TasteProteinGroup, type TasteReason, type TasteStatus, type TasteVerdict, type TasteVerdictRow } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { householdMembers, recipeVerdicts, recipes, userMemories, users } from '../db/schema.js'
 import { loadMatchableRecipes } from './matchableRecipes.js'
@@ -14,6 +14,8 @@ import { getMemoryForUser, setMemoryFact } from './userMemoryStore.js'
 import { compileRestrictions, mergeRestrictions, normalizeText, violatesRestrictions, type CompiledRestrictions, type RestrictableRecipe } from './dietaryRestrictions.js'
 import type { TasteRecipe } from './tasteDeck.js'
 import type { TasteMemoryFact } from './tasteAI.js'
+import { hasAllergenDoubt, isExoticRecipe } from './repertoire.js'
+import { seasonFitFor } from './recipeMatcher.js'
 
 type Db = typeof defaultDb
 
@@ -24,6 +26,14 @@ export interface TasteState {
   onboardingAt?: string
   whatsappOfferedAt?: string
   flags?: TasteProteinGroup[]
+  /** D-1037 «Lo que ya cocináis»: when this person answered it (sign-up or the card on /menu). */
+  repertoireAt?: string
+  /** D-1037: the one-time card on /menu was closed. */
+  repertoireDismissedAt?: string
+  /** «Ahora no» on «¿Añadimos más platos de los que cocináis?» (put off `REPERTOIRE_ASK_AGAIN_DAYS`). */
+  repertoireMoreDismissedAt?: string
+  /** D-1037: «¿Cómo cocináis entre semana?» (the household reads every member's). */
+  formats?: CookingFormat[]
 }
 
 /**
@@ -56,8 +66,17 @@ export async function householdMemberIds(userId: string, db: Db = defaultDb): Pr
   return Array.from(new Set([userId, ...rows.map((r) => r.userId)]))
 }
 
+/** Pure (D-1037 audit): someone in the household has an allergy or a diet (vetoes of taste don't count). */
+export function householdHasDiet(members: Parameters<typeof householdTasteRules>[0]): boolean {
+  return members.some((m) => mergeRestrictions(m.restrictions, m.memory).length > 0)
+}
+
 /** Every member's restrictions and vetoes, from the DB (PRO-197). */
 export async function loadHouseholdTasteRules(userId: string, db: Db = defaultDb): Promise<CompiledRestrictions> {
+  return householdTasteRules(await loadHouseholdTasteMembers(userId, db))
+}
+
+async function loadHouseholdTasteMembers(userId: string, db: Db = defaultDb): Promise<Parameters<typeof householdTasteRules>[0]> {
   const memberIds = await householdMemberIds(userId, db)
   const [profiles, memories] = await Promise.all([
     db.select({ id: users.id, restrictions: users.restrictions }).from(users).where(inArray(users.id, memberIds)),
@@ -66,16 +85,14 @@ export async function loadHouseholdTasteRules(userId: string, db: Db = defaultDb
       .from(userMemories)
       .where(and(inArray(userMemories.userId, memberIds), inArray(userMemories.key, ['restrictions', 'dislikes']))),
   ])
-  return householdTasteRules(
-    profiles.map((p) => {
-      const mine = memories.filter((m) => m.userId === p.id)
-      const fact = (key: string) => {
-        const row = mine.find((m) => m.key === key)
-        return row ? { value: row.value } : null
-      }
-      return { restrictions: p.restrictions ?? [], memory: { restrictions: fact('restrictions'), dislikes: fact('dislikes') } }
-    }),
-  )
+  return profiles.map((p) => {
+    const mine = memories.filter((m) => m.userId === p.id)
+    const fact = (key: string) => {
+      const row = mine.find((m) => m.key === key)
+      return row ? { value: row.value } : null
+    }
+    return { restrictions: p.restrictions ?? [], memory: { restrictions: fact('restrictions'), dislikes: fact('dislikes') } }
+  })
 }
 
 /**
@@ -97,25 +114,69 @@ export function breaksTasteRules(recipe: RestrictableRecipe & { name: string }, 
  * the restrictions and vetoes of every member of the household.
  */
 export async function loadTasteCatalog(userId: string, db: Db = defaultDb): Promise<TasteRecipe[]> {
-  const [matchable, rules] = await Promise.all([loadMatchableRecipes(userId, db), loadHouseholdTasteRules(userId, db)])
+  const { recipes: all, allowedIds } = await loadTasteCatalogWithRules(userId, db)
+  return all.filter((r) => allowedIds.has(r.id))
+}
+
+/**
+ * The catalogue as cards, every one (`recipes`), and the ids no one in the
+ * household is kept from (`allowedIds`, PRO-197's filter). D-1037's deck
+ * needs both: a dish they named whose recipe is forbidden is neither shown
+ * nor sent to the catalogue's wishes.
+ */
+export async function loadTasteCatalogWithRules(userId: string, db: Db = defaultDb): Promise<{ recipes: TasteRecipe[]; allowedIds: Set<string>; rules: CompiledRestrictions }> {
+  const [matchable, members] = await Promise.all([loadMatchableRecipes(userId, db), loadHouseholdTasteMembers(userId, db)])
+  const rules = householdTasteRules(members)
+  // D-1037 audit: with an allergy or a diet at home, no recipe whose allergens the import doubted.
+  const strict = householdHasDiet(members)
+  const season = detectSeason()
   const extra = await db
-    .select({ id: recipes.id, imageUrl: recipes.imageUrl, totalTime: recipes.totalTime })
+    .select({ id: recipes.id, imageUrl: recipes.imageUrl, totalTime: recipes.totalTime, cookTime: recipes.cookTime, catalogSource: recipes.catalogSource })
     .from(recipes)
     .where(isNull(recipes.authorId))
   const byId = new Map(extra.map((r) => [r.id, r]))
-  return matchable
-    .filter((r) => byId.has(r.id) && !breaksTasteRules(r, rules))
-    .map((r) => ({
+  const catalogue = matchable.filter((r) => byId.has(r.id))
+  return {
+    rules,
+    allowedIds: new Set(catalogue.filter((r) => !breaksTasteRules(r, rules) && !(strict && hasAllergenDoubt(r))).map((r) => r.id)),
+    recipes: catalogue.map((r) => ({
       id: r.id,
       name: r.name,
       imageUrl: byId.get(r.id)!.imageUrl ?? null,
       prepTime: r.prepTime ?? null,
       totalTime: byId.get(r.id)!.totalTime ?? null,
+      cookTime: byId.get(r.id)!.cookTime ?? null,
       tags: r.tags ?? [],
       equipment: r.equipment ?? [],
       course: r.course ?? null,
       ingredients: r.ingredients.map((i) => ({ ingredientName: i.ingredientName, quantity: i.quantity, unit: i.unit })),
-    }))
+      internalTags: r.internalTags ?? [],
+      dishTypes: r.dishTypes ?? [],
+      activeTime: r.activeTime ?? null,
+      meals: r.meals ?? [],
+      exotic: isExoticRecipe({ internalTags: r.internalTags, catalogSource: byId.get(r.id)!.catalogSource }),
+      inSeason: seasonFitFor(r, season) !== null,
+    })),
+  }
+}
+
+/**
+ * D-1037: the household's «Lo que ya cocináis» — done when any member
+ * answered it (`repertoireAt`), and the ways of cooking every member picked,
+ * together. A read error: not done, none.
+ */
+export async function loadHouseholdRepertoire(userId: string, db: Db = defaultDb): Promise<{ done: boolean; formats: CookingFormat[]; lastIntakeAt: Date | null }> {
+  try {
+    const memberIds = await householdMemberIds(userId, db)
+    const rows = await db.select({ tasteState: users.tasteState }).from(users).where(inArray(users.id, memberIds))
+    const states = rows.map((r) => (r.tasteState ?? {}) as TasteState)
+    const formats = Array.from(new Set(states.flatMap((s) => (Array.isArray(s.formats) ? s.formats : []))))
+    // The newest deck any member was dealt (`repertoireAt`, stamped by every deck).
+    const stamps = states.map((s) => (s.repertoireAt ? Date.parse(s.repertoireAt) : NaN)).filter((t) => Number.isFinite(t))
+    return { done: states.some((s) => Boolean(s.repertoireAt)), formats, lastIntakeAt: stamps.length ? new Date(Math.max(...stamps)) : null }
+  } catch {
+    return { done: false, formats: [], lastIntakeAt: null }
+  }
 }
 
 export async function listVerdicts(userId: string, db: Db = defaultDb) {
@@ -170,6 +231,169 @@ export async function saveVerdict(
       target: [recipeVerdicts.userId, recipeVerdicts.recipeId],
       set: { verdict: input.verdict, reason, updatedAt: new Date() },
     })
+}
+
+/**
+ * D-1037: a card of «¿Cocináis algo parecido a esto?» answered. The verdict
+ * the generator reads (`REPERTOIRE_ANSWER_VERDICT`) with the answer kept on
+ * its reason, so the repertoire is only what was said here. Same row as
+ * «Afina tu menú»: answering again or `DELETE /taste/:recipeId` undoes it.
+ */
+export async function saveRepertoireVerdict(userId: string, recipeId: string, answer: RepertoireAnswer, db: Db = defaultDb): Promise<void> {
+  const verdict = REPERTOIRE_ANSWER_VERDICT[answer]
+  const reason = { kind: REPERTOIRE_REASON_KIND, answer }
+  await db
+    .insert(recipeVerdicts)
+    .values({ userId, recipeId, verdict, reason })
+    .onConflictDoUpdate({
+      target: [recipeVerdicts.userId, recipeVerdicts.recipeId],
+      set: { verdict, reason, updatedAt: new Date() },
+    })
+}
+
+/**
+ * «Lo cocinamos en casa» on a recipe: the household's mark, whoever set it.
+ * Clears every member's «A menudo» / «A veces» of that recipe (only those,
+ * never a «No para mí» nor a verdict of «Afina tu menú»), then, with an
+ * answer, writes the user's own. So the recipe shows what was just chosen.
+ */
+export async function setHouseholdRepertoireMark(userId: string, recipeId: string, answer: RepertoireFrequency | null, db: Db = defaultDb): Promise<void> {
+  const memberIds = await householdMemberIds(userId, db)
+  await db
+    .delete(recipeVerdicts)
+    .where(
+      and(
+        inArray(recipeVerdicts.userId, memberIds),
+        eq(recipeVerdicts.recipeId, recipeId),
+        eq(recipeVerdicts.verdict, 'love'),
+        sql`${recipeVerdicts.reason}->>'kind' = ${REPERTOIRE_REASON_KIND}`,
+      ),
+    )
+  if (answer) await saveRepertoireVerdict(userId, recipeId, answer, db)
+}
+
+/** Pure: a recipe's «Lo cocináis» mark in the household's repertoire, or null. */
+export function repertoireMarkOf(sets: Pick<HouseholdRepertoire, 'often' | 'sometimes' | 'weekend'>, recipeId: string): RepertoireFrequency | null {
+  return sets.often.has(recipeId) ? 'often' : sets.sometimes.has(recipeId) ? 'sometimes' : sets.weekend.has(recipeId) ? 'weekend' : null
+}
+
+/**
+ * The household's repertoire (D-1037): «A menudo», «A veces» and «Mejor en fin
+ * de semana» of any member, minus anyone's «No para mí»; the two «No, pero…»
+ * apart (candidates for the new idea).
+ */
+export interface HouseholdRepertoire {
+  often: Set<string>
+  sometimes: Set<string>
+  /** «Mejor en fin de semana» (2026-12-03): repertoire on Saturday and Sunday. */
+  weekend: Set<string>
+  /** often ∪ sometimes ∪ weekend. */
+  all: Set<string>
+  /** «No, pero podría comerlo a menudo» (and the old «Nunca, pero me apetece»). */
+  want: Set<string>
+  /** «No, pero me apetece de vez en cuando»: a new idea, not two weeks running. */
+  wantSometimes: Set<string>
+}
+
+/** Pure: verdict rows → the repertoire. Only rows whose reason is a repertoire answer count. */
+export function repertoireSets(rows: ReadonlyArray<{ recipeId: string; verdict: string; reason: unknown }>): HouseholdRepertoire {
+  const often = new Set<string>()
+  const sometimes = new Set<string>()
+  const weekend = new Set<string>()
+  const want = new Set<string>()
+  const wantSometimes = new Set<string>()
+  const nope = new Set<string>()
+  for (const r of rows) {
+    if (r.verdict === 'nope') {
+      nope.add(r.recipeId)
+      continue
+    }
+    const reason = r.reason && typeof r.reason === 'object' ? (r.reason as { kind?: unknown; answer?: unknown }) : null
+    if (reason?.kind !== REPERTOIRE_REASON_KIND) continue
+    if (r.verdict === 'love' && reason.answer === 'often') often.add(r.recipeId)
+    else if (r.verdict === 'love' && reason.answer === 'sometimes') sometimes.add(r.recipeId)
+    else if (r.verdict === 'love' && reason.answer === 'weekend') weekend.add(r.recipeId)
+    else if (r.verdict === 'like' && reason.answer === 'want') want.add(r.recipeId)
+    else if (r.verdict === 'like' && reason.answer === 'wantSometimes') wantSometimes.add(r.recipeId)
+  }
+  for (const id of nope) {
+    often.delete(id)
+    sometimes.delete(id)
+    weekend.delete(id)
+    want.delete(id)
+    wantSometimes.delete(id)
+  }
+  // Two members answered differently: the most often wins (often > sometimes > weekend; want > wantSometimes).
+  for (const id of often) (sometimes.delete(id), weekend.delete(id))
+  for (const id of sometimes) weekend.delete(id)
+  for (const id of want) wantSometimes.delete(id)
+  return { often, sometimes, weekend, all: new Set([...often, ...sometimes, ...weekend]), want, wantSometimes }
+}
+
+export async function loadHouseholdRepertoireSets(userId: string, db: Db = defaultDb): Promise<HouseholdRepertoire> {
+  const memberIds = await householdMemberIds(userId, db)
+  const rows = await db
+    .select({ recipeId: recipeVerdicts.recipeId, verdict: recipeVerdicts.verdict, reason: recipeVerdicts.reason })
+    .from(recipeVerdicts)
+    .where(and(inArray(recipeVerdicts.userId, memberIds), inArray(recipeVerdicts.verdict, ['love', 'like', 'nope'])))
+  return repertoireSets(rows)
+}
+
+/**
+ * Every recipe the household already answered (any verdict of any member: the
+ * repertoire cards, a mark on a recipe, «Afina tu menú»): «¿Añadimos más
+ * platos…?» never asks them again.
+ */
+export async function householdAnsweredRecipeIds(userId: string, db: Db = defaultDb): Promise<Set<string>> {
+  const memberIds = await householdMemberIds(userId, db)
+  const rows = await db.select({ recipeId: recipeVerdicts.recipeId }).from(recipeVerdicts).where(inArray(recipeVerdicts.userId, memberIds))
+  return new Set(rows.map((r) => r.recipeId))
+}
+
+/** When anyone in the household last answered a repertoire card or marked a recipe (null: never). */
+export async function lastRepertoireAnswerAt(userId: string, db: Db = defaultDb): Promise<Date | null> {
+  const memberIds = await householdMemberIds(userId, db)
+  const [r] = await db
+    .select({ at: sql<Date | string | null>`max(${recipeVerdicts.updatedAt})` })
+    .from(recipeVerdicts)
+    .where(and(inArray(recipeVerdicts.userId, memberIds), sql`${recipeVerdicts.reason}->>'kind' = ${REPERTOIRE_REASON_KIND}`))
+  return r?.at ? new Date(r.at) : null
+}
+
+/** Days «¿Añadimos más platos…?» waits (and «Ahora no» puts it off) once the repertoire has `REPERTOIRE_MIN_DISHES_TO_WAIT`. */
+export const REPERTOIRE_ASK_AGAIN_DAYS = 21
+/** Menus the household must have generated since the last answer before it is asked again. */
+export const REPERTOIRE_ASK_AGAIN_MENUS = 2
+/** Below this many repertoire dishes it is asked again the day after the last answer. */
+export const REPERTOIRE_MIN_DISHES_TO_WAIT = 4
+
+const DAY_MS = 86_400_000
+const madridDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' })
+
+/**
+ * Pure: whether /menu offers «¿Añadimos más platos de los que cocináis?».
+ * Only once the household went through «Lo que ya cocináis» (`done`), and
+ * not within 21 days of «Ahora no». With fewer than 4 repertoire dishes, from
+ * the day after (Madrid) the last answer or deck; with more, after 21 days
+ * and 2 menus generated since. No date at all (an intake before the stamps
+ * existed): offered.
+ */
+export function repertoireAskAgain(input: {
+  now: Date
+  done: boolean
+  repertoireSize: number
+  /** The newest of the last answer and the last deck dealt. */
+  lastAt: Date | null
+  /** `menu_generated` of the household since `lastAt`. */
+  menusSince: number
+  dismissedAt: Date | null
+}): boolean {
+  const { now, lastAt } = input
+  if (!input.done) return false
+  if (input.dismissedAt && now.getTime() - input.dismissedAt.getTime() < REPERTOIRE_ASK_AGAIN_DAYS * DAY_MS) return false
+  if (!lastAt) return true
+  if (input.repertoireSize < REPERTOIRE_MIN_DISHES_TO_WAIT) return madridDay(now) > madridDay(lastAt)
+  return now.getTime() - lastAt.getTime() >= REPERTOIRE_ASK_AGAIN_DAYS * DAY_MS && input.menusSince >= REPERTOIRE_ASK_AGAIN_MENUS
 }
 
 /** How many verdicts the user has (skips included: a card answered is a card seen). */

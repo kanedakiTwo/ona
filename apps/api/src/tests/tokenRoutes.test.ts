@@ -53,6 +53,7 @@ describe('routes open to the read token', () => {
       'GET /admin/feature-usage',
       'GET /admin/feedback',
       'GET /admin/menu-planner/comparison',
+      'GET /admin/menu-planner/gemelos',
       'GET /admin/metrics',
       'GET /admin/newsletter/stats',
       'GET /admin/price-survey',

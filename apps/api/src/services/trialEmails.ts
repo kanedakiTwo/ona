@@ -29,9 +29,11 @@ import { env } from '../config/env.js'
 import { db as defaultDb } from '../db/connection.js'
 import { households } from '../db/schema.js'
 import { renderBrandEmail, sendEmail, type EmailMessage, type EmailResult } from './email.js'
+import { mayEmailAccount } from './emailConfirmation.js'
 import { MIGUEL, brandAssets } from './emailBrand.js'
 import { isBeta } from './billing.js'
 import { creatorRefsSql } from './creatorTrial.js'
+import { liveGrantExistsSql } from './planGrants.js'
 import { madridParts } from './madridTime.js'
 
 export function trialEndingEmail(i: {
@@ -54,11 +56,11 @@ export function trialEndingEmail(i: {
     paragraphs: [
       'Hola:',
       `Tu prueba de ${i.access.trialDays ?? TRIAL_DAYS} días en ${BRAND_NAME} dura hasta el ${day}, incluido. Hasta entonces lo tienes todo, como hasta ahora.`,
-      `Si después quieres seguir generando menús y hablando con Mimo, elige un plan antes de esa fecha. Esencial cuesta ${esencial} y Plus ${plus}, para todo tu hogar e IVA incluido.`,
+      `Si después quieres seguir hablando con Mimo y que os haga la semana él solo, elige un plan antes de esa fecha. Esencial cuesta ${esencial} y Plus ${plus}, para todo tu hogar e IVA incluido.`,
       ...(i.withFounderOffer
         ? [`Si dejas la tarjeta antes de que acabe tu prueba, te quedas el precio de fundador para siempre (${founderPriceAmounts()}): no te sube mientras sigas suscrito.`]
         : []),
-      'Si no eliges ninguno, no se te cobra nada. Tu cuenta queda en pausa: tu menú, tus recetas y tu lista siguen ahí, no se borra nada, y puedes elegir un plan cuando quieras.',
+      'Si no eliges ninguno, no se te cobra nada y pasas al plan Gratis: sigues haciendo tu menú de la semana y tu lista en la web, sin Mimo ni avisos. Tu menú, tus recetas y tu lista siguen ahí, no se borra nada, y puedes elegir un plan cuando quieras.',
     ],
     button: { label: 'Ver los planes', url: `${web}/profile/suscripcion` },
     signoff: 'Un abrazo,',
@@ -78,6 +80,8 @@ export interface TrialEmailCandidate {
   trialDays?: number
   /** `households.founder_offer_at`: null while the founder offer is pending (PRO-384). */
   founderOfferAt?: Date | null
+  /** Correo comprobado (specs/auth.md): false = the owner hasn't confirmed the email; no email until they do. */
+  ownerEmailConfirmed?: boolean
 }
 
 export interface TrialEmailRepo {
@@ -102,7 +106,7 @@ export function createDbTrialEmailRepo(db: typeof defaultDb = defaultDb): TrialE
       const to = new Date(now.getTime() - (TRIAL_DAYS - TRIAL_ENDING_NOTICE_DAYS - 1) * 86_400_000)
       const paid = sql.join(PAID_ACCESS_STATUSES.map((s) => sql`${s}`), sql`, `)
       const rows = await db.execute(sql`
-        SELECT h.id AS "householdId", h.created_at AS "householdCreatedAt", u.email AS "ownerEmail", h.founder_offer_at AS "founderOfferAt",
+        SELECT h.id AS "householdId", h.created_at AS "householdCreatedAt", u.email AS "ownerEmail", (u.email_confirmed_at IS NOT NULL) AS "ownerEmailConfirmed", h.founder_offer_at AS "founderOfferAt",
           ${creatorRefsSql('h')} AS "creatorRefs"
         FROM households h
         JOIN users u ON u.id = h.owner_id
@@ -112,14 +116,17 @@ export function createDbTrialEmailRepo(db: typeof defaultDb = defaultDb): TrialE
           AND NOT EXISTS (
             SELECT 1 FROM subscriptions s WHERE s.household_id = h.id AND s.status IN (${paid})
           )
+          -- Plazas regaladas: Esencial follows the trial, it doesn't go to Gratis.
+          AND NOT ${liveGrantExistsSql('h')}
         LIMIT 1000
       `)
       return (
-        rows.rows as Array<{ householdId: string; householdCreatedAt: Date | string; ownerEmail: string; founderOfferAt: Date | string | null; creatorRefs: string[] | null }>
+        rows.rows as Array<{ householdId: string; householdCreatedAt: Date | string; ownerEmail: string; ownerEmailConfirmed: boolean; founderOfferAt: Date | string | null; creatorRefs: string[] | null }>
       ).map((r) => ({
         householdId: r.householdId,
         householdCreatedAt: new Date(r.householdCreatedAt),
         ownerEmail: r.ownerEmail,
+        ownerEmailConfirmed: r.ownerEmailConfirmed !== false,
         trialDays: trialDaysFor(r.creatorRefs),
         founderOfferAt: r.founderOfferAt ? new Date(r.founderOfferAt) : null,
       }))
@@ -177,7 +184,8 @@ export async function sendTrialEndingEmails(now: Date, deps: TrialEmailDeps) {
   if (isBeta(now) || !isSendingHour(now)) return out
   for (const c of await deps.repo.listCandidates(now)) {
     const access = isTrialEndingEmailDue(c.householdCreatedAt, now, c.trialDays)
-    if (!access || !c.ownerEmail) continue
+    // Correo comprobado: not to an unconfirmed email (not claimed: it goes if they confirm in time).
+    if (!access || !c.ownerEmail || !mayEmailAccount({ emailConfirmed: c.ownerEmailConfirmed })) continue
     if (!(await deps.repo.claim(c.householdId, now))) continue
     // PRO-384: the founder offer still pending → it goes inside, and only this email.
     const withFounderOffer = c.founderOfferAt == null && !!deps.repo.claimFounderOffer && (await deps.repo.claimFounderOffer(c.householdId, now))

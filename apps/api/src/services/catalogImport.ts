@@ -27,7 +27,7 @@
  * Everything that talks to the AI or the database is injected (`CatalogImportDeps`)
  * so the orchestration is tested without either.
  */
-import type { Difficulty, Meal, Season, Unit } from '@ona/shared'
+import type { BaseChoice, Difficulty, IngredientRole, Meal, Season, Unit } from '@ona/shared'
 import { COURSES, DIFFICULTIES, MEALS, SEASONS, UNITS, isIsoDay } from '@ona/shared'
 import { auditCatalogRecipe, type CatalogAuditIssue } from './catalogRecipeAudit.js'
 import { dishKey } from './catalogWishes.js'
@@ -67,6 +67,25 @@ export interface DraftIngredient {
   note?: string | null
   optional?: boolean
   section?: string | null
+  /** «Cocinar ahora»: Cocina's `imprescindible` (true → essential, false → secondary); absent = the automatic rule. */
+  role?: IngredientRole
+  /** Cocina's `sustitutos`: catalogue ingredient names that can stand in for this one. */
+  substitutes?: string[]
+}
+
+/** PRO-373: a base the recipe uses, by name, and how many of its servings (for the recipe's `servings`). */
+export interface DraftBase {
+  name: string
+  servings: number
+  /** PRO-1341: «la hago» / «la compro», as Cocina set it on the link. Absent = «la hago». */
+  startsWith?: BaseChoice
+}
+
+/** PRO-1341: «Si no la haces», on a base: the product (a catalogue ingredient, by name) and its label. */
+export interface DraftBoughtBase {
+  product: string
+  label: string | null
+  unit: 'g' | 'ml'
 }
 
 /** A recipe as read from its source, before the house rewrite. */
@@ -85,6 +104,8 @@ export interface CatalogDraftInput {
   fridgeDays?: number | null
   /** PRO-1099: the day (AAAA-MM-DD) it is «la receta del día», from the batch. */
   featuredOn?: string | null
+  /** D-1028: «Y si tienes más tiempo…», from the batch as Cocina wrote it. */
+  moreTime?: string | null
   ingredients: DraftIngredient[]
   /** The source's steps. Read to rewrite them; never saved. */
   sourceSteps: string[]
@@ -95,6 +116,12 @@ export interface CatalogDraftInput {
    * so no AI call; `sourceSteps` is empty.
    */
   rewritten?: CatalogRewrite | null
+  /** PRO-373: bases it uses, resolved by name against the catalogue or the same batch. */
+  bases?: DraftBase[]
+  /** PRO-1341: on a base, «solo casera» (never «la compro»). */
+  homeMadeOnly?: boolean
+  /** PRO-1341: on a base, «Si no la haces». */
+  bought?: DraftBoughtBase | null
 }
 
 export interface RewrittenStep {
@@ -167,9 +194,26 @@ export interface PersistDraftInput {
   fridgeDays: number | null
   /** PRO-1099: «la receta del día» of that day (AAAA-MM-DD); null = none. */
   featuredOn?: string | null
-  ingredients: Array<{ ingredientId: string; quantity: number; unit: Unit; note: string | null; optional: boolean; section: string | null; displayOrder: number }>
+  /** D-1028: «Y si tienes más tiempo…»; null = none. */
+  moreTime?: string | null
+  ingredients: Array<{
+    ingredientId: string
+    quantity: number
+    unit: Unit
+    note: string | null
+    optional: boolean
+    section: string | null
+    displayOrder: number
+    role: IngredientRole | null
+    substituteIngredientIds: string[]
+  }>
   steps: Array<{ index: number; text: string; durationMin: number | null; temperature: number | null; technique: string | null; ingredientRefs: string[] }>
   catalogSource: CatalogSourceRef & { batch: string; auditIssues: CatalogAuditIssue[]; allergenDoubt: boolean }
+  /** PRO-373: rows of `recipe_bases` (servings for the house's 4); PRO-1341: with Cocina's «la hago» / «la compro». */
+  bases?: Array<{ baseRecipeId: string; servingsUsed: number; startsWith?: BaseChoice | null }>
+  /** PRO-1341: «Si no la haces», the product resolved to a catalogue ingredient. */
+  baseBought?: { ingredientId: string; label: string | null; unit: 'g' | 'ml' } | null
+  baseHomeMadeOnly?: boolean
 }
 
 export interface CatalogImportDeps {
@@ -178,7 +222,14 @@ export interface CatalogImportDeps {
   rewrite: (draft: CatalogDraftInput, opts: RewriteOptions) => Promise<CatalogRewrite>
   /** Same order as the input; ingredientId null = couldn't match nor create. */
   matchIngredients: (recipeName: string, ings: DraftIngredient[]) => Promise<MatchedIngredient[]>
+  /** Substitute names → catalogue ingredient ids, same order (null = no match). Never creates ingredients. */
+  findIngredientIds: (names: string[]) => Promise<Array<string | null>>
   persistDraft: (input: PersistDraftInput) => Promise<{ ok: true; recipeId: string } | { ok: false; errors: string[] }>
+  /**
+   * PRO-373: the catalogue recipe (published or draft) with this name, accents,
+   * case and spacing aside, or null. Only asked for recipes that use bases.
+   */
+  findCatalogRecipe?: (name: string) => Promise<{ id: string; name: string } | null>
   log?: (line: string) => void
   /**
    * After each recipe, with how many are done of how many: the admin page's
@@ -191,7 +242,7 @@ export interface CatalogImportDeps {
 export type ImportOutcome =
   | { name: string; source: CatalogSourceRef; status: 'draft'; recipeId: string; auditIssues: CatalogAuditIssue[]; allergenDoubt: boolean }
   | { name: string; source: CatalogSourceRef; status: 'duplicate'; duplicateOf: string }
-  | { name: string; source: CatalogSourceRef; status: 'rejected'; reason: 'no_es_receta' | 'copia_del_libro' | 'ingredientes' | 'revisor' | 'error'; detail?: string }
+  | { name: string; source: CatalogSourceRef; status: 'rejected'; reason: 'no_es_receta' | 'copia_del_libro' | 'ingredientes' | 'bases' | 'revisor' | 'error'; detail?: string }
 
 export const HOUSE_SERVINGS = 4
 /** Words in a row shared with the source that count as copying. */
@@ -209,15 +260,21 @@ function words(text: string): string[] {
  */
 /**
  * Pure: meat, fish, shellfish or allergen words the rewrite uses and neither
- * the ingredients nor the source steps account for («saca la carne» of an
- * aubergine, «el hueso» of a peach, «galletas» in a cookie recipe). The
+ * the ingredients nor the source steps account for (a «chorizo» the book
+ * doesn't name; «saca la carne» of an aubergine, «el hueso» of a peach and
+ * «galletas» in a cookie recipe read right since PRO-401). The
  * reviewer would reject them (PRO-268); being the rewrite's own words, one
  * more try avoiding them usually fixes it. A word the source already uses is
  * the source's problem and stays for the reviewer.
  */
-export function strayDietWords(sourceSteps: readonly string[], rewrite: CatalogRewrite, ingredientNames: readonly string[]): string[] {
-  const inSource = new Set(unlistedDietMentions(sourceSteps, ingredientNames).map((m) => m.term))
-  const inRewrite = unlistedDietMentions(rewrite.steps.map((s) => s.text), ingredientNames).map((m) => m.term)
+export function strayDietWords(
+  sourceSteps: readonly string[],
+  rewrite: CatalogRewrite,
+  ingredientNames: readonly string[],
+  recipeName?: string,
+): string[] {
+  const inSource = new Set(unlistedDietMentions(sourceSteps, ingredientNames, recipeName).map((m) => m.term))
+  const inRewrite = unlistedDietMentions(rewrite.steps.map((s) => s.text), ingredientNames, recipeName).map((m) => m.term)
   return [...new Set(inRewrite)].filter((t) => !inSource.has(t))
 }
 
@@ -439,6 +496,59 @@ export function catalogSourceRecord(src: PersistDraftInput['catalogSource']): Ca
   }
 }
 
+// ─── Bases (PRO-373) ────────────────────────────────────────────
+
+/** Key a base is looked up by: accents, case and spacing aside. */
+export function baseNameKey(name: string): string {
+  return normalize(name).replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * The recipes of this batch already saved (or found repeated in the
+ * catalogue), by `baseNameKey`: a base the batch brings resolves to them.
+ */
+export type BatchRecipeIds = Map<string, string>
+
+/**
+ * PRO-373: the draft's bases as `recipe_bases` rows, each resolved by name
+ * against the same batch first and then the catalogue (`findCatalogRecipe`);
+ * the servings scaled with the recipe to the house's 4. The names it can't
+ * find come back in `missing`.
+ */
+export async function resolveDraftBases(
+  draft: Pick<CatalogDraftInput, 'bases' | 'servings'>,
+  batchIds: BatchRecipeIds,
+  deps: Pick<CatalogImportDeps, 'findCatalogRecipe'>,
+): Promise<{ links: Array<{ baseRecipeId: string; servingsUsed: number; startsWith?: BaseChoice }>; missing: string[] }> {
+  const links: Array<{ baseRecipeId: string; servingsUsed: number; startsWith?: BaseChoice }> = []
+  const missing: string[] = []
+  const from = Number.isFinite(draft.servings) && draft.servings > 0 ? draft.servings : HOUSE_SERVINGS
+  for (const b of draft.bases ?? []) {
+    const id = batchIds.get(baseNameKey(b.name)) ?? (await deps.findCatalogRecipe?.(b.name))?.id ?? null
+    if (!id) {
+      missing.push(b.name)
+      continue
+    }
+    if (links.some((l) => l.baseRecipeId === id)) continue
+    links.push({
+      baseRecipeId: id,
+      servingsUsed: Math.round(((b.servings * HOUSE_SERVINGS) / from) * 100) / 100,
+      ...(b.startsWith ? { startsWith: b.startsWith } : {}),
+    })
+  }
+  return { links, missing }
+}
+
+/**
+ * Pure: the batch in the order to import it — the recipes another one uses as
+ * a base go first (in file order), so the dish finds its base already saved.
+ */
+export function basesFirst<T extends Pick<CatalogDraftInput, 'name' | 'bases'>>(drafts: readonly T[]): T[] {
+  const used = new Set(drafts.flatMap((d) => (d.bases ?? []).map((b) => baseNameKey(b.name))))
+  if (used.size === 0) return [...drafts]
+  return [...drafts.filter((d) => used.has(baseNameKey(d.name))), ...drafts.filter((d) => !used.has(baseNameKey(d.name)))]
+}
+
 // ─── Orchestration ──────────────────────────────────────────────
 
 /**
@@ -454,7 +564,7 @@ async function houseRewrite(draft: CatalogDraftInput, forFour: CatalogDraftInput
     copied = copiedPhrases(draft.sourceSteps, [...rewrite.steps.map((s) => s.text), rewrite.tips ?? ''])
     if (copied.length > 0) return { rejected: `${copied.length} frase(s) iguales al libro` }
   }
-  const stray = strayDietWords(draft.sourceSteps, rewrite, forFour.ingredients.map((i) => i.name))
+  const stray = strayDietWords(draft.sourceSteps, rewrite, forFour.ingredients.map((i) => i.name), forFour.name)
   if (stray.length > 0) {
     deps.log?.(`  ↻ ${draft.name}: reescribiendo otra vez (${stray.join(', ')}: no está en los ingredientes)`)
     const again = await deps.rewrite(forFour, { avoidWords: stray })
@@ -469,12 +579,30 @@ export async function importCatalogRecipe(
   batch: string,
   deps: CatalogImportDeps,
   known: string[],
+  batchIds: BatchRecipeIds = new Map(),
 ): Promise<ImportOutcome> {
   const base = { name: draft.name, source: draft.source }
   if (!draft.name?.trim() || draft.ingredients.length === 0) return { ...base, status: 'rejected', reason: 'no_es_receta' }
 
   const dup = findDuplicate(draft.name, known)
   if (dup) return { ...base, status: 'duplicate', duplicateOf: dup }
+
+  // PRO-373: every base it names must exist, before paying for any AI.
+  const bases = await resolveDraftBases(draft, batchIds, deps)
+  if (bases.missing.length > 0) {
+    return { ...base, status: 'rejected', reason: 'bases', detail: `sin la base en el catálogo ni en la tanda: ${bases.missing.join(', ')}` }
+  }
+
+  // PRO-1341: «Si no la haces» names a catalogue product; a base never bought
+  // («solo casera») has none.
+  let baseBought: PersistDraftInput['baseBought'] = null
+  if (draft.bought && !draft.homeMadeOnly) {
+    const [productId] = await deps.findIngredientIds([draft.bought.product])
+    if (!productId) {
+      return { ...base, status: 'rejected', reason: 'ingredientes', detail: `sin ingrediente en el catálogo: ${draft.bought.product} («Si no la haces»)` }
+    }
+    baseBought = { ingredientId: productId, label: draft.bought.label, unit: draft.bought.unit }
+  }
 
   // Frying/confit oil marked (and mixed lines split) before scaling, while
   // the amounts in a note still match the line's (PRO-195).
@@ -500,6 +628,7 @@ export async function importCatalogRecipe(
     stepCount: rewrite.steps.length,
     ingredients: matched.map((m) => ({ name: m.name, quantity: m.quantity, unit: m.unit, unitWeight: m.unitWeight ?? null, density: m.density ?? null, edibleFraction: m.edibleFraction ?? null })),
   })
+  const substituteIds = await substituteIdsFor(draft.name, ingredients, deps)
   const { tags, internalTags } = catalogTags(rewrite, draft.tags ?? [])
   const { prepTime, cookTime } = timesFrom(rewrite, draft)
   const n = ingredients.length
@@ -520,6 +649,7 @@ export async function importCatalogRecipe(
     tips: rewrite.tips?.trim() || null,
     ...storageFrom(rewrite, draft),
     featuredOn: isIsoDay(draft.featuredOn) ? draft.featuredOn : null,
+    moreTime: draft.moreTime?.trim() || null,
     ingredients: matched.map((m, i) => ({
       ingredientId: m.ingredientId as string,
       quantity: m.quantity,
@@ -528,6 +658,8 @@ export async function importCatalogRecipe(
       optional: ingredients[i].optional ?? false,
       section: ingredients[i].section ?? null,
       displayOrder: i,
+      role: ingredients[i].role ?? null,
+      substituteIngredientIds: substituteIds[i],
     })),
     steps: rewrite.steps.map((s, index) => ({
       index,
@@ -538,23 +670,52 @@ export async function importCatalogRecipe(
       ingredientRefs: [...new Set((s.ingredientRefs ?? []).filter((k) => Number.isInteger(k) && k >= 0 && k < n))].map((k) => `ing_${k}`),
     })),
     catalogSource: { ...draft.source, batch, auditIssues: audit.issues, allergenDoubt: !!rewrite.allergenDoubt },
+    ...(bases.links.length > 0 ? { bases: bases.links } : {}),
+    ...(baseBought ? { baseBought } : {}),
+    ...(draft.homeMadeOnly ? { baseHomeMadeOnly: true } : {}),
   })
   if (!saved.ok) return { ...base, status: 'rejected', reason: 'revisor', detail: saved.errors.join(' · ') }
   return { ...base, status: 'draft', recipeId: saved.recipeId, auditIssues: audit.issues, allergenDoubt: !!rewrite.allergenDoubt }
 }
 
-/** A whole batch, in order. One failure never stops the rest. */
+/**
+ * «Cocinar ahora»: each line's `sustitutos` as catalogue ids. Asks the
+ * catalogue only when the recipe has any; a name that doesn't match is
+ * dropped and logged.
+ */
+async function substituteIdsFor(recipeName: string, ings: readonly DraftIngredient[], deps: CatalogImportDeps): Promise<string[][]> {
+  const names = [...new Set(ings.flatMap((i) => i.substitutes ?? []))]
+  if (names.length === 0) return ings.map(() => [])
+  const ids = await deps.findIngredientIds(names)
+  const byName = new Map(names.map((n, k) => [n, ids[k] ?? null]))
+  for (const [name, id] of byName) if (!id) deps.log?.(`  sustituto sin casar: ${name} (${recipeName})`)
+  return ings.map((i) => [...new Set((i.substitutes ?? []).map((n) => byName.get(n)).filter((id): id is string => !!id))])
+}
+
+/**
+ * A whole batch, in order — except that the recipes another one uses as a
+ * base go first (PRO-373). One failure never stops the rest.
+ */
 export async function importCatalogBatch(drafts: readonly CatalogDraftInput[], batch: string, deps: CatalogImportDeps): Promise<ImportOutcome[]> {
   const known = await deps.catalogNames()
   const out: ImportOutcome[] = []
-  for (const d of drafts) {
+  const batchIds: BatchRecipeIds = new Map()
+  const ordered = basesFirst(drafts)
+  for (const d of ordered) {
     let r: ImportOutcome
     try {
-      r = await importCatalogRecipe(d, batch, deps, known)
+      r = await importCatalogRecipe(d, batch, deps, known, batchIds)
     } catch (err) {
       r = { name: d.name, source: d.source, status: 'rejected', reason: 'error', detail: (err as Error)?.message ?? String(err) }
     }
-    if (r.status === 'draft') known.push(r.name)
+    if (r.status === 'draft') {
+      known.push(r.name)
+      batchIds.set(baseNameKey(r.name), r.recipeId)
+    } else if (r.status === 'duplicate' && deps.findCatalogRecipe) {
+      // A base the catalogue already has: the batch's dishes use that one.
+      const same = await deps.findCatalogRecipe(r.duplicateOf).catch(() => null)
+      if (same) batchIds.set(baseNameKey(r.name), same.id)
+    }
     deps.log?.(`${r.status === 'draft' ? '✓' : r.status === 'duplicate' ? '=' : '✗'} ${r.name}${r.status === 'duplicate' ? ` (ya está: ${r.duplicateOf})` : r.status === 'rejected' ? ` (${r.reason}${r.detail ? `: ${r.detail}` : ''})` : r.auditIssues.length ? ` (auditoría: ${r.auditIssues.join(', ')})` : ''}`)
     out.push(r)
     if (deps.onOutcome) {
@@ -612,6 +773,7 @@ export function draftsFromCocinaJson(json: unknown, fallback: CatalogSourceRef):
       freezable: typeof r.freezable === 'boolean' ? r.freezable : null,
       fridgeDays: cleanFridgeDays(r.fridgeDays),
       featuredOn: isIsoDay(r.featuredOn) ? r.featuredOn : null,
+      moreTime: typeof r.moreTime === 'string' && r.moreTime.trim() ? r.moreTime.trim() : null,
       ingredients: (r.ingredients ?? []).map((i: any) => ({
         name: String(i.name ?? ''),
         quantity: Number(i.qty ?? i.quantity ?? 0),
@@ -619,10 +781,31 @@ export function draftsFromCocinaJson(json: unknown, fallback: CatalogSourceRef):
         note: i.note ?? null,
         optional: !!i.optional,
         section: i.section ?? null,
+        role: i.imprescindible === true ? 'essential' : i.imprescindible === false ? 'secondary' : undefined,
+        substitutes: Array.isArray(i.sustitutos) ? i.sustitutos.map(String).map((s: string) => s.trim()).filter(Boolean) : undefined,
       })),
       // A rewritten batch's steps are already the house's: nothing of a source to read.
       sourceSteps: rewritten ? [] : steps,
       rewritten: rewritten ? rewriteFromBatch(r) : null,
+      ...(Array.isArray(r.bases) && r.bases.length > 0
+        ? {
+            bases: r.bases.map((b: any) => ({
+              name: String(b?.name ?? '').trim(),
+              servings: Number(b?.servings) || 0,
+              ...(b?.empieza === 'la compro' ? { startsWith: 'buy' as const } : b?.empieza === 'la hago' ? { startsWith: 'make' as const } : {}),
+            })),
+          }
+        : {}),
+      ...(r.soloCasera === true ? { homeMadeOnly: true } : {}),
+      ...(r.siNoLaHaces && typeof r.siNoLaHaces.producto === 'string' && r.siNoLaHaces.producto.trim()
+        ? {
+            bought: {
+              product: r.siNoLaHaces.producto.trim(),
+              label: typeof r.siNoLaHaces.etiqueta === 'string' && r.siNoLaHaces.etiqueta.trim() ? r.siNoLaHaces.etiqueta.trim() : null,
+              unit: r.siNoLaHaces.unidad === 'ml' ? ('ml' as const) : ('g' as const),
+            },
+          }
+        : {}),
       source: {
         origin: src.origin === 'miguel' ? 'miguel' : 'cocina',
         book: src.book ?? null,

@@ -708,6 +708,160 @@
       "when": 1793801779340,
       "tag": "0106_recipe_featured_on",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1793884741521,
+      "tag": "0106_newsletter_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1793942618716,
+      "tag": "0107_ingredient_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1793950577623,
+      "tag": "0108_mimo_turnos_remotos",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1794010476321,
+      "tag": "0109_recipe_bases",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1794382894126,
+      "tag": "0110_semana_tipo",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1794510418643,
+      "tag": "0111_sean_ellis",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1794549150349,
+      "tag": "0112_email_question_sends",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1794566440229,
+      "tag": "0113_billing_churn",
+      "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1795203752823,
+      "tag": "0114_email_lower_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1795486226765,
+      "tag": "0115_alert_times",
+      "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1795536865041,
+      "tag": "0116_red_tiendas",
+      "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1795592841588,
+      "tag": "0117_household_mimo_cap",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1795630926528,
+      "tag": "0118_recipe_more_time",
+      "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1796083771003,
+      "tag": "0119_recipe_base_buy",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1796120793137,
+      "tag": "0120_telegram_avisos",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1796940535620,
+      "tag": "0121_reviewer_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1797030699129,
+      "tag": "0122_recipe_review_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1797093506703,
+      "tag": "0123_household_person_birth_month",
+      "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1797093566703,
+      "tag": "0124_plan_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1797093626703,
+      "tag": "0125_email_confirmation",
+      "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1797093686703,
+      "tag": "0126_consent_religion_physical",
+      "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1797093746703,
+      "tag": "0127_time_lo_minimo",
+      "breakpoints": true
     }
   ]
 }

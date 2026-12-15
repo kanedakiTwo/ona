@@ -68,6 +68,7 @@ import {
 import {
   addDraftFor,
   ageBandLabel,
+  personAgePill,
   byTopic,
   dayLabel,
   factsOf,
@@ -701,7 +702,7 @@ function OwnPart({
 
 /**
  * The reader's health, only in their own part: «Solo lo ves tú». Body data
- * (`physical.*`) isn't listed: one «Datos físicos» row leads to Perfil, where
+ * (`physical.*`) isn't listed: one «Datos físicos» row leads to your row of «Quién come» in Perfil (PRO-1203), where
  * it is edited. Nothing when there is no health fact.
  */
 function HealthSection({ facts, onOpen }: { facts: FichaFactView[]; onOpen: (f: FichaFactView) => void }) {
@@ -717,7 +718,7 @@ function HealthSection({ facts, onOpen }: { facts: FichaFactView[]; onOpen: (f: 
             </li>
           ))}
         <li>
-          <LinkRow href="/profile#datos-fisicos" title="Datos físicos" hint="Edad, altura, peso y actividad, en Perfil" />
+          <LinkRow href="/profile/quien/me#datos-fisicos" title="Datos físicos" hint="Edad, altura, peso y actividad, en Perfil → Quién come" />
         </li>
       </FichaList>
       <p className="text-[13.5px] leading-[1.5] text-ink-muted">
@@ -751,7 +752,7 @@ function PersonPart({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h2 className="font-serif-text text-[20px] font-[650] leading-tight text-ink [overflow-wrap:anywhere]">{person.label}</h2>
           <p className="text-[14px] text-ink-mid">
-            {[ageBandLabel(person.ageBand), "sin cuenta en Mimoia"].filter(Boolean).join(" · ")}
+            {[person.ageBand === "0-2" && person.ageMonths != null ? personAgePill(person.ageBand, person.ageMonths) : ageBandLabel(person.ageBand), "sin cuenta en Mimoia"].filter(Boolean).join(" · ")}
           </p>
         </div>
         {person.canEdit && (

@@ -9,9 +9,10 @@ Per-household personal notes / 1-5 star rating / free-form substitutions / free-
 - On a recipe detail page, an authed user sees a "Tus notas" card (mobile: in the **Notas** tab; desktop: the Notas section at the end of the right column) with:
   - **5-star rating** (terracotta) — tap a star to set, tap the same star again to clear, or tap "Quitar". It is also set by «¿Qué tal?» after cooking (Repetir a menudo 5 · Bien 3 · Mejor no 1, PRO-110, see [Cook log](./cook-log.md)). Each star is a button named «N de 5» with `aria-pressed` when filled.
   - **Notas personales** — free-form 1000-char note. Click to edit, save / cancel buttons.
+  - **«Más opciones»** (2026-12-15) — folded by default (open by itself when one of them already has something), it holds the advanced ones: **«¿La haces siempre en cantidad para guardar?»** (minimum servings, see [Recipes](./recipes.md)), **Sustituciones tuyas** and **Etiquetas propias**.
   - **Sustituciones tuyas** — free-form 1000-char swaps note. Same inline-edit pattern.
-- All three fields are independent and partial: editing the rating doesn't touch notes / substitutions, and vice versa.
-- The card shows "editado por <username>" when the last edit was made by another household member.
+- All fields are independent and partial: editing the rating doesn't touch notes / substitutions, and vice versa.
+- The card shows «Editado por <username>» only when the last edit was made by **another** household member (never your own name).
 - **Etiquetas propias (PR 8B)** — chip input below substitutions. Add free-form tags ("vegano", "para Sara", "rápido") that are stored on the same `recipe_notes` row. Up to **10 tags** per (household, recipe); each tag is lowercased + trimmed + capped at 30 chars; duplicates collapse case-insensitively. Suggestions ("Ya usas …") surface the household's most-used tags so they don't fork on spelling.
 
 ## Scope

@@ -9,8 +9,8 @@ import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
 import type Stripe from 'stripe'
 import { afterAll, describe, expect, it } from 'vitest'
-import { FOUNDER_PLANS, PLANS, founderPriceIfSubscribing, PLAN_FEATURE_GROUPS, checkoutRequestSchema, stripeLookupKey, subscriptionSummary } from '@ona/shared'
-import { createBillingRouter, createBillingWebhookRouter, type Payer } from '../routes/billing.js'
+import { FOUNDER_PLANS, PAID_PLANS, founderPriceIfSubscribing, PLAN_FEATURE_GROUPS, checkoutRequestSchema, stripeLookupKey, subscriptionSummary } from '@ona/shared'
+import { createBillingRouter, createBillingWebhookRouter, mimoCreditsOf, type Payer } from '../routes/billing.js'
 import {
   billingStateFor,
   buildCheckoutParams,
@@ -31,24 +31,24 @@ const BETA_FIRST = new Date('2026-12-29T11:00:00Z')
 
 describe('plans (2026-10-15: Esencial featured, monthly or yearly)', () => {
   it('Esencial first and featured; Plus second', () => {
-    expect(PLANS.map((p) => [p.key, p.featured])).toEqual([['esencial', true], ['plus', false]])
+    expect(PAID_PLANS.map((p) => [p.key, p.featured])).toEqual([['esencial', true], ['plus', false]])
   })
 
   it('prices, VAT included', () => {
-    expect(PLANS.map((p) => [p.key, p.prices.mensual.cents, p.prices.anual.cents])).toEqual([
+    expect(PAID_PLANS.map((p) => [p.key, p.prices.mensual.cents, p.prices.anual.cents])).toEqual([
       ['esencial', 499, 4999],
-      ['plus', 899, 5999],
+      ['plus', 999, 9999],
     ])
-    expect(PLANS.map((p) => [p.prices.mensual.label, p.prices.anual.label])).toEqual([
+    expect(PAID_PLANS.map((p) => [p.prices.mensual.label, p.prices.anual.label])).toEqual([
       ['4,99 €/mes', '49,99 €/año'],
-      ['8,99 €/mes', '59,99 €/año'],
+      ['9,99 €/mes', '99,99 €/año'],
     ])
   })
 
-  it('the comparison table: voice and proactive WhatsApp are Plus only; WhatsApp chat is in both', () => {
+  it('the comparison table: nothing is Plus only (Miguel, 2026-12-11: voice in both; Plus has more credits); WhatsApp chat is in both', () => {
     const all = PLAN_FEATURE_GROUPS.flatMap((g) => g.features)
     const only = all.filter((f) => f.esencial === false).map((f) => f.label)
-    expect(only).toEqual(['Hablar con Mimo por voz', 'Mimo te escribe por WhatsApp'])
+    expect(only).toEqual([])
     expect(all.find((f) => f.label === 'Chat con Mimo por WhatsApp')?.esencial).toBeTruthy()
     for (const f of all) expect(f.plus).toBeTruthy()
   })
@@ -218,6 +218,8 @@ describe('billingStateFor', () => {
       access: { state: 'beta', trialDays: 14, trialEndsAt: '2026-12-28T23:00:00.000Z', trialLastDay: '2026-12-28', daysLeft: null, trialDay: null },
       // PRO-136: a beta household is a founding one.
       founder: { household: true, priceIfSubscribing: true, offer: false },
+      // Plazas regaladas: no seat given.
+      grant: null,
     })
   })
 
@@ -338,6 +340,8 @@ async function app(
     gateway?: ReturnType<typeof fakeGateway>
     now?: Date
     offerSignals?: { weekResolved: boolean; founderOfferAt: Date | null }
+    grant?: { plan: 'esencial'; startsAt: Date; endsAt: Date } | null
+    mimoSpend?: (userId: string) => Promise<{ spentMicros: number; budgetMicros: number }>
   } = {},
 ) {
   const repo = opts.repo ?? memoryRepo()
@@ -356,6 +360,8 @@ async function app(
       webUrl: 'https://mimoia.com',
       auth: fakeAuth,
       offerSignals: async () => opts.offerSignals ?? { weekResolved: false, founderOfferAt: null },
+      grant: async () => opts.grant ?? null,
+      mimoSpend: opts.mimoSpend ?? (async () => ({ spentMicros: 0, budgetMicros: 6_000_000 })),
     }),
   )
   const base = await serve(a)
@@ -374,6 +380,35 @@ describe('routes', () => {
     expect((await call('GET', '/billing')).status).toBe(401)
     expect(await (await call('GET', '/billing', 'owner')).json()).toMatchObject({ enabled: true, beta: true, canManage: true, subscription: null })
     expect(await (await call('GET', '/billing', 'member')).json()).toMatchObject({ canManage: false })
+  })
+
+  it('GET /billing tells the caller their own Mimo credits this month, from their real cap', async () => {
+    const asked: string[] = []
+    const spends: Record<string, { spentMicros: number; budgetMicros: number }> = {
+      owner: { spentMicros: 2_350_400, budgetMicros: 6_000_000 },
+      member: { spentMicros: 15_200_000, budgetMicros: 15_000_000 },
+    }
+    const { call } = await app({ mimoSpend: async (id) => (asked.push(id), spends[id]) })
+    expect((await (await call('GET', '/billing', 'owner')).json()).mimoCredits).toEqual({ used: 2350, total: 6000, spent: false })
+    expect((await (await call('GET', '/billing', 'member')).json()).mimoCredits).toEqual({ used: 15000, total: 15000, spent: true })
+    expect(asked).toEqual(['owner', 'member'])
+  })
+
+  it('GET /billing: a household cap set by hand shows as its credits; a failed read hides them, the page still answers', async () => {
+    const raised = await app({ mimoSpend: async () => ({ spentMicros: 0, budgetMicros: 18_000_000 }) })
+    expect((await (await raised.call('GET', '/billing', 'owner')).json()).mimoCredits).toEqual({ used: 0, total: 18000, spent: false })
+    const broken = await app({ mimoSpend: async () => { throw new Error('caída') } })
+    const r = await broken.call('GET', '/billing', 'owner')
+    expect(r.status).toBe(200)
+    expect(await r.json()).toMatchObject({ enabled: true, mimoCredits: null })
+  })
+
+  it('mimoCreditsOf: none on Gratis; never more used than the total', () => {
+    const access = (state: 'beta' | 'trial' | 'gratis' | 'subscribed') => ({ state, trialDays: 14, trialEndsAt: '', trialLastDay: '', daysLeft: null, trialDay: null })
+    expect(mimoCreditsOf(access('gratis'), { spentMicros: 0, budgetMicros: 6_000_000 })).toBeNull()
+    expect(mimoCreditsOf(access('trial'), null)).toBeNull()
+    expect(mimoCreditsOf(access('trial'), { spentMicros: 5_999_999, budgetMicros: 6_000_000 })).toEqual({ used: 5999, total: 6000, spent: false })
+    expect(mimoCreditsOf(access('subscribed'), { spentMicros: 6_000_000, budgetMicros: 6_000_000 })).toEqual({ used: 6000, total: 6000, spent: true })
   })
 
   it('POST /billing/checkout: the owner gets a Stripe URL for the chosen plan', async () => {
@@ -425,10 +460,10 @@ describe('routes', () => {
     expect(repo.rows[0]).toMatchObject({ householdId: 'h1', plan: 'plus', period: 'anual', status: 'trialing' })
   })
 
-  it('PRO-135: after the trial the household is paused; paying (the webhook) takes it out of the pause', async () => {
+  it('PRO-385: after the trial the household is on Gratis; paying (the webhook) takes it to its plan', async () => {
     // The owner's household (created 2026-10-21, beta) after its trial: 2027-02-01.
     const { call } = await app({ now: AFTER_LAUNCH })
-    expect((await (await call('GET', '/billing', 'owner')).json()).access).toMatchObject({ state: 'paused', trialLastDay: '2026-12-28' })
+    expect((await (await call('GET', '/billing', 'owner')).json()).access).toMatchObject({ state: 'gratis', trialLastDay: '2026-12-28' })
     const event = { type: 'customer.subscription.created', data: { object: { id: 'sub_1' } } }
     expect((await call('POST', '/billing/webhook', undefined, event, { 'stripe-signature': 'good' })).status).toBe(200)
     expect((await (await call('GET', '/billing', 'owner')).json()).access).toMatchObject({ state: 'subscribed' })

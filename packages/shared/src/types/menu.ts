@@ -50,6 +50,13 @@ export interface Menu {
   skippedDays: number[]
   /** «Cuánto ha acertado» (PRO-155): set when the week is generated; null without it. */
   fit?: MenuFit | null
+  /**
+   * 2026-12-09 · only on `GET /menu/:userId/:week` of a week with no dishes:
+   * true when it never had any and was never generated (the empty row a
+   * visit left). The page then fills it with the household's semana tipo
+   * (`auto` below); a week emptied on purpose is never true.
+   */
+  neverFilled?: boolean
   createdAt: Date
 }
 
@@ -121,6 +128,22 @@ export const generateMenuSchema = z.object({
    * catalogue and the answer says how many (`favoritesShort`).
    */
   onlyFavorites: z.boolean().optional(),
+  /**
+   * 2026-12-09 · «la semana tipo, aplicada»: the page opened a week that was
+   * never filled and the household has a semana tipo. Generates it only if
+   * the week still has no dishes and never had (else the week comes back as
+   * it is), with no AI call (no «cuánto ha acertado», no shadow planner).
+   */
+  auto: z.boolean().optional(),
+  /**
+   * «¿Rehago la semana que viene con vuestros platos?» at the end of the
+   * repertoire cards out of the sign-up (/repertorio: `menu` = the one-time
+   * card, `mas` = «¿Añadimos más platos…?»). Like any redo it keeps the
+   * locked meals; it also keeps what is already cooked (an eaten meal, a
+   * táper already made, a batch dish whose day already came) and records
+   * `repertoire_week_redone`.
+   */
+  repertoireRedo: z.enum(['menu', 'mas']).optional(),
 })
 
 export const lockMealSchema = z.object({

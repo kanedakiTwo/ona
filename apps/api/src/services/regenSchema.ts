@@ -17,7 +17,7 @@
  * required fields) stays identical.
  *
  * Used by:
- *   - apps/api/scripts/regenerateRecipes.ts  (Task 8 — emits regen JSONL)
+ *   - apps/api/scripts/regenerateRecipes.ts  (Task 8 — emitted regen JSONL; removed in PRO-1316)
  *   - apps/api/scripts/applyRegeneratedRecipes.ts  (Task 9 — applies it)
  */
 
@@ -37,7 +37,8 @@ const regenIngredientSchema = z.object({
   unit: z.enum(UNITS),
   optional: z.boolean().default(false),
   note: z.string().optional(),
-  displayOrder: z.number().int().min(0).default(0),
+  /** Absent = its position in the list (PRO-1344). */
+  displayOrder: z.number().int().min(0).optional(),
 })
 
 const regenStepSchema = z.object({

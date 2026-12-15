@@ -1,64 +1,130 @@
 /**
  * The web sign-up's questions by step number (OnboardingFlow). Pure, so the
  * API's vitest suite tests it (onboardingHowTheyCook.test.ts,
- * onboardingShopper.test.ts).
+ * onboardingSignupOrder.test.ts).
  *
  * The numbers stay as they were because drafts (PRO-178) and the usage funnel
- * (`onboardingStepKey`) count by them: 1 household, 3 how they cook, 4 weekday
- * time, 5 allergies. 2 («¿Cuántas veces a la semana cocinas?», now read from
- * how they cook) and 6 («¿Qué quieres que Mimoia priorice?») are gone since
- * 2026-11-03 (Miguel: they overlapped). 7 «¿Quién hace la compra?» and 8
- * «Invítale y le llegará la lista cada semana» (PRO-383) go right after the
- * household, so the order is not the numbers' order.
+ * (`onboardingStepKey`) count by them. Since the prueba de cero (2026-12-11)
+ * the sign-up is five questions, then the wait and the menu:
+ *   1 «¿Cuántos coméis en casa?» · 4 «¿Cómo cocináis entre semana?» ·
+ *   5 «¿Hay algo que no coméis?» · 9 «¿Qué soléis cocinar en casa?» ·
+ *   10 the cards «¿Cocináis algo parecido a esto?».
+ * Gone: 2 and 6 (2026-11-03), 3 (on 4's screen since 2026-12-11), 7 «¿Quién
+ * hace la compra?» and 8 its invitation (2026-12-11: the invitation comes
+ * with the first shopping list and in Perfil → Mi casa).
  */
-import { asksShopper, shopperInvites, type OnboardingDraft, type Shopper } from "@ona/shared"
+import type { CookMinutesChoice, CookingStyle, FreezeAnswer, OnboardingDraft, Shopper, WeekdayCookingChoice } from "@ona/shared"
 
-/** The restrictions step (allergies): 5 since PRO-217 added «¿Cómo cocináis en casa?» as step 3. */
+/** «¿Cómo cocináis entre semana?»: the time, whether something can be left cooking, the batch day. */
+export const COOKING_STEP = 4
+
+/** «¿Hay algo que no coméis?»: diets, allergies (with their permission) and dislikes. */
 export const RESTRICTIONS_STEP = 5
 
-/** PRO-383: «¿Quién hace la compra?», only with 2 adults or more. */
-export const SHOPPER_STEP = 7
+/** «¿Qué soléis cocinar en casa?»: the one free box (the dishes of home and the different days). */
+export const SAY_STEP = 9
 
-/** PRO-383: the invitation, only after «Otra persona de casa» or «Nos turnamos». */
-export const SHOPPER_INVITE_STEP = 8
+/** The cards, at the end: the first menu is made after them, so it already counts them. */
+export const CARDS_STEP = 10
 
 /** Every step in the order shown. */
-export const WEB_STEPS = [1, SHOPPER_STEP, SHOPPER_INVITE_STEP, 3, 4, RESTRICTIONS_STEP] as const
+export const WEB_STEPS = [1, COOKING_STEP, RESTRICTIONS_STEP, SAY_STEP, CARDS_STEP] as const
 
 export interface OnboardingOrderInput {
-  /** Allergies were answered before the cards: the step leaves the questions. */
-  allergiesAnswered: boolean
-  adults?: number
-  shopper?: Shopper | null
-  /** The sign-up's invitation may still be offered (owner, one account, not shown before). */
-  inviteOffer?: boolean
+  /**
+   * The repertoire's two steps (9 and 10) are still to do: not when the
+   * household already went through the cards (an earlier sign-up, /menu's
+   * card). Absent = they are.
+   */
+  cards?: boolean
 }
 
-/** The steps shown: the shopper question with 2 adults or more, its invitation when someone else buys, allergies unless answered before. */
-export function onboardingOrder(input: boolean | OnboardingOrderInput): number[] {
-  const i: OnboardingOrderInput = typeof input === "boolean" ? { allergiesAnswered: input } : input
-  return WEB_STEPS.filter((s) => {
-    if (s === RESTRICTIONS_STEP) return !i.allergiesAnswered
-    if (s === SHOPPER_STEP) return asksShopper(i.adults ?? 1)
-    if (s === SHOPPER_INVITE_STEP) return asksShopper(i.adults ?? 1) && shopperInvites(i.shopper) && i.inviteOffer === true
-    return true
-  })
+/** The steps shown: the five questions, without the repertoire's when it was already done. */
+export function onboardingOrder(input: OnboardingOrderInput = {}): number[] {
+  const cards = input.cards !== false
+  return WEB_STEPS.filter((s) => cards || (s !== SAY_STEP && s !== CARDS_STEP))
 }
 
 /** Steps that are gone, and where a draft saved on them resumes. */
-const GONE_STEPS: Record<number, number> = { 2: 3, 6: RESTRICTIONS_STEP }
+const GONE_STEPS: Record<number, number> = { 2: COOKING_STEP, 3: COOKING_STEP, 6: RESTRICTIONS_STEP, 7: COOKING_STEP, 8: COOKING_STEP }
 
 /**
- * PRO-178: the step to resume on. Allergies are never in the draft (health
- * data, only stored with the consent at the end), so a sign-up left on the
- * last question resumes on «¿Hay algo que no comas?» instead of skipping it.
- * A draft saved on a step that is gone resumes on the next one; one saved on
- * the invitation resumes on «¿Quién hace la compra?» (the invitation is
- * offered once, PRO-261).
+ * PRO-178: the step to resume on, so a reload (or another device) goes back
+ * to where the sign-up was (prueba de cero: a reload on the cards used to
+ * skip them). A draft saved on a step that is gone resumes on the next one;
+ * on the repertoire's steps when they are no longer to do, on the last
+ * question.
  */
-export function resumeStep(draft: (Pick<OnboardingDraft, "step"> & { adults?: number }) | null): number {
+export function resumeStep(draft: Pick<OnboardingDraft, "step"> | null, input: OnboardingOrderInput = {}): number {
   if (!draft) return 1
-  if (draft.step === SHOPPER_STEP || draft.step === SHOPPER_INVITE_STEP) return asksShopper(draft.adults ?? 2) ? SHOPPER_STEP : 3
-  if ((WEB_STEPS as readonly number[]).includes(draft.step)) return draft.step
+  const order = onboardingOrder(input)
+  if (order.includes(draft.step)) return draft.step
+  if (draft.step === SAY_STEP || draft.step === CARDS_STEP) return RESTRICTIONS_STEP
   return GONE_STEPS[draft.step] ?? RESTRICTIONS_STEP
+}
+
+/**
+ * «Va marcado lo más sencillo» (maqueta del 11-dic): «Menos de 20 minutos»,
+ * «Sí» (something can be left cooking) and «No, cada día lo suyo». A draft's
+ * own answers win.
+ */
+export const COOKING_DEFAULTS: { cookMinutes: CookMinutesChoice; leaveCooking: boolean; cookingStyle: CookingStyle } = {
+  cookMinutes: 20,
+  leaveCooking: true,
+  cookingStyle: "daily",
+}
+
+/** «¿Cocináis un día para dejar hecha la semana?»: «Sí» is the batch day of «Dejo hecha la semana». */
+export function cookingStyleForBatch(batch: boolean): CookingStyle {
+  return batch ? "batch" : "daily"
+}
+
+/** The web sign-up's answers (OnboardingFlow's state, without the allergies). */
+export interface OnboardingAnswers {
+  adults: number
+  kidsCount: number
+  cookMinutes: CookMinutesChoice
+  leaveCooking: boolean
+  batch: boolean
+  /** «¿Qué soléis cocinar en casa?» as written. */
+  cookingNote: string
+  dislikes: string[]
+  /** Kept from an older draft; no longer asked. */
+  freezesMeatFish?: FreezeAnswer | null
+  shopper?: Shopper | null
+  weekdayCooking?: WeekdayCookingChoice | null
+}
+
+/**
+ * What «Ya está: hacer mi menú» sends (`POST /user/:id/onboarding`,
+ * `onboardingSchema`). The restrictions as they are on the screen: the API
+ * keeps each one only under its permission (the allergies were given with
+ * «Sí, doy mi permiso» before, and nothing of health went out until then).
+ */
+export function onboardingSubmitPayload(a: OnboardingAnswers, restrictions: string[]) {
+  return {
+    adults: a.adults,
+    kidsCount: a.kidsCount,
+    restrictions,
+    cookMinutes: a.cookMinutes,
+    leaveCooking: a.leaveCooking,
+    cookingStyle: cookingStyleForBatch(a.batch),
+    cookingNote: a.cookingNote.trim() || undefined,
+    dislikes: a.dislikes.length ? a.dislikes : undefined,
+  }
+}
+
+/** PRO-178: what each step saves (`PUT /user/:id/onboarding-draft`), never health data. */
+export function onboardingDraftPayload(step: number, a: OnboardingAnswers): OnboardingDraft {
+  return {
+    step,
+    adults: a.adults,
+    kidsCount: a.kidsCount,
+    cookingStyle: cookingStyleForBatch(a.batch),
+    cookMinutes: a.cookMinutes,
+    leaveCooking: a.leaveCooking,
+    weekdayCooking: null,
+    cookingNote: a.cookingNote.slice(0, 2000),
+    dislikes: a.dislikes.slice(0, 40),
+  }
 }

@@ -1,5 +1,9 @@
-import crypto from 'crypto'
-import { and, eq, desc, ilike, or, inArray, isNull } from 'drizzle-orm'
+import { trackRepertoireServed } from '../menuFavoriteShare.js'
+import { refreshRecipeDishTypes } from '../dishTypes.js'
+import { fromWeekTypeOf, poolForSwap, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeHasMeal } from '../weekType.js'
+import { unmetRulesLine } from '../weekTypePlan.js'
+import { and, eq, desc, or, inArray, lte } from 'drizzle-orm'
+import { recipeNameContains } from '../recipeSearch.js'
 import {
   menus,
   recipes,
@@ -16,9 +20,13 @@ import { nutrientsToPercentages, TARGET_MACROS, detectSeason, recipeDishesOf, is
 import type { DayMenu, Meal, NutrientBalance, WeekPlan } from '@ona/shared'
 import { fridgeTextOf, parseWeekPlanAnswer, weekPlanIsEmpty, weekPlanSchema } from '@ona/shared'
 import { describeWeekPlan } from '../weekPlan.js'
-import { COOKING_STYLES, householdMultiplier, isCookingStyle } from '@ona/shared'
+import { COOKING_STYLES, MINIMAL_ACTIVE_MINUTES, WEEKDAY_COOKING_CHOICES, householdMultiplier, isCookingStyle, mergeTimeAvailable } from '@ona/shared'
 import { generateMenu } from '../menuGenerator.js'
-import { findRecipeForSlot, type RecipeWithIngredients } from '../recipeMatcher.js'
+import { loadSlotPickContext, pickForSlot, slotPickOptions } from '../menuSlotPick.js'
+import { isCapricho } from '../menuCaprichos.js'
+import { hasConditions, parseRecipeCriteria, searchByCriteria, type RecipeCriteria } from '../recipeCriteria.js'
+import { loadFichaMenuConstraints, withFichaFilters } from '../profile/reader.js'
+import { FichaError, writeProfileFact } from '../profile/fichaStore.js'
 import { calculateMenuCaloriesFromDB } from '../calorieCalculator.js'
 import { calculateMenuNutrientsFromDB } from '../nutrientCalculator.js'
 import { updateBalance } from '../nutrientBalance.js'
@@ -26,48 +34,75 @@ import { getSummary } from '../advisor.js'
 import { getPrimaryHouseholdId, resolveScope, scopeWhere } from '../scopeResolver.js'
 import { importRecipeFromUrl, createRecipeFromParts, type RecipeParts } from '../recipeImport.js'
 import { estimateRecipeTimes } from '../catalogRecipeTimes.js'
+import { totalWithWaits } from '../recipeWaitTime.js'
+import { TIMES_ESTIMATED_TAG } from '../householdRecipeTimes.js'
 import { mealLinesForDay } from '../menuText.js'
 import { fillRecipeNames } from '../menuNames.js'
 import { cookedRecipeIds, householdDiners, mealLinesWithFacts, timesLabel, type RecipeTimes } from './menuFacts.js'
 import { repeatNote } from './weekRepeats.js'
+import { menuHistoryLine, menuHistoryWeek } from './menuHistory.js'
 import { slotWithDishes } from '../menuDishes.js'
-import { madridParts, madridWeekStart } from '../madridTime.js'
+import { addDays, madridParts, madridWeekStart } from '../madridTime.js'
 import { DAY_PROP, dateLabel, isMenuDayError, menuDayOf, resolveMenuDay, type MenuDay } from './menuDay.js'
-import { appSkills, bestMatch, dishNoteText, searchWords, toBuyable } from './appSkills.js'
-import { setHaveAtHome } from '../shoppingItemState.js'
+import { appSkills, bestMatch, dishNoteText, markEatenAsNote, PANTRY_BATCH_MAX, pantryBatchSummary, pantryNameOk, searchWords, toBuyable } from './appSkills.js'
+import { setHaveAtHome, type ConvertQty } from '../shoppingItemState.js'
+import { syncPantryForLine } from '../shoppingPantrySync.js'
+import { madridToday, spoiledVerdict } from '../pantryFreshness.js'
 import { convert as convertUnits } from '../shoppingList.js'
 import { createDishRecipe, NEW_RECIPE_PROP, NOTE_THEN_RECIPE_HINT, type NewRecipeParam } from './dishRecipe.js'
 import { shopOrderSkills } from './shopOrderSkills.js'
 import { householdHabitsSkills } from './householdHabitsSkills.js'
 import { fichaSkills } from './fichaSkills.js'
+import { chatAllergySkills } from './chatAllergySkills.js'
 import { tasteSkills } from './tasteSkills.js'
 import { fixedMealSkills } from './fixedMealSkills.js'
 import { taperSkills } from './taperSkills.js'
+import { alertTimeSkills } from './alertTimeSkills.js'
+import { weekTypeSkills } from './weekTypeSkills.js'
 import { schoolMenuSkills } from './schoolMenuSkills.js'
 import { freezerSkills } from './freezerSkills.js'
+import { batchDaySkills } from './batchDaySkills.js'
+import { babyMenuSkills } from './babyMenuSkills.js'
 import { recipeOfTheDaySkills } from './recipeOfTheDaySkills.js'
 import { visibleAuthorIds, visibleRecipeWhere } from '../recipeVisibility.js'
+import { householdNoteInline, householdNoteLines, loadHouseholdRecipeNotes, type HouseholdRecipeNote } from './householdRecipeNotes.js'
 import { loadMatchableRecipes } from '../matchableRecipes.js'
 import { unlistedDietMentions } from '../stepDietMentions.js'
-import { generationSkips, loadPreviousWeek } from '../menuWeek.js'
+import { generationSkips, loadPreviousWeek, saveWeekRow, unskipDay, withoutPastMeals } from '../menuWeek.js'
+import { askedBeforeMenu, buttonAsksForWeek, claimMenuGeneration } from '../menuRequestGuard.js'
+import { loadCreatorFirstMenu } from '../creatorRecipes.js'
+import { cookingFreqForMealCounts, placeSignupDishes, recipeForDish, weekTypeForMealCounts, type PlacedDish, type SignupDish } from '../signupFirstMenu.js'
 import { loadUserRestrictions, findRecipesWithWhatIHave } from '../withWhatIHave.js'
 import { withHouseholdRestrictions } from '../householdAllergies.js'
-import { isBrandDependentGlutenCharcuterie, isCoeliacHousehold, recipeDietNotices } from '../glutenFreeCharcuterie.js'
+import { withMenuOnlyRestrictions } from '../menuOnlyRestrictions.js'
+import { loadRecentUserTexts, saidRestrictionsForMenu, saidRestrictionsLine, type SaidRestrictions } from '../saidRestrictions.js'
+import { addPending, chatAllergyChannel } from '../chatAllergies.js'
+import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
+import { isCoeliacHousehold, lineNeedsGlutenFreeLabel, recipeDietNotices, type DietNoticeLine } from '../glutenFreeCharcuterie.js'
+import { isVegetarianHousehold, lineNeedsRennetNotice, rennetNotices } from '../animalRennetCheese.js'
 import { compileRestrictions, hasMilkAllergy, nameHasTerm, normalizeText, violatesRestrictions, type RestrictableRecipe } from '../dietaryRestrictions.js'
-import { addPantryForUser, deletePantryForUser, listPantryForUser, NoHouseholdError, patchPantryForUser } from '../pantryStore.js'
+import { addPantryForUser, deletePantryForUser, listPantryForUser, NoHouseholdError, patchPantryForUser, type AddPantryInput } from '../pantryStore.js'
 import { enqueuePrepAlertsForMenu } from '../notificationScheduler.js'
-import { NotARecipeError, NeedsScreenshotError } from '../recipeUrlExtractor.js'
-import { NoExtractableContentError } from '../sources/youtube.js'
-import { PageFetchError, UnsafeUrlError } from '../net/publicFetch.js'
+import { NotARecipeError } from '../recipeUrlExtractor.js'
+import { importFailureReason, importFailureReply, IMPORT_WORKS, unsupportedNetwork, unsupportedNetworkReply } from '../sources/importFailure.js'
 import type { SkillDefinition, SkillContext, SkillResult } from './types.js'
-import { HEALTH_CONSENT_SKILL_REPLY, RELIGION_CONSENT_SKILL_REPLY, WHATSAPP_HEALTH_DATA_REPLY } from '../healthConsent.js'
+import { HEALTH_CONSENT_SKILL_REPLY, RELIGION_CONSENT_SKILL_REPLY, WHATSAPP_HEALTH_DATA_REPLY, hasHealthConsent, saidAllergyReply, whatsappHealthReply } from '../healthConsent.js'
+import { divertDietFacts } from './dietFacts.js'
 import { saveOnboarding } from '../onboarding.js'
+import { signupTimeChoice } from '../onboardingPreferences.js'
+import { changeRecipeIngredients, cloneRecipeForUser } from './recipeIngredientEdit.js'
 import { shopperInviteForSignUp } from '../shopperInvite.js'
 import { SHOPPERS, asksShopper, isShopper, shopperInvites } from '@ona/shared'
 import { evaluateAndSaveMenuFit, menuFitSummary } from '../menuFit.js'
-import { schoolDinnerPool } from '../schoolMenu.js'
 import { weekHolidaySummary } from '../menuHolidays.js'
 import { isHealthMemoryKey } from '@ona/shared'
+import { moreToolsSkill } from './toolGroups.js'
+import { isBaseRecipe } from '@ona/shared'
+import { loadBaseInfo } from '../recipeBases.js'
+import { hasBabyAtHome } from '../undercookedRecipes.js'
+import { loadHouseholdFicha } from '../profile/reader.js'
+import { aliasMinorNames, minorAliasNote } from '../profile/minorAlias.js'
+import { baseOwnSummary, loadRecipeBasesForMimo, recipeBasesSummary } from './recipeBasesForMimo.js'
 
 /**
  * Text that came from a web page, a photo or another person (an imported
@@ -107,6 +142,26 @@ async function menuOfWeek(ctx: SkillContext, weekStart: string) {
   // PRO-296: tápers and added dishes saved without a name (before PRO-240)
   // read with their recipe's, like the card on the web.
   return { ...menu, days: await fillRecipeNames(menu.days, ctx.db) }
+}
+
+/**
+ * The recipe dishes of a menu with their day and meal, in week order from
+ * `firstDay` on (then the days before it): «las lentejas» or «la receta de
+ * hoy» is the menu's recipe before any other with a similar name (PRO-349).
+ */
+export function menuRecipeDishes(
+  menu: { days?: unknown } | null | undefined,
+  firstDay = 0,
+): Array<{ recipeId: string; recipeName: string; dayIndex: number; meal: string }> {
+  const days = (Array.isArray(menu?.days) ? menu.days : []) as DayMenu[]
+  const order = days.map((_, i) => i).sort((a, b) => ((a - firstDay + 7) % 7) - ((b - firstDay + 7) % 7))
+  return order.flatMap((dayIndex) =>
+    Object.keys(days[dayIndex] ?? {})
+      .sort((a, b) => MEAL_KEYS.indexOf(a) - MEAL_KEYS.indexOf(b))
+      .flatMap((meal) =>
+        recipeDishesOf(days[dayIndex]?.[meal]?.dishes ?? []).map((d) => ({ recipeId: d.recipeId, recipeName: d.recipeName ?? '', dayIndex, meal })),
+      ),
+  )
 }
 
 const noMenuFor = (weekStart: string): SkillResult => ({
@@ -155,12 +210,33 @@ async function restrictionsFor(ctx: SkillContext): Promise<{ restrictions: strin
   return loadUserRestrictions(ctx.userId, ctx.db)
 }
 
+/**
+ * PRO-1041 (Seguridad): the allergies said to Mimo (`restrictions_said`, and
+ * the person's own messages) that aren't saved for anyone in the household.
+ * The menu tools apply them to that menu only and hand Mimo the link to save
+ * them on the web with the consent.
+ */
+async function saidForMenu(ctx: SkillContext, fromModel: unknown): Promise<SaidRestrictions | null> {
+  const saved = () => restrictionsFor(ctx).then((own) => withHouseholdRestrictions(own.restrictions, ctx.userId, ctx.db))
+  const said = await saidRestrictionsForMenu(ctx.userId, ctx.db, fromModel, saved, loadRecentUserTexts)
+  // PRO-1305: and the next menus of the 30 days too (the autopilot's included), not only this one.
+  if (said && chatAllergyChannel(ctx)) await addPending(ctx.userId, said.apply).catch((err) => console.warn('[said-allergies] pending not kept:', err?.message ?? err))
+  return said
+}
+
+const RESTRICTIONS_SAID_PROP = {
+  type: 'array',
+  items: { type: 'string' },
+  description:
+    'Alergias, intolerancias o restricciones de salud que el usuario (o alguien de su casa) ha dicho en esta conversacion y que no estan guardadas, con sus palabras cortas: ["sin gluten"], ["frutos secos"], ["marisco"]. Se aplican solo a este menu y no se guardan. Si no ha dicho ninguna, omitelo.',
+} as const
+
 /** Which of the user's allergies / diets (not dislikes) a recipe breaks. */
 async function restrictionConflicts(ctx: SkillContext, recipeId: string): Promise<string[]> {
   const { restrictions } = await restrictionsFor(ctx)
   if (restrictions.length === 0) return []
   const [row] = await ctx.db
-    .select({ allergens: recipes.allergens })
+    .select({ name: recipes.name, allergens: recipes.allergens })
     .from(recipes)
     .where(eq(recipes.id, recipeId))
     .limit(1)
@@ -179,7 +255,7 @@ async function restrictionConflicts(ctx: SkillContext, recipeId: string): Promis
   const recipe: RestrictableRecipe = {
     allergens: row?.allergens ?? [],
     ingredients: ingredientRows,
-    stepMentions: unlistedDietMentions(stepTexts, ingredientRows.map((i) => i.ingredientName)),
+    stepMentions: unlistedDietMentions(stepTexts, ingredientRows.map((i) => i.ingredientName), row?.name),
   }
   return restrictions.filter((r) => violatesRestrictions(recipe, compileRestrictions([r])))
 }
@@ -263,9 +339,33 @@ const getTodaysMenu: SkillDefinition = {
  * A week with nothing planned answers in text (no menu data) so WhatsApp
  * keeps the model's words.
  */
+/**
+ * A week's lines for get_weekly_menu: day by day, every dish of each meal with
+ * its servings and minutes; «sin cocinar» for a skipped day. Empty when
+ * nothing is planned.
+ */
+async function weekMenuLines(ctx: SkillContext, weekStart: string, menu: { days?: unknown; skippedDays?: number[] | null }): Promise<string[]> {
+  const days = Array.isArray(menu.days) ? (menu.days as DayMenu[]) : []
+  const skipped = new Set<number>(menu.skippedDays ?? [])
+  const planned = days.some((d, i) => !skipped.has(i) && mealLinesForDay(d).length > 0)
+  if (!planned) return []
+  const facts = await menuFactsFor(ctx, days)
+  const lines: string[] = []
+  for (let i = 0; i < 7; i++) {
+    const label = menuDayOf(weekStart, i).label
+    if (skipped.has(i)) {
+      lines.push(`${label}: sin cocinar`)
+      continue
+    }
+    const meals = facts ? mealLinesWithFacts(days, i, facts.times, facts.diners) : mealLinesForDay(days[i])
+    if (meals.length > 0) lines.push(`${label}: ${meals.join(facts ? '; ' : ', ')}`)
+  }
+  return lines
+}
+
 const getWeeklyMenu: SkillDefinition = {
   name: 'get_weekly_menu',
-  description: 'Obtiene el menu de la semana entera (esta o, con nextWeek, la que viene), dia a dia, con las raciones de cada comida y los minutos de cada plato. Usalo cuando pida ver el menu de la semana; para un solo dia usa get_todays_menu. Una sola llamada, nunca get_todays_menu dia a dia.',
+  description: 'Obtiene el menu de la semana entera (esta o, con nextWeek, la que viene), dia a dia, con todos los platos de cada comida, sus raciones y los minutos de cada plato; con la de esta semana, tambien la que viene si ya tiene menu. Usalo cuando pida ver el menu de la semana; para un solo dia usa get_todays_menu. Una sola llamada, nunca get_todays_menu dia a dia.',
   parameters: {
     type: 'object',
     properties: {
@@ -274,31 +374,28 @@ const getWeeklyMenu: SkillDefinition = {
     required: [],
   },
   async handler(params: { nextWeek?: boolean }, ctx: SkillContext): Promise<SkillResult> {
-    const weekStart = getWeekStart(params?.nextWeek === true ? 1 : 0)
+    const nextWeek = params?.nextWeek === true
+    const weekStart = getWeekStart(nextWeek ? 1 : 0)
     const menu = await menuOfWeek(ctx, weekStart)
     if (!menu) {
       return { data: null, summary: `No hay menu para la semana del ${dateLabel(weekStart)}. Puedes generarlo con generate_weekly_menu.`, uiHint: 'text' }
     }
-    const days = Array.isArray(menu.days) ? (menu.days as DayMenu[]) : []
-    const skipped = new Set<number>(menu.skippedDays ?? [])
-    const lines: string[] = []
-    const planned = days.some((d, i) => !skipped.has(i) && mealLinesForDay(d).length > 0)
-    const facts = planned ? await menuFactsFor(ctx, days) : null
-    for (let i = 0; i < 7; i++) {
-      const label = menuDayOf(weekStart, i).label
-      if (skipped.has(i)) {
-        lines.push(`${label}: sin cocinar`)
-        continue
-      }
-      const meals = facts ? mealLinesWithFacts(days, i, facts.times, facts.diners) : mealLinesForDay(days[i])
-      if (meals.length > 0) lines.push(`${label}: ${meals.join(facts ? '; ' : ', ')}`)
-    }
+    const lines = await weekMenuLines(ctx, weekStart, menu)
     if (lines.length === 0) {
       return { data: null, summary: `La semana del ${dateLabel(weekStart)} no tiene nada planificado todavia.`, uiHint: 'text' }
     }
+    // PRO-1039: «la que viene todavía no tiene menú» (Laura) with it planned:
+    // this week's read says the next one too, when it has one.
+    let next = ''
+    if (!nextWeek) {
+      const nextStart = getWeekStart(1)
+      const nextMenu = await menuOfWeek(ctx, nextStart).catch(() => null)
+      const nextLines = nextMenu ? await weekMenuLines(ctx, nextStart, nextMenu) : []
+      if (nextLines.length > 0) next = `\n\nLa semana que viene (del ${dateLabel(nextStart)}) ya tiene menu:\n${nextLines.join('\n')}`
+    }
     return {
-      data: { menuId: menu.id, weekStart, days, skippedDays: [...skipped] },
-      summary: `Menu de la semana del ${dateLabel(weekStart)}:\n${lines.join('\n')}`,
+      data: { menuId: menu.id, weekStart, days: menu.days, skippedDays: menu.skippedDays ?? [] },
+      summary: `Menu de la semana del ${dateLabel(weekStart)}:\n${lines.join('\n')}${next}`,
       uiHint: 'menu',
     }
   },
@@ -322,8 +419,15 @@ export function recipeDetailsSummary(r: {
   steps: string[]
   tips?: string | null
   sourceUrl?: string | null
+  /** PRO-1071: the household's note and substitutions (`recipe_notes`); undefined = not read. */
+  householdNote?: HouseholdRecipeNote | null
+  /** PRO-1037: the minutes were estimated from the steps, not given. */
+  timesEstimated?: boolean
+  /** D-1028: «Y si tienes más tiempo…» of the recipe. */
+  moreTime?: string | null
 }): string {
-  const minutes = timesLabel(r) ?? '? min'
+  const label = timesLabel(r)
+  const minutes = label ? `${label}${r.timesEstimated ? ', estimado' : ''}` : '? min'
   const scaled = r.scaledTo != null && r.scaledTo > 0 && r.scaledTo !== (r.servings ?? 2)
   const head = scaled
     ? `${untrustedText(r.name)} (${minutes}; cantidades para ${r.scaledTo} raciones, la receta base es para ${r.servings ?? 2})`
@@ -335,7 +439,11 @@ export function recipeDetailsSummary(r: {
   } else {
     lines.push('Pasos: la receta no tiene pasos guardados.')
   }
-  if (r.tips) lines.push(`Trucos: ${untrustedText(r.tips, 400)}`)
+  if (r.householdNote !== undefined) lines.push(...householdNoteLines(r.householdNote))
+  // PRO-1071: «la nota de trucos» was read as the household's note (2026-11-01).
+  if (r.tips) lines.push(`Trucos de la receta (vienen con la receta, no son la nota del hogar): ${untrustedText(r.tips, 400)}`)
+  // D-1028: the slower, better version, for when they have time.
+  if (r.moreTime?.trim()) lines.push(`Y si tiene más tiempo (lo dice la receta): ${untrustedText(r.moreTime, 600)}`)
   if (r.sourceUrl) lines.push(`Receta original (enlace): ${r.sourceUrl}`)
   const out = lines.join('\n')
   return out.length > 4000 ? `${out.slice(0, 3990)}…` : out
@@ -398,57 +506,126 @@ export function mergeMemoryFacts(
     } else if (Array.isArray(value) && f.remove?.length) {
       const removed = new Set(f.remove.map(norm))
       value = value.filter((item) => !removed.has(norm(item)))
+    } else if (f.key === 'time_available' && !f.replace && value && typeof value === 'object' && !Array.isArray(value)) {
+      // 2026-12-15: two limits a day; only the days and the limit said change (0 takes one away).
+      value = mergeTimeAvailable(existing?.value, value)
     }
     out.push({ key: f.key, value, confidence })
   }
   return { facts: out, keptManual }
 }
 
+/**
+ * PRO-349 · which recipe get_recipe_details reads. With day/meal, the one in
+ * that meal of the menu; by name, this week's menu first (from today on),
+ * then their recipes and the catalogue. Carmen asked whether «la receta de
+ * hoy» had bread and Mimo read «Garbanzos con espinacas y huevo», another
+ * recipe with a similar name, not the menu's (2026-10-22).
+ */
+async function recipeForDetails(
+  params: { recipeName?: string; day?: string; meal?: string },
+  ctx: SkillContext,
+): Promise<{ recipe: any; menuSlot: string | null } | { summary: string }> {
+  const { db } = ctx
+  const byId = async (id: string) =>
+    (await db.select().from(recipes).where(and(await visibleWhere(ctx), eq(recipes.id, id))).limit(1))[0] ?? null
+  const slotOf = (d: { meal: string }, t: MenuDay) => `${MEAL_LABEL[d.meal] ?? d.meal} del ${t.label}`
+  const name = String(params.recipeName ?? '').trim()
+
+  if (params.day != null || params.meal) {
+    const t = menuDayParam({ day: params.day ?? 'hoy' })
+    if (isMenuDayError(t)) return { summary: t.error }
+    const meal = params.meal && MEAL_KEYS.includes(params.meal) ? params.meal : undefined
+    const where = meal ? `la ${MEAL_LABEL[meal]} del ${t.label}` : `el ${t.label}`
+    const dishes = menuRecipeDishes(await menuOfWeek(ctx, t.weekStart)).filter((d) => d.dayIndex === t.dayIndex && (!meal || d.meal === meal))
+    if (dishes.length === 0) {
+      return { summary: `En el menu, ${where} no tiene ninguna receta; no he mirado otra. Si pregunta por una receta concreta, preguntale cual.` }
+    }
+    const pick = dishes.length === 1 ? dishes[0] : name ? bestMatch(dishes, name, (d) => d.recipeName) : null
+    if (!pick) {
+      const list = dishes.map((d) => `${d.recipeName} (${MEAL_LABEL[d.meal] ?? d.meal})`).join('; ')
+      return { summary: `En el menu, ${where} tiene varias recetas: ${list}. Vuelve a llamar con meal o recipeName para leer la que pregunta.` }
+    }
+    const recipe = await byId(pick.recipeId)
+    if (!recipe) return { summary: `No he podido leer la receta de ${where} ("${pick.recipeName}").` }
+    return { recipe, menuSlot: slotOf(pick, t) }
+  }
+
+  if (!name) return { summary: 'Dime que receta quieres ver, o la comida del menu (day y meal).' }
+  const today = menuDayParam({ day: 'hoy' })
+  if (!isMenuDayError(today)) {
+    const hit = bestMatch(menuRecipeDishes(await menuOfWeek(ctx, today.weekStart), today.dayIndex), name, (d) => d.recipeName)
+    const recipe = hit ? await byId(hit.recipeId) : null
+    if (hit && recipe) return { recipe, menuSlot: slotOf(hit, menuDayOf(today.weekStart, hit.dayIndex)) }
+  }
+
+  // First try exact match
+  let results = await db
+    .select()
+    .from(recipes)
+    .where(and(await visibleWhere(ctx), recipeNameContains(name)))
+    .limit(10)
+
+  // If no exact match, try word-by-word
+  if (results.length === 0) {
+    const words = name.split(/\s+/).filter((w) => w.length >= 3)
+    if (words.length > 0) {
+      results = await db
+        .select()
+        .from(recipes)
+        .where(and(await visibleWhere(ctx), or(...words.map((w: string) => recipeNameContains(w)))))
+        .limit(10)
+    }
+  }
+
+  if (results.length === 0) return { summary: `No he encontrado ninguna receta con el nombre "${name}".` }
+  return { recipe: pickRecipeByName(results, name), menuSlot: null }
+}
+
+/**
+ * PRO-1071 · recipes by how well they fit a name: the same name first, then
+ * the ones with most of its words; on a tie the household's own (Carmen's
+ * «Lentejas guisadas» lost to another lentil recipe and Mimo read the wrong
+ * note, 2026-11-17).
+ */
+export function rankRecipesByName<T extends { name: string; authorId?: string | null }>(rows: readonly T[], query: string): T[] {
+  const score = recipeNameScore(query)
+  return rows.map((r, i) => ({ r, i, s: score(r) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.r)
+}
+
+function recipeNameScore(query: string) {
+  const q = normalizeText(query).trim()
+  const words = q.split(/\s+/).filter((w) => w.length >= 3 && !NAME_FILLER.has(w))
+  return (r: { name: string; authorId?: string | null }) => {
+    const n = normalizeText(r.name).trim()
+    return (n === q ? 1000 : 0) + words.filter((w) => n.includes(w)).length * 10 + (r.authorId ? 1 : 0)
+  }
+}
+
+/** The recipe a name means (see rankRecipesByName). */
+export function pickRecipeByName<T extends { name: string; authorId?: string | null }>(rows: readonly T[], query: string): T {
+  const score = recipeNameScore(query)
+  return rows.reduce((best, r) => (score(r) > score(best) ? r : best), rows[0])
+}
+
 const getRecipeDetails: SkillDefinition = {
   name: 'get_recipe_details',
-  description: 'Busca una receta (del catalogo o del usuario) por nombre y devuelve sus detalles: ingredientes con cantidades, pasos numerados, raciones, minutos en total y de trabajo, trucos y el enlace a la receta original (video o web) si lo tiene. Usala para explicar como se hace, guiar paso a paso o dar el enlace. Si el plato esta en el menu, pasa servings con las raciones que da get_todays_menu o get_weekly_menu para esa comida: las cantidades vuelven ya calculadas para esas raciones.',
+  description: 'Busca una receta (del catalogo o del usuario) y devuelve sus detalles: ingredientes con cantidades, pasos numerados, raciones, minutos en total y de trabajo, trucos, «Y si tienes más tiempo…» (como mejorarla con más tiempo), el enlace a la receta original (video o web) si lo tiene y la nota y sustituciones que el hogar apunto en ella (las que ve en la app). Tambien sus bases (salsas, caldos…: recetas aparte enlazadas al plato) con lo que el hogar eligio, «la hago» o «la compro», sus pasos y que mirar en la etiqueta si la compra (sin marcas); con el nombre de una base ("salsa de tomate") lee la base. Para "¿como hago la salsa?" lee el plato del menu y da los pasos de su base. Usala para explicar como se hace, guiar paso a paso, dar el enlace o contestar que lleva. Si pregunta por un plato del menu ("la receta de hoy", "la cena del jueves", "¿lo de hoy lleva pan?"), pasa day y meal (no el nombre): lee la receta que esta en el menu ese dia, nunca otra que se llame parecido. Por nombre, mira primero las recetas del menu de esta semana. Si el plato esta en el menu, pasa servings con las raciones que da get_todays_menu o get_weekly_menu para esa comida: las cantidades vuelven ya calculadas para esas raciones.',
   parameters: {
     type: 'object',
     properties: {
-      recipeName: { type: 'string', description: 'Nombre de la receta a buscar' },
+      recipeName: { type: 'string', description: 'Nombre de la receta a buscar. Con day/meal, solo para elegir entre varios platos de esa comida.' },
+      day: DAY_PROP,
+      meal: { type: 'string', enum: [...MEAL_KEYS], description: 'Con day: la comida del menu cuya receta quiere (breakfast, lunch, snack, dinner)' },
       servings: { type: 'number', description: 'Raciones de esa comida en el menu (las que da get_todays_menu / get_weekly_menu). Sin el, las cantidades son las de la receta.' },
     },
-    required: ['recipeName'],
+    required: [],
   },
-  async handler(params: { recipeName: string; servings?: number }, ctx: SkillContext): Promise<SkillResult> {
+  async handler(params: { recipeName?: string; day?: string; meal?: string; servings?: number }, ctx: SkillContext): Promise<SkillResult> {
     const { db } = ctx
-
-    // First try exact match
-    let results = await db
-      .select()
-      .from(recipes)
-      .where(and(await visibleWhere(ctx), ilike(recipes.name, `%${params.recipeName}%`)))
-      .limit(1)
-
-    // If no exact match, try word-by-word
-    if (results.length === 0) {
-      const words = params.recipeName.split(/\s+/).filter(w => w.length >= 3)
-      if (words.length > 0) {
-        results = await db
-          .select()
-          .from(recipes)
-          .where(and(await visibleWhere(ctx), or(...words.map((w: string) => ilike(recipes.name, `%${w}%`)))))
-          .limit(5)
-      }
-    }
-
-    if (results.length === 0) {
-      return { data: null, summary: `No he encontrado ninguna receta con el nombre "${params.recipeName}".`, uiHint: 'text' }
-    }
-
-    // Pick the best match: prefer name that contains the most query words
-    const queryWords = params.recipeName.toLowerCase().split(/\s+/).filter(w => w.length >= 3)
-    const recipe = results.reduce((best: any, r: any) => {
-      const nameWords = r.name.toLowerCase()
-      const score = queryWords.filter(w => nameWords.includes(w)).length
-      const bestScore = queryWords.filter(w => best.name.toLowerCase().includes(w)).length
-      return score > bestScore ? r : best
-    }, results[0])
+    const found = await recipeForDetails(params, ctx)
+    if ('summary' in found) return { data: null, summary: found.summary, uiHint: 'text' }
+    const { recipe, menuSlot } = found
 
     // Get ingredients
     const riRows = await db
@@ -456,6 +633,7 @@ const getRecipeDetails: SkillDefinition = {
         ingredientName: ingredients.name,
         quantity: recipeIngredients.quantity,
         unit: recipeIngredients.unit,
+        note: recipeIngredients.note,
       })
       .from(recipeIngredients)
       .innerJoin(ingredients, eq(recipeIngredients.ingredientId, ingredients.id))
@@ -480,12 +658,25 @@ const getRecipeDetails: SkillDefinition = {
       ...r,
       quantity: ratio === 1 || r.quantity == null ? r.quantity : scaleRound(Number(r.quantity) * ratio, r.unit ?? 'g'),
     }))
-    const ingredientList = scaledRows.map((r: any) => `${r.ingredientName}: ${r.quantity}${r.unit ?? 'g'}`)
-    // PRO-196: same notice as the web ficha for a coeliac household.
-    const ingNames = riRows.map((r: any) => String(r.ingredientName))
-    const dietNotices = ingNames.some(isBrandDependentGlutenCharcuterie)
-      ? recipeDietNotices(ingNames, isCoeliacHousehold((await restrictionsFor(ctx)).restrictions))
+    // PRO-1362: the line's note too («Agua: 500ml (o caldo de pollo)»), or
+    // Mimo reviewed the gluten of a fideuá without its stock.
+    const ingredientList = scaledRows.map((r: any) => {
+      const note = String(r.note ?? '').trim()
+      return `${r.ingredientName}: ${r.quantity}${r.unit ?? 'g'}${note ? ` (${note})` : ''}`
+    })
+    // PRO-196, PRO-1063: same notices as the web ficha for a coeliac household.
+    const noticeLines = riRows.map((r: any) => ({ name: String(r.ingredientName), note: r.note ?? null }))
+    // PRO-1072: and the rennet of a parmesano for a vegetarian household.
+    const noticeRestrictions = noticeLines.some((l: DietNoticeLine) => lineNeedsGlutenFreeLabel(l) || lineNeedsRennetNotice(l))
+      ? (await restrictionsFor(ctx)).restrictions
+      : null
+    const dietNotices = noticeRestrictions
+      ? [
+          ...recipeDietNotices(noticeLines, isCoeliacHousehold(noticeRestrictions)),
+          ...rennetNotices(noticeLines, isVegetarianHousehold(noticeRestrictions)),
+        ]
       : []
+    const householdNote = (await loadHouseholdRecipeNotes(ctx.userId, [recipe.id], db)).get(recipe.id) ?? null
     const details = recipeDetailsSummary({
       name: recipe.name,
       prepTime: recipe.prepTime,
@@ -497,8 +688,26 @@ const getRecipeDetails: SkillDefinition = {
       steps,
       tips: recipe.tips,
       sourceUrl: recipe.sourceUrl,
+      householdNote,
+      timesEstimated: (recipe.internalTags ?? []).includes(TIMES_ESTIMATED_TAG),
+      moreTime: recipe.moreTime ?? null,
     })
-    const summary = dietNotices.length > 0 ? `${details}\nAviso para este hogar: ${dietNotices.join('. ')}.` : details
+    const withNotices = dietNotices.length > 0 ? `${details}\nAviso para este hogar: ${dietNotices.join('. ')}.` : details
+    // PRO-1343 (D-1033): the dish's bases, as this household does them, and a base's own «Si no la haces».
+    const householdId = await getPrimaryHouseholdId(ctx.userId, db).catch(() => null)
+    const bases = await loadRecipeBasesForMimo(recipe.id, { userId: ctx.userId, householdId }, db).catch(() => [])
+    const isBase = isBaseRecipe(recipe)
+    const babyAtHome = bases.length > 0 || isBase ? hasBabyAtHome((await loadHouseholdFicha(ctx.userId, { db }).catch(() => null))?.persons) : false
+    const baseInfo = isBase ? await loadBaseInfo(recipe, { userId: ctx.userId, householdId }, db).catch(() => null) : null
+    const baseText = [
+      recipeBasesSummary(bases, { babyAtHome, ratio }),
+      baseInfo ? baseOwnSummary(recipe.name, baseInfo, { freezable: recipe.freezable ?? null, babyAtHome }) : '',
+    ].filter(Boolean).join('\n')
+    const withBases = baseText ? `${withNotices}\n${baseText}` : withNotices
+    // PRO-1071: whose recipe it is (Mimo called Carmen's own puchero «del catálogo»).
+    const whose = recipe.authorId ? 'Es una receta del hogar (de sus recetas).' : 'Es una receta del catalogo de Mimoia.'
+    // PRO-349: which recipe this is, so «la receta de hoy» is never answered from another one.
+    const summary = menuSlot ? `Es la receta del menu (${menuSlot}). ${whose}\n${withBases}` : `${whose}\n${withBases}`
 
     return {
       data: {
@@ -513,8 +722,11 @@ const getRecipeDetails: SkillDefinition = {
         seasons: recipe.seasons,
         steps,
         sourceUrl: recipe.sourceUrl ?? null,
+        moreTime: recipe.moreTime ?? null,
         ingredients: scaledRows,
         dietNotices,
+        householdNote,
+        bases,
       },
       summary,
       uiHint: 'recipe',
@@ -562,54 +774,64 @@ const getWeeklyNutrition: SkillDefinition = {
 // get_shopping_list lives in appSkills.ts: it reads the same rolling list
 // /shopping shows (manual items, checked / in-stock state included).
 
+/**
+ * 2026-11-19: the recipes that meet every condition of a search («calabacín
+ * rápida menos de 30 minutos», «cena ligera sin arroz sin garbanzos»), never
+ * one the household can't or won't eat (allergies and diet of everyone,
+ * dislikes with whole categories, the ficha), in season. Before, the whole
+ * sentence had to be inside a name or a tag: 10 of 17 searches found nothing.
+ */
+async function searchRecipesByCriteria(ctx: SkillContext, c: RecipeCriteria): Promise<SkillResult> {
+  const own = await restrictionsFor(ctx)
+  const restrictions = await withHouseholdRestrictions(own.restrictions, ctx.userId, ctx.db).catch(() => own.restrictions)
+  const ficha = await loadFichaMenuConstraints(ctx.userId, { db: ctx.db }).catch(() => null)
+  const dislikes = ficha ? withFichaFilters({ dislikes: own.dislikes, availableEquipment: undefined }, ficha).dislikes : own.dislikes
+  const rules = compileRestrictions(restrictions, dislikes)
+  const season = detectSeason()
+  const pool = (await loadMatchableRecipes(ctx.userId, ctx.db)).filter(
+    (r: any) => !violatesRestrictions(r, rules) && (!r.seasons?.length || r.seasons.includes(season)),
+  )
+  const { exact, partial } = searchByCriteria(pool as any[], c)
+  const said = [
+    c.words.length ? c.words.join(' ') : '',
+    c.meal ? MEAL_LABEL[c.meal] : '',
+    c.light ? 'ligera' : '',
+    c.maxMinutes != null ? `≤ ${c.maxMinutes} min` : '',
+    ...c.exclude.map((x) => `sin ${x}`),
+  ].filter(Boolean).join(', ')
+  const line = (r: any) => `${r.name} (${r.totalTime ?? r.prepTime ?? '?'} min)`
+  if (exact.length) {
+    const top = exact.slice(0, 5)
+    return { data: top, summary: `Recetas que cumplen todo (${said}): ${top.map(line).join(', ')}`, uiHint: 'recipe' }
+  }
+  if (partial.length) {
+    const top = partial.slice(0, 5)
+    return { data: top, summary: `Ninguna cumple todo (${said}). Lo más cercano, con parte de lo que pide: ${top.map(line).join(', ')}. Díselo así.`, uiHint: 'recipe' }
+  }
+  return { data: [], summary: `No hay ninguna receta con todo eso (${said}). Díselo y pregúntale qué condición puede soltar.`, uiHint: 'recipe' }
+}
+
 const suggestRecipes: SkillDefinition = {
   name: 'suggest_recipes',
-  description: 'Sugiere recetas filtradas por temporada y/o tipo de comida. Devuelve hasta 5 recetas.',
+  description: 'Busca recetas del catálogo y del hogar con varias condiciones a la vez, todas juntas: ingredientes o tipo de plato («calabacín», «pollo al horno»), tiempo («rápida», «menos de 30 minutos»), «sin X» (también familias: «sin legumbres», «sin arroz»), «ligera», comida o cena, postre. Nunca devuelve lo que la casa no puede o no quiere comer. Hasta 5 recetas.',
   parameters: {
     type: 'object',
     properties: {
-      criteria: { type: 'string', description: 'Criterio de busqueda libre (ej: "rapida", "legumbres")' },
+      criteria: { type: 'string', description: 'Lo que pide, con sus palabras: "calabacín rápida menos de 30 minutos", "cena ligera sin arroz sin garbanzos".' },
       mealType: { type: 'string', description: 'Tipo de comida: breakfast, lunch, dinner' },
+      maxMinutes: { type: 'number', description: 'Opcional: minutos como mucho, en total.' },
+      exclude: { type: 'array', items: { type: 'string' }, description: 'Opcional: lo que no debe llevar ("arroz", "legumbres").' },
+      light: { type: 'boolean', description: 'Opcional: true si la quiere ligera.' },
     },
     required: [],
   },
-  async handler(params: { criteria?: string; mealType?: string }, ctx: SkillContext): Promise<SkillResult> {
-    const { db } = ctx
-    const season = detectSeason()
-
-    // Never suggest something the user can't or won't eat.
-    const { restrictions, dislikes } = await restrictionsFor(ctx)
-    const rules = compileRestrictions(restrictions, dislikes)
-    let allRecipes: any[] = (await loadMatchableRecipes(ctx.userId, db)).filter(
-      (r) => !violatesRestrictions(r, rules),
-    )
-
-    // Filter by season
-    allRecipes = allRecipes.filter((r: any) => {
-      if (!r.seasons || r.seasons.length === 0) return true
-      return r.seasons.includes(season)
-    })
-
-    // Filter by meal type
-    if (params.mealType) {
-      allRecipes = allRecipes.filter((r: any) => r.meals?.includes(params.mealType))
-    }
-
-    // Filter by criteria (search in name and tags)
-    if (params.criteria) {
-      const q = params.criteria.toLowerCase()
-      allRecipes = allRecipes.filter((r: any) =>
-        r.name.toLowerCase().includes(q) ||
-        r.tags?.some((t: string) => t.toLowerCase().includes(q))
-      )
-    }
-
-    const top5 = allRecipes.slice(0, 5)
-    const summary = top5.length > 0
-      ? `Sugerencias: ${top5.map((r: any) => `${r.name} (${r.prepTime ?? '?'}min)`).join(', ')}`
-      : 'No he encontrado recetas con esos criterios.'
-
-    return { data: top5, summary, uiHint: 'recipe' }
+  async handler(params: { criteria?: string; mealType?: string; maxMinutes?: number; exclude?: string[]; light?: boolean }, ctx: SkillContext): Promise<SkillResult> {
+    const c = parseRecipeCriteria(params.criteria)
+    if (typeof params.maxMinutes === 'number' && params.maxMinutes > 0) c.maxMinutes = Math.min(c.maxMinutes ?? Infinity, params.maxMinutes)
+    for (const x of Array.isArray(params.exclude) ? params.exclude : []) if (typeof x === 'string' && x.trim() && !c.exclude.includes(x.trim())) c.exclude.push(x.trim())
+    if (params.light) c.light = true
+    if (params.mealType && MEAL_KEYS.includes(params.mealType)) c.meal = params.mealType as Meal
+    return searchRecipesByCriteria(ctx, c)
   },
 }
 
@@ -718,15 +940,13 @@ async function pickWhatIHaveRecipe(
   if ((menu?.bannedRecipeIds as string[] | undefined)?.includes(recipe.id)) {
     return { data: null, summary: `"${recipe.name}" esta vetada esta semana; no la he puesto.`, uiHint: 'text' }
   }
-  if ((menu?.locked as Record<string, Record<string, boolean>> | undefined)?.[String(t.dayIndex)]?.[meal]) {
-    return { data: null, summary: `La ${slotLabel} esta fijada; no la he cambiado. Si quieres, desfijala primero.`, uiHint: 'text' }
-  }
+  // A locked meal changes too when asked (PRO-1175): the lock only keeps it when the week is redone.
   const dish = { kind: 'recipe' as const, recipeId: recipe.id, recipeName: recipe.name }
   let saved: { days?: unknown } | undefined
   if (menu) {
     const days = menu.days as DayMenu[]
     days[t.dayIndex] = { ...(days[t.dayIndex] ?? {}), [meal]: slotWithDishes(days[t.dayIndex]?.[meal], [dish]) }
-    ;[saved] = await db.update(menus).set({ days }).where(eq(menus.id, menu.id)).returning()
+    ;[saved] = await db.update(menus).set({ days, skippedDays: unskipDay(menu.skippedDays, t.dayIndex) }).where(eq(menus.id, menu.id)).returning()
   } else {
     // No menu this week: one with only this dish (the rest stays empty).
     const days: DayMenu[] = Array.from({ length: 7 }, () => ({}))
@@ -740,14 +960,14 @@ async function pickWhatIHaveRecipe(
   if (dishNow(saved, t.dayIndex, meal) !== recipe.name) return notSaved(slotLabel)
   return {
     data: { ...(saved as object), change: changeOf(t, meal, recipe.name), recipeId: recipe.id },
-    summary: `Hecho: "${recipe.name}" en la ${slotLabel}. Sus ingredientes ya salen en la lista de la compra.${repeatNote(saved?.days as DayMenu[] ?? [], t.weekStart, t.dayIndex, meal, { recipeId: recipe.id, name: recipe.name })}`,
+    summary: `Hecho: "${recipe.name}" en la ${slotLabel}. Sus ingredientes ya salen en la lista de la compra.${reactivatedLine(menu, t)}${repeatNote(saved?.days as DayMenu[] ?? [], t.weekStart, t.dayIndex, meal, { recipeId: recipe.id, name: recipe.name })}`,
     uiHint: 'menu',
   }
 }
 
 const searchRecipes: SkillDefinition = {
   name: 'search_recipes',
-  description: 'Busca recetas por nombre.',
+  description: 'Busca recetas por nombre (las suyas primero, con la nota del hogar si tienen). Si la búsqueda trae condiciones (tiempo, «sin X», ligera, comida o cena), busca con todas a la vez como suggest_recipes.',
   parameters: {
     type: 'object',
     properties: {
@@ -757,11 +977,15 @@ const searchRecipes: SkillDefinition = {
   },
   async handler(params: { query: string }, ctx: SkillContext): Promise<SkillResult> {
     const { db } = ctx
+    // «calabacín rápida menos de 30 minutos»: conditions, not a name (2026-11-19).
+    const criteria = parseRecipeCriteria(params.query)
+    if (hasConditions(criteria)) return searchRecipesByCriteria(ctx, criteria)
 
-    const results = await db
+    const rows = await db
       .select({
         id: recipes.id,
         name: recipes.name,
+        authorId: recipes.authorId,
         meals: recipes.meals,
         seasons: recipes.seasons,
         prepTime: recipes.prepTime,
@@ -770,14 +994,22 @@ const searchRecipes: SkillDefinition = {
       .where(and(
         await visibleWhere(ctx),
         or(
-          ilike(recipes.name, `%${params.query}%`),
-          ...params.query.split(/\s+/).filter(w => w.length >= 3).map(word => ilike(recipes.name, `%${word}%`)),
+          recipeNameContains(params.query),
+          ...params.query.split(/\s+/).filter(w => w.length >= 3).map(word => recipeNameContains(word)),
         ),
       ))
-      .limit(10)
+      .limit(40)
+    // PRO-1071: the best names first, theirs before the catalogue's («Lentejas
+    // guisadas» didn't make the first 10 and Mimo read another lentil recipe).
+    const results = rankRecipesByName(rows as any[], params.query).slice(0, 10)
+    const notes = await loadHouseholdRecipeNotes(ctx.userId, results.map((r: any) => r.id), db)
+    const label = (r: any) => {
+      const extra = [r.authorId ? 'suya' : null, householdNoteInline(notes.get(r.id)) || null].filter(Boolean)
+      return extra.length ? `${r.name} (${extra.join('; ')})` : r.name
+    }
 
     const summary = results.length > 0
-      ? `Encontradas ${results.length} receta(s): ${results.map((r: any) => r.name).join(', ')}`
+      ? `Encontradas ${results.length} receta(s): ${results.map(label).join(', ')}`
       : `No he encontrado recetas con "${params.query}".`
 
     return { data: results, summary, uiHint: 'recipe' }
@@ -915,16 +1147,27 @@ const generateWeeklyMenu: SkillDefinition = {
       },
       answer: { type: 'string', description: 'El texto tal cual del usuario cuando contesta a las preguntas de antes de planificar (p. ej. «el jueves cenamos fuera y el sabado somos 6»). Se usa solo si no pasas mealsOut ni guests.' },
       only_favorites: { type: 'boolean', description: 'true cuando pide la semana con sus favoritas («hazme la semana con mis favoritas»): los platos salen de las recetas que el hogar tiene en favoritos; lo que no llenen sale del catalogo y te digo cuantos.' },
+      restrictions_said: RESTRICTIONS_SAID_PROP,
     },
     required: [],
   },
   async handler(
-    params: { nextWeek?: boolean; replaceExisting?: boolean; diners?: number; mealsOut?: WeekPlan['mealsOut']; guests?: WeekPlan['guests']; fridge?: string[]; fridge_text?: string; fridge_health?: 'save' | 'skip'; fridge_restrictions?: string[]; answer?: string; only_favorites?: boolean },
+    params: { nextWeek?: boolean; replaceExisting?: boolean; diners?: number; mealsOut?: WeekPlan['mealsOut']; guests?: WeekPlan['guests']; fridge?: string[]; fridge_text?: string; fridge_health?: 'save' | 'skip'; fridge_restrictions?: string[]; answer?: string; only_favorites?: boolean; restrictions_said?: string[] },
     ctx: SkillContext,
   ): Promise<SkillResult> {
     const { userId, db } = ctx
     const weekStart = getWeekStart(params?.nextWeek === true ? 1 : 0)
     const weekPlan = weekPlanFromParams(params)
+
+    // PRO-1298: a tapped button makes a whole week only if it (or the question
+    // it answered) asks for one (the review of 23-nov: a button made a week nobody asked for).
+    if (ctx.button && !buttonAsksForWeek(ctx.button)) {
+      return {
+        data: { weekStart, replaced: false },
+        summary: `Menu NO generado: solo ha pulsado el boton «${untrustedText(ctx.button.title, 60)}», que no pide un menu nuevo para la semana. No rehagas la semana: haz lo que pide ese boton (cambiar un plato es swap_meal) o, si no lo tienes claro, preguntaselo.`,
+        uiHint: 'text',
+      }
+    }
 
     // Same promises as POST /menu/generate: locked slots, vetoes and
     // "sin cocinar" days of the current week survive the regeneration.
@@ -933,9 +1176,19 @@ const generateWeeklyMenu: SkillDefinition = {
     // A week that already has dishes is never remade without an explicit,
     // confirmed request: asking for one dish used to regenerate the whole
     // week and Laura lost her planned leftovers (PRO-63, 2026-10-11).
+    // PRO-1298: written before this week's menu was made (it waited behind the
+    // turn that made it): the same request, already answered. No second menu.
+    if (weekHasDishes(previous.days) && askedBeforeMenu(previous.createdAt, ctx.requestedAt)) {
+      return {
+        data: { weekStart, replaced: false, ...(previous.menuId ? { menuId: previous.menuId } : {}) },
+        summary: `No he generado otro: el menu de la semana del ${dateLabel(weekStart)} se hizo despues de que escribiera este mensaje, asi que ya tiene el que pedia (se lo vuelvo a enseñar). Diselo en una frase, sin repetir los platos. Si en ese mensaje pedia algo distinto, haz ese cambio (swap_meal, add_dish…) o preguntale si rehaces la semana: con su respuesta si se puede.`,
+        uiHint: 'text',
+      }
+    }
     if (params?.replaceExisting !== true && weekHasDishes(previous.days)) {
       return {
-        data: { weekStart, replaced: false },
+        // 21-nov: the menu it kept, so WhatsApp shows it («Tu menú…», never «Listo»).
+        data: { weekStart, replaced: false, ...(previous.menuId ? { menuId: previous.menuId } : {}) },
         summary: `No he cambiado nada: la semana del ${dateLabel(weekStart)} ya tiene menu. Para cambiar o poner platos concretos usa swap_meal, add_dish o set_meal_note. Solo si el usuario quiere rehacer la semana entera, confirmalo con el y vuelve a llamar con replaceExisting: true.`,
         uiHint: 'text',
       }
@@ -944,8 +1197,22 @@ const generateWeeklyMenu: SkillDefinition = {
     // until the person says whether to save it.
     const fridge = await fridgeGateForSkill(ctx, weekPlan)
     if (fridge.stop) return { data: { weekStart, replaced: false }, summary: fridge.stop, uiHint: 'text' }
-    const result = await generateAndSaveWeek(ctx, weekStart, previous, undefined, fridge.plan, params?.only_favorites === true)
-    return fridge.saved ? { ...result, summary: `${result.summary}\n${fridge.saved.trim()}` } : result
+    // PRO-1041: an allergy said and not saved goes into this menu anyway.
+    const said = await saidForMenu(ctx, params?.restrictions_said)
+    // PRO-1298: the same week already being made (a repeat while it runs): no second one.
+    const claim = claimMenuGeneration(userId, weekStart)
+    if (!claim) {
+      return {
+        data: { weekStart, replaced: false },
+        summary: `No he lanzado otro: el menu de la semana del ${dateLabel(weekStart)} ya se esta preparando por la peticion de antes. Dile que le llega en un momento.`,
+        uiHint: 'text',
+      }
+    }
+    const result = await withMenuOnlyRestrictions(said?.apply ?? [], () =>
+      generateAndSaveWeek(ctx, weekStart, previous, undefined, fridge.plan, params?.only_favorites === true),
+    ).finally(claim.release)
+    const lines = [result.summary, fridge.saved?.trim(), said && saidRestrictionsLine(said, ctx.surface === 'telegram' ? 'telegram' : ctx.channel)].filter(Boolean)
+    return { ...result, summary: lines.join('\n') }
   },
 }
 
@@ -963,28 +1230,48 @@ async function generateAndSaveWeek(
   weekPlan?: WeekPlan,
   /** PRO-377: «hazme la semana con mis favoritas». */
   onlyFavorites = false,
-): Promise<SkillResult> {
+  /**
+   * 19-nov, the WhatsApp sign-up's first menu: today's meals already gone
+   * stay empty, and the dishes they make often go in (`signupFirstMenu.ts`).
+   */
+  signup?: { pastMeals: Meal[]; dishes: SignupDish[] },
+): Promise<SkillResult & { left?: SignupDish[] }> {
     const { userId, db } = ctx
-    const { days, favoritesShort } = await generateMenu(
+    // PRO-1194: the sign-up's weeks of a household that came with a creator's link take her recipes.
+    const creator = signup && fromDate ? await loadCreatorFirstMenu(userId, weekStart, fromDate, db).catch(() => null) : null
+    const generated = await generateMenu(
       userId, weekStart, undefined, db,
       previous.locked, previous.days, previous.bannedRecipeIds, generationSkips(previous.skippedDays, weekStart, fromDate),
       weekPlan,
-      { onlyFavorites },
+      { onlyFavorites, ...(creator ? { creator } : {}) },
     )
+    const { favoritesShort } = generated
+    // PRO-1296: what the week couldn't keep, said with a way out.
+    const unmetLine = unmetRulesLine(generated.warnings ?? [])
+    let days = generated.days
+    let placedDishes: PlacedDish[] = []
+    let left: SignupDish[] | undefined
+    if (signup) {
+      days = withoutPastMeals(days, weekStart, fromDate, signup.pastMeals)
+      const placing = placeSignupDishes(days, signup.dishes, previous.locked, creator?.ids)
+      days = placing.days
+      placedDishes = placing.placed
+      left = placing.left
+    }
+    // D-1037: the share of its repertoire, on the menu as it is saved.
+    trackRepertoireServed(userId, days, generated.repertoireIds)
 
     // Save to menus table — dual-write household_id so shared-scope reads
     // pick it up. Null is acceptable if the user somehow lacks a primary
     // household; the read path falls back to user-scope.
     const householdId = await getPrimaryHouseholdId(userId, db)
-    const [menu] = await db
-      .insert(menus)
-      .values({
-        userId, householdId, weekStart, days,
-        locked: previous.locked,
-        bannedRecipeIds: [...previous.bannedRecipeIds],
-        skippedDays: [...previous.skippedDays],
-      })
-      .returning()
+    // PRO-1144: the week's empty row is filled, not doubled.
+    const menu = await saveWeekRow(previous, {
+      userId, householdId, weekStart, days,
+      locked: previous.locked,
+      bannedRecipeIds: [...previous.bannedRecipeIds],
+      skippedDays: [...previous.skippedDays],
+    }, db)
 
     // Calculate calories and nutrients for the log
     const caloriesTotal = await calculateMenuCaloriesFromDB(days, db)
@@ -1029,13 +1316,24 @@ async function generateAndSaveWeek(
       return meals.length > 0 ? `${dayNames[i]}: ${meals.join(', ')}` : null
     }).filter(Boolean).join('; ')
     const past = fromDate ? pastDayIndexes(weekStart, fromDate) : []
-    const pastLine = past.length > 0
-      ? ` Empieza hoy (${dayNames[past.length]}): los dias que ya han pasado no se han generado.`
-      : ''
+    const firstDay = fromDate && past.length < 7 ? dayNames[past.length] : null
+    // The sign-up's start, only on the week the first day falls in.
+    const startsHere = !!fromDate && firstDay !== null && addDays(weekStart, past.length) === fromDate.slice(0, 10)
+    const signupFrom = signup && startsHere ? signupStartLine(fromDate!, firstDay!, signup.pastMeals) : null
+    const pastLine = signupFrom
+      ? ` ${signupFrom}`
+      : past.length > 0 && firstDay
+        ? ` Empieza hoy (${firstDay}): los dias que ya han pasado no se han generado.`
+        : ''
 
-    // «Cuánto ha acertado» (PRO-155): Mimo tells it following the prompt's guide.
-    const fit = await evaluateAndSaveMenuFit({ userId, menuId: menu.id, days }, db)
-    const fitLine = menuFitSummary(fit)
+    // «Cuánto ha acertado» (PRO-155): Mimo tells it following the prompt's
+    // guide — never on the sign-up's first menu (19-nov: it opened with «no
+    // he conseguido acercarme»): there, the dishes they make often.
+    // PRO-1298: the sign-up never shows it, so it doesn't wait for it (up to
+    // 12 s a week, two weeks on a Friday): it is saved on the menu all the same.
+    const fitting = evaluateAndSaveMenuFit({ userId, menuId: menu.id, days }, db)
+    const fit = signup ? null : await fitting
+    const fitLine = signup ? signupDishesLine(placedDishes, weekStart) : menuFitSummary(fit)
     // Festivos (PRO-226): Mimo mentions them.
     const holidayLine = await weekHolidaySummary(userId, weekStart)
 
@@ -1046,10 +1344,63 @@ async function generateAndSaveWeek(
         ? `\nCon sus favoritas. Tenia pocas: ${favoritesShort} ${favoritesShort === 1 ? 'plato es nuevo (del catalogo)' : 'platos son nuevos (del catalogo)'}; diselo.`
         : '\nTodos los platos salen de sus favoritas.'
     return {
-      data: { ...menu, fit, ...(onlyFavorites ? { favoritesShort: favoritesShort ?? 0 } : {}) },
-      summary: `Menu generado para la semana del ${weekStart}.${pastLine} ${menuSummary}${planLine}${favLine}${fitLine ? `\n${fitLine}` : ''}${holidayLine ? `\n${holidayLine}` : ''}`,
+      data: { ...menu, fit, ...(onlyFavorites ? { favoritesShort: favoritesShort ?? 0 } : {}), caprichos: generated.caprichos },
+      summary: `Menu generado para la semana del ${weekStart}.${pastLine} ${menuSummary}${planLine}${favLine}${unmetLine ? `\n${unmetLine}` : ''}${fitLine ? `\n${fitLine}` : ''}${holidayLine ? `\n${holidayLine}` : ''}`,
       uiHint: 'menu',
+      ...(left ? { left } : {}),
     }
+}
+
+const MEAL_NAME_ES: Record<string, string> = { breakfast: 'desayuno', lunch: 'comida', snack: 'merienda', dinner: 'cena' }
+
+/** 19-nov: where the sign-up's first menu starts, for Mimo (it never talks about a meal already gone). */
+function signupStartLine(fromDate: string, firstDay: string, pastMeals: readonly Meal[]): string {
+  const today = madridParts(new Date()).isoDate
+  if (fromDate !== today) return `Empieza mañana (${firstDay}): hoy ya no queda ninguna comida por hacer. No hables de comidas de hoy.`
+  const next = (['lunch', 'dinner'] as const).find((m) => !pastMeals.includes(m))
+  if (pastMeals.length === 0 || !next) return `Empieza hoy (${firstDay}).`
+  return `Empieza con la ${MEAL_NAME_ES[next]} de hoy (${firstDay}): las comidas que ya han pasado no se han generado. No hables de ellas.`
+}
+
+/** 19-nov: the sign-up's dishes in the first menu, and the ones Mimo has to turn into the household's recipe. */
+function signupDishesLine(placed: readonly PlacedDish[], weekStart: string): string {
+  if (placed.length === 0) return 'No ha dicho platos que haga a menudo.'
+  const dayNames = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo']
+  const at = (p: PlacedDish) => `${MEAL_NAME_ES[p.meal]} del ${dayNames[p.dayIndex]}`
+  const withRecipe = placed.filter((p) => p.recipeName)
+  const notes = placed.filter((p) => !p.recipeName)
+  const lines: string[] = []
+  if (withRecipe.length) lines.push(`Sus platos de siempre, en este menu: ${withRecipe.map((p) => `${p.dish} (${p.recipeName}, ${at(p)})`).join('; ')}.`)
+  for (const p of notes) {
+    lines.push(`«${p.dish}» no esta en el catalogo: lo he puesto como nota en la ${at(p)}. Ahora, en este mismo turno, crea la receta de la casa con swap_meal (day "${addDays(weekStart, p.dayIndex)}", meal "${p.meal}", recipeName "${p.dish}" y newRecipe con tu version sencilla) para que sus ingredientes salgan en la lista; no se lo preguntes.`)
+  }
+  return lines.join('\n')
+}
+
+/**
+ * The sign-up's dishes with the recipe each comes in as (PRO-1041 + the
+ * sign-up's dishes of 19-nov): never one with what someone in the household
+ * can't eat, saved or said to Mimo in the conversation (`said`) — the same
+ * list the generator's own picks go through. `blocked`: the dishes whose
+ * recipe has it. They are left out, not turned into a note: Mimo's
+ * `swap_meal` by name would bring that same recipe back.
+ */
+async function signupDishes(ctx: SkillContext, said: readonly string[], favoriteDishes: readonly string[]): Promise<{ dishes: SignupDish[]; blocked: string[] }> {
+  if (favoriteDishes.length === 0) return { dishes: [], blocked: [] }
+  const pool = await loadMatchableRecipes(ctx.userId, ctx.db).catch(() => [])
+  const cantEat = await withMenuOnlyRestrictions(said, () =>
+    restrictionsFor(ctx).then((own) => withHouseholdRestrictions(own.restrictions, ctx.userId, ctx.db)),
+  ).catch(() => [...said])
+  const rules = compileRestrictions(cantEat)
+  const allowed = pool.filter((r) => !violatesRestrictions(r, rules))
+  const dishes: SignupDish[] = []
+  const blocked: string[] = []
+  for (const dish of favoriteDishes) {
+    const recipe = recipeForDish(dish, allowed, ctx.userId)
+    if (!recipe && recipeForDish(dish, pool, ctx.userId)) blocked.push(dish)
+    else dishes.push({ dish, recipe })
+  }
+  return { dishes, blocked }
 }
 
 const COOKING_FREQS = ['daily', '3_4_times', 'rarely'] as const
@@ -1058,51 +1409,74 @@ const PRIORITIES = ['quick', 'varied', 'healthy', 'cheap'] as const
 /**
  * WhatsApp-first sign-up (2026-10-10): Mimo asks the first-steps questions in
  * the chat and, with the answers, saves them (same as the web onboarding,
- * without health data) and builds the first week's menu in one go. Since
- * 2026-11-03 it asks how they cook (`cookingStyle`, like the web) instead of
- * how often; `cookingFreq` is only for an answer that says how often and fits
- * no way of cooking («poco»).
+ * without health data) and builds the first week's menu in one go.
+ *
+ * 19-nov (Miguel): four questions, and all of it where the menu reads it from
+ * day one — who they are; which meals they cook («6 cenas y 1 comida» →
+ * the «semana tipo» and how often they cook); three dishes they make often
+ * (favourites, and into the first menu for sure: `signupFirstMenu.ts`); what
+ * doesn't go in (the dislikes, families included). The first menu starts with
+ * the next meal that hasn't gone by. `cookingStyle` / `cookingFreq` stay for
+ * an answer that says how they cook.
+ *
+ * Reenfoque (2026-12-11): the time to cook (`weekdayCooking`, the web's
+ * answers) only when they say it; without it «Lo mínimo» is saved, before
+ * the first menu, unless a time is already saved (`signupTimeChoice`).
  */
 const completeOnboarding: SkillDefinition = {
   name: 'complete_onboarding',
   description:
-    'Solo durante los primeros pasos de un hogar nuevo por WhatsApp: guarda cuantos son en casa y como cocinan (con 2 adultos o mas, tambien quien hace la compra; y los platos o la prioridad, solo si los ha dicho), marca los primeros pasos como hechos y genera su primer menu de esta semana (no hace falta llamar ademas a generate_weekly_menu). Llamalo una sola vez, cuando tengas adultos, niños y como cocinan.',
+    'Solo durante los primeros pasos de un hogar nuevo por WhatsApp: guarda cuantos son en casa, que comidas cocinan, los platos que hacen a menudo, lo que no quieren en el menu y el rato que tienen para cocinar (si no lo dicen, «Lo mínimo»), marca los primeros pasos como hechos y genera su primer menu (empieza en la siguiente comida que no ha pasado y lleva sus platos; no hace falta llamar ademas a generate_weekly_menu). Llamalo una sola vez, cuando tengas adultos, niños y que comidas cocinan.',
   parameters: {
     type: 'object',
     properties: {
       adults: { type: 'integer', minimum: 1, maximum: 20, description: 'Adultos en casa (a partir de 11 años).' },
       kidsCount: { type: 'integer', minimum: 0, maximum: 20, description: 'Niños de 2 a 10 años; los menores de 2 no cuentan. 0 si no hay.' },
+      lunches: { type: 'integer', minimum: 0, maximum: 7, description: 'Cuantas comidas (mediodia) cocinan en casa a la semana. "6 cenas y 1 comida" → 1; "comemos fuera entre semana" → 2; "todas" → 7.' },
+      dinners: { type: 'integer', minimum: 0, maximum: 7, description: 'Cuantas cenas cocinan en casa a la semana. "6 cenas y 1 comida" → 6; "solo cenamos entre semana" → 5.' },
       cookingStyle: {
         type: 'string',
         enum: [...COOKING_STYLES],
-        description: 'Como cocinan en casa: daily = cada dia (o casi); cook_and_reuse = unos dias y aprovechan para otros; batch = cocinan una o dos veces y dejan hecha la semana; improvise = improvisan, deciden cada dia. La que mas se parezca a lo que dice.',
+        description: 'Solo si dice como cocinan: daily = cada dia (o casi); cook_and_reuse = unos dias y aprovechan para otros; batch = cocinan una o dos veces y dejan hecha la semana; improvise = improvisan, deciden cada dia.',
       },
       cookingFreq: {
         type: 'string',
         enum: [...COOKING_FREQS],
-        description: 'Solo si dice cuanto cocinan y eso no encaja en ningun cookingStyle (p. ej. "poco", "casi nunca"): rarely = poco; 3_4_times = unos 3-4 dias; daily = casi a diario. Si has puesto cookingStyle, omitelo.',
+        description: 'Solo si dice cuanto cocinan sin decir que comidas ("poco", "casi nunca"): rarely = poco; 3_4_times = unos 3-4 dias; daily = casi a diario. Con lunches/dinners o cookingStyle, omitelo.',
       },
       favoriteDishes: {
         type: 'array',
         items: { type: 'string' },
         maxItems: 30,
-        description: 'Platos que les gustan, tal como los dice, todos los que diga (no hay tope de cinco): los que conteste si se los has preguntado o los que diga sin preguntarle. Si no ha dicho ninguno, omitelo.',
+        description: 'Los platos que dice que hacen a menudo (o que les gustan), todos los que diga (sin limite), tal como los dice, cada uno por separado: "salmon al horno con patatas", "pollo a la plancha con brocoli". Entran en su primer menu. Si no ha dicho ninguno, omitelo.',
+      },
+      dislikes: {
+        type: 'array',
+        items: { type: 'string' },
+        maxItems: 30,
+        description: 'Lo que no entra en casa, tal como lo dice: alimentos o familias ("pescado", "legumbres", "cerdo", "picante") o platos. Nunca alergias ni intolerancias (eso va en la web). Si no ha dicho nada, omitelo.',
       },
       priority: {
         type: 'string',
         enum: [...PRIORITIES],
         description: 'Solo si dice lo que mas le importa (quick = rapido, varied = variado, healthy = sano, cheap = barato). No lo preguntes; si no lo ha dicho, omitelo.',
       },
+      weekdayCooking: {
+        type: 'string',
+        enum: [...WEEKDAY_COOKING_CHOICES],
+        description: `Solo si dice cuanto rato tiene para cocinar (no lo preguntes): lo_minimo = muy poco, cosas sencillas (${MINIMAL_ACTIVE_MINUTES} min de trabajo como mucho, todos los dias); rapido = en media hora a la mesa; poco_trabajo = poco rato delante aunque luego tarde; sin_prisa = le da igual lo que tarde. Si no lo ha dicho, omitelo: se guarda lo_minimo.`,
+      },
       shopper: {
         type: 'string',
         enum: [...SHOPPERS],
-        description: 'Solo con 2 adultos o mas: quien hace la compra. me = el usuario ("Yo"); other = otra persona de casa; shared = se turnan. Con other o shared la herramienta devuelve el mensaje con el enlace de invitacion para esa persona. Con 1 adulto, omitelo.',
+        description: 'Solo si con 2 adultos o mas ha dicho quien hace la compra (no lo preguntes): me = el usuario; other = otra persona de casa; shared = se turnan. Con other o shared la herramienta devuelve el mensaje con el enlace de invitacion para esa persona.',
       },
+      restrictions_said: RESTRICTIONS_SAID_PROP,
     },
     required: ['adults', 'kidsCount'],
   },
   async handler(
-    params: { adults?: number; kidsCount?: number; cookingStyle?: string; cookingFreq?: string; favoriteDishes?: string[]; priority?: string; shopper?: string },
+    params: { adults?: number; kidsCount?: number; lunches?: number; dinners?: number; cookingStyle?: string; cookingFreq?: string; favoriteDishes?: string[]; dislikes?: string[]; priority?: string; weekdayCooking?: string; shopper?: string; restrictions_said?: string[] },
     ctx: SkillContext,
   ): Promise<SkillResult> {
     const { userId, db } = ctx
@@ -1112,25 +1486,61 @@ const completeOnboarding: SkillDefinition = {
     }
     const adults = Number.isInteger(params?.adults) ? Number(params.adults) : NaN
     const kidsCount = Number.isInteger(params?.kidsCount) ? Number(params.kidsCount) : 0
+    const count = (n: unknown) => (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 7 ? n : undefined)
+    const lunches = count(params?.lunches)
+    const dinners = count(params?.dinners)
     const cookingStyle = isCookingStyle(params?.cookingStyle) ? params.cookingStyle : undefined
-    const cookingFreq = !cookingStyle && (COOKING_FREQS as readonly string[]).includes(String(params?.cookingFreq)) ? (params.cookingFreq as (typeof COOKING_FREQS)[number]) : undefined
+    const saidFreq = !cookingStyle && (COOKING_FREQS as readonly string[]).includes(String(params?.cookingFreq)) ? (params.cookingFreq as (typeof COOKING_FREQS)[number]) : undefined
+    // «6 cenas y 1 comida» also says how often they cook.
+    const cookingFreq = saidFreq ?? (cookingStyle ? undefined : cookingFreqForMealCounts(lunches, dinners))
     const priority = (PRIORITIES as readonly string[]).includes(String(params?.priority)) ? (params.priority as (typeof PRIORITIES)[number]) : undefined
-    const favoriteDishes = (Array.isArray(params?.favoriteDishes) ? params.favoriteDishes : [])
-      .map((d) => String(d).trim())
-      .filter(Boolean)
-      .slice(0, 30)
+    const list = (xs: unknown) => (Array.isArray(xs) ? xs : []).map((d) => String(d).trim()).filter(Boolean).slice(0, 30)
+    const favoriteDishes = list(params?.favoriteDishes)
+    const dislikes = list(params?.dislikes)
     const missing = [
       !(adults >= 1 && adults <= 20) && 'cuantos adultos son',
       !(kidsCount >= 0 && kidsCount <= 20) && 'cuantos niños',
-      !cookingStyle && !cookingFreq && 'como cocinan',
+      !cookingStyle && !cookingFreq && 'que comidas cocinan en casa',
     ].filter(Boolean)
     if (missing.length > 0) {
       return { data: null, summary: `No he guardado nada: falta ${missing.join(', ')}. Preguntaselo.` }
     }
-    // PRO-383: «¿Quién hace la compra?» is only for 2 adults or more.
+    // PRO-383: who does the shopping is only kept with 2 adults or more.
     const shopper = asksShopper(adults) && isShopper(params?.shopper) ? params.shopper : undefined
+    // Reenfoque (2026-12-11): the time to cook isn't asked here. Said → that;
+    // nothing said and nothing saved → «Lo mínimo»; a time Mimo already saved stays.
+    const savedTime = (WEEKDAY_COOKING_CHOICES as readonly unknown[]).includes(params?.weekdayCooking)
+      ? undefined
+      : await import('../userMemoryStore.js')
+          .then((m) => m.getMemoryForUser(userId))
+          .then((mem) => mem?.time_available?.value)
+          .catch(() => 'unknown')
+    const time = signupTimeChoice(params?.weekdayCooking, savedTime)
     // No restrictions or consent here: health data never goes through WhatsApp.
-    await saveOnboarding(userId, { adults, kidsCount, cookingStyle, cookingFreq, favoriteDishes, priority, shopper, via: 'whatsapp' }, db)
+    await saveOnboarding(userId, { adults, kidsCount, cookingStyle, cookingFreq, favoriteDishes, priority, shopper, weekdayCooking: time.choice, via: 'whatsapp' }, db)
+    // 19-nov: the meals they cook → the «semana tipo»; what doesn't go in →
+    // the dislikes (families included). Before the first menu, which reads both.
+    const weekTypeChanges = weekTypeForMealCounts(lunches, dinners)
+    if (weekTypeChanges.length > 0) {
+      try {
+        const householdId = await getPrimaryHouseholdId(userId, db)
+        if (householdId) {
+          await saveWeekTypeSlots(householdId, weekTypeChanges, db, { track: { userId, channel: 'whatsapp' } })
+        }
+      } catch (err) {
+        console.warn('[assistant.complete_onboarding] week type not saved (menu with every lunch and dinner):', err)
+      }
+    }
+    if (dislikes.length > 0) {
+      try {
+        const { getMemoryForUser, setMemoryBatch } = await import('../userMemoryStore.js')
+        const known = (await getMemoryForUser(userId).catch(() => null))?.dislikes?.value
+        const merged = [...new Set([...(Array.isArray(known) ? (known as string[]) : []), ...dislikes])]
+        await setMemoryBatch(userId, [{ key: 'dislikes', value: merged }], 'inferred', { signal: 'whatsapp' })
+      } catch (err) {
+        console.warn('[assistant.complete_onboarding] dislikes not saved:', err)
+      }
+    }
     // Someone else buys, or they take turns: the same invitation as the web's «Mandar invitación».
     const invite = shopperInvites(shopper) ? await shopperInviteForSignUp(userId).catch(() => null) : null
     const inviteLine = invite
@@ -1138,22 +1548,52 @@ const completeOnboarding: SkillDefinition = {
       : ''
     // PRO-320: a pass of the ficha's refiner at the moment (in the background).
     void import('../profile/refiner.js').then((m) => m.refineHouseholdSoon(userId, 'onboarding')).catch(() => undefined)
-    // Same first menu as the web sign-up (PRO-65, PRO-244): it starts today
-    // (days already gone are not generated) and, Friday to Sunday, next week
-    // comes too. The reply (and the WhatsApp picture) shows this week from
-    // today; next week is waiting in the app.
-    const plan = firstMenuWeeks()
+    // Same first menu as the web sign-up (PRO-65, PRO-244), from the next
+    // meal that hasn't gone by (19-nov): a 22:00 sign-up starts tomorrow, a
+    // 15:00 one with tonight's dinner. Friday to Sunday next week comes too.
+    // The reply (and the WhatsApp picture) shows the first week; next week is
+    // waiting in the app. Their dishes go in the first week (what doesn't
+    // fit, in the next).
+    const plan = firstMenuWeeks(new Date(), { fromNextMeal: true })
+    // PRO-1041: «soy celíaca» in the first message is not saved here, but the first menu applies it.
+    const said = await saidForMenu(ctx, params?.restrictions_said)
+    // Their dishes, but never as a recipe with what the household can't eat (said or saved).
+    const theirs = await signupDishes(ctx, said?.apply ?? [], favoriteDishes)
+    let dishes = theirs.dishes
+    const blockedLine = theirs.blocked.length > 0
+      ? `\nNo he puesto ${theirs.blocked.map((d) => `«${d}»`).join(', ')}: su receta lleva algo que en casa no pueden comer. No lo pongas tu con swap_meal; diselo en una linea.`
+      : ''
+    // A dish without a recipe is a note Mimo turns into the household's recipe in this turn.
+    const ownVersionLine = said && dishes.some((d) => !d.recipe)
+      ? `\nLas recetas de la casa que crees en este turno tienen que respetarlo tambien (${said.apply.join(', ')}).`
+      : ''
     const results: SkillResult[] = []
     for (const weekStart of plan.weeks) {
       const previous = await loadPreviousWeek(userId, weekStart, db)
       if (weekHasDishes(previous.days)) continue
-      results.push(await generateAndSaveWeek(ctx, weekStart, previous, plan.today))
+      // PRO-1298: that week already being made: not a second one.
+      const claim = claimMenuGeneration(userId, weekStart)
+      if (!claim) continue
+      const signup = { pastMeals: plan.pastMeals, dishes }
+      const week = await withMenuOnlyRestrictions(said?.apply ?? [], () =>
+        generateAndSaveWeek(ctx, weekStart, previous, plan.today, undefined, false, signup),
+      ).finally(claim.release)
+      dishes = week.left ?? []
+      results.push(week)
     }
-    const menu = results[0] ?? (await generateWeeklyMenu.handler({}, ctx))
+    // The sign-up's own call: a button that answered its questions is no reason to stop here.
+    const menu = results[0] ?? (await generateWeeklyMenu.handler({ restrictions_said: params?.restrictions_said }, { ...ctx, button: undefined }))
     const nextLine = results.length > 1 ? ` Tambien he generado la semana que viene (${results[1].summary})` : ''
+    const saidLine = said && results.length > 0 ? `\n${saidRestrictionsLine(said, ctx.surface === 'telegram' ? 'telegram' : ctx.channel)}${ownVersionLine}` : ''
+    const timeLine = time.byDefault
+      ? `\nNo ha dicho cuanto rato tiene para cocinar: he guardado «Lo mínimo» (platos de ${MINIMAL_ACTIVE_MINUTES} min de trabajo como mucho, todos los dias). No lo preguntes ni lo menciones salvo que pregunte.`
+      : ''
+    // The time saved goes with the data (usage event `onboarding_completed`: weekdayCooking, timeDefault).
+    const data = menu.data && typeof menu.data === 'object' ? { ...(menu.data as object), weekdayCooking: time.choice ?? null, timeDefault: time.byDefault } : menu.data
     return {
-      ...menu,
-      summary: `Primeros pasos guardados (${adults} adultos, ${kidsCount} niños).${inviteLine} ${menu.summary}${nextLine}`,
+      data,
+      uiHint: menu.uiHint,
+      summary: `Primeros pasos guardados (${adults} adultos, ${kidsCount} niños).${inviteLine} ${menu.summary}${nextLine}${blockedLine}${saidLine}${timeLine}`,
     }
   },
 }
@@ -1164,6 +1604,70 @@ const notSaved = (slotLabel: string): SkillResult => ({
   summary: `No he podido guardar el cambio en la ${slotLabel}; no esta hecho. Diselo al usuario.`,
   uiHint: 'text',
 })
+
+/** PRO-349: a dish on a «sin cocinar» day reactivates it (`unskipDay` in the save); the summary says so. */
+function reactivatedLine(menu: { skippedDays?: number[] | null } | null | undefined, t: { dayIndex: number; label: string }): string {
+  return menu?.skippedDays?.includes(t.dayIndex) ? ` El ${t.label} estaba marcado sin cocinar: ya vuelve a estar activo.` : ''
+}
+
+/**
+ * PRO-1419: the dishes the household said it doesn't want, saved in the ficha
+ * as an affinity −2 of kind `dish` (about the household). The menu reads it as
+ * a dislike against the recipe's name (`fichaMenuConstraints`): the weekly
+ * generator, the autopilot, «Aleatorio» and every swap leave it out. Returns
+ * the line for the summary, true to what was saved.
+ */
+async function noteDishesNotWanted(
+  ctx: SkillContext,
+  slot: ReadonlyArray<{ recipeId: string; recipeName?: string }>,
+  week: { days: DayMenu[]; weekStart: string; dayIndex: number; meal: string },
+): Promise<string> {
+  // An old menu row may carry the id only: its name from the recipe.
+  const unnamed = slot.filter((d) => !d.recipeName?.trim()).map((d) => d.recipeId)
+  const byId = new Map<string, string>(
+    unnamed.length ? (await ctx.db.select({ id: recipes.id, name: recipes.name }).from(recipes).where(inArray(recipes.id, unnamed))).map((r: { id: string; name: string }) => [r.id, r.name]) : [],
+  )
+  const dishes = [...new Set(slot.map((d) => (d.recipeName?.trim() || byId.get(d.recipeId) || '').trim()).filter(Boolean))]
+  if (dishes.length === 0) return ' No había ningún plato de receta en esa comida, así que no he apuntado nada en la ficha.'
+  const saved: string[] = []
+  let failure = ''
+  for (const dish of dishes) {
+    try {
+      await writeProfileFact(ctx.userId, { type: 'affinity', value: { kind: 'dish', target: dish.slice(0, 280), score: -2 }, about: 'household', channel: ctx.channel === 'whatsapp' ? 'whatsapp' : 'web' }, { db: ctx.db })
+      saved.push(`"${dish}"`)
+    } catch (err) {
+      failure = err instanceof FichaError ? err.message : 'no he podido guardarlo'
+    }
+  }
+  const ok = saved.length ? ` Apuntado en la ficha del hogar como plato que no quieren: ${saved.join(', ')}; no vuelve a salir en ningún menú (ni semana nueva, ni piloto automático, ni «Aleatorio»).${stillThisWeek(week, slot, dishes)}` : ''
+  const ko = failure ? ` No he podido apuntar en la ficha que no lo quieren (${failure}): no digas que ha quedado apuntado.` : ''
+  return ok + ko
+}
+
+/**
+ * PRO-1419: the menu already saved can carry the rejected dish on other days
+ * (also as leftovers or táper). Only this slot changes: the line tells Mimo
+ * where it still is, so it offers to change those too instead of saying it's gone.
+ */
+function stillThisWeek(
+  week: { days: DayMenu[]; weekStart: string; dayIndex: number; meal: string },
+  slot: ReadonlyArray<{ recipeId: string }>,
+  names: string[],
+): string {
+  const ids = new Set(slot.map((d) => d.recipeId))
+  const norm = new Set(names.map((n) => normalizeText(n).trim()))
+  const where: string[] = []
+  week.days.forEach((day, d) => {
+    for (const [m, s] of Object.entries(day ?? {})) {
+      if (d === week.dayIndex && m === week.meal) continue
+      const hit = recipeDishesOf(s?.dishes ?? []).some((x) => ids.has(x.recipeId) || norm.has(normalizeText(x.recipeName ?? '').trim()))
+      if (hit) where.push(`la ${MEAL_LABEL[m] ?? m} del ${menuDayOf(week.weekStart, d).label}`)
+    }
+  })
+  if (where.length === 0) return ''
+  const list = where.length === 1 ? where[0] : `${where.slice(0, -1).join(', ')} y ${where[where.length - 1]}`
+  return ` Ojo: en el menú ya guardado de esta semana todavía sale en ${list}; solo he cambiado esta comida. Díselo y ofrece cambiarlo también ahí.`
+}
 
 const swapMeal: SkillDefinition = {
   name: 'swap_meal',
@@ -1188,12 +1692,16 @@ const swapMeal: SkillDefinition = {
         type: 'boolean',
         description: 'Solo true si el usuario ya ha confirmado que quiere ese plato aunque choque con su alergia/dieta (la herramienta te lo habrá avisado).',
       },
+      notWanted: {
+        type: 'boolean',
+        description: 'true si lo cambian porque en casa no quieren ese plato («no nos gusta», «eso no lo comemos», «no la queremos»): queda apuntado en la ficha del hogar como plato que no quieren (afinidad −2) y no vuelve a salir en ningún menú. No lo pases si solo lo cambian por esta vez (hoy no apetece, falta tiempo o un ingrediente).',
+      },
       newRecipe: NEW_RECIPE_PROP,
     },
     required: ['meal'],
   },
   async handler(
-    params: { day?: string; dayIndex?: number; nextWeek?: boolean; meal: string; recipeId?: string; recipeName?: string; confirmRestriction?: boolean; newRecipe?: NewRecipeParam },
+    params: { day?: string; dayIndex?: number; nextWeek?: boolean; meal: string; recipeId?: string; recipeName?: string; confirmRestriction?: boolean; notWanted?: boolean; newRecipe?: NewRecipeParam },
     ctx: SkillContext,
   ): Promise<SkillResult> {
     const { userId, db } = ctx
@@ -1217,6 +1725,10 @@ const swapMeal: SkillDefinition = {
       return { data: null, summary: 'Indice de dia fuera de rango.', uiHint: 'text' }
     }
 
+    // PRO-1419: «no la queremos» goes to the ficha before the pick, so neither
+    // this swap nor any later week, autopilot or «Aleatorio» brings it back.
+    const notWantedLine = params.notWanted ? await noteDishesNotWanted(ctx, recipeDishesOf(days[dayIndex]?.[meal]?.dishes ?? []), { days, weekStart: t.weekStart, dayIndex, meal }) : ''
+
     // Manual override path: if the user (or the model) named a specific
     // recipe, look it up and place it directly. Prefer recipes the user
     // owns when matching by name so "mi tortilla" wins over a system one
@@ -1238,7 +1750,7 @@ const swapMeal: SkillDefinition = {
         const candidates = await db
           .select({ id: recipes.id, name: recipes.name, authorId: recipes.authorId })
           .from(recipes)
-          .where(and(visible, ilike(recipes.name, `%${params.recipeName}%`)))
+          .where(and(visible, recipeNameContains(params.recipeName)))
           .limit(20)
         const owned = candidates.find((c: { authorId: string | null }) => c.authorId === userId)
         chosen = owned ?? candidates[0] ?? null
@@ -1250,7 +1762,7 @@ const swapMeal: SkillDefinition = {
             const loose = await db
               .select({ id: recipes.id, name: recipes.name, authorId: recipes.authorId })
               .from(recipes)
-              .where(and(visible, or(...words.map((w) => ilike(recipes.name, `%${w}%`)))))
+              .where(and(visible, or(...words.map((w) => recipeNameContains(w)))))
               .limit(50)
             // "hamburguesa Gipsy Chef" names "Hamburguesa perfecta de Gipsy
             // Chef": every word the user said is in it, so that IS the recipe
@@ -1275,11 +1787,11 @@ const swapMeal: SkillDefinition = {
         const created = await createDishRecipe(userId, params.recipeName, params.newRecipe)
         if (created) {
           days[dayIndex][meal] = slotWithDishes(days[dayIndex][meal], [{ kind: 'recipe', recipeId: created.id, recipeName: created.name }])
-          const [updatedNew] = await db.update(menus).set({ days }).where(eq(menus.id, menu.id)).returning()
+          const [updatedNew] = await db.update(menus).set({ days, skippedDays: unskipDay(menu.skippedDays, dayIndex) }).where(eq(menus.id, menu.id)).returning()
           if (dishNow(updatedNew, dayIndex, meal) !== created.name) return notSaved(slotLabel)
           return {
             data: { ...updatedNew, change: changeOf(t, meal, created.name), recipeId: created.id },
-            summary: `Hecho. "${untrustedText(created.name, 80)}" no estaba en sus recetas ni en el catalogo: la he creado como receta del hogar (raciones e ingredientes estimados; se puede revisar en la app) y la he puesto en la ${slotLabel}. Sus ingredientes ya salen en la lista de la compra.${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: created.id, name: created.name })}`,
+            summary: `Hecho. "${untrustedText(created.name, 80)}" no estaba en sus recetas ni en el catalogo: la he creado como receta del hogar (raciones e ingredientes estimados; se puede revisar en la app) y la he puesto en la ${slotLabel}. Sus ingredientes ya salen en la lista de la compra.${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: created.id, name: created.name })}${notWantedLine}`,
             uiHint: 'menu',
           }
         }
@@ -1287,14 +1799,14 @@ const swapMeal: SkillDefinition = {
         days[dayIndex][meal] = slotWithDishes(days[dayIndex][meal], [{ kind: 'note', text: note }])
         const [updatedNote] = await db
           .update(menus)
-          .set({ days })
+          .set({ days, skippedDays: unskipDay(menu.skippedDays, dayIndex) })
           .where(eq(menus.id, menu.id))
           .returning()
         const closest = chosen ? ` Lo mas parecido que si hay es "${chosen.name}".` : ''
         if (dishNow(updatedNote, dayIndex, meal) !== note) return notSaved(slotLabel)
         return {
           data: { ...updatedNote, change: changeOf(t, meal, note) },
-          summary: `Hecho. "${untrustedText(note, 80)}" no esta en sus recetas ni en el catalogo, asi que lo he puesto como nota en la ${slotLabel}.${repeatNote(days, t.weekStart, dayIndex, meal, { name: note })}${closest} ${NOTE_THEN_RECIPE_HINT}${chosen ? ` Si prefiere "${chosen.name}", ofrecele cambiar la nota por esa receta.` : ''}`,
+          summary: `Hecho. "${untrustedText(note, 80)}" no esta en sus recetas ni en el catalogo, asi que lo he puesto como nota en la ${slotLabel}.${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { name: note })}${closest} ${NOTE_THEN_RECIPE_HINT}${chosen ? ` Si prefiere "${chosen.name}", ofrecele cambiar la nota por esa receta.` : ''}${notWantedLine}`,
           uiHint: 'menu',
         }
       }
@@ -1318,14 +1830,25 @@ const swapMeal: SkillDefinition = {
       days[dayIndex][meal] = slotWithDishes(days[dayIndex][meal], [{ kind: 'recipe', recipeId: chosen.id, recipeName: chosen.name }])
       const [updatedManual] = await db
         .update(menus)
-        .set({ days })
+        .set({ days, skippedDays: unskipDay(menu.skippedDays, dayIndex) })
         .where(eq(menus.id, menu.id))
         .returning()
       if (dishNow(updatedManual, dayIndex, meal) !== chosen.name) return notSaved(slotLabel)
       return {
         data: { ...updatedManual, change: changeOf(t, meal, chosen.name) },
-        summary: `Hecho. He puesto "${chosen.name}" en la ${slotLabel}.${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: chosen.id, name: chosen.name })}`,
+        summary: `Hecho. He puesto "${chosen.name}" en la ${slotLabel}.${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: chosen.id, name: chosen.name })}${notWantedLine}`,
         uiHint: 'menu',
+      }
+    }
+
+    // PRO-1296: «cámbiame la comida del martes» without a dish never creates a
+    // meal the household doesn't cook (its semana tipo says «no hay» there):
+    // before, it drew a recipe and created that meal («solo cenas» got a lunch).
+    if (!days[dayIndex]?.[meal]?.dishes?.length && !(await weekTypeHasMeal(userId, dayIndex, meal as Meal, db))) {
+      return {
+        data: null,
+        summary: `No he cambiado nada: la ${slotLabel} no esta en el menu (en su semana tipo ese dia no hay ${MEAL_LABEL[meal]}). Si queria cambiar otra comida de ese dia, vuelve a llamar con esa; si quiere ponerla solo esta vez, usa add_dish; si es para siempre, set_week_type_slot.`,
+        uiHint: 'text',
       }
     }
 
@@ -1342,51 +1865,46 @@ const swapMeal: SkillDefinition = {
       }
     }
 
-    // Allergies / diet (profile + memory) and dislikes — same filter as the
-    // generator, with every member's allergies and diet (PRO-305).
-    const own = await restrictionsFor(ctx)
-    const dislikes = own.dislikes
-    const restrictions = await withHouseholdRestrictions(own.restrictions, userId, db)
+    // The same pick as «Cambiar» in the app (2026-11-19, `menuSlotPick.ts`):
+    // everyone's allergies and diet (PRO-305), the ficha (dislikes with whole
+    // categories, «sin X» saved as a note, weekly limits, light meals,
+    // equipment), favourites and ratings, the week's vetoes, a reasonable time
+    // on a working day, never a sweet as lunch or dinner and, while one fits,
+    // a main food not already in the week. Before, a random catalogue recipe
+    // with only allergies and dislikes: a khachapuri of 151 min for a Tuesday
+    // dinner, a sweet mutabbaq as a Sunday dinner, hummus for «sin legumbres».
+    const pickCtx = await loadSlotPickContext(menu, userId)
+    const pick = await slotPickOptions(pickCtx, menu, dayIndex, meal, usedRecipeIds, days)
 
-    // Fetch favorites
-    const favRows = await db
-      .select({ recipeId: userFavorites.recipeId })
-      .from(userFavorites)
-      .where(scopeWhere(userFavorites.userId, userFavorites.householdId, await resolveScope(userId, db)))
-
-    const favoriteRecipeIds = new Set<string>(favRows.map((f: any) => f.recipeId))
-
-    // Load recipes with ingredients for matching (a school-day dinner skips
-    // the group of the kids' lunch, PRO-224).
-    const allRecipes = await schoolDinnerPool(await loadMatchableRecipes(userId, db), menu, dayIndex, meal, db)
-    const season = detectSeason()
-
-    const newRecipe = findRecipeForSlot(allRecipes, {
-      meal: meal as Meal,
-      season,
-      usedRecipeIds,
-      restrictions,
-      dislikes,
-      favoriteRecipeIds,
-    })
+    // «Semana tipo» (D-182): another recipe of the type it asks for there.
+    const wtType = await weekTypeDishTypeAt(userId, menu.weekStart, dayIndex, meal, 0, db)
+    // Never a dish the meal has now: «cámbiame la cena» always brings another.
+    const nowIds = recipeDishesOf(days[dayIndex]?.[meal]?.dishes ?? []).map((d) => d.recipeId)
+    const newRecipe = pickForSlot(pick, null, (p) => poolForSwap(p, wtType, nowIds))
 
     if (!newRecipe) {
-      return { data: null, summary: 'No he encontrado una receta alternativa para ese hueco.', uiHint: 'text' }
+      return {
+        data: null,
+        summary: `No he cambiado nada: no hay ninguna receta que encaje en la ${slotLabel} con lo que sabemos de la casa (gustos y «sin…», reglas del menú, tiempo de ese día, lo que ya hay en la semana). Díselo así y pregúntale qué le apetece; con un plato nombrado, vuelve a llamar con recipeName.${notWantedLine}`,
+        uiHint: 'text',
+      }
     }
 
+    // PRO-1340: `meal_swapped.capricho` when the dish taken out was one.
+    const swappedCapricho = recipeDishesOf(days[dayIndex][meal]?.dishes ?? []).some((d) => isCapricho((pickCtx.recipes ?? []).find((r) => r.id === d.recipeId)))
     // Update the menu (the slot keeps its «Solo hoy», PRO-102)
-    days[dayIndex][meal] = slotWithDishes(days[dayIndex][meal], [{ kind: 'recipe', recipeId: newRecipe.id, recipeName: newRecipe.name }])
+    days[dayIndex][meal] = slotWithDishes(days[dayIndex][meal], [{ kind: 'recipe', recipeId: newRecipe.id, recipeName: newRecipe.name, ...fromWeekTypeOf(wtType, newRecipe) }])
 
     const [updated] = await db
       .update(menus)
-      .set({ days })
+      .set({ days, skippedDays: unskipDay(menu.skippedDays, dayIndex) })
       .where(eq(menus.id, menu.id))
       .returning()
 
     if (dishNow(updated, dayIndex, meal) !== newRecipe.name) return notSaved(slotLabel)
     return {
-      data: { ...updated, change: changeOf(t, meal, newRecipe.name) },
-      summary: `Cambiado: la ${slotLabel} ahora es "${newRecipe.name}".${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: newRecipe.id, name: newRecipe.name })}`,
+      data: { ...updated, change: changeOf(t, meal, newRecipe.name), ...(swappedCapricho ? { capricho: true } : {}) },
+      summary: `Cambiado: la ${slotLabel} ahora es "${newRecipe.name}".${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: newRecipe.id, name: newRecipe.name })}${notWantedLine}`,
       uiHint: 'menu',
     }
   },
@@ -1410,8 +1928,8 @@ const toggleFavorite: SkillDefinition = {
       .select({ id: recipes.id, name: recipes.name })
       .from(recipes)
       .where(and(await visibleWhere(ctx), or(
-        ilike(recipes.name, `%${params.recipeName}%`),
-        ...params.recipeName.split(/\s+/).filter(w => w.length >= 3).map((w: string) => ilike(recipes.name, `%${w}%`)),
+        recipeNameContains(params.recipeName),
+        ...params.recipeName.split(/\s+/).filter(w => w.length >= 3).map((w: string) => recipeNameContains(w)),
       )))
       .limit(1)
 
@@ -1448,7 +1966,8 @@ const toggleFavorite: SkillDefinition = {
 
 const markMealEaten: SkillDefinition = {
   name: 'mark_meal_eaten',
-  description: 'Marca una comida como comida o no comida en el menu actual.',
+  description:
+    'Marca una comida como comida o no comida en el menu actual. Si comieron otra cosa que la del menu ("al final cenamos tortilla", "pedimos pizza"), pasa en dish lo que dicen: queda apuntado en esa comida como texto, sin crear receta.',
   parameters: {
     type: 'object',
     properties: {
@@ -1456,10 +1975,15 @@ const markMealEaten: SkillDefinition = {
       dayIndex: { type: 'number', description: 'Solo si no usas day: 0=lunes … 6=domingo de esta semana' },
       meal: { type: 'string', description: 'Tipo de comida: breakfast, lunch, snack o dinner' },
       eaten: { type: 'boolean', description: 'true si se ha comido, false si no' },
+      dish: { type: 'string', description: 'Solo si comieron otra cosa que la del menu: lo que comieron, con sus palabras ("tortilla", "pizza pedida"). Sustituye los platos de esa comida por ese texto.' },
     },
     required: ['meal', 'eaten'],
   },
-  async handler(params: { day?: string; dayIndex?: number; meal: string; eaten: boolean }, ctx: SkillContext): Promise<SkillResult> {
+  async handler(params: { day?: string; dayIndex?: number; meal: string; eaten: boolean; dish?: string }, ctx: SkillContext): Promise<SkillResult> {
+    // PRO-1293: what they ate instead goes in as text, never as a recipe.
+    if (params.eaten !== false && typeof params.dish === 'string' && params.dish.trim()) {
+      return markEatenAsNote(ctx, { day: params.day, dayIndex: params.dayIndex, meal: params.meal, dish: params.dish })
+    }
     const { db } = ctx
     const { meal, eaten } = params
     const t = menuDayParam({ day: params.day, dayIndex: params.dayIndex })
@@ -1505,7 +2029,7 @@ const markMealEaten: SkillDefinition = {
 const createRecipe: SkillDefinition = {
   name: 'create_recipe',
   description:
-    'Crea y guarda una receta nueva del usuario. Si el usuario pide una receta basica sin dar detalles ("crea tu un filete a la parrilla"), inventa tu una version sencilla y razonable (ingredientes con cantidades y pasos) y creala sin hacer mas preguntas.',
+    'Crea y guarda una receta nueva del usuario. Si el usuario pide una receta basica sin dar detalles ("crea tu un filete a la parrilla"), inventa tu una version sencilla y razonable (ingredientes con cantidades y pasos) y creala sin hacer mas preguntas. No la uses para lo que ya han comido o improvisan para hoy ("al final cenamos tortilla", "pedimos pizza"): eso es mark_meal_eaten con dish o set_meal_note. Si lo piden ("hice lentejas, guardamela") o te dictan como se hace, si.',
   parameters: {
     type: 'object',
     properties: {
@@ -1540,8 +2064,10 @@ const createRecipe: SkillDefinition = {
     // PRO-308: the minutes it was saved with (given, or estimated from the steps).
     const t = estimateRecipeTimes(params, params.steps ?? [])
     const given = typeof params.prepTime === 'number' && params.prepTime > 0 || typeof params.cookTime === 'number' && params.cookTime > 0
-    const times = t.totalTime
-      ? ` Tiempo: ${t.totalTime} min en total, ${t.activeTime} de trabajo${given ? '' : ' (estimado de los pasos)'}.`
+    // PRO-1078: the total as saved, with the waits (resting, the fridge…).
+    const total = totalWithWaits(t, (params.steps ?? []).map((text) => ({ text })))
+    const times = total
+      ? ` Tiempo: ${total} min en total, ${t.activeTime} de trabajo${given ? '' : ' (estimado de los pasos)'}.`
       : ''
     return {
       data: { recipeId: saved.recipeId, name: saved.name },
@@ -1553,7 +2079,7 @@ const createRecipe: SkillDefinition = {
 
 const recipeVariation: SkillDefinition = {
   name: 'recipe_variation',
-  description: 'Obtiene los datos de una receta para sugerir una variacion o sustitucion de ingrediente. Tu (Claude) sugerieras la sustitucion usando tu conocimiento.',
+  description: 'Obtiene los datos de una receta para sugerir una variacion o sustitucion de ingrediente, con la nota y las sustituciones que el hogar apunto en ella. Tu (Claude) sugerieras la sustitucion usando tu conocimiento.',
   parameters: {
     type: 'object',
     properties: {
@@ -1565,14 +2091,15 @@ const recipeVariation: SkillDefinition = {
   async handler(params: { recipeName: string; ingredientToReplace: string }, ctx: SkillContext): Promise<SkillResult> {
     const { db } = ctx
 
-    const [recipe] = await db
+    const found = await db
       .select()
       .from(recipes)
       .where(and(await visibleWhere(ctx), or(
-        ilike(recipes.name, `%${params.recipeName}%`),
-        ...params.recipeName.split(/\s+/).filter(w => w.length >= 3).map((w: string) => ilike(recipes.name, `%${w}%`)),
+        recipeNameContains(params.recipeName),
+        ...params.recipeName.split(/\s+/).filter(w => w.length >= 3).map((w: string) => recipeNameContains(w)),
       )))
-      .limit(1)
+      .limit(40)
+    const recipe = found?.length ? pickRecipeByName(found as any[], params.recipeName) : null
 
     if (!recipe) {
       return { data: null, summary: `No he encontrado la receta "${params.recipeName}".`, uiHint: 'text' }
@@ -1595,6 +2122,9 @@ const recipeVariation: SkillDefinition = {
       ? ` Tiempo: ${recipe.prepTime ?? '?'} min de preparacion, ${recipe.cookTime ?? '?'} de coccion (${total} en total${recipe.activeTime ? `, ${recipe.activeTime} de trabajo` : ''}).`
       : ' No tiene tiempo guardado.'
     const saveHint = ' Si guardas la variacion con create_recipe, pasa siempre prepTime y cookTime (los de la original, ajustados si la sustitucion cambia el tiempo).'
+    // PRO-1071: «el texto de la nota no me aparece» (2026-11-18) — the household's note, word for word.
+    const householdNote = (await loadHouseholdRecipeNotes(ctx.userId, [recipe.id], db)).get(recipe.id) ?? null
+    const noteLine = ` ${householdNoteLines(householdNote).join(' ')}`
 
     return {
       data: {
@@ -1605,8 +2135,9 @@ const recipeVariation: SkillDefinition = {
         cookTime: recipe.cookTime ?? null,
         activeTime: recipe.activeTime ?? null,
         totalTime: total,
+        householdNote,
       },
-      summary: `Receta ${recipe.name}. Ingredientes: ${ingredientList.join(', ')}.${timeLine} El usuario quiere sustituir: ${params.ingredientToReplace}.${saveHint}`,
+      summary: `Receta ${recipe.name}${recipe.authorId ? ' (suya)' : ' (del catalogo de Mimoia)'}. Ingredientes: ${ingredientList.join(', ')}.${timeLine}${noteLine} El usuario quiere sustituir: ${params.ingredientToReplace}.${saveHint}`,
       uiHint: 'recipe',
     }
   },
@@ -1713,7 +2244,7 @@ async function latestShoppingList(ctx: SkillContext) {
 
 const getPantryStock: SkillDefinition = {
   name: 'get_pantry_stock',
-  description: 'Lo que el usuario tiene en casa: su despensa (cantidades y caducidades) y lo marcado como "ya lo tengo" en la lista de la compra. Usala para "que tengo en la nevera/despensa", "que me caduca pronto".',
+  description: 'Lo que el usuario tiene en casa: su despensa (cantidades, caducidades y desde cuando esta cada cosa) y lo marcado como "ya lo tengo" en la lista de la compra. Usala para "que tengo en la nevera/despensa", "que me caduca pronto" y antes de proponer cocinar algo de casa: aparta lo PASADO (caducado, o pescado o carne fresca de mas de 2 dias en la nevera).',
   parameters: { type: 'object', properties: {}, required: [] },
   async handler(_params, ctx) {
     const pantry = await listPantryForUser(ctx.userId, ctx.db).catch(() => [])
@@ -1730,14 +2261,32 @@ const getPantryStock: SkillDefinition = {
       }
     }
     // PRO-228: where it is (nevera / congelador; «despensa» is the default and goes unsaid) and since when.
-    const place = (r: { location?: string; storedAt?: string }) =>
-      r.location === 'congelador' ? ` [congelador desde ${String(r.storedAt ?? '').slice(0, 10)}]` : r.location === 'nevera' ? ' [nevera]' : ''
-    const fmt = (r: { name: string; quantity: number; unit: string; expiresAt: string | null; location?: string; storedAt?: string }) =>
+    // PRO-1319: the fridge says since when too, and what is past it goes apart, never as something to cook.
+    // PRO-1382: the pantry says since when as well («¿de cuándo es ese pan de molde?»: «sin cuándo entraron»),
+    // and a later change (30 eggs bought onto those of 31-oct) gives its date too.
+    const place = (r: { location?: string; storedAt?: string; lastUpdatedAt?: string }) => {
+      if (!r.storedAt && r.location !== 'congelador' && r.location !== 'nevera') return ''
+      const day = (iso?: string) => (iso && !Number.isNaN(Date.parse(iso)) ? madridToday(new Date(iso)) : '')
+      const since = day(r.storedAt)
+      const changed = day(r.lastUpdatedAt)
+      return ` [${r.location ?? 'despensa'} desde ${since}${changed > since ? `, ultimo cambio ${changed}` : ''}]`
+    }
+    const fmt = (r: { name: string; quantity: number; unit: string; expiresAt: string | null; location?: string; storedAt?: string; lastUpdatedAt?: string }) =>
       `${r.name}${r.quantity ? ` ${r.quantity} ${r.unit}` : ''}${r.expiresAt ? ` (caduca ${String(r.expiresAt).slice(0, 10)})` : ''}${place(r)}`
-    const all = [...pantry.map(fmt), ...fromList.map((i) => String(i.name))]
+    const today = madridToday()
+    const spoiled = pantry.flatMap((r) => {
+      const v = spoiledVerdict(r, today)
+      return v ? [{ row: r, reason: v.reason }] : []
+    })
+    const spoiledIds = new Set(spoiled.map((s) => s.row.id))
+    const all = [...pantry.filter((r) => !spoiledIds.has(r.id)).map(fmt), ...fromList.map((i) => String(i.name))]
+    const good = all.length ? `Tienes en casa: ${all.slice(0, 40).join(', ')}${all.length > 40 ? '…' : ''}.` : 'No tienes en casa nada que se pueda cocinar.'
+    const past = spoiled.length
+      ? ` PASADO, NO LO PROPONGAS para cocinar (ni «si es fresco»); dile que hay que tirarlo sin probarlo y ofrece quitarlo de la despensa: ${spoiled.map((s) => `${fmt(s.row)}: ${s.reason}`).join('; ')}.`
+      : ''
     return {
-      data: { pantry, fromList },
-      summary: `Tienes en casa: ${all.slice(0, 40).join(', ')}${all.length > 40 ? '…' : ''}.`,
+      data: { pantry, fromList, spoiled: spoiled.map((s) => ({ id: s.row.id, name: s.row.name, reason: s.reason })) },
+      summary: `${good}${past}`,
       uiHint: 'text',
     }
   },
@@ -1754,100 +2303,234 @@ function findPantryRow<T extends { name: string }>(rows: T[], query: string): T 
   )
 }
 
+/**
+ * PRO-349: «nos quedan 4 huevos y medio brócoli» leaves that amount in the
+ * pantry too (a row's amount is set, not added: it's what's left). Before,
+ * an amount only reached the list, or the pantry got «huevos 1 u», while Mimo
+ * said both were in the pantry (Dani y Sara, 2026-10-22). Returns what the pantry holds now, e.g. «Huevos: 4 u».
+ */
+async function storePantryAmount(
+  ctx: SkillContext,
+  pantryHit: { id: string } | null,
+  name: string,
+  amount: { quantity?: number; unit?: string },
+  location: AddPantryInput['location'],
+  pantry?: { id: string; name: string }[],
+): Promise<string | null> {
+  const b = toBuyable(amount.quantity, amount.unit)
+  if (b.quantity == null || !b.unit) return null
+  const unit = b.unit as AddPantryInput['unit']
+  let row: { name: string; quantity: number; unit: string } | null = null
+  if (pantryHit) {
+    row = await patchPantryForUser(ctx.userId, pantryHit.id, { quantity: b.quantity, unit, ...(location ? { location } : {}) }, ctx.db)
+  } else {
+    try {
+      const added = await addPantryForUser(ctx.userId, { name: String(b.suffix ? `${name} (${b.suffix})` : name).trim().slice(0, 80), quantity: b.quantity, unit, location }, ctx.db)
+      if (pantry && !pantry.includes(added)) pantry.push(added)
+      row = added
+    } catch (err) {
+      if (!(err instanceof NoHouseholdError)) throw err
+    }
+  }
+  return row ? `${row.name}: ${Math.round(row.quantity * 100) / 100} ${row.unit}` : null
+}
+
+type StockParams = { ingredient: string; inStock?: boolean; location?: string; quantity?: number; unit?: string }
+
+/** What mark_in_stock reads once per call: the pantry and the latest list (PRO-1294: one read for a whole dictation). */
+interface StockState {
+  pantry: Awaited<ReturnType<typeof listPantryForUser>>
+  list: Awaited<ReturnType<typeof latestShoppingList>>
+  items: any[]
+  /** One product writes the list at once; a batch, once at the end. */
+  saveList: () => Promise<void>
+}
+
+/** One product of mark_in_stock. A result with `data: null` changed nothing (a doubt, in a batch). */
+async function markOneInStock(params: StockParams, ctx: SkillContext, state: StockState): Promise<SkillResult> {
+  const { userId, db } = ctx
+  const { list, items, pantry } = state
+  // A menu line before a manual one with the same name (PRO-1265: «arroz» twice in «Ya en casa»).
+  const item = list ? (findShoppingItem(items.filter((i) => i?.kind !== 'manual'), params.ingredient) ?? findShoppingItem(items, params.ingredient)) : null
+  const pantryHit = findPantryRow(pantry, params.ingredient)
+  const current = item ? Boolean(item.inStock) : Boolean(pantryHit)
+  const next = params.inStock != null ? !!params.inStock : !current
+
+  // «Nos queda una cebolla» (PRO-182): the list buys only the rest of a menu line.
+  if (item && item.ingredientId && item.kind !== 'manual' && item.kind !== 'staple' && params.quantity != null && params.quantity >= 0 && params.inStock !== false) {
+    const b = toBuyable(params.quantity, params.unit)
+    let have: number | null = b.quantity ?? (params.quantity === 0 ? 0 : null)
+    if (have != null && have > 0 && b.unit && b.unit !== item.unit) {
+      const [ing] = await db
+        .select({ density: ingredients.density, unitWeight: ingredients.unitWeight })
+        .from(ingredients)
+        .where(eq(ingredients.id, item.ingredientId))
+        .limit(1)
+      have = convertUnits(have, b.unit as any, item.unit, ing?.density, ing?.unitWeight)
+    }
+    if (have == null) {
+      return {
+        data: null,
+        summary: `No he podido pasar esa cantidad a la unidad de la lista (${item.unit}). ¿Cuánto ${item.name} os queda en ${item.unit}?`,
+        uiHint: 'text',
+      }
+    }
+    setHaveAtHome(item, have)
+    await state.saveList()
+    const left = item.inStock ? 0 : Math.max(0, item.quantity - (item.haveQuantity ?? 0))
+    const fmt = (n: number) => `${Math.round(n * 10) / 10} ${item.unit}`
+    const where = isPantryLocation(params.location) ? params.location : undefined
+    const stored = params.quantity > 0 ? await storePantryAmount(ctx, pantryHit, String(item.name), params, where, pantry) : null
+    const pantryLine = stored ? ` En la despensa queda apuntado: ${stored}.` : ''
+    return {
+      data: { name: item.name, inStock: item.inStock, haveQuantity: item.haveQuantity ?? null, toBuy: left, pantry: stored },
+      summary: item.inStock
+        ? `${item.name}: con lo que tenéis llega; marcado como en casa.${pantryLine}`
+        : `${item.name}: apuntado lo que os queda; en la lista quedan ${fmt(left)} por comprar (el menú pide ${fmt(item.quantity)}).${pantryLine}`,
+      uiHint: 'confirmation',
+    }
+  }
+
+  let touched = false
+  // A manual line never goes «en casa» by itself (PRO-1265): «tengo tamari»
+  // goes to the pantry; the household's own line stays as they left it.
+  if (item && !(next && item.kind === 'manual')) {
+    item.inStock = next
+    await state.saveList()
+    touched = true
+  }
+  const location = isPantryLocation(params.location) ? params.location : undefined
+  // With an amount («tengo 4 huevos»), the pantry keeps that amount (PRO-349).
+  const stored = next && params.quantity != null && params.quantity > 0
+    ? await storePantryAmount(ctx, pantryHit, String(item?.name ?? params.ingredient), params, location, pantry)
+    : null
+  if (stored) touched = true
+  // Without one, a menu line's amount: «Ya en casa» is what the pantry holds (PRO-1265).
+  if (!stored && next && item?.ingredientId && item.kind !== 'manual' && item.kind !== 'staple') {
+    const [ing] = await db
+      .select({ density: ingredients.density, unitWeight: ingredients.unitWeight })
+      .from(ingredients)
+      .where(eq(ingredients.id, item.ingredientId))
+      .limit(1)
+    const convert: ConvertQty = (_id, q, from, to) => convertUnits(q, from, to, ing?.density, ing?.unitWeight)
+    await syncPantryForLine(userId, item, true, { convert, location, db })
+    touched = true
+    if (location && pantryHit && (pantryHit as { location?: string }).location !== location) await patchPantryForUser(userId, pantryHit.id, { location }, db)
+    return {
+      data: { name: item.name, inStock: true },
+      summary: `${item.name} marcado como en casa${location && location !== 'despensa' ? ` (${location})` : ''}.`,
+      uiHint: 'confirmation',
+    }
+  }
+  if (!stored && next && pantryHit && location && (pantryHit as { location?: string }).location !== location) {
+    await patchPantryForUser(userId, pantryHit.id, { location }, db)
+    touched = true
+  }
+  if (!stored && next && !pantryHit) {
+    try {
+      const added = await addPantryForUser(userId, { name: String(item?.name ?? params.ingredient).trim().slice(0, 80), location }, db)
+      if (!pantry.includes(added)) pantry.push(added)
+      touched = true
+    } catch (err) {
+      if (!(err instanceof NoHouseholdError)) throw err
+    }
+  }
+  if (!next && pantryHit) {
+    await deletePantryForUser(userId, pantryHit.id, db)
+    if (pantry.includes(pantryHit)) pantry.splice(pantry.indexOf(pantryHit), 1)
+    touched = true
+  }
+  if (!touched) {
+    return {
+      data: null,
+      summary: list
+        ? `No he encontrado "${params.ingredient}" en tu lista ni en la despensa.`
+        : 'Necesitas tener una lista de la compra activa para gestionar la despensa.',
+      uiHint: 'text',
+    }
+  }
+  const name = item?.name ?? pantryHit?.name ?? params.ingredient
+  return {
+    data: { name, inStock: next, ...(stored ? { pantry: stored } : {}) },
+    summary: next
+      ? `${name} marcado como en casa${location && location !== 'despensa' ? ` (${location})` : ''}.${stored ? ` En la despensa queda apuntado: ${stored}.` : ''}`
+      : `${name} eliminado de la despensa.`,
+    uiHint: 'confirmation',
+  }
+}
+
 const markInStock: SkillDefinition = {
   name: 'mark_in_stock',
   description:
-    'El usuario dice que tiene o que se le ha acabado un ingrediente. "tengo X" → inStock:true (lo apunta en la despensa y lo marca "ya lo tengo" en la lista); "se acabo X" / "ya no tengo X" → false (lo quita de ambas). Sin inStock alterna. Si dice CUANTO le queda ("nos queda una cebolla y medio pimiento", "tengo 200 g de arroz"), pasa quantity (y unit si la dice): la lista compra solo lo que falta en vez de marcar toda la linea; una llamada por ingrediente.',
+    'El usuario dice que tiene o que se le ha acabado un ingrediente. "tengo X" → inStock:true (lo apunta en la despensa y lo marca "ya lo tengo" en la lista); "se acabo X" / "ya no tengo X" → false (lo quita de ambas). Sin inStock alterna. Si dice CUANTO le queda ("nos queda una cebolla y medio pimiento", "tengo 200 g de arroz"), pasa quantity (y unit si la dice): la lista compra solo lo que falta en vez de marcar toda la linea. Varios ingredientes ("tengo cebolla, ajo y pimiento", "se me han acabado la leche y los huevos") van en UNA sola llamada con items (hasta 100), nunca una llamada por ingrediente; cada item hereda inStock y location si no los lleva. Devuelve cuantos ha apuntado y las dudas: lo que no ha reconocido se lo preguntas al usuario.',
   parameters: {
     type: 'object',
     properties: {
-      ingredient: { type: 'string', description: 'Nombre del ingrediente (acepta coincidencia parcial)' },
+      ingredient: { type: 'string', description: 'Nombre del ingrediente (acepta coincidencia parcial). Para varios, items' },
       inStock: { type: 'boolean', description: 'true si tiene, false si no. Si se omite, alterna el estado.' },
       location: { type: 'string', enum: ['nevera', 'congelador', 'despensa'], description: 'Donde lo tiene, si lo dice ("tengo pollo en el congelador"). Si ya estaba apuntado en otro sitio, lo cambia de sitio.' },
       quantity: { type: 'number', description: 'Cuanto le queda en casa (0.5 = medio). Solo si lo dice.' },
       unit: { type: 'string', description: 'Unidad de quantity: unidades, g, kg, ml, l… Sin unidad = unidades.' },
+      items: {
+        type: 'array',
+        maxItems: PANTRY_BATCH_MAX,
+        description: 'Varios ingredientes en una llamada',
+        items: {
+          type: 'object',
+          properties: {
+            ingredient: { type: 'string' },
+            inStock: { type: 'boolean' },
+            location: { type: 'string', enum: ['nevera', 'congelador', 'despensa'] },
+            quantity: { type: 'number' },
+            unit: { type: 'string' },
+          },
+          required: ['ingredient'],
+        },
+      },
     },
-    required: ['ingredient'],
+    required: [],
   },
-  async handler(params: { ingredient: string; inStock?: boolean; location?: string; quantity?: number; unit?: string }, ctx) {
-    const { userId, db } = ctx
-    const pantry = await listPantryForUser(userId, db).catch(() => [])
+  async handler(params: StockParams & { items?: StockParams[] }, ctx) {
+    const pantry = await listPantryForUser(ctx.userId, ctx.db).catch(() => [])
     const list = await latestShoppingList(ctx)
     const items = ((list?.items as any[]) ?? []).slice()
-    const item = list ? findShoppingItem(items, params.ingredient) : null
-    const pantryHit = findPantryRow(pantry, params.ingredient)
-    const current = item ? Boolean(item.inStock) : Boolean(pantryHit)
-    const next = params.inStock != null ? !!params.inStock : !current
-
-    // «Nos queda una cebolla» (PRO-182): the list buys only the rest of a menu line.
-    if (item && item.ingredientId && item.kind !== 'manual' && item.kind !== 'staple' && params.quantity != null && params.quantity >= 0 && params.inStock !== false) {
-      const b = toBuyable(params.quantity, params.unit)
-      let have: number | null = b.quantity ?? (params.quantity === 0 ? 0 : null)
-      if (have != null && have > 0 && b.unit && b.unit !== item.unit) {
-        const [ing] = await db
-          .select({ density: ingredients.density, unitWeight: ingredients.unitWeight })
-          .from(ingredients)
-          .where(eq(ingredients.id, item.ingredientId))
-          .limit(1)
-        have = convertUnits(have, b.unit as any, item.unit, ing?.density, ing?.unitWeight)
-      }
-      if (have == null) {
-        return {
-          data: null,
-          summary: `No he podido pasar esa cantidad a la unidad de la lista (${item.unit}). ¿Cuánto ${item.name} os queda en ${item.unit}?`,
-          uiHint: 'text',
-        }
-      }
-      setHaveAtHome(item, have)
-      await db.update(shoppingLists).set({ items }).where(eq(shoppingLists.id, list.id))
-      const left = item.inStock ? 0 : Math.max(0, item.quantity - (item.haveQuantity ?? 0))
-      const fmt = (n: number) => `${Math.round(n * 10) / 10} ${item.unit}`
-      return {
-        data: { name: item.name, inStock: item.inStock, haveQuantity: item.haveQuantity ?? null, toBuy: left },
-        summary: item.inStock
-          ? `${item.name}: con lo que tenéis llega; marcado como en casa.`
-          : `${item.name}: apuntado lo que os queda; en la lista quedan ${fmt(left)} por comprar (el menú pide ${fmt(item.quantity)}).`,
-        uiHint: 'confirmation',
-      }
+    const batch = Array.isArray(params.items) && params.items.length > 0
+    let listDirty = false
+    const saveList = async () => {
+      if (batch) listDirty = true
+      else if (list) await ctx.db.update(shoppingLists).set({ items }).where(eq(shoppingLists.id, list.id))
     }
-
-    let touched = false
-    if (item) {
-      item.inStock = next
-      await db.update(shoppingLists).set({ items }).where(eq(shoppingLists.id, list.id))
-      touched = true
+    const state: StockState = { pantry, list, items, saveList }
+    if (!batch) {
+      if (!pantryNameOk(params.ingredient)) return { data: null, summary: 'Falta el ingrediente; no he cambiado nada.', uiHint: 'text' }
+      return markOneInStock(params, ctx, state)
     }
-    const location = isPantryLocation(params.location) ? params.location : undefined
-    if (next && pantryHit && location && (pantryHit as { location?: string }).location !== location) {
-      await patchPantryForUser(userId, pantryHit.id, { location }, db)
-      touched = true
-    }
-    if (next && !pantryHit) {
+    // PRO-1294: the whole dictation in one call; what it can't place is a doubt, never an error.
+    const done: { location?: string; removed?: boolean }[] = []
+    const doubts: string[] = []
+    for (const raw of params.items!.slice(0, PANTRY_BATCH_MAX)) {
+      const one: StockParams = { inStock: params.inStock, location: params.location, ...raw, ingredient: String(raw?.ingredient ?? '').trim() }
+      if (!pantryNameOk(one.ingredient)) {
+        if (one.ingredient) doubts.push(one.ingredient.slice(0, 40))
+        continue
+      }
       try {
-        await addPantryForUser(userId, { name: String(item?.name ?? params.ingredient).trim().slice(0, 80), location }, db)
-        touched = true
+        const r = await markOneInStock(one, ctx, state)
+        const d = r.data as { inStock?: boolean } | null
+        if (d) done.push({ location: isPantryLocation(one.location) ? one.location : undefined, removed: d.inStock === false })
+        else doubts.push(one.ingredient.slice(0, 40))
       } catch (err) {
-        if (!(err instanceof NoHouseholdError)) throw err
+        console.warn('[mark_in_stock] item failed:', one.ingredient, (err as Error)?.message ?? err)
+        doubts.push(one.ingredient.slice(0, 40))
       }
     }
-    if (!next && pantryHit) {
-      await deletePantryForUser(userId, pantryHit.id, db)
-      touched = true
-    }
-    if (!touched) {
-      return {
-        data: null,
-        summary: list
-          ? `No he encontrado "${params.ingredient}" en tu lista ni en la despensa.`
-          : 'Necesitas tener una lista de la compra activa para gestionar la despensa.',
-        uiHint: 'text',
-      }
-    }
-    const name = item?.name ?? pantryHit?.name ?? params.ingredient
+    if (listDirty && list) await ctx.db.update(shoppingLists).set({ items }).where(eq(shoppingLists.id, list.id))
+    const added = done.filter((d) => !d.removed).length
     return {
-      data: { name, inStock: next },
-      summary: next ? `${name} marcado como en casa${location && location !== 'despensa' ? ` (${location})` : ''}.` : `${name} eliminado de la despensa.`,
-      uiHint: 'confirmation',
+      // data.name/inStock stay out: activityEvents logs one product, not a batch.
+      data: done.length ? { added, removed: done.length - added, doubts } : null,
+      summary: pantryBatchSummary(done, doubts),
+      uiHint: done.length ? 'confirmation' : 'text',
     }
   },
 }
@@ -1915,7 +2598,7 @@ const getMyRecipes: SkillDefinition = {
 // 5. ── get_menu_history ────────────────────────────────────
 const getMenuHistory: SkillDefinition = {
   name: 'get_menu_history',
-  description: 'Devuelve los menus pasados del usuario para responder cuando dice "cuando comi X la ultima vez" o "que cocine la semana pasada".',
+  description: 'Devuelve los menus pasados del usuario (los platos de cada comida y cuales se marcaron como comidos) para responder cuando dice "cuando comi X la ultima vez" o "que cocine la semana pasada".',
   parameters: {
     type: 'object',
     properties: {
@@ -1925,27 +2608,34 @@ const getMenuHistory: SkillDefinition = {
   },
   async handler(params: { weeks?: number }, ctx) {
     const { userId, db } = ctx
-    const limit = Math.max(1, Math.min(12, params.weeks ?? 4))
-    const rows = await db
-      .select({ id: menus.id, weekStart: menus.weekStart, days: menus.days })
-      .from(menus)
-      .where(scopeWhere(menus.userId, menus.householdId, await resolveScope(userId, db)))
-      .orderBy(desc(menus.weekStart))
-      .limit(limit)
+    const limit = Math.max(1, Math.min(12, Number(params.weeks) || 4))
+    // PRO-1384: a failed read says so, never an empty history.
+    let rows: { id: string; weekStart: string; days: unknown }[]
+    try {
+      rows = await db
+        .select({ id: menus.id, weekStart: menus.weekStart, days: menus.days })
+        .from(menus)
+        .where(and(
+          scopeWhere(menus.userId, menus.householdId, await resolveScope(userId, db)),
+          lte(menus.weekStart, madridWeekStart()),
+        ))
+        .orderBy(desc(menus.weekStart))
+        .limit(limit)
+    } catch (err) {
+      console.error('[get_menu_history] read failed', err)
+      return {
+        data: { error: 'read_failed' },
+        summary: 'ERROR: no he podido leer el historial de menus ahora mismo. Dile que ha fallado al leerlo y que lo intente en un rato; no digas que no hay platos ni inventes ninguno.',
+        uiHint: 'text',
+      }
+    }
     if (rows.length === 0) {
       return { data: [], summary: 'No tienes historial de menus.', uiHint: 'text' }
     }
-    const summary = rows.map((m: any) => {
-      const meals = new Set<string>()
-      for (const d of (m.days as any[]) ?? []) {
-        for (const slot of Object.values(d) as any[]) {
-          if (slot?.recipeName) meals.add(slot.recipeName)
-        }
-      }
-      const list = [...meals].slice(0, 8).join(', ')
-      return `${m.weekStart}: ${list}${meals.size > 8 ? '…' : ''}`
-    }).join(' | ')
-    return { data: rows, summary: `Historial: ${summary}`, uiHint: 'menu' }
+    const weeks = await Promise.all(rows.map(async (m) =>
+      menuHistoryWeek(String(m.weekStart), await fillRecipeNames(m.days, db))))
+    const summary = weeks.map(menuHistoryLine).join(' | ')
+    return { data: weeks, summary: `Historial (los marcados «(comida)» se comieron): ${summary}`, uiHint: 'menu' }
   },
 }
 
@@ -1970,8 +2660,8 @@ const scaleRecipeSkill: SkillDefinition = {
       .select()
       .from(recipes)
       .where(and(await visibleWhere(ctx), or(
-        ilike(recipes.name, `%${params.recipeName}%`),
-        ...params.recipeName.split(/\s+/).filter(w => w.length >= 3).map(w => ilike(recipes.name, `%${w}%`)),
+        recipeNameContains(params.recipeName),
+        ...params.recipeName.split(/\s+/).filter(w => w.length >= 3).map(w => recipeNameContains(w)),
       )))
       .limit(1)
     if (!recipe) {
@@ -2048,8 +2738,8 @@ const suggestSubstitution: SkillDefinition = {
         .select({ name: recipes.name, allergens: recipes.allergens })
         .from(recipes)
         .where(and(await visibleWhere(ctx), or(
-          ilike(recipes.name, `%${params.recipeName}%`),
-          ...params.recipeName.split(/\s+/).filter(w => w.length >= 3).map(w => ilike(recipes.name, `%${w}%`)),
+          recipeNameContains(params.recipeName),
+          ...params.recipeName.split(/\s+/).filter(w => w.length >= 3).map(w => recipeNameContains(w)),
         )))
         .limit(1)
       if (recipe) {
@@ -2341,8 +3031,8 @@ const getWeekBalance: SkillDefinition = {
         .select()
         .from(recipes)
         .where(and(await visibleWhere(ctx), or(
-          ilike(recipes.name, `%${params.recipeName}%`),
-          ...params.recipeName.split(/\s+/).filter(w => w.length >= 3).map(w => ilike(recipes.name, `%${w}%`)),
+          recipeNameContains(params.recipeName),
+          ...params.recipeName.split(/\s+/).filter(w => w.length >= 3).map(w => recipeNameContains(w)),
         )))
         .limit(1)
       if (!recipe) {
@@ -2397,8 +3087,8 @@ const startCookingMode: SkillDefinition = {
       .select({ id: recipes.id, name: recipes.name })
       .from(recipes)
       .where(and(await visibleWhere(ctx), or(
-        ilike(recipes.name, `%${params.recipeName}%`),
-        ...params.recipeName.split(/\s+/).filter(w => w.length >= 3).map(w => ilike(recipes.name, `%${w}%`)),
+        recipeNameContains(params.recipeName),
+        ...params.recipeName.split(/\s+/).filter(w => w.length >= 3).map(w => recipeNameContains(w)),
       )))
       .limit(1)
     if (!recipe) {
@@ -2467,7 +3157,7 @@ const cookingStep: SkillDefinition = {
 const editRecipe: SkillDefinition = {
   name: 'edit_recipe',
   description:
-    'Edita una receta del usuario. Sólo el autor puede editar (las recetas del catálogo de Mimoia, con authorId null, no son editables). Útil para cambios de nombre, tiempos, dificultad, notas y trucos por voz. Para editar ingredientes o pasos completos sugiere abrir el editor.',
+    'Edita una receta del usuario. Sólo el autor puede editar (las recetas del catálogo de Mimoia, con authorId null, no son editables). Útil para cambios de nombre, tiempos, dificultad, notas y trucos por voz. Para cambiar cantidades o añadir, quitar o cambiar un ingrediente usa change_recipe_ingredients (también en recetas del catálogo: hace la copia del hogar); para reescribir los pasos, abre el editor.',
   parameters: {
     type: 'object',
     properties: {
@@ -2518,29 +3208,37 @@ const editRecipe: SkillDefinition = {
         .limit(1)
       target = row ?? null
     } else if (params.recipeName) {
-      // Look in user's own recipes first.
+      // Their own recipe first; else the one of this week's menu, else the
+      // catalogue's — so a recipe they can't edit gets «es del catálogo»,
+      // never «no la encuentro» (PRO-349: Laura's butter chicken was on her
+      // menu and Mimo said it couldn't find it).
       const candidates = await db
         .select({ id: recipes.id, name: recipes.name, authorId: recipes.authorId })
         .from(recipes)
-        .where(ilike(recipes.name, `%${params.recipeName}%`))
+        .where(and(await visibleWhere(ctx), recipeNameContains(params.recipeName)))
         .limit(10)
-      target = candidates.find((c: { authorId: string | null }) => c.authorId === userId) ?? null
+      const menuIds = new Set(menuRecipeDishes(await menuOfWeek(ctx, getWeekStart())).map((d) => d.recipeId))
+      target =
+        candidates.find((c: { authorId: string | null }) => c.authorId === userId) ??
+        candidates.find((c: { id: string }) => menuIds.has(c.id)) ??
+        candidates[0] ??
+        null
     }
 
     if (!target) {
       return {
         data: null,
         summary: params.recipeName
-          ? `No he encontrado una receta tuya que se llame "${params.recipeName}". Sólo puedes editar las recetas que tú has creado.`
-          : 'Necesito el nombre o el id de la receta que quieres editar.',
+          ? `No he encontrado ninguna receta que se llame "${params.recipeName}"; no he cambiado nada.`
+          : 'Necesito el nombre o el id de la receta que quieres editar; no he cambiado nada.',
         uiHint: 'text',
       }
     }
 
     if (target.authorId !== userId) {
       return {
-        data: null,
-        summary: `"${target.name}" es una receta del catálogo de Mimoia, no tuya. Para hacer cambios, primero añádela a tus recetas y edita la copia.`,
+        data: { recipeId: target.id, recipeName: target.name },
+        summary: `No he cambiado nada: "${target.name}" es una receta del catálogo de Mimoia, no tuya. Para cambiar cantidades o ingredientes usa change_recipe_ingredients, que hace la copia del hogar y pasa el menú a usarla; para otros cambios, primero añádela a sus recetas (add_recipe_to_mine) y edita la copia.`,
         uiHint: 'text',
       }
     }
@@ -2588,12 +3286,14 @@ const editRecipe: SkillDefinition = {
     if (changedFields.length === 0) {
       return {
         data: { recipeId: target.id },
-        summary: `Para editar "${target.name}" dime qué quieres cambiar (nombre, tiempo, dificultad, notas, trucos) o pídeme abrir el editor completo.`,
+        summary: `No he cambiado nada. Para editar "${target.name}" dime qué quieres cambiar (nombre, tiempo, dificultad, notas, trucos) o pídeme abrir el editor completo.`,
         uiHint: 'text',
       }
     }
 
     await db.update(recipes).set(updates).where(eq(recipes.id, target.id))
+    // «Semana tipo» (D-182): a new name may mean other dish types.
+    if (updates.name !== undefined) await refreshRecipeDishTypes(db, target.id)
 
     return {
       data: { recipeId: target.id, changed: changedFields },
@@ -2701,7 +3401,7 @@ const addRecipeToMine: SkillDefinition = {
       const candidates = await db
         .select({ id: recipes.id, name: recipes.name, authorId: recipes.authorId })
         .from(recipes)
-        .where(and(await visibleWhere(ctx), ilike(recipes.name, `%${params.recipeName}%`)))
+        .where(and(await visibleWhere(ctx), recipeNameContains(params.recipeName)))
         .limit(20)
       // Prefer Mimoia system recipes for "add to mine" (don't accidentally copy
       // your own recipe). If only your own match, refuse with a friendly
@@ -2737,94 +3437,9 @@ const addRecipeToMine: SkillDefinition = {
       }
     }
 
-    // Load child rows + clone in a transaction (mirrors POST /recipes/:id/copy
-    // semantics; we keep the logic local to the skill so the voice path doesn't
-    // depend on the HTTP route).
-    const sourceIngredients = await db
-      .select()
-      .from(recipeIngredients)
-      .where(eq(recipeIngredients.recipeId, source.id))
-
-    const sourceSteps = await db
-      .select()
-      .from(recipeSteps)
-      .where(eq(recipeSteps.recipeId, source.id))
-
-    const ingRowIdMap = new Map<string, string>()
-    for (const ing of sourceIngredients) {
-      ingRowIdMap.set(ing.id, crypto.randomUUID())
-    }
-
-    const [full] = await db.select().from(recipes).where(eq(recipes.id, source.id)).limit(1)
-    const baseInternalTags = (full.internalTags ?? []).filter(
-      (t: string) => t !== 'compartida' && t !== 'auto-extracted' && t !== 'from-url',
-    )
-    baseInternalTags.push('copied-from-catalog')
-
-    const newId = await db.transaction(async (tx: any) => {
-      const [inserted] = await tx
-        .insert(recipes)
-        .values({
-          name: full.name,
-          authorId: userId,
-          imageUrl: full.imageUrl,
-          servings: full.servings,
-          yieldText: full.yieldText,
-          prepTime: full.prepTime,
-          cookTime: full.cookTime,
-          activeTime: full.activeTime,
-          totalTime: full.totalTime,
-          difficulty: full.difficulty ?? 'medium',
-          meals: full.meals ?? [],
-          seasons: full.seasons ?? [],
-          equipment: full.equipment ?? [],
-          allergens: full.allergens ?? [],
-          notes: full.notes,
-          tips: full.tips,
-          substitutions: full.substitutions,
-          storage: full.storage,
-          nutritionPerServing: full.nutritionPerServing,
-          tags: full.tags ?? [],
-          internalTags: baseInternalTags,
-          sourceUrl: full.sourceUrl,
-          sourceType: 'manual',
-          copiedFromRecipeId: full.id,
-        })
-        .returning({ id: recipes.id })
-
-      if (sourceIngredients.length > 0) {
-        await tx.insert(recipeIngredients).values(
-          sourceIngredients.map((ing: any, i: number) => ({
-            id: ingRowIdMap.get(ing.id)!,
-            recipeId: inserted.id,
-            ingredientId: ing.ingredientId,
-            section: ing.section,
-            quantity: ing.quantity,
-            unit: ing.unit,
-            optional: ing.optional,
-            note: ing.note,
-            displayOrder: ing.displayOrder ?? i,
-          })),
-        )
-      }
-
-      if (sourceSteps.length > 0) {
-        await tx.insert(recipeSteps).values(
-          sourceSteps.map((s: any) => ({
-            recipeId: inserted.id,
-            index: s.index,
-            text: s.text,
-            durationMin: s.durationMin,
-            temperature: s.temperature,
-            technique: s.technique,
-            ingredientRefs: (s.ingredientRefs ?? []).map(
-              (oldId: string) => ingRowIdMap.get(oldId) ?? oldId,
-            ),
-          })),
-        )
-      }
-      return inserted.id
-    })
+    // Same copy as POST /recipes/:id/copy; kept apart from the HTTP route so
+    // the voice path doesn't depend on it (shared with change_recipe_ingredients).
+    const newId = await cloneRecipeForUser(db, userId, source.id)
 
     return {
       data: { recipeId: newId, name: source.name },
@@ -2846,7 +3461,7 @@ const addRecipeToMine: SkillDefinition = {
 const updateMemory: SkillDefinition = {
   name: 'update_memory',
   description:
-    'Guarda en la memoria del usuario un dato persistente que mencione en la conversación (disgustos, equipo de cocina, presupuesto, preferencias de cocina, días con poco tiempo, hábitos de preparación, etc.). Llámalo SIEMPRE que el usuario diga "recuerda que…", "ya no me gusta…", "no me apetece nunca…", "tengo / no tengo (electrodoméstico)", "los lunes no cocino", "el presupuesto semanal es…", "preferimos cocina mediterránea", "siempre congelo el pescado", "pongo las legumbres en remojo la noche antes". Acepta un array de hechos para cubrir varios cambios en un único turno. Usa claves canónicas: dislikes (array), equipment (array), restrictions (array), weekly_budget_eur (number), cuisine_bias (object cuisine->0..100), time_available (object weekday->minutes), cooking_skill ("easy"|"medium"|"advanced"), meal_times (object meal->"HH:MM"), notes (array), nutrition_principles (array), prep_habits (array), physical.age, physical.weight_kg, physical.height_cm, physical.activity_level, household.adults, household.kids_2_to_10, region (comunidad autónoma del hogar, código: AN Andalucía, AR Aragón, AS Asturias, IB Illes Balears, CN Canarias, CB Cantabria, CM Castilla-La Mancha, CL Castilla y León, CT Cataluña, EX Extremadura, GA Galicia, MD Madrid, MC Murcia, NC Navarra, PV País Vasco, RI La Rioja, VC Comunitat Valenciana, CE Ceuta, ML Melilla; sus festivos van como fin de semana en el menú).',
+    'Guarda en la memoria del usuario un dato persistente que mencione en la conversación (disgustos, equipo de cocina, presupuesto, preferencias de cocina, días con poco tiempo, hábitos de preparación, etc.). «Sin X», «no me sugieras X», «prescindir de X», «no comemos X» van SIEMPRE en dislikes (no en notes), también las familias enteras: «legumbres», «arroz», «patata», «casquería», «cerdo», «carne roja», «marisco», «pescado» (el menú las entiende con todo lo que llevan). Una dieta no es un gusto: «vegetariano», «vegano», «sin carne ni pescado», «sin alcohol», «sin cerdo» (por dieta, no porque no les guste), «halal», «sin gluten», «sin lactosa» y las alergias van en restrictions, con esas palabras. Las notes no cambian el menú: lo que es una regla del menú va en dislikes, en note_ficha_fact (menu_rule) o en la semana tipo. Llámalo SIEMPRE que el usuario diga "recuerda que…", "ya no me gusta…", "no me apetece nunca…", "tengo / no tengo (electrodoméstico)", "los lunes no cocino", "el presupuesto semanal es…", "preferimos cocina mediterránea", "siempre congelo el pescado", "pongo las legumbres en remojo la noche antes". Acepta un array de hechos para cubrir varios cambios en un único turno. Usa claves canónicas: dislikes (array), equipment (array), restrictions (array), weekly_budget_eur (number), cuisine_bias (object cuisine->0..100), time_available (object weekday->{"activo":minutos de trabajo,"total":minutos hasta la mesa}, cada uno opcional; solo cambian los dias y el limite que pasas, 0 lo quita), cooking_skill ("easy"|"medium"|"advanced"), meal_times (object meal->"HH:MM"), notes (array), nutrition_principles (array), prep_habits (array), physical.age, physical.weight_kg, physical.height_cm, physical.activity_level, household.adults, household.kids_2_to_10, caprichos_per_week (platos de capricho que el menú puede poner a la semana: 0 «vamos justos», 1 lo normal, 3 «nos da igual el precio»), region (comunidad autónoma del hogar, código: AN Andalucía, AR Aragón, AS Asturias, IB Illes Balears, CN Canarias, CB Cantabria, CM Castilla-La Mancha, CL Castilla y León, CT Cataluña, EX Extremadura, GA Galicia, MD Madrid, MC Murcia, NC Navarra, PV País Vasco, RI La Rioja, VC Comunitat Valenciana, CE Ceuta, ML Melilla; sus festivos van como fin de semana en el menú).',
   parameters: {
     type: 'object',
     properties: {
@@ -2887,13 +3502,49 @@ const updateMemory: SkillDefinition = {
     const { userId } = ctx
     // Over WhatsApp health data is never stored (PRO-24): drop those facts
     // and point to the web profile.
+    // PRO-1041: the allergies among them go to the web link, already marked.
+    const saidAllergies = params.facts
+      .filter((f) => f.key === 'restrictions')
+      .flatMap((f) => (Array.isArray(f.value) ? f.value : [f.value]))
+      .filter((v): v is string => typeof v === 'string')
+    // PRO-1305 (D-1025): an allergy said in the chat (web or WhatsApp) goes
+    // through the chat's permission: saved with the code's notice, or the
+    // one-time question; «ya no…» deletes it. The rest of the facts go on.
+    let allergyNote = ''
+    if (params.facts.some((f) => f.key === 'restrictions')) {
+      const removed = params.facts
+        .filter((f) => f.key === 'restrictions')
+        .flatMap((f) => (Array.isArray((f as { remove?: unknown }).remove) ? ((f as { remove?: unknown[] }).remove as unknown[]) : []))
+      const notes = [
+        saidAllergies.length ? await noteChatAllergies(ctx, saidAllergies) : null,
+        removed.length ? await deleteChatAllergies(ctx, removed) : null,
+      ]
+      if (notes.some((n) => n !== null)) {
+        allergyNote = notes.filter(Boolean).join(' ')
+        params = { facts: params.facts.filter((f) => f.key !== 'restrictions') }
+        if (params.facts.length === 0) return { data: null, summary: allergyNote, uiHint: 'text' }
+      }
+    }
     if (ctx.channel === 'whatsapp' && params.facts.some((f) => isHealthMemoryKey(f.key))) {
       params = { facts: params.facts.filter((f) => !isHealthMemoryKey(f.key)) }
-      if (params.facts.length === 0) return { data: null, summary: WHATSAPP_HEALTH_DATA_REPLY, uiHint: 'text' }
+      if (params.facts.length === 0) {
+        return { data: null, summary: [allergyNote, !allergyNote && saidAllergies.length ? saidAllergyReply(saidAllergies, 'whatsapp') : whatsappHealthReply(ctx)].filter(Boolean).join(' '), uiHint: 'text' }
+      }
+    }
+    // PRO-201: what the household doesn't eat by diet («vegetariano», «sin
+    // alcohol», «sin cerdo») is a restriction, not a taste or a note — when it
+    // can be written (not WhatsApp, with the consent); otherwise the facts stay
+    // as they came and the menu still reads the dislikes.
+    if (ctx.channel !== 'whatsapp') {
+      const diet = divertDietFacts(params.facts)
+      if (diet.diverted.length > 0 && (await hasHealthConsent(userId))) params = { facts: diet.facts }
     }
     const { setMemoryBatch, getMemoryForUser, UnknownMemoryKeyError, MemoryValueValidationError, HealthConsentRequiredError } = await import('../userMemoryStore.js')
     const current = await getMemoryForUser(userId).catch(() => ({}))
-    const { facts: merged, keptManual } = mergeMemoryFacts(current as Record<string, { value: unknown; source?: string }>, params.facts)
+    const { facts: mergedSaid, keptManual } = mergeMemoryFacts(current as Record<string, { value: unknown; source?: string }>, params.facts)
+    // PRO-1381: a minor's name never goes to the memory, only an alias («la mayor»).
+    const minors = aliasMinorNames(mergedSaid.map((f) => f.value), ctx.said)
+    const merged = mergedSaid.map((f, i) => ({ ...f, value: minors.value[i] }))
     if (merged.length === 0) {
       return {
         data: null,
@@ -2907,12 +3558,20 @@ const updateMemory: SkillDefinition = {
       // user set by hand unless they asked for the change (confidence 1).
       // PRO-316: the ficha gets it too, with where it was said.
       const signal = ctx.channel === 'whatsapp' ? 'whatsapp' : ctx.channel === 'voice' ? 'voice' : ctx.channel === 'onboarding' ? 'onboarding' : 'chat'
-      await setMemoryBatch(userId, merged, 'inferred', { signal })
+      // PRO-201: allergies and diet are never deduced: the person said them
+      // («Lo dijiste tú» in «Tu ficha»), out of the sign-up.
+      const facts = ctx.channel === 'onboarding' ? merged : merged.map((f) => (f.key === 'restrictions' ? { ...f, source: 'manual' as const } : f))
+      await setMemoryBatch(userId, facts, 'inferred', { signal })
     } catch (err) {
       if (err instanceof HealthConsentRequiredError) {
         return {
           data: null,
-          summary: err.code === 'RELIGION_CONSENT_REQUIRED' ? RELIGION_CONSENT_SKILL_REPLY : HEALTH_CONSENT_SKILL_REPLY,
+          summary:
+            err.code === 'RELIGION_CONSENT_REQUIRED'
+              ? RELIGION_CONSENT_SKILL_REPLY
+              : saidAllergies.length
+                ? saidAllergyReply(saidAllergies, ctx.channel)
+                : HEALTH_CONSENT_SKILL_REPLY,
           uiHint: 'text',
         }
       }
@@ -2936,7 +3595,7 @@ const updateMemory: SkillDefinition = {
     const kept = keptManual.length ? ` No he tocado ${keptManual.join(', ')}: lo puso el usuario a mano.` : ''
     return {
       data: { updated: merged.length },
-      summary: `Apuntado. (${keys})${kept}`,
+      summary: `Apuntado. (${keys})${kept}${allergyNote ? ` ${allergyNote}` : ''}${minorAliasNote(minors.swapped)}`,
       uiHint: 'confirmation',
     }
   },
@@ -2951,7 +3610,7 @@ const updateMemory: SkillDefinition = {
 export const importRecipeFromUrlSkill: SkillDefinition = {
   name: 'import_recipe_from_url',
   description:
-    'Importa una receta desde un enlace (video de YouTube, articulo/blog de cocina o post de Instagram/TikTok) y la guarda en las recetas del usuario. Usala cuando el usuario comparta o pegue un enlace de una receta o pida "guardame esta receta". Tarda unos segundos. Devuelve el id y el nombre de la receta guardada.',
+    'Importa una receta desde un enlace (video de YouTube, articulo/blog de cocina o post publico de Instagram/TikTok) y la guarda en las recetas del usuario. Usala cuando el usuario comparta o pegue un enlace de una receta o pida "guardame esta receta". Tarda unos segundos. Devuelve el id y el nombre de la receta guardada. Lee el texto (subtitulos, descripcion o pie del post), nunca el video en si; no lee Facebook, X/Twitter, Pinterest, Threads ni Vimeo: no ofrezcas pegar enlaces de esas redes. Si falla, dice el motivo en una frase y que si funciona: pasalo tal cual.',
   parameters: {
     type: 'object',
     properties: {
@@ -2964,6 +3623,11 @@ export const importRecipeFromUrlSkill: SkillDefinition = {
     if (!/^https?:\/\/\S+$/i.test(url)) {
       return { data: null, summary: 'La URL no es valida. Pide al usuario el enlace completo.', uiHint: 'text' }
     }
+    // PRO-1301: a network the import doesn't read is said up front, without trying.
+    const network = unsupportedNetwork(url)
+    if (network) {
+      return { data: null, summary: `No se ha guardado nada. Responde al usuario con esto, tal cual: «${unsupportedNetworkReply(network)}»`, uiHint: 'text' }
+    }
     try {
       const saved = await importRecipeFromUrl(url, ctx.userId)
       const review = saved.warnings.length > 0
@@ -2975,23 +3639,20 @@ export const importRecipeFromUrlSkill: SkillDefinition = {
         uiHint: 'recipe',
       }
     } catch (err: any) {
-      if (err instanceof NeedsScreenshotError) {
-        // Plan B for Instagram/TikTok and unreadable pages: a screenshot, which the photo import
-        // reads (a WhatsApp photo is imported directly).
+      if (err instanceof NotARecipeError) {
+        return { data: null, summary: `El enlace no parece contener una receta cocinable: «${untrustedText(err.reason, 160)}». Si quiere guardar otra: ${IMPORT_WORKS}`, uiHint: 'text' }
+      }
+      // PRO-1301: the motive in one sentence and what does work (a screenshot
+      // among them: the photo import reads it, and a WhatsApp photo right after
+      // takes this link as its source, whatsapp/photoSource.ts, which looks for
+      // the screenshot message kept in brackets).
+      const reason = importFailureReason(err)
+      if (reason) {
         return {
           data: null,
-          summary: `No se ha guardado nada. Responde al usuario exactamente: «${err.message}».`,
+          summary: `No se ha guardado nada [${err.message}]. Responde al usuario con esto, tal cual, sin añadir otra causa: «${importFailureReply(reason)}»`,
           uiHint: 'text',
         }
-      }
-      if (err instanceof NotARecipeError) {
-        return { data: null, summary: `El enlace no parece contener una receta cocinable: «${untrustedText(err.reason, 160)}»`, uiHint: 'text' }
-      }
-      if (err instanceof NoExtractableContentError || err instanceof PageFetchError) {
-        return { data: null, summary: `No se pudo leer el contenido del enlace: ${err.message}`, uiHint: 'text' }
-      }
-      if (err instanceof UnsafeUrlError) {
-        return { data: null, summary: `No se puede importar ese enlace: ${err.message} Pide un enlace público a la receta.`, uiHint: 'text' }
       }
       throw err
     }
@@ -3031,6 +3692,7 @@ export const skills: SkillDefinition[] = [
   cookingStep,
   // Improvements 2026-05:
   editRecipe,
+  changeRecipeIngredients,
   updateHousehold,
   addRecipeToMine,
   updateMemory,
@@ -3044,18 +3706,28 @@ export const skills: SkillDefinition[] = [
   ...householdHabitsSkills,
   // Mimo habla de la ficha (PRO-319, specs/household-profile.md) — fichaSkills.ts:
   ...fichaSkills,
+  // PRO-1305: borrar una alergia o retirar el permiso desde el chat.
+  ...chatAllergySkills,
   // «Afina tu menú»: ver y quitar valoraciones (PRO-297) — tasteSkills.ts:
   ...tasteSkills,
   // Comidas fijas (PRO-218, specs/menus.md):
   ...fixedMealSkills,
   // PRO-223: «mañana me llevo táper».
   ...taperSkills,
+  // «Semana tipo» por Mimo (D-182 fase 3, specs/advisor.md):
+  ...weekTypeSkills,
   // Menú del cole (PRO-224, specs/menus.md):
   ...schoolMenuSkills,
   // PRO-228: «Sí, mételo» al repaso mensual del congelador.
   ...freezerSkills,
+  // PRO-1046: el día de lote («el domingo hacemos batch para lunes a jueves»).
+  ...batchDaySkills,
+  // PRO-1035: los platos de la semana, mirados para la ración del bebé.
+  ...babyMenuSkills,
   // La receta del día (PRO-1099, specs/recipe-of-the-day.md):
   ...recipeOfTheDaySkills,
+  // PRO-1301: la hora del menú del día y de la pregunta de la cena.
+  ...alertTimeSkills,
 ]
 
 /**
@@ -3069,15 +3741,29 @@ export const skills: SkillDefinition[] = [
  */
 const HIDDEN_ON_WHATSAPP = new Set(['set_timer', 'cooking_step'])
 
-export function toolsFor(opts: { mode?: string; onboarding?: boolean } = {}): SkillDefinition[] {
-  return skills.filter((skill) => {
+export interface ToolsForOptions {
+  mode?: string
+  onboarding?: boolean
+  /**
+   * PRO-392: this turn's tools (`selectToolGroups` in toolGroups.ts). Without
+   * it, every tool of the channel (scripts, the battery's «before» run), and
+   * no `more_tools`.
+   */
+  only?: ReadonlySet<string>
+}
+
+export function toolsFor(opts: ToolsForOptions = {}): SkillDefinition[] {
+  // PRO-392: `more_tools` (loads another group) exists only with a selection.
+  const pool = opts.only ? [...skills, moreToolsSkill] : skills
+  return pool.filter((skill) => {
+    if (opts.only && !opts.only.has(skill.name)) return false
     if (skill.name === 'complete_onboarding') return opts.onboarding === true
     if (opts.mode === 'whatsapp' && HIDDEN_ON_WHATSAPP.has(skill.name)) return false
     return true
   })
 }
 
-export function getToolDefinitions(opts: { mode?: string; onboarding?: boolean } = {}): Array<{
+export function getToolDefinitions(opts: ToolsForOptions = {}): Array<{
   name: string
   description: string
   input_schema: Record<string, any>

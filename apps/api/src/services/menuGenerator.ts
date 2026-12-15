@@ -49,7 +49,7 @@ import { everydayPolicy, everydayTries, isDiscovery, loadIsStarting, type Everyd
 import { countsFor, isLightDish, withinLimits, type WeeklyLimit } from './menuRules.js'
 import { applySlotRules, pickForSlot, withinWorkday, WORKDAY_MAX_MINUTES } from './menuSlotPick.js'
 import { applyBatchWeek, dropOrphanLeftovers } from './menuBatchWeek.js'
-import { ensureFavoriteShare, fitsWeekVariety, replaceWeakOutsiders, hasRepertoire, loadFavoriteShare, loadLastWeekRecipes, NEW_IDEAS_PER_WEEK, REPERTOIRE_SHARE, repertoireMainIds, repertoireRestsToday, reserveNewIdea } from './menuFavoriteShare.js'
+import { avoidWeekBorderRepeats, ensureFavoriteShare, fitsWeekVariety, replaceWeakOutsiders, hasRepertoire, loadFavoriteShare, loadLastWeekRecipes, NEW_IDEAS_PER_WEEK, REPERTOIRE_SHARE, repertoireMainIds, repertoireRestsToday, reserveNewIdea } from './menuFavoriteShare.js'
 import { loadHouseholdRepertoire, loadHouseholdRepertoireSets } from './tasteStore.js'
 import { hasAllergenDoubt } from './repertoire.js'
 import { madridToday } from './usageEvents.js'
@@ -773,6 +773,11 @@ export async function generateMenu(
   // D-1037 audit: last week's dishes, so a repertoire dish never repeats last week's same day and an
   // «A veces» comes every other week at most — in the week type's slots (drawn first) and in the share.
   const lastWeek = onlyFavoriteIds ? [] : await loadLastWeekRecipes(userId, weekStart, db)
+  // 2026-12-15: the days around the week (last week's Sunday, next week's Monday), so a dish doesn't go two days running.
+  // Not with «mis favoritas»: a short list repeats by its nature.
+  const border = onlyFavoriteIds
+    ? null
+    : { before: lastWeek[6] ?? new Set<string>(), after: (await loadLastWeekRecipes(userId, weekStart, db, 1))[0] ?? new Set<string>() }
   // 2026-12-11: the catalogue's dishes of last week go after the rest (soft); the repertoire keeps its own rule.
   const lastWeekCatalogue = new Set(lastWeek.flatMap((d) => [...d]).filter((id) => !(withRepertoire && repertoireIds.has(id))))
   const sometimes = repertoireAnswers?.sometimes ?? new Set<string>()
@@ -916,8 +921,8 @@ export async function generateMenu(
   // idea), out of the time caps, never on last week's same day, an «A veces» every other week at most.
   const repertoirePool = drawPool.filter((r) => repertoireIds.has(r.id))
   // 2026-12-01 (M3): never breaking the week's variety, even if the share comes out lower.
-  const repertoirePick = (dayIndex: number, meal: string, dish: RecipeDish, days: DayMenu[], used: ReadonlySet<string>) =>
-    pickFrom(repertoirePool.filter((r) => !repertoireRestsToday(r.id, dayIndex, lastWeek, sometimes, weekendOnly)), repertoireIds, true, { budgetExempt: repertoireIds, variety: 'strict' })(dayIndex, meal, dish, days, used)
+  const repertoirePick = (dayIndex: number, meal: string, dish: RecipeDish, days: DayMenu[], used: ReadonlySet<string>, avoid?: ReadonlySet<string>) =>
+    pickFrom(repertoirePool.filter((r) => !avoid?.has(r.id) && !repertoireRestsToday(r.id, dayIndex, lastWeek, sometimes, weekendOnly)), repertoireIds, true, { budgetExempt: repertoireIds, variety: 'strict' })(dayIndex, meal, dish, days, used)
   const share = onlyFavoriteIds ? 0 : withRepertoire ? REPERTOIRE_SHARE : await loadFavoriteShare(userId, weekStart, chosenIds, db)
   const withFavorites = (days: DayMenu[]) =>
     withRepertoire
@@ -970,7 +975,21 @@ export async function generateMenu(
         })
   // The sign-up's dishes, favourites (a batch can cook them), the batch, favourites again where the batch
   // left room, the new idea; and never leftovers of a dish a later step swapped (A3).
-  const habits = (days: DayMenu[]) => dropOrphanLeftovers(withProperOutsiders(withNewIdea(withFavorites(withBatch(withFavorites(withSignup(days)))))))
+  // 2026-12-15: never last week's Sunday dish on Monday, nor next week's Monday dish on Sunday (a dish of the
+  // repertoire first for a repertoire dish, of its dish type for the week type's); with none, it stays.
+  const borderPick = (dayIndex: number, meal: string, dish: RecipeDish, days: DayMenu[], used: ReadonlySet<string>, avoid: ReadonlySet<string>): RecipeDish | null => {
+    if (fridgeRecipeIds.has(dish.recipeId)) return null // what is in the fridge goes first
+    const type = dish.fromWeekType?.type
+    if (type) {
+      const picked = pickFrom(drawPool.filter((r) => !avoid.has(r.id) && r.dishTypes?.includes(type)))(dayIndex, meal, dish, days, used)
+      return picked ? { ...picked, fromWeekType: { type } } : null
+    }
+    return (withRepertoire && repertoireIds.has(dish.recipeId) ? repertoirePick(dayIndex, meal, dish, days, used, avoid) : null)
+      ?? pickFrom(drawPool.filter((r) => !avoid.has(r.id)))(dayIndex, meal, dish, days, used)
+  }
+  const withoutBorderRepeats = (days: DayMenu[]) =>
+    border ? avoidWeekBorderRepeats(days, { ...border, locked: lockedSlots, skippedDays, keep: notDrawn, pick: borderPick }).days : days
+  const habits = (days: DayMenu[]) => dropOrphanLeftovers(withoutBorderRepeats(withProperOutsiders(withNewIdea(withFavorites(withBatch(withFavorites(withSignup(days))))))))
 
   // PRO-1194: the creator's recipes in the first menu of whoever came with
   // her link, through the matcher (every filter of a drawn dish), never in

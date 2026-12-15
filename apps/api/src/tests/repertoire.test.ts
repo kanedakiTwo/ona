@@ -364,8 +364,12 @@ describe('/admin/usage', () => {
       { name: 'repertoire_intake', count: 3, share: null, seconds: null, ms: 2400.4 },
       { name: 'repertoire_said', count: 4, share: null, seconds: 21.6, ms: null },
       { name: 'repertoire_menu', count: 5, share: 0.8666, seconds: null, ms: null },
-    ])).toEqual({ intakes: 3, intakeMs: 2400, said: 4, saidSeconds: 22, answers: 0, weeks: 5, servedShare: 0.87, skippedLines: { repertoire: 0, other: 0, unknown: 0 } })
+      { name: 'repertoire_week_redone', count: 2, share: null, seconds: null, ms: null },
+    ])).toEqual({ intakes: 3, intakeMs: 2400, said: 4, saidSeconds: 22, answers: 0, weeks: 5, redone: 2, servedShare: 0.87, skippedLines: { repertoire: 0, other: 0, unknown: 0 } })
     expect(USAGE_DEFINITIONS.repertoire).toContain('servedShare')
+    // «¿Rehago la semana que viene con vuestros platos?»: an event of the API, counted in /admin/usage.
+    expect(USAGE_EVENTS).toContain('repertoire_week_redone')
+    expect(USAGE_DEFINITIONS.repertoire).toContain('redone = repertoire_week_redone')
   })
 
   it('repertoire_said from the web: closed values only, and /repertorio is a screen', () => {

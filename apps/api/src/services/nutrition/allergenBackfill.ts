@@ -39,14 +39,10 @@ type Db = typeof import('../../db/connection.js').db
 
 /**
  * The tags the boot step adds to a name: «lactosa» for a PRO-332 milk word,
-<<<<<<< f36966d5a80bed7be44e4586a3a55b86a8a3b8c4
  * «apio» for a broth and «sulfitos» for raisins (PRO-363), «sesamo» for
- * sesame (PRO-1062), each only when `stored` lacks it; else [].
-=======
- * «apio» for a broth and «sulfitos» for raisins (PRO-363), and the tags of a
- * compound preparation (`compoundPreparationTags`), each only when `stored`
- * lacks it; else []. Sorted.
->>>>>>> 8b669ea6af1349d7abb03d6c77650a57bd6380b4
+ * sesame (PRO-1062), and the tags of a compound preparation
+ * (`compoundPreparationTags`), each only when `stored` lacks it; else [].
+ * Sorted.
  */
 export function missingNameAllergens(name: string, stored: readonly string[] | null | undefined): string[] {
   const have = new Set(stored ?? [])
@@ -58,14 +54,10 @@ export function missingNameAllergens(name: string, stored: readonly string[] | n
   if (!have.has('lactosa') && PRO332_MILK_TERMS.some((t) => nameHasTerm(n, t)) && inferred.includes('lactosa'))
     missing.push('lactosa')
   if (!have.has('sulfitos') && PRO363_SULFITE_TERMS.some((t) => nameHasTerm(n, t))) missing.push('sulfitos')
-<<<<<<< f36966d5a80bed7be44e4586a3a55b86a8a3b8c4
   if (!have.has('sesamo') && inferred.includes('sesamo')) missing.push('sesamo')
-  return missing
-=======
   // 2026-12-01: compound sauces («alioli» had no egg in production).
   for (const t of compoundPreparationTags(n)) if (!have.has(t) && !missing.includes(t)) missing.push(t)
   return missing.sort()
->>>>>>> 8b669ea6af1349d7abb03d6c77650a57bd6380b4
 }
 
 /**

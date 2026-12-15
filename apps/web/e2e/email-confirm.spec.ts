@@ -35,7 +35,7 @@ test('/menu: «Confirma tu correo» with «Reenviar»; the email’s button conf
   await expect(notice).toContainText('Confirma tu correo')
   await expect(notice).toContainText(creds.email)
   await expect(notice).toContainText('1.000')
-  await page.screenshot({ path: test.info().outputPath('aviso-confirma-correo-390.png') })
+  await test.info().attach('aviso-confirma-correo-390', { body: await page.screenshot(), contentType: 'image/png' })
 
   const resend = page.waitForResponse((r) => r.url().endsWith('/auth/confirm-email/resend') && r.request().method() === 'POST')
   await notice.getByRole('button', { name: 'Reenviar' }).click()

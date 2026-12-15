@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
-import { pastDayIndexes, type DayMenu, type LockedSlots, type Meal } from '@ona/shared'
+import { isBatchCooked, isTaperVariant, pastDayIndexes, type DayMenu, type LockedSlots, type Meal } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { cookLogs, menuBlindVotes, menuEdits, menuLogs, menuPlans, menus, shoppingLists } from '../db/schema.js'
 import { resolveScope, scopeWhere } from './scopeResolver.js'
@@ -147,6 +147,28 @@ export function keepLockedSlots(days: DayMenu[], previous: DayMenu[] | undefined
     }
   }
   return days
+}
+
+/**
+ * «¿Rehago la semana que viene con vuestros platos?» (after the repertoire
+ * cards): the redo keeps what is already cooked, as it keeps the locked
+ * meals — a meal marked eaten, a táper already made (freezer, fridge,
+ * «sobras de otro día») and a batch dish whose batch day is `today` or
+ * before. Pure: the week's locks plus those slots, for the generator only
+ * (the stored `locked` stays the household's own).
+ */
+export function withCookedLocks(locked: LockedSlots, days: DayMenu[] | undefined, today: string): LockedSlots {
+  const out: LockedSlots = Object.fromEntries(Object.entries(locked).map(([d, m]) => [d, { ...m }]))
+  ;(days ?? []).forEach((day, dayIndex) => {
+    for (const [meal, slot] of Object.entries(day ?? {})) {
+      const cooked =
+        slot?.eaten === true ||
+        (slot?.dishes ?? []).some((d) => (d.kind === 'recipe' && isTaperVariant(d.variant)) || (isBatchCooked(d) && d.batchDate <= today))
+      if (!cooked) continue
+      out[String(dayIndex)] = { ...(out[String(dayIndex)] ?? {}), [meal]: true }
+    }
+  })
+  return out
 }
 
 /**

@@ -106,6 +106,9 @@ export const USAGE_EVENTS = [
   'repertoire_formats',
   'repertoire_said',
   'repertoire_menu',
+  // «¿Rehago la semana que viene con vuestros platos?» after the cards out of the sign-up (`source` menu · mas):
+  // next week redone with them (POST /menu/generate `repertoireRedo`).
+  'repertoire_week_redone',
   // PRO-1341 (D-1033): «la hago» / «la compro» for a base (`props.base` = its slug, `props.choice` make · buy, `props.from` ficha · mimo).
   'base_choice_set',
   // PRO-313 (Telegram, pieces 2 and 3): the chat linked from «Iniciar» (`props.avisos` = they come here), unlinked from

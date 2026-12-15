@@ -11,7 +11,12 @@
  *    stamped as shown when they end);
  *  - «No sé, de todo un poco» goes on to the cards with nothing written;
  *  - /menu: the one-time card, «Ahora no» removes it for good;
- *  - /menu: «Contárselo» → /repertorio → back to /menu with «Listo…».
+ *  - /menu on next week: «Contárselo» → /repertorio?week= → the cards →
+ *    «Ahora no, volver al menú» → back on that same week (prueba de cero,
+ *    2026-12-11: it opened today's week without saying so), with «Listo…»;
+ *  - «¿Añadimos más platos…?» → the cards → «¿Rehago la semana que viene con
+ *    vuestros platos?» → next week redone (`repertoireRedo`), its locked
+ *    meal kept, and the menu on it.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { completeOnboarding, registerFreshUser, walkAltaToRestrictions } from './_helpers'
@@ -39,7 +44,7 @@ interface Calls {
 }
 
 /** Mocks `/taste/repertoire/*`; `status` is the household's before anything happens. */
-async function mockRepertoire(page: Page, opts: { cards: ReturnType<typeof card>[]; deckDelayMs?: number; done?: boolean }): Promise<Calls> {
+async function mockRepertoire(page: Page, opts: { cards: ReturnType<typeof card>[]; deckDelayMs?: number; done?: boolean; more?: boolean }): Promise<Calls> {
   const calls: Calls = { deck: [], formats: [], answers: [], dismissed: 0 }
   let done = Boolean(opts.done)
   await page.route(/\/taste\/repertoire\/deck$/, async (route) => {
@@ -61,7 +66,7 @@ async function mockRepertoire(page: Page, opts: { cards: ReturnType<typeof card>
     return route.fulfill(JSON_OK)
   })
   await page.route(/\/taste\/repertoire\/status$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ done, dismissed: calls.dismissed > 0, formats: [] }) }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ done, dismissed: calls.dismissed > 0, formats: [], ...(opts.more ? { more: calls.answers.length === 0 } : {}) }) }),
   )
   return calls
 }
@@ -230,7 +235,8 @@ test('/menu: the one-time card «Que tu menú se parezca a tu casa»; «Ahora no
   const offer = page.getByTestId('repertoire-offer')
   await expect(offer.getByRole('heading', { name: 'Que tu menú se parezca a tu casa' })).toBeVisible({ timeout: 30_000 })
   await expect(offer.getByText('Cuéntame en una frase qué soléis cocinar y lo tengo en cuenta desde el próximo menú.')).toBeVisible()
-  await expect(offer.getByRole('link', { name: 'Contárselo' })).toHaveAttribute('href', '/repertorio')
+  // The card carries the menu week it was opened from.
+  await expect(offer.getByRole('link', { name: 'Contárselo' })).toHaveAttribute('href', /^\/repertorio\?week=\d{4}-\d{2}-\d{2}$/)
   await offer.getByRole('button', { name: 'Ahora no' }).click()
   await expect(offer).toHaveCount(0)
   expect(calls.dismissed).toBe(1)
@@ -242,29 +248,102 @@ test('/menu: the one-time card «Que tu menú se parezca a tu casa»; «Ahora no
   await expect(page.getByTestId('repertoire-offer')).toHaveCount(0)
 })
 
-test('/menu: «Contárselo» → /repertorio → back to the menu with «Listo: tu próximo menú saldrá de vuestros platos»', async ({ page }) => {
-  test.setTimeout(90_000)
+const API_URL = process.env.API_URL ?? 'http://localhost:8765'
+
+/** The browser's next Monday (as the menu counts weeks), and the session. */
+async function nextWeekAndSession(page: Page) {
+  const next = await page.evaluate(() => {
+    const d = new Date()
+    const day = d.getDay()
+    d.setDate(d.getDate() + (day === 0 ? -6 : 1 - day) + 7)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })
+  const token = await page.evaluate(() => localStorage.getItem('ona_token'))
+  const userId = JSON.parse((await page.evaluate(() => localStorage.getItem('ona_user')))!).id as string
+  return { next, userId, auth: { Authorization: `Bearer ${token}` } }
+}
+
+test('/menu on next week: «Contárselo» → the cards → «Ahora no, volver al menú» lands on that same week, with «Listo…»', async ({ page }) => {
+  test.setTimeout(120_000)
   const calls = await mockRepertoire(page, { cards: [card(1, true)] })
   await registerFreshUser(page)
   await completeOnboarding(page)
+  // A weekend sign-up opens next week (first-menu-next-week.spec.ts): the cards are opened from there.
+  const { next, userId, auth } = await nextWeekAndSession(page)
+  const made = await page.request.post(`${API_URL}/menu/generate`, { headers: auth, data: { userId, weekStart: next } })
+  expect(made.ok()).toBe(true)
 
-  await page.goto('/menu')
-  await page.getByTestId('repertoire-offer').getByRole('link', { name: 'Contárselo' }).click({ timeout: 30_000 })
-  await expect(page).toHaveURL(/\/repertorio$/)
-  // A full load: after a client navigation the page is mounted twice for a moment (PageTransition).
-  await page.goto('/repertorio')
+  await page.goto(`/menu?week=${next}`)
+  await expect(page.getByRole('button', { name: /próxima semana · volver a hoy/i })).toBeVisible({ timeout: 30_000 })
+  const link = page.getByTestId('repertoire-offer').getByRole('link', { name: 'Contárselo' })
+  await expect(link).toHaveAttribute('href', `/repertorio?week=${next}`, { timeout: 30_000 })
+  await link.click()
+  await expect(page).toHaveURL(new RegExp(`/repertorio\\?week=${next}$`))
+  // A full load (after a client navigation the page is mounted twice for a moment, PageTransition):
+  // entered directly, the way back still knows the week.
+  await page.goto(`/repertorio?week=${next}`)
   await expect(page.getByRole('heading', { name: /qué soléis cocinar en casa/i })).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByRole('link', { name: 'Menú' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Menú' })).toHaveAttribute('href', `/menu?week=${next}`)
   await expect(page.getByText('No hace falta que me cuentes alergias ni temas de salud: eso va en tu perfil.')).toBeVisible()
   // Empty is fine («No sé, de todo»). No dish-type screen any more (2026-12-11).
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(page.getByRole('heading', { name: /cocináis algo parecido a esto/i })).toBeVisible({ timeout: 15_000 })
   await page.getByRole('button', { name: 'A menudo', exact: true }).click()
 
-  await expect(page).toHaveURL(/\/menu/, { timeout: 15_000 })
+  // The end of the cards offers to redo next week; «Ahora no» goes back.
+  const end = page.getByTestId('repertoire-redo')
+  await expect(end.getByRole('heading', { name: /ya tengo vuestros platos/i })).toBeVisible({ timeout: 15_000 })
+  await expect(end.getByRole('button', { name: '¿Rehago la semana que viene con vuestros platos?' })).toBeVisible()
+  await end.getByRole('button', { name: 'Ahora no, volver al menú' }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/menu\\?week=${next}`), { timeout: 15_000 })
+  await expect(page.getByRole('button', { name: /próxima semana · volver a hoy/i })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('menu-notice').first()).toHaveText('Listo: tu próximo menú saldrá de vuestros platos')
   await expect(page.getByTestId('repertoire-offer')).toHaveCount(0)
   expect(calls.deck).toEqual([{ text: '', source: 'menu' }])
   expect(calls.formats).toEqual([])
   expect(calls.answers).toEqual([{ recipeId: card(1, true).recipeId, answer: 'often', source: 'menu' }])
+})
+
+test('«¿Añadimos más platos…?» → the cards → «¿Rehago la semana que viene con vuestros platos?» redoes next week, its locked meal kept', async ({ page }) => {
+  test.setTimeout(150_000)
+  await mockRepertoire(page, { cards: [card(1, true), card(2, false)], done: true, more: true })
+  await registerFreshUser(page)
+  await completeOnboarding(page)
+  const { next, userId, auth } = await nextWeekAndSession(page)
+  const made = await page.request.post(`${API_URL}/menu/generate`, { headers: auth, data: { userId, weekStart: next } })
+  expect(made.ok()).toBe(true)
+  const week = await made.json()
+  // Lock next Wednesday's lunch: the redo leaves it as it is.
+  const lockedDishes = JSON.stringify(week.days[2].lunch.dishes.map((d: any) => d.recipeId ?? d.text))
+  const lock = await page.request.put(`${API_URL}/menu/${week.id}/day/2/meal/lunch/lock`, { headers: auth, data: { locked: true } })
+  expect(lock.ok(), await lock.text()).toBe(true)
+
+  // From today's week.
+  await page.goto('/menu')
+  const more = page.getByTestId('repertoire-more')
+  await expect(more.getByRole('heading', { name: '¿Añadimos más platos de los que cocináis?' })).toBeVisible({ timeout: 30_000 })
+  await expect(more.getByRole('link', { name: 'Ver platos' })).toHaveAttribute('href', /^\/repertorio\?mas=1&week=\d{4}-\d{2}-\d{2}$/)
+  await more.getByRole('link', { name: 'Ver platos' }).click()
+  await expect(page).toHaveURL(/\/repertorio\?mas=1/)
+  await page.goto('/repertorio?mas=1')
+  await expect(page.getByRole('heading', { name: /cocináis algo parecido a esto/i })).toBeVisible({ timeout: 20_000 })
+  await page.getByRole('button', { name: 'A menudo', exact: true }).click()
+  await page.getByRole('button', { name: 'A veces', exact: true }).click()
+
+  const end = page.getByTestId('repertoire-redo')
+  await expect(end.getByText('Lo que ya esté cocinado o fijado se queda como está.', { exact: false })).toBeVisible({ timeout: 15_000 })
+  const generate = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/menu/generate'))
+  await end.getByRole('button', { name: '¿Rehago la semana que viene con vuestros platos?' }).click()
+  expect((await generate).postDataJSON()).toEqual({ userId, weekStart: next, repertoireRedo: 'mas' })
+
+  // The menu opens on the week just redone, and says so.
+  await expect(page).toHaveURL(new RegExp(`/menu\\?week=${next}`), { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: /próxima semana · volver a hoy/i })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('menu-notice').first()).toHaveText('Listo: he rehecho la semana que viene con vuestros platos')
+
+  const after = await (await page.request.get(`${API_URL}/menu/${userId}/${next}`, { headers: auth })).json()
+  expect(after.id).not.toBe(week.id)
+  expect(JSON.stringify(after.days[2].lunch.dishes.map((d: any) => d.recipeId ?? d.text))).toBe(lockedDishes)
+  expect(after.locked?.['2']?.lunch).toBe(true)
 })

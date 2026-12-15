@@ -962,7 +962,7 @@ export default function MenuPage() {
                 <PendingSignUpCard />
                 <NoHealthDataNotice />
                 <AfinaNoticeCard />
-                <RepertoireMenuCard />
+                <RepertoireMenuCard weekStart={weekStart} />
                 <WhatsAppNudgeCard />
                 <SeanEllisCard />
                 {favoritesNotice}
@@ -1006,7 +1006,7 @@ export default function MenuPage() {
             <AccountAccessNotice />
             <NoHealthDataNotice />
             <AfinaNoticeCard />
-            <RepertoireMenuCard />
+            <RepertoireMenuCard weekStart={weekStart} />
             <WhatsAppNudgeCard />
             <SeanEllisCard />
             {statusCard}
@@ -1046,7 +1046,7 @@ export default function MenuPage() {
 
       <NoHealthDataNotice />
       <AfinaNoticeCard />
-      <RepertoireMenuCard />
+      <RepertoireMenuCard weekStart={weekStart} />
       <WhatsAppNudgeCard />
       <SeanEllisCard />
 

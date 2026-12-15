@@ -19,6 +19,7 @@ import { HEALTH_MEMORY_KEYS } from '../constants/healthConsent.js'
 import { MEALS } from '../constants/enums.js'
 import { MEMORY_KEYS, MEMORY_VALUE_SCHEMAS, type MemorySource } from './userMemory.js'
 import { cookingStyleFactValueSchema } from './cookingStyle.js'
+import { shopperFactValueSchema } from './shopper.js'
 
 // ─── Enums ──────────────────────────────────────────────────────
 
@@ -56,6 +57,36 @@ export function isMinorAgeBand(band: PersonAgeBand): boolean {
   return band !== 'adulto'
 }
 
+/**
+ * PRO-1089: a person aged 0 to 2 may have their age in months («un bebé de
+ * 10 meses»). It is stored as the month they were born (`birthMonth`,
+ * AAAA-MM-01), so the age keeps going up on its own.
+ */
+export const MAX_AGE_MONTHS = 35
+
+/** Pure: the month a baby of `ageMonths` was born, as AAAA-MM-01 (UTC months). */
+export function birthMonthFor(ageMonths: number, now: Date = new Date()): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - ageMonths, 1))
+  return d.toISOString().slice(0, 10)
+}
+
+/** Pure: whole months since `birthMonth` (AAAA-MM-DD), or null without one. */
+export function ageMonthsOf(birthMonth: string | null | undefined, now: Date = new Date()): number | null {
+  const m = /^(\d{4})-(\d{2})/.exec(birthMonth ?? '')
+  if (!m) return null
+  return Math.max(0, (now.getUTCFullYear() - Number(m[1])) * 12 + now.getUTCMonth() + 1 - Number(m[2]))
+}
+
+/**
+ * Pure: the person may be under 1 year old, so the list of what doesn't go
+ * before the age of 1 (PRO-1035) applies: aged 0 to 2 with less than 12
+ * months, or aged 0 to 2 without the months (we don't know: the list applies).
+ */
+export function mayBeUnderOneYear(p: { ageBand: string; ageMonths?: number | null }): boolean {
+  if (p.ageBand !== '0-2') return false
+  return p.ageMonths == null || p.ageMonths < 12
+}
+
 const WEEKDAYS = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'] as const
 const weekdaySchema = z.enum(WEEKDAYS)
 const mealSchema = z.enum(MEALS)
@@ -76,6 +107,8 @@ export const NEW_PROFILE_FACT_TYPES = [
   'novelty',
   'cooking_style',
   'protein_minimum',
+  'shopper',
+  'menu_rule',
 ] as const
 
 export const PROFILE_FACT_TYPES = [...MEMORY_KEYS, ...NEW_PROFILE_FACT_TYPES] as const
@@ -103,9 +136,9 @@ export const NEW_PROFILE_FACT_VALUE_SCHEMAS = {
     minWeeks: z.number().int().min(1).max(52),
     maxWeeks: z.number().int().min(1).max(52),
   }).strict().refine((v) => v.minWeeks <= v.maxWeeks, { message: 'minWeeks > maxWeeks' }),
-  /** Affinity with an ingredient or a style, −2..+2 («le encanta la cuchara»). */
+  /** Affinity with an ingredient, a dish (PRO-1419) or a style, −2..+2 («le encanta la cuchara»). */
   affinity: z.object({
-    kind: z.enum(['ingredient', 'style']),
+    kind: z.enum(['ingredient', 'dish', 'style']),
     target: shortText,
     score: affinityScore,
   }).strict(),
@@ -148,6 +181,19 @@ export const NEW_PROFILE_FACT_VALUE_SCHEMAS = {
   protein_minimum: z.object({
     scope: z.enum(['every_dish']),
   }).strict(),
+  /** «¿Quién hace la compra?» in the sign-up (PRO-383): yo, otra persona de casa, nos turnamos. About the household. */
+  shopper: shopperFactValueSchema,
+  /**
+   * A rule the weekly menu and «Cambiar» keep (2026-11-19): «arroz como
+   * mucho un día a la semana» (`max_per_week`: a food or a category —
+   * «legumbres», «arroz», «patata»… — at most `times` dishes a week) or
+   * «cenas ligeras» (`light`: that meal only gets light dishes).
+   * «Sin X» is not a rule: it goes to `dislikes`.
+   */
+  menu_rule: z.discriminatedUnion('rule', [
+    z.object({ rule: z.literal('max_per_week'), target: shortText, times: z.number().int().min(1).max(13) }).strict(),
+    z.object({ rule: z.literal('light'), meal: z.enum(['lunch', 'dinner']) }).strict(),
+  ]),
 } satisfies Record<(typeof NEW_PROFILE_FACT_TYPES)[number], z.ZodTypeAny>
 
 export const PROFILE_FACT_VALUE_SCHEMAS: Record<ProfileFactType, z.ZodTypeAny> = {
@@ -161,7 +207,7 @@ export const PROFILE_FACT_VALUE_SCHEMAS: Record<ProfileFactType, z.ZodTypeAny> =
  * habits — is single-valued: a second write updates the first.
  */
 export const MULTI_VALUED_PROFILE_FACT_TYPES: readonly ProfileFactType[] = [
-  'fixed_dish', 'skipped_meal', 'dish_frequency', 'affinity', 'effort', 'temporary_situation',
+  'fixed_dish', 'skipped_meal', 'dish_frequency', 'affinity', 'effort', 'temporary_situation', 'menu_rule',
 ]
 
 export function isMultiValuedProfileFactType(type: string): boolean {
@@ -199,7 +245,12 @@ export function isAllowedMinorAlias(alias: string): boolean {
 export const householdPersonSchema = z.object({
   alias: z.string().trim().min(1).max(40),
   ageBand: z.enum(PERSON_AGE_BANDS),
+  /** Only for 0 to 2 (PRO-1089). */
+  ageMonths: z.number().int().min(0).max(MAX_AGE_MONTHS).nullable().optional(),
 }).strict().superRefine((p, ctx) => {
+  if (p.ageMonths != null && p.ageBand !== '0-2') {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ageMonths'], message: 'La edad en meses es solo para los de 0 a 2 años' })
+  }
   if (isMinorAgeBand(p.ageBand) && !isAllowedMinorAlias(p.alias)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -359,6 +410,7 @@ export const HOUSEHOLD_LEVEL_MEMORY_KEYS = [
   'equipment',
   'weekly_budget_eur',
   'region',
+  'caprichos_per_week',
 ] as const
 
 export function memoryKeyIsHouseholdLevel(key: string): boolean {

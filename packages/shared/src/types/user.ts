@@ -2,17 +2,19 @@ import { z } from 'zod'
 import { WEEKDAY_COOKING_CHOICES } from './cookingTime.js'
 import { COOKING_STYLES } from './cookingStyle.js'
 import { FREEZE_ANSWERS } from './freezeHabit.js'
+import { SHOPPERS } from './shopper.js'
 import type { ActivityLevel, CookingFrequency, HouseholdSize, Priority, Sex } from '../constants/enums.js'
 import { cleanAttributionText, normalizeReferralCode, normalizeSource } from './waitlist.js'
 
-export const ROLES = ['user', 'admin'] as const
+/** `reviewer` = «revisora» of La mesa de la Yaya (D-1045, specs/mesa-yaya.md): no admin powers. */
+export const ROLES = ['user', 'admin', 'reviewer'] as const
 export type Role = (typeof ROLES)[number]
 
 export interface User {
   id: string
   username: string
   email: string
-  /** Authorization role. `admin` is bootstrapped at login from `ADMIN_EMAILS`. */
+  /** Authorization role. `admin` / `reviewer` are bootstrapped at login from `ADMIN_EMAILS` / `REVIEWER_EMAILS`. */
   role: Role
   /** When set, the account is suspended and login + privileged endpoints reject. */
   suspendedAt?: Date | null
@@ -63,7 +65,8 @@ export interface OnboardingAnswers {
 // Zod schemas for validation
 export const registerSchema = z.object({
   username: z.string().min(3).max(30),
-  email: z.string().email(),
+  /** Trimmed and lowercased (PRO-1271): one account per email whatever its capitals. */
+  email: z.string().trim().toLowerCase().email(),
   password: z.string().min(6),
   /** «Tengo 14 años o más» (LOPDGDD art. 7, PRO-23): required, must be ticked. */
   ageConfirmed: z.literal(true, {
@@ -122,8 +125,22 @@ export const onboardingSchema = z.object({
    * doesn't ask it.
    */
   weekdayCooking: z.enum(WEEKDAY_COOKING_CHOICES).optional(),
-  /** «¿Algo más? Cuéntanos tu caso» — free text the AI reads into the memory. */
-  cookingNote: z.string().trim().max(500).optional(),
+  /**
+   * Prueba de cero (2026-12-11): «¿Cuánto rato quieres estar cocinando?»
+   * (20 / 30 / 60) and «¿Puede quedarse algo haciéndose solo?» → Monday to
+   * Friday in `time_available` (`timeAvailableForAnswers`). Both or neither;
+   * they win over `weekdayCooking`.
+   */
+  cookMinutes: z.union([z.literal(20), z.literal(30), z.literal(60)]).optional(),
+  leaveCooking: z.boolean().optional(),
+  /**
+   * «¿Qué soléis cocinar en casa?» (the one free box since 2026-12-11; before,
+   * «¿Algo más? Cuéntanos tu caso»): the AI reads the habits and the
+   * different days into the memory and the week type. 2000 like the box.
+   */
+  cookingNote: z.string().trim().max(2000).optional(),
+  /** «¿Y algo que no os guste nada?» → the `dislikes` memory (no permission: not health data). */
+  dislikes: z.array(z.string().trim().min(1).max(80)).max(40).optional(),
   /**
    * PRO-217 «¿Cómo cocináis en casa?» — stored in the household's ficha
    * (`cooking_style`) and, since 2026-11-03, where `cookingFreq` comes from.
@@ -135,6 +152,11 @@ export const onboardingSchema = z.object({
    * `prep_habits` (freezeHabit.ts). Optional: «No» or absent saves nothing.
    */
   freezesMeatFish: z.enum(FREEZE_ANSWERS).optional(),
+  /**
+   * PRO-383 «¿Quién hace la compra?» (only with 2 adults or more) → the
+   * household's ficha (`shopper`). Optional: absent saves nothing.
+   */
+  shopper: z.enum(SHOPPERS).optional(),
 }).refine((b) => b.cookingStyle !== undefined || b.cookingFreq !== undefined, {
   message: 'Falta cómo cocináis en casa.',
   path: ['cookingStyle'],
@@ -147,7 +169,12 @@ export const onboardingSchema = z.object({
  * are only stored with the consent, when the sign-up is finished.
  */
 export const onboardingDraftSchema = z.object({
-  step: z.number().int().min(1).max(6),
+  /**
+   * 1…6, 7 «¿Quién hace la compra?» / 8 its invitation (PRO-383, gone since
+   * 2026-12-11), 9 «¿Qué soléis cocinar en casa?» and 10 the cards
+   * (apps/web/src/lib/onboardingSteps.ts).
+   */
+  step: z.number().int().min(1).max(10),
   adults: z.number().int().min(1).max(20),
   kidsCount: z.number().int().min(0).max(20),
   /** No longer asked (2026-11-03); optional so drafts saved before still resume. */
@@ -156,8 +183,16 @@ export const onboardingDraftSchema = z.object({
   cookingStyle: z.enum(COOKING_STYLES).nullable().optional(),
   /** PRO-221. Optional for the same reason. */
   freezesMeatFish: z.enum(FREEZE_ANSWERS).nullable().optional(),
+  /** PRO-383. Optional so a draft saved before the question still resumes. */
+  shopper: z.enum(SHOPPERS).nullable().optional(),
   weekdayCooking: z.enum(WEEKDAY_COOKING_CHOICES).nullable(),
-  cookingNote: z.string().max(500),
+  /** 2026-12-11: the two time questions. Optional so drafts saved before still resume. */
+  cookMinutes: z.union([z.literal(20), z.literal(30), z.literal(60)]).nullable().optional(),
+  leaveCooking: z.boolean().nullable().optional(),
+  /** «¿Qué soléis cocinar en casa?» as written so far (the cards' deck is built from it again after a reload). */
+  cookingNote: z.string().max(2000),
+  /** «¿Y algo que no os guste nada?» (not health data). Optional for drafts saved before. */
+  dislikes: z.array(z.string().max(80)).max(40).optional(),
   /** No longer asked (2026-11-03); optional for the same reason. */
   priority: z.enum(['quick', 'varied', 'healthy', 'cheap']).nullable().optional(),
 }).strict()

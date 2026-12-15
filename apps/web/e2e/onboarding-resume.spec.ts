@@ -2,8 +2,7 @@
  * PRO-178: a sign-up left halfway resumes where it was. Before, someone who
  * answered two questions, closed the browser and came back through «Iniciar
  * sesión» landed on /menu with «Tu semana está en blanco» (a menu without
- * their answers), and /onboarding started again at «1 de 5» (four questions
- * since 2026-11-03).
+ * their answers), and /onboarding started again at the first question.
  * Now every «Siguiente» saves the step and the answers on the account, and
  * /menu without the sign-up finished goes to /onboarding. At 390×844.
  */
@@ -13,10 +12,8 @@ import { registerFreshUser, submitLoginForm } from './_helpers'
 test.use({ viewport: { width: 390, height: 844 } })
 
 async function startWebQuestions(page: Page) {
-  const web = page.getByRole('button', { name: /prefiero la web/i })
-  const household = page.getByRole('heading', { name: /para cuántos cocinas/i })
-  await expect(web.or(household)).toBeVisible({ timeout: 15_000 })
-  if (await web.isVisible()) await web.click()
+  const household = page.getByRole('heading', { name: /cuántos coméis en casa/i })
+  await expect(household).toBeVisible({ timeout: 15_000 })
   await expect(household).toBeVisible()
 }
 
@@ -30,39 +27,40 @@ async function logOutAndIn(page: Page, creds: { username: string; password: stri
   await submitLoginForm(page, creds)
 }
 
-test('two questions answered, log out, log in → /onboarding on the third with the answers', async ({ page }) => {
+test('two questions answered, log out, log in → /onboarding on the last one with the answers', async ({ page }) => {
   test.setTimeout(90_000)
   const creds = await registerFreshUser(page)
   await page.goto('/onboarding')
   await startWebQuestions(page)
 
-  const next = page.getByRole('button', { name: /siguiente/i })
-  // 1 de 4: three adults, one child.
+  const next = page.getByRole('button', { name: /^siguiente$/i })
+  // 1 de 3: three adults, one child.
   await page.getByRole('button', { name: 'Añadir adulto' }).click()
   await page.getByRole('button', { name: 'Añadir niño' }).click()
   await next.click()
-  // 2 de 4 (PRO-217; since 2026-11-03 no «¿Cuántas veces…?» before it): batch
-  // cooking. «Siguiente» saves the next step with both answers.
-  await expect(page.getByText('Primeros pasos · 2 de 4')).toBeVisible()
-  await page.getByRole('button', { name: /^batch cooking/i }).click()
+  // 2 de 3: how they cook. «Siguiente» saves the next step with the answers.
+  await expect(page.getByText('Primeros pasos · 2 de 3')).toBeVisible()
+  await page.getByTestId('onboarding-cooking-time').getByRole('button', { name: 'Una media hora' }).click()
+  await page.getByTestId('onboarding-cooking-batch').getByRole('button', { name: 'Sí, cocino de una vez' }).click()
   const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && /\/onboarding-draft$/.test(r.url()))
   await next.click()
   expect((await saved).ok()).toBe(true)
-  await expect(page.getByText('Primeros pasos · 3 de 4')).toBeVisible()
+  await expect(page.getByText('Primeros pasos · 3 de 3')).toBeVisible()
 
   await logOutAndIn(page, creds)
 
-  // Not /menu with a blank week: back to the sign-up, on the weekday time question.
+  // Not /menu with a blank week: back to the sign-up, on «¿Hay algo que no coméis?».
   await expect(page).toHaveURL(/\/onboarding/, { timeout: 20_000 })
-  await expect(page.getByText('Primeros pasos · 3 de 4')).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByRole('heading', { name: /entre semana, ¿cómo te gusta cocinar/i })).toBeVisible()
+  await expect(page.getByText('Primeros pasos · 3 de 3')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('heading', { name: /no coméis/i })).toBeVisible()
 
   // What they answered is still there.
   await page.getByRole('button', { name: 'Atrás' }).click()
-  await expect(page.getByText('Primeros pasos · 2 de 4')).toBeVisible()
-  await expect(page.getByRole('button', { name: /^batch cooking/i })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('Primeros pasos · 2 de 3')).toBeVisible()
+  await expect(page.getByTestId('onboarding-cooking-time').getByRole('button', { name: 'Una media hora' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('onboarding-cooking-batch').getByRole('button', { name: 'Sí, cocino de una vez' })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: 'Atrás' }).click()
-  await expect(page.getByText('Primeros pasos · 1 de 4')).toBeVisible()
+  await expect(page.getByText('Primeros pasos · 1 de 3')).toBeVisible()
   const counters = page.locator('[aria-live="polite"]')
   await expect(counters.nth(0)).toHaveText('3')
   await expect(counters.nth(1)).toHaveText('1')
@@ -71,9 +69,7 @@ test('two questions answered, log out, log in → /onboarding on the third with 
   // Finishing the sign-up still lands on the menu, and /menu then stays.
   await next.click()
   await next.click()
-  await page.getByRole('button', { name: /^rápido/i }).click()
-  await next.click()
-  await page.getByRole('button', { name: /empezar/i }).click() // no restrictions
+  await page.getByRole('button', { name: /^empezar$/i }).click() // no restrictions
   await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
   await logOutAndIn(page, creds)
   await expect(page).toHaveURL(/\/menu/, { timeout: 20_000 })

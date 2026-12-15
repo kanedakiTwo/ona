@@ -17,6 +17,8 @@ export const FICHA_VIEW_KEY = ["ficha", "view"] as const
 function invalidateFicha(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: FICHA_KEY })
   void qc.invalidateQueries({ queryKey: ["memory"] })
+  // «Quién come» (PRO-1203) lists the same people.
+  void qc.invalidateQueries({ queryKey: ["household", "people"] })
 }
 
 export function useFicha() {
@@ -101,6 +103,8 @@ export function useSetLearningPaused() {
 export interface FichaPersonInput {
   alias: string
   ageBand: string
+  /** PRO-1089: aged 0 to 2, «10 meses» (null: not said). */
+  ageMonths?: number | null
 }
 
 /** «+ Persona»: someone of the house without an account (a minor only with a generic alias: the API says why). */
@@ -116,7 +120,7 @@ export function useUpdatePerson() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (input: FichaPersonInput & { id: string }) =>
-      api.patch<{ id: string; alias: string; ageBand: string }>(`${FICHA_PATH}/persons/${input.id}`, { alias: input.alias, ageBand: input.ageBand }),
+      api.patch<{ id: string; alias: string; ageBand: string }>(`${FICHA_PATH}/persons/${input.id}`, { alias: input.alias, ageBand: input.ageBand, ageMonths: input.ageMonths }),
     onSuccess: () => invalidateFicha(qc),
   })
 }

@@ -8,12 +8,14 @@
  * script.
  *
  * Tag visibility (spec/recipes.md "Tag Visibility"):
- *   - Public responses NEVER include `internalTags` or notes/tips/etc.
+ *   - Public responses NEVER include `internalTags` or notes/tips/etc.;
+ *     the detail for its author or an admin carries notes/tips/
+ *     substitutions/storage/course (PRO-1259, for «Editar receta»).
  *   - The card list filters tags via `publicTagsOf` so reserved values
  *     (meal/season/difficulty/internal) never leak.
  */
 import { Router, type NextFunction, type Response } from 'express'
-import { eq, and, sql, asc, count, arrayContains, inArray, isNull, notInArray } from 'drizzle-orm'
+import { eq, and, sql, asc, arrayContains, inArray, isNull, notInArray } from 'drizzle-orm'
 import multer from 'multer'
 import crypto from 'crypto'
 import { db } from '../db/connection.js'
@@ -23,14 +25,11 @@ import {
   recipeSteps,
   ingredients,
   userFavorites,
-  users,
   recipeNotes,
   type CatalogSourceInfo,
 } from '../db/schema.js'
 import { env } from '../config/env.js'
 import {
-  buildRecipePrompt,
-  generateRecipeImage,
   imageGenerationConfigured,
   writeRecipeImage,
   AikitNotConfiguredError,
@@ -45,6 +44,7 @@ import {
   saveOwnRecipeImage,
 } from '../services/recipeOwnImage.js'
 import { recipeShoppingIssues } from '../services/recipeShoppability.js'
+import { isInternalCall, requestChannel, trackEvent } from '../services/usageEvents.js'
 import {
   authMiddleware,
   optionalAuthMiddleware,
@@ -58,6 +58,14 @@ import {
   SEASONS,
   DIFFICULTIES,
   RETIRED_RECIPE_TAG,
+  BASE_RECIPE_TAG,
+  PLAN_GRATIS_IMPORTS_MESSAGE,
+  baseChoiceProblem,
+  baseSlug,
+  isBaseRecipe,
+  isDishType,
+  recipeSearchRank,
+  type Course,
   type Difficulty,
   type Meal,
   type Recipe,
@@ -69,7 +77,9 @@ import {
 } from '@ona/shared'
 import { extractRecipeFromImage } from '../services/recipeExtractor.js'
 import { sortCatalog, type CatalogOrderRow } from '../services/recipeCatalogOrder.js'
+import { recipeNameSearch } from '../services/recipeSearch.js'
 import { saveExtractedRecipe } from '../services/recipeImport.js'
+import { requirePaidPlan } from '../services/accountAccess.js'
 import { AnthropicProvider } from '../services/providers/anthropic.js'
 import { runWithCostUser } from '../services/costLedger.js'
 import {
@@ -85,18 +95,27 @@ import {
 import { NoExtractableContentError } from '../services/sources/youtube.js'
 import { PageFetchError, UnsafeUrlError } from '../services/net/publicFetch.js'
 import { getPrimaryHouseholdId, resolveScope, scopeWhere } from '../services/scopeResolver.js'
+import { loadHouseholdRepertoireSets, repertoireMarkOf } from '../services/tasteStore.js'
 import { sanitizeCustomTags } from '../services/recipeNotesStore.js'
-import { findPantryMatches } from '../services/pantryMatcher.js'
 import { chosenFromIds, findRecipesWithWhatIHave, loadUserRestrictions, MAX_CHOSEN_INGREDIENTS } from '../services/withWhatIHave.js'
+import { recipeIdsNamedByDislikes } from '../services/dishDislikes.js'
+import { loadFichaMenuConstraints, withFichaFilters } from '../services/profile/reader.js'
 import { loadMatchableRecipes } from '../services/matchableRecipes.js'
 import { recipeIdsBreakingRestrictions } from '../services/dietaryRestrictions.js'
 import { isCoeliacHousehold, recipeDietNotices } from '../services/glutenFreeCharcuterie.js'
-import { effectiveAllergens } from '../services/nutrition/allergens.js'
-import { canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisibility.js'
+import { isVegetarianHousehold, rennetNotices } from '../services/animalRennetCheese.js'
+import { effectiveAllergens, recipeAllergenDoubts } from '../services/nutrition/allergens.js'
+import { canOpenDrafts, canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisibility.js'
 import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
 import { catalogSourceCredit } from '../services/catalogImport.js'
+import { isBookRecipe, loadSitemapRecipes } from '../services/recipeSeo.js'
+import { loadRecipeSideUses, setSideSkipped } from '../services/recipeSides.js'
+import { loadBaseInfo, loadRecipeBaseUses, setBaseChoice } from '../services/recipeBases.js'
 import { recheckMenusForRecipe } from '../services/menuRecipeRecheck.js'
+import { ingredientMarksOf } from '../services/ingredientRoles.js'
 import { z } from 'zod'
+import { estimateRecipeTimes } from '../services/catalogRecipeTimes.js'
+import { TIMES_ESTIMATED_TAG } from '../services/householdRecipeTimes.js'
 import { requireSpendCapacity } from '../middleware/spendCap.js'
 import { requireRecipeId } from '../middleware/recipeId.js'
 import { ingredientIdsNamed, loadSeasonalProduce, madridMonth } from '../services/seasonalProduce.js'
@@ -172,11 +191,15 @@ interface RecipeRow {
   tips: string | null
   substitutions: string | null
   storage: string | null
+  /** D-1028 (migration 0118); absent on pre-migration rows. */
+  moreTime?: string | null
   /** PRO-372 (migration 0097); absent on pre-migration rows. */
   freezable?: boolean | null
   fridgeDays?: number | null
   /** PRO-220 (migration 0071); absent on pre-migration rows. */
   advancePrep?: Array<{ text: string; hoursBefore: number }> | null
+  /** PRO-1116: the reviewer's findings kept on the last save (home recipes). */
+  reviewNotes?: Array<{ code: string; message: string; path?: string }> | null
   nutritionPerServing: Recipe['nutritionPerServing']
   /** PRO-176 (migration 0065); absent on pre-migration rows. */
   nutritionIncomplete?: boolean | null
@@ -189,6 +212,9 @@ interface RecipeRow {
   copiedFromRecipeId?: string | null
   /** PRO-154 batch-import source (book, page, batch, audit…). Internal: only its credit line goes out. */
   catalogSource?: CatalogSourceInfo | null
+  /** PRO-1341 (migration 0119): «Si no la haces» and «solo casera», on a base. */
+  baseBought?: { ingredientId: string; label: string | null; unit: 'g' | 'ml' } | null
+  baseHomeMadeOnly?: boolean | null
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -207,6 +233,8 @@ interface RecipeCard {
   imageUrl: string | null
   prepTime: number | null
   cookTime: number | null
+  /** D-1028: the card says «25 min de trabajo» first. */
+  activeTime: number | null
   totalTime: number | null
   meals: Meal[]
   seasons: Season[]
@@ -223,8 +251,12 @@ interface RecipeCard {
    * `alergenos:duda`, never sent itself); «Sin gluten» leaves it out.
    */
   allergenDoubt: boolean
+  /** PRO-1341: a base (salsa, caldo…): the search shows it with its «Base» mark. */
+  isBase?: boolean
   /** The signed-in reader marked it (their own heart); absent for anonymous callers. */
   is_favorite?: boolean
+  /** «Lo cocináis»: in the reader's household repertoire; absent when not, or for anonymous callers. */
+  repertoire?: 'often' | 'sometimes' | 'weekend'
 }
 
 /** The recipes among `recipeIds` the user has hearted (their own `user_favorites` rows). */
@@ -233,6 +265,23 @@ async function favoriteIdsOf(userId: string | undefined, recipeIds: string[]): P
   const rows = await db.select({ recipeId: userFavorites.recipeId }).from(userFavorites)
     .where(and(eq(userFavorites.userId, userId), inArray(userFavorites.recipeId, recipeIds)))
   return new Set(rows.map((r) => r.recipeId))
+}
+
+/**
+ * The reader's own marks for a card: their heart and their household's «Lo
+ * cocináis» (`repertoire`, like `is_favorite` only for a signed-in reader).
+ * A read error of the repertoire leaves it out, never the list.
+ */
+async function readerMarksOf(userId: string | undefined, recipeIds: string[]): Promise<(id: string) => { is_favorite?: boolean; repertoire?: 'often' | 'sometimes' | 'weekend' }> {
+  if (!userId) return () => ({})
+  const [favs, sets] = await Promise.all([
+    favoriteIdsOf(userId, recipeIds),
+    recipeIds.length ? loadHouseholdRepertoireSets(userId).catch(() => null) : Promise.resolve(null),
+  ])
+  return (id) => {
+    const mark = sets ? repertoireMarkOf(sets, id) : null
+    return { is_favorite: favs.has(id), ...(mark ? { repertoire: mark } : {}) }
+  }
 }
 
 /** Internal tag the catalogue import sets when the allergens are in doubt (`services/catalogImport.ts`). */
@@ -246,6 +295,7 @@ function toCard(row: RecipeRow): RecipeCard {
     imageUrl: row.imageUrl,
     prepTime: row.prepTime,
     cookTime: row.cookTime,
+    activeTime: row.activeTime,
     totalTime: row.totalTime,
     meals: (row.meals ?? []) as Meal[],
     seasons: (row.seasons ?? []) as Season[],
@@ -259,6 +309,7 @@ function toCard(row: RecipeRow): RecipeCard {
     allergens: row.allergens ?? [],
     course: row.course ?? null,
     allergenDoubt: (row.internalTags ?? []).some((t) => t.toLowerCase() === ALLERGEN_DOUBT_TAG),
+    ...(isBaseRecipe(row) ? { isBase: true } : {}),
   }
 }
 
@@ -271,11 +322,11 @@ export async function recipeCardsByIds(ids: string[], userId: string | undefined
   if (ids.length === 0) return []
   const rows = (await db.select().from(recipes).where(inArray(recipes.id, ids))) as RecipeRow[]
   const byId = new Map(rows.map((r) => [r.id, r]))
-  const favs = await favoriteIdsOf(userId, ids)
+  const marks = await readerMarksOf(userId, ids)
   return ids
     .map((id) => byId.get(id))
     .filter((r): r is RecipeRow => r != null)
-    .map((r) => (userId ? { ...toCard(r), is_favorite: favs.has(r.id) } : toCard(r)))
+    .map((r) => ({ ...toCard(r), ...marks(r.id) }))
 }
 
 interface IngredientRow {
@@ -370,6 +421,8 @@ function toDetailRecipe(
     // Stored union + what the ingredient names say today (PRO-61): fixes
     // stale unions like «Harina de fuerza» without gluten, with no DB write.
     allergens: effectiveAllergens(row.allergens, ings.map((i) => i.ingredientName)),
+    // PRO-1407: what depends on the brand («Revisa la etiqueta» on the ficha).
+    allergenDoubts: recipeAllergenDoubts(row.allergens, ings.map((i) => i.ingredientName)),
     nutritionPerServing: row.nutritionPerServing ?? null,
     nutritionIncomplete: row.nutritionIncomplete === true,
     tags: publicTagsOf(row),
@@ -391,14 +444,33 @@ function toDetailRecipe(
   // «Inspirada en…»). Only this line — never the rest of catalog_source
   // (file, batch, audit notes).
   detail.sourceCredit = catalogSourceCredit(row.catalogSource)
+  // PRO-1077: a book recipe stays out of search engines until Legal's OK.
+  if (isBookRecipe(row.catalogSource)) detail.fromBook = true
   if (row.advancePrep?.length) detail.advancePrep = row.advancePrep
   // PRO-372: the ficha's «Se puede congelar» / «Aguanta N días en nevera» seals.
   if (row.freezable != null) detail.freezable = row.freezable
   if (row.fridgeDays != null) detail.fridgeDays = row.fridgeDays
+  // D-1028: «Y si tienes más tiempo…», public like the rest of the ficha.
+  if (row.moreTime?.trim()) detail.moreTime = row.moreTime
   // notes/tips/substitutions/storage are intentionally NOT exposed on the
   // public detail payload — see spec "Tag Visibility" / "Display Constraints".
 
   return detail
+}
+
+/**
+ * PRO-1259: what only the author and admins see on the detail — the texts
+ * and the course «Editar receta» loads so a save doesn't drop them.
+ */
+function withEditorFields(recipe: Recipe, row: RecipeRow): Recipe {
+  const out: Recipe = { ...recipe, course: (row.course as Course | null) ?? null }
+  if (row.notes != null) out.notes = row.notes
+  if (row.tips != null) out.tips = row.tips
+  if (row.substitutions != null) out.substitutions = row.substitutions
+  if (row.storage != null) out.storage = row.storage
+  // PRO-1116: what the reviewer found on the last save («Revisa: …»).
+  if (row.reviewNotes?.length) out.reviewNotes = row.reviewNotes
+  return out
 }
 
 // ─── DB read helpers ──────────────────────────────────────────────
@@ -478,9 +550,10 @@ router.get('/recipes', optionalAuthMiddleware, async (req: AuthRequest, res) => 
         : []
     const customTags = sanitizeCustomTags(customTagsList)
     // ?fitsMe=1 (PRO-61): hide recipes that break the caller's allergies or
-    // diet (profile + memory; dislikes are not applied — an explicit pick may
-    // override a dislike, never an allergy). Used by the menu's «Elegir otra
-    // receta» picker. Anonymous callers: ignored.
+    // diet (profile + memory; ingredient dislikes are not applied — an explicit
+    // pick may override a dislike, never an allergy — but a dislike that names
+    // the dish is, PRO-1142). Used by the menu's «Elegir otra receta» picker.
+    // Anonymous callers: ignored.
     const fitsMe = req.query.fitsMe === '1' || req.query.fitsMe === 'true'
     // ?mine=1 (PRO-299): only the caller's own recipes («Mis recetas»). The
     // web used to filter the first page of the whole catalogue, where the
@@ -513,7 +586,14 @@ router.get('/recipes', optionalAuthMiddleware, async (req: AuthRequest, res) => 
     if (mine) conditions.push(req.userId ? eq(recipes.authorId, req.userId) : sql`FALSE`)
     if (meal) conditions.push(arrayContains(recipes.meals, [meal]))
     if (season) conditions.push(arrayContains(recipes.seasons, [season]))
-    if (search) conditions.push(sql`lower(${recipes.name}) like ${`%${search.toLowerCase()}%`}`)
+    // Search (2026-11-25): each word, any order, no accents or case (services/recipeSearch.ts).
+    const searchWhere = typeof search === 'string' ? recipeNameSearch(search) : null
+    if (searchWhere) conditions.push(searchWhere)
+    // ?dishType=<clave> (PRO-1175): the type chips of the menu's picker
+    // («Legumbres», «Cremas y sopas»…), `recipes.dish_types` (D-182). An
+    // unknown key is ignored.
+    const dishType = req.query.dishType
+    if (isDishType(dishType)) conditions.push(arrayContains(recipes.dishTypes, [dishType]))
     // ?ingredient=<nombre> (PRO-375, «Este mes»): recipes with that
     // ingredient, by normalised name (a calendar product takes its terms:
     // «setas» → champiñón, boletus…).
@@ -551,14 +631,21 @@ router.get('/recipes', optionalAuthMiddleware, async (req: AuthRequest, res) => 
       }
     }
     if (req.userId && fitsMe) {
-      const { restrictions } = await loadUserRestrictions(req.userId, db)
-      if (restrictions.length > 0) {
-        const excluded = recipeIdsBreakingRestrictions(await loadMatchableRecipes(req.userId, db), restrictions)
+      const { restrictions, dislikes: own } = await loadUserRestrictions(req.userId, db)
+      // PRO-1142: and the dishes a dislike of the household names, unless a
+      // «Me apetece» came after it.
+      const { dislikes } = withFichaFilters({ dislikes: own, availableEquipment: undefined }, await loadFichaMenuConstraints(req.userId, { db }))
+      if (restrictions.length > 0 || dislikes.length > 0) {
+        const pool = await loadMatchableRecipes(req.userId, db)
+        const excluded = [...recipeIdsBreakingRestrictions(pool, restrictions), ...recipeIdsNamedByDislikes(pool, dislikes)]
         if (excluded.length > 0) conditions.push(notInArray(recipes.id, excluded))
       }
     }
     // Retired catalogue recipes (PRO-140) never list; they still open by id.
     conditions.push(sql`NOT (${recipes.authorId} IS NULL AND ${RETIRED_RECIPE_TAG} = ANY(coalesce(${recipes.internalTags}, ARRAY[]::text[])))`)
+    // PRO-1341 (D-1033): bases (salsas, caldos…) aren't dishes to pick: they
+    // show only when searching («bechamel») and in «Bases y salsas».
+    if (!searchWhere) conditions.push(sql`NOT (${BASE_RECIPE_TAG} = ANY(coalesce(${recipes.tags}, ARRAY[]::text[]) || coalesce(${recipes.internalTags}, ARRAY[]::text[])))`)
     const where = conditions.length > 0 ? and(...conditions) : undefined
 
     // Order (PRO-140, services/recipeCatalogOrder.ts): households with it in
@@ -577,7 +664,10 @@ router.get('/recipes', optionalAuthMiddleware, async (req: AuthRequest, res) => 
       .from(recipes)
       .where(where)) as CatalogOrderRow[]
     const total = orderRows.length
-    const pageIds = sortCatalog(orderRows.map((r) => ({ ...r, favoriteHouseholds: Number(r.favoriteHouseholds) })))
+    const sorted = sortCatalog(orderRows.map((r) => ({ ...r, favoriteHouseholds: Number(r.favoriteHouseholds) })))
+    // With a search, names that start with a searched word first (stable: the catalogue order stays inside each group).
+    if (searchWhere) sorted.sort((a, b) => recipeSearchRank(a.name, search!) - recipeSearchRank(b.name, search!))
+    const pageIds = sorted
       .slice(offset, offset + perPage)
       .map((r) => r.id)
 
@@ -588,8 +678,9 @@ router.get('/recipes', optionalAuthMiddleware, async (req: AuthRequest, res) => 
     const rows = pageIds.map((id) => byId.get(id)).filter((r): r is RecipeRow => r != null)
 
     // The reader's own hearts, so a card shows its favourite after a reload.
-    const favs = await favoriteIdsOf(req.userId, rows.map((r) => r.id))
-    const cards = rows.map((r) => (req.userId ? { ...toCard(r), is_favorite: favs.has(r.id) } : toCard(r)))
+    // And their household's «Lo cocináis» (`repertoire`).
+    const marks = await readerMarksOf(req.userId, rows.map((r) => r.id))
+    const cards = rows.map((r) => ({ ...toCard(r), ...marks(r.id) }))
 
     res.set('X-Total-Count', String(total))
     res.json(cards)
@@ -614,19 +705,14 @@ router.get('/recipes/seasonal-produce', async (req, res) => {
   }
 })
 
-// GET /recipes/match-pantry?limit=N — cook-from-pantry suggestions (PR 12).
-// Auth-only. Ranks every catalogue recipe by what fraction of its required
-// ingredients the caller's household already has at home. Returns the top
-// `limit` (default 3, max 20) sorted by coverage desc. **Must be declared
-// before `/recipes/:id`** so the more-specific path matches first.
-router.get('/recipes/match-pantry', authMiddleware, async (req: AuthRequest, res) => {
+// GET /recipes/sitemap — the catalogue recipes `sitemap.xml` lists (PRO-1077):
+// published Mimoia recipes without the book ones (D-104), `[{ id, updatedAt }]`.
+// Public. **Must be declared before `/recipes/:id`.**
+router.get('/recipes/sitemap', async (_req, res) => {
   try {
-    const limitRaw = parseInt(String(req.query.limit ?? '3'), 10)
-    const limit = Math.min(20, Math.max(1, Number.isFinite(limitRaw) ? limitRaw : 3))
-    const matches = await findPantryMatches(req.userId!, limit)
-    res.json(matches)
+    res.json(await loadSitemapRecipes())
   } catch (err) {
-    console.error('GET /recipes/match-pantry error:', err)
+    console.error('GET /recipes/sitemap error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -678,8 +764,9 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
       res.status(404).json({ error: 'Recipe not found' })
       return
     }
-    // A catalogue draft (PRO-154) opens only for an admin (the review sample).
-    if (isHiddenDraft(row, req.user?.role === 'admin')) {
+    // A catalogue draft (PRO-154) opens only for an admin (the review sample)
+    // or the «revisora» of La mesa de la Yaya (D-1045).
+    if (isHiddenDraft(row, canOpenDrafts(req.user?.role))) {
       res.status(404).json({ error: 'Recipe not found' })
       return
     }
@@ -691,23 +778,45 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
       fetchStepsForRecipes([id]),
     ])
 
-    const recipe = toDetailRecipe(row, ings, steps)
+    const isEditor = !!req.userId && (row.authorId === req.userId || req.user?.role === 'admin')
+    const recipe = isEditor ? withEditorFields(toDetailRecipe(row, ings, steps), row) : toDetailRecipe(row, ings, steps)
+    // PRO-373: «Usa: Sofrito (2 raciones)», with a link to each base;
+    // PRO-1341: with «la hago» / «la compro» for the reader's household.
+    const viewer = {
+      userId: req.userId,
+      isAdmin: req.user?.role === 'admin',
+      householdId: req.userId ? await getPrimaryHouseholdId(req.userId) : null,
+    }
+    const bases = await loadRecipeBaseUses(id, viewer)
+    // PRO-1342: a linked side is «Acompáñalo con…», not a base («Usa: …»).
+    const sides = await loadRecipeSideUses(id, viewer)
+    const sideIds = new Set(sides.map((s) => s.id))
+    const plainBases = bases.filter((b) => !sideIds.has(b.id))
+    if (plainBases.length > 0) recipe.bases = plainBases
+    if (sides.length > 0) recipe.sides = sides
+    // PRO-1341: a base's ficha — «la usan N platos», a batch, «Si no la haces».
+    if (isBaseRecipe(row)) recipe.baseInfo = await loadBaseInfo(row, viewer)
     // The reader's heart (it was never sent, so the button looked dead: it
     // saved the favourite and the refetch said «not favourite» again).
-    if (req.userId) recipe.is_favorite = (await favoriteIdsOf(req.userId, [id])).has(id)
+    // And the household's «Lo cocináis» (`repertoire`, «Lo cocinamos en casa» changes it).
+    if (req.userId) Object.assign(recipe, (await readerMarksOf(req.userId, [id]))(id))
     // "¿Se puede comprar?" — for whoever can fix the recipe.
-    if (req.userId && (row.authorId === req.userId || req.user?.role === 'admin')) {
+    if (isEditor) {
       recipe.shoppingIssues = recipeShoppingIssues(
         ings.map((i) => ({ id: i.id, name: i.ingredientName, quantity: i.quantity, unit: i.unit as Unit, note: i.note, optional: i.optional })),
       )
     }
 
     // PRO-196: a coeliac household is told to pick gluten-free cured meats.
+    // PRO-1362: and a stock offered in a line's note («Agua · o caldo de pollo»).
+    // PRO-1072: a vegetarian household is told to check the rennet of a parmesano.
     if (req.userId) {
-      const notices = recipeDietNotices(
-        ings.map((i) => i.ingredientName),
-        isCoeliacHousehold((await loadUserRestrictions(req.userId, db)).restrictions),
-      )
+      const { restrictions } = await loadUserRestrictions(req.userId, db)
+      const lines = ings.map((i) => ({ name: i.ingredientName, note: i.note }))
+      const notices = [
+        ...recipeDietNotices(lines, isCoeliacHousehold(restrictions)),
+        ...rennetNotices(lines, isVegetarianHousehold(restrictions)),
+      ]
       if (notices.length > 0) recipe.dietNotices = notices
     }
 
@@ -720,6 +829,11 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
       target !== recipe.servings
     ) {
       const scaled = scaleRecipe(recipe, target)
+      // PRO-1341: the base's grams follow the dish's servings.
+      const factor = target / recipe.servings
+      if (scaled.bases) scaled.bases = scaled.bases.map((b) => (b.amount != null ? { ...b, amount: Math.round(b.amount * factor) } : b))
+      // PRO-1342: the side is one serving per person, so it follows the dish.
+      if (scaled.sides) scaled.sides = scaled.sides.map((s) => ({ ...s, servings: Math.round(((s.servings * target) / recipe.servings) * 10) / 10 }))
       res.json({ ...scaled, scaledFrom: scaled.scaledFrom })
       return
     }
@@ -731,10 +845,84 @@ router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req
   }
 })
 
+// PUT /recipes/:id/side { skip: boolean } — PRO-1342 (D-1033): «Sin
+// acompañamiento» for this dish in the reader's household (`household_buy_prefs`,
+// `side:<dish id>`), or back with it. The shopping list follows it.
+router.put('/recipes/:id/side', requireRecipeId(), authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const id = String(req.params.id)
+    const row = await fetchRecipeById(id)
+    if (!row || !(await canViewRecipe(req.userId, row.authorId)) || isHiddenDraft(row, req.user?.role === 'admin')) {
+      res.status(404).json({ error: 'Recipe not found' })
+      return
+    }
+    const skip = req.body?.skip
+    if (typeof skip !== 'boolean') {
+      res.status(400).json({ error: 'Di si lo quieres con acompañamiento o sin él.', code: 'INVALID_CHOICE' })
+      return
+    }
+    const householdId = await getPrimaryHouseholdId(req.userId!)
+    if (!householdId) {
+      res.status(400).json({ error: 'No tienes casa todavía.', code: 'NO_HOUSEHOLD' })
+      return
+    }
+    await setSideSkipped(householdId, id, skip)
+    res.json({ skip })
+  } catch (err) {
+    console.error('PUT /recipes/:id/side error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// PUT /recipes/:id/base-choice { choice: 'make' | 'buy', from?: 'ficha' | 'mimo' }
+// — PRO-1341 (D-1033): the household's «la hago» / «la compro» for this base,
+// for all its dishes (`household_buy_prefs`, `base:<id>`); the shopping list
+// follows it. A «solo casera» base or one without «Si no la haces» only takes
+// «la hago» (400 BASE_NOT_BUYABLE). Counted as `base_choice_set`.
+router.put('/recipes/:id/base-choice', requireRecipeId(), authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const id = String(req.params.id)
+    const row = await fetchRecipeById(id)
+    if (!row || !(await canViewRecipe(req.userId, row.authorId)) || isHiddenDraft(row, req.user?.role === 'admin')) {
+      res.status(404).json({ error: 'Recipe not found' })
+      return
+    }
+    const choice = req.body?.choice
+    const problem = baseChoiceProblem({ homeMadeOnly: !!row.baseHomeMadeOnly, hasProduct: !!row.baseBought?.ingredientId }, choice)
+    if (problem === 'eleccion') {
+      res.status(400).json({ error: 'Elige «la hago» o «la compro».', code: 'INVALID_CHOICE' })
+      return
+    }
+    if (problem) {
+      res.status(400).json({
+        error: problem === 'solo_casera' ? `${row.name} se hace siempre en casa.` : `${row.name} no se vende hecha: solo «la hago».`,
+        code: 'BASE_NOT_BUYABLE',
+      })
+      return
+    }
+    const householdId = await getPrimaryHouseholdId(req.userId!)
+    if (!householdId) {
+      res.status(400).json({ error: 'No tienes casa todavía.', code: 'NO_HOUSEHOLD' })
+      return
+    }
+    await setBaseChoice(householdId, id, choice)
+    const from = req.body?.from === 'mimo' || isInternalCall(req) ? 'mimo' : 'ficha'
+    trackEvent('base_choice_set', { userId: req.userId, householdId, channel: requestChannel(req), props: { base: baseSlug(row.name), choice, from } })
+    res.json({ choice })
+  } catch (err) {
+    console.error('PUT /recipes/:id/base-choice error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// Importing recipes (a photo, a link) isn't in the Gratis plan (PRO-385, D-158).
+const paidPlanForImports = requirePaidPlan({ message: PLAN_GRATIS_IMPORTS_MESSAGE })
+
 // POST /recipes/extract-from-image — extract from photo (auth required).
 router.post(
   '/recipes/extract-from-image',
   authMiddleware,
+  paidPlanForImports,
   requireSpendCapacity(),
   upload.single('image'),
   async (req: AuthRequest, res) => {
@@ -790,6 +978,7 @@ const extractFromUrlSchema = z.object({
 router.post(
   '/recipes/extract-from-url',
   authMiddleware,
+  paidPlanForImports,
   requireSpendCapacity(),
   async (req: AuthRequest, res) => {
     try {
@@ -897,20 +1086,46 @@ router.post(
 
 // POST /recipes — create user recipe (auth required, lint-validated).
 // `?force=1` (or body `force: true`) downgrades lint errors to warnings,
-// persists the recipe, and returns it with `warnings` on the response. The
-// `/recipes/new` form uses this two-step: first attempt strict so the user
-// sees inline hints, then "Guardar igualmente" re-submits with force=1.
+// persists the recipe, and returns it with `warnings` on the response; they
+// stay on the recipe as `reviewNotes`. The web always sends it (PRO-1116: a
+// finding never stops the save) with `?askDiet=1` on the first try: a step
+// naming meat, fish, shellfish or an allergen not listed answers 422 with
+// those questions only; «Guardar así» sends it again without `askDiet`.
+/**
+ * PRO-1114: a recipe written without times gets them from its steps, like
+ * Mimo's `create_recipe` (PRO-308), marked as estimated — without minutes
+ * the menu can't respect the time a household has to cook. A time given
+ * (preparación or cocción) is kept as it is.
+ */
+export function withEstimatedTimes<T extends Pick<RecipeWriteInput, 'prepTime' | 'cookTime' | 'activeTime' | 'steps' | 'internalTags'>>(
+  body: T,
+): T {
+  const given = [body.prepTime, body.cookTime].some((n) => typeof n === 'number' && n > 0)
+  if (given) return body
+  const t = estimateRecipeTimes({}, (body.steps ?? []).map((s) => s.text))
+  if (t.totalTime == null) return body
+  const tags = body.internalTags ?? []
+  return {
+    ...body,
+    prepTime: t.prepTime,
+    cookTime: t.cookTime,
+    activeTime: t.activeTime,
+    internalTags: tags.includes(TIMES_ESTIMATED_TAG) ? tags : [...tags, TIMES_ESTIMATED_TAG],
+  }
+}
+
 router.post(
   '/recipes',
   authMiddleware,
   validate(createRecipeSchema),
   async (req: AuthRequest, res) => {
     try {
-      const body = req.body as RecipeWriteInput
+      const body = withEstimatedTimes(req.body as RecipeWriteInput)
       const force = req.query.force === '1' || (req.body && (req.body as { force?: unknown }).force === true)
       const result = await persistRecipe(body, {
         authorId: req.userId!,
         softLint: force,
+        askDiet: req.query.askDiet === '1',
       })
       if (!result.ok) {
         res.status(422).json({ errors: result.errors, warnings: result.warnings })
@@ -951,14 +1166,28 @@ router.post(
 
 // PUT /recipes/:id — update (auth required, author only, lint-validated).
 /**
- * The edit form never sends `internalTags` (the public payload strips them),
- * so a save used to wipe them: `compartida`, `retirada`, `tiempos-pro284`
- * (PRO-284: without it the next boot would cut the prep a second time).
- * Kept unless the body sends its own.
+ * What a PUT that leaves a field out keeps from the saved recipe (PRO-1259).
+ * The edit form never sends `internalTags` (the public payload strips them:
+ * `compartida`, `retirada`, `tiempos-pro284`…) nor `substitutions`,
+ * `storage`, `activeTime`…, and a save used to set them to NULL. A field
+ * sent (even null or '') wins. Not here: `mealFit` / `seasonFit`, derived
+ * from `meals` / `seasons` when absent.
  */
-export function withKeptInternalTags<T extends { internalTags?: string[] | null }>(body: T, existing: string[] | null | undefined): T {
-  if (body.internalTags !== undefined) return body
-  return { ...body, internalTags: existing ?? [] }
+export const KEPT_ON_UPDATE = [
+  'notes', 'tips', 'substitutions', 'storage', 'moreTime', 'course',
+  'yieldText', 'prepTime', 'cookTime', 'activeTime', 'servingsConfidence', 'difficulty',
+  'seasons', 'equipment', 'tags', 'internalTags', 'frequency', 'sourceUrl', 'sourceType',
+] as const satisfies ReadonlyArray<keyof RecipeWriteInput>
+
+export function withKeptFields<T extends Partial<RecipeWriteInput>>(
+  body: T,
+  existing: Partial<Record<(typeof KEPT_ON_UPDATE)[number], unknown>>,
+): T {
+  const out: Record<string, unknown> = { ...body }
+  for (const key of KEPT_ON_UPDATE) {
+    if (out[key] === undefined && existing[key] !== undefined) out[key] = existing[key]
+  }
+  return out as T
 }
 
 router.put(
@@ -970,11 +1199,7 @@ router.put(
     try {
       const recipeId = String(req.params.id)
 
-      const [existing] = await db
-        .select({ authorId: recipes.authorId, internalTags: recipes.internalTags })
-        .from(recipes)
-        .where(eq(recipes.id, recipeId))
-        .limit(1)
+      const existing = await fetchRecipeById(recipeId)
 
       if (!existing) {
         res.status(404).json({ error: 'Recipe not found' })
@@ -1019,10 +1244,12 @@ router.put(
       const force =
         req.query.force === '1' ||
         (req.body && (req.body as { force?: unknown }).force === true)
-      const result = await persistRecipe(withKeptInternalTags(body, existing.internalTags) as RecipeWriteInput, {
+      const result = await persistRecipe(withKeptFields(body, existing) as RecipeWriteInput, {
         authorId: existing.authorId,
         recipeId,
         softLint: force,
+        // PRO-1116: the edit form asks too (see POST /recipes).
+        askDiet: req.query.askDiet === '1',
         // The edit form doesn't carry the hero image URL — that field is
         // managed out-of-band by the "Regenerar imagen" button (which writes
         // directly to `recipes.image_url`). Without this flag a regular
@@ -1046,7 +1273,7 @@ router.put(
         fetchIngredientsForRecipes([recipeId]),
         fetchStepsForRecipes([recipeId]),
       ])
-      res.json(toDetailRecipe(newRow, ings, steps))
+      res.json(withEditorFields(toDetailRecipe(newRow, ings, steps), newRow))
     } catch (err) {
       console.error('Update recipe error:', err)
       res.status(500).json({ error: 'Internal server error' })
@@ -1055,7 +1282,7 @@ router.put(
 )
 
 // POST /recipes/:id/copy — copy a recipe into the user's catalog (auth required).
-// Used to "Añadir a mis recetas" from the Mimoia system catalog. Creates a new
+// Used to "Hacer mi versión" from the Mimoia system catalog. Creates a new
 // `recipes` row with `authorId = req.userId` and clones every
 // `recipe_ingredients` and `recipe_steps` row. `step.ingredientRefs` UUIDs
 // are remapped from the source rows to the freshly-minted ones so step → ingredient
@@ -1070,14 +1297,20 @@ router.post('/recipes/:id/copy', requireRecipeId(), authMiddleware, async (req: 
       .from(recipes)
       .where(eq(recipes.id, sourceId))
       .limit(1)
-    if (!source || isHiddenDraft(source, req.user?.role === 'admin')) {
+    // Only what the caller can open (PRO-1273): another household's private
+    // recipe is a 404, like GET /recipes/:id, so the copy can't leak it.
+    if (
+      !source ||
+      isHiddenDraft(source, req.user?.role === 'admin') ||
+      !(await canViewRecipe(req.userId, source.authorId))
+    ) {
       res.status(404).json({ error: 'Recipe not found' })
       return
     }
 
     // Refuse silently if the user already owns this very row (we'd dup their
-    // own recipe). Copying someone else's user recipe is fine — it becomes
-    // theirs from then on.
+    // own recipe). Copying a recipe of someone in your household is fine — it
+    // becomes yours from then on.
     if (source.authorId === req.userId) {
       res.status(409).json({ error: 'Esta receta ya es tuya.' })
       return
@@ -1129,9 +1362,11 @@ router.post('/recipes/:id/copy', requireRecipeId(), authMiddleware, async (req: 
           tips: source.tips,
           substitutions: source.substitutions,
           storage: source.storage,
+          moreTime: source.moreTime ?? null,
           advancePrep: source.advancePrep ?? [],
           nutritionPerServing: source.nutritionPerServing,
           nutritionIncomplete: source.nutritionIncomplete ?? false,
+          dishTypes: source.dishTypes ?? null,
           tags: source.tags ?? [],
           internalTags: baseInternalTags,
           sourceUrl: source.sourceUrl,
@@ -1156,6 +1391,7 @@ router.post('/recipes/:id/copy', requireRecipeId(), authMiddleware, async (req: 
             optional: ing.optional,
             note: ing.note,
             displayOrder: ing.displayOrder ?? i,
+            ...ingredientMarksOf(ing),
           })),
         )
       }
@@ -1535,12 +1771,13 @@ router.post(
         await db
           .delete(userFavorites)
           .where(and(eq(userFavorites.userId, userId), eq(userFavorites.recipeId, recipeId)))
-        res.json({ favorited: false })
       } else {
         const householdId = await getPrimaryHouseholdId(userId)
         await db.insert(userFavorites).values({ userId, householdId, recipeId })
-        res.json({ favorited: true })
       }
+      // PRO-1024: `user_favorites` has no date; the event does (Mimo's toggle_favorite counts in the skill runner).
+      if (!isInternalCall(req)) trackEvent('favorite_toggled', { userId, channel: 'web', props: { on: !existing } })
+      res.json({ favorited: !existing })
     } catch (err) {
       console.error('Toggle favorite error:', err)
       res.status(500).json({ error: 'Internal server error' })

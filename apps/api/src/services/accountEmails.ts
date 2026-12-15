@@ -1,6 +1,7 @@
 import { ASSISTANT_NAME, BRAND_NAME } from '@ona/shared'
 import { renderBrandEmail, type EmailMessage } from './email.js'
 import { MIGUEL, brandAssets } from './emailBrand.js'
+import { isBeta } from './billing.js'
 
 /**
  * The account emails (specs/email.md): the welcome when an account is
@@ -10,14 +11,18 @@ import { MIGUEL, brandAssets } from './emailBrand.js'
 
 /**
  * Which welcome: `beta` = came in through the closed beta (waitlist link,
- * a beta invitation link or an admin email); `household` = joining someone
- * else's home with their invitation; `general` = open registration.
+ * a beta invitation link or an admin email) before the launch; `household` =
+ * joining someone else's home with their invitation; `general` = open
+ * registration, and every other way in from the launch on (00:00 Madrid of
+ * `LAUNCH_DATE`, `isBeta`): «Beta privada» is no longer true (reenfoque,
+ * 2026-12-11).
  */
 export type WelcomeKind = 'beta' | 'household' | 'general'
 
-export function welcomeKind(i: { access: string | null; joiningHousehold: boolean }): WelcomeKind {
+export function welcomeKind(i: { access: string | null; joiningHousehold: boolean; now?: Date }): WelcomeKind {
   if (i.joiningHousehold) return 'household'
-  if (i.access === 'waitlist' || i.access === 'campaign' || i.access === 'admin') return 'beta'
+  const betaAccess = i.access === 'waitlist' || i.access === 'campaign' || i.access === 'admin'
+  if (betaAccess && isBeta(i.now ?? new Date())) return 'beta'
   return 'general'
 }
 
@@ -27,26 +32,43 @@ export interface WelcomeEmailInput {
   kind: WelcomeKind
   /** Web origin (`WEB_PUBLIC_URL`). */
   publicUrl: string
+  /**
+   * WhatsApp is on for this account (PRO-1040): only then does the email
+   * promise it. Off (staging, or an account outside the allow-list), Perfil
+   * has nothing to connect it with.
+   */
+  whatsapp?: boolean
+  /**
+   * Correo comprobado (specs/auth.md): the link of «Confirma tu correo». With
+   * it, the button confirms the email and then opens the menu; without it
+   * (an admin's own email, already confirmed), «Abrir Mimoia».
+   */
+  confirmUrl?: string
 }
+
+/** The line under «Confirma tu correo». */
+export const CONFIRM_BUTTON_LINE = 'Con este botón confirmas que el correo es tuyo y entras en tu menú.'
 
 function hello(name?: string | null): string {
   const n = name?.trim()
   return n ? `Hola, ${n}:` : 'Hola:'
 }
 
-const WHATSAPP_STEP = `Conecta WhatsApp desde tu perfil y pídeselo todo a ${ASSISTANT_NAME}, nuestra asistente, como a cualquier contacto.`
+const WHATSAPP_STEP = `Conecta WhatsApp desde tu perfil (Perfil → WhatsApp) y pídeselo todo a ${ASSISTANT_NAME}, nuestra asistente, como a cualquier contacto.`
 const FIRST_STEPS = [
   'Contesta unas preguntas sobre tu casa: quiénes coméis y qué os gusta.',
   'Mira tu primer menú de la semana y cambia lo que no te apetezca.',
   'Abre la lista de la compra: ya sale hecha con lo que te falta.',
-  WHATSAPP_STEP,
 ]
 const TELL_ME = 'Si algo falla o echas algo en falta, contesta a este correo y cuéntamelo: lo leo yo.'
 
 export function welcomeEmail(i: WelcomeEmailInput): EmailMessage {
   const web = i.publicUrl.replace(/\/+$/, '')
+  const whatsapp = i.whatsapp ?? false
+  const withWhatsApp = (steps: string[]) => (whatsapp ? [...steps, WHATSAPP_STEP] : steps)
   const common = {
-    button: { label: `Abrir ${BRAND_NAME}`, url: `${web}/menu` },
+    button: i.confirmUrl ? { label: 'Confirma tu correo', url: i.confirmUrl } : { label: `Abrir ${BRAND_NAME}`, url: `${web}/menu` },
+    ...(i.confirmUrl ? { after: [CONFIRM_BUTTON_LINE] } : {}),
     from: MIGUEL,
     footer: [`Te escribo porque acabas de crear tu cuenta en ${BRAND_NAME}.`],
     assets: brandAssets(web),
@@ -63,7 +85,7 @@ export function welcomeEmail(i: WelcomeEmailInput): EmailMessage {
         `Estamos en beta. En mi casa lleva cuatro años funcionando, pero contigo empieza a servirle a más gente. ${TELL_ME}`,
         'Para empezar:',
       ],
-      steps: FIRST_STEPS,
+      steps: withWhatsApp(FIRST_STEPS),
       signoff: 'Gracias por estar aquí desde el principio.\nUn abrazo,',
     },
     general: {
@@ -73,11 +95,11 @@ export function welcomeEmail(i: WelcomeEmailInput): EmailMessage {
       heading: 'Te doy la *bienvenida*',
       paragraphs: [
         hello(i.firstName),
-        `Gracias por crear tu cuenta. ${BRAND_NAME} nació en mi casa con una idea sencilla: que solo quede la parte divertida de cocinar. Decide contigo el menú de la semana, hace la lista de la compra y te escribe por WhatsApp cuando toca.`,
+        `Gracias por crear tu cuenta. ${BRAND_NAME} nació en mi casa con una idea sencilla: que comer casero no dependa de saber cocinar ni de tener tiempo. Decide contigo el menú de la semana${whatsapp ? ', hace la lista de la compra y te escribe por WhatsApp cuando toca' : ' y hace la lista de la compra'}.`,
         TELL_ME,
         'Para empezar:',
       ],
-      steps: FIRST_STEPS,
+      steps: withWhatsApp(FIRST_STEPS),
       signoff: 'Un abrazo,',
     },
     household: {
@@ -90,11 +112,10 @@ export function welcomeEmail(i: WelcomeEmailInput): EmailMessage {
         `Alguien de tu casa te ha invitado a ${BRAND_NAME}, así que compartís el mismo menú de la semana, la misma lista de la compra y la misma despensa: lo que cambie uno, lo ve el otro.`,
         'Para empezar:',
       ],
-      steps: [
+      steps: withWhatsApp([
         'Mira el menú de la semana: es el de toda la casa.',
         'Cuando compres algo, márcalo en la lista. Así nadie lo compra dos veces.',
-        WHATSAPP_STEP,
-      ],
+      ]),
       signoff: `${TELL_ME}\n\nUn abrazo,`,
     },
   }[i.kind]

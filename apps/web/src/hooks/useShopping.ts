@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tansta
 import type { Aisle, BuyableUnit } from "@ona/shared"
 import { api } from "@/lib/api"
 import { enqueue } from "@/lib/pwa/offlineQueue"
+import { isOffline } from "@/lib/pwa/network"
 
 export interface ShoppingItem {
   id: string
@@ -18,6 +19,8 @@ export interface ShoppingItem {
   pricePerUnit?: number | null
   /** Part already bought / at home (PRO-199). */
   haveQuantity?: number
+  /** Line nobody marked: the pantry has as much or more (a number), or some in an amount that doesn't compare (null) (PRO-1417). */
+  pantryHave?: number | null
   /** Menu line left out: «No lo compro esta semana» (PRO-175). */
   skipped?: boolean
   /** Menu line with the household's own amount: what the menu asked (PRO-175). */
@@ -32,6 +35,12 @@ export interface ShoppingItem {
   habitual?: boolean
   /** Manual line typed with no amount (stored as 1 u). */
   quantitySource?: 'user' | 'default'
+  /** Menu line: hand lines of the same product joined into it (PRO-1092). */
+  manualParts?: ShoppingItem[]
+  /** Menu line: what those hand lines added to the amount («2 l»). */
+  manualAmount?: string
+  /** Menu line: what those hand lines ask on top, in their own words («1 sobre»). */
+  manualExtra?: string
 }
 
 export interface ShoppingList {
@@ -96,7 +105,7 @@ export function useCheckItem() {
       const url = `/shopping-list/${params.listId}/item/${params.itemId}/check`
       const body = { checked: params.checked }
 
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
+      if (await isOffline()) {
         await enqueue({
           id: crypto.randomUUID(),
           url,
@@ -275,7 +284,7 @@ export function useStockItem() {
       const url = `/shopping-list/${params.listId}/item/${params.itemId}/stock`
       const body = { inStock: params.inStock }
 
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
+      if (await isOffline()) {
         await enqueue({
           id: crypto.randomUUID(),
           url,

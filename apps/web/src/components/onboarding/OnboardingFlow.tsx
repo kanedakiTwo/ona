@@ -1,132 +1,146 @@
 "use client"
 
 /**
- * «Afina tu menú» first (PRO-146): 10 recipe cards with «Saltar» always
- * visible, right after creating the account and before choosing WhatsApp or
- * the web, so everyone does it. Then the questions: household, how they cook,
- * weekday time and, unless answered before the cards, allergies (the three
- * favourite dishes went away: «Me encanta» replaces them; the weekday time
- * question is PRO-138). Since 2026-11-03 (Miguel: they overlapped) there is no
- * «¿Cuántas veces a la semana cocinas?» (it comes from how they cook) and no
- * «¿Qué quieres que Mimoia priorice?» (it barely changed the menu).
+ * The web sign-up («Primeros pasos»), as Miguel approved it after the prueba
+ * de cero (maqueta del 11-dic): five questions, the wait and the menu.
  *
- * The questions ("D · Luz y foto", PRO-37): one question per
- * screen with a compact header (eyebrow + Fraunces h1 with a terracotta
- * italic accent), answers as paper cards or chips, and an ink pill pinned to
- * the bottom. At `lg+` the column is 560 px with a dish photo beside it
- * (`OnboardingShell`). Behaviour is unchanged: same steps, same payload,
- * same first-menu generation before landing on /menu.
+ * 1. «¿Cuántos coméis en casa?» (and the baby, PRO-1089).
+ * 2. «¿Cómo cocináis entre semana?»: how long they want to be cooking
+ *    (Menos de 20 minutos · Una media hora · Hasta una hora), whether
+ *    something can be left cooking by itself (Sí · No, lo quiero pronto en la
+ *    mesa) and «¿Cocináis un día para dejar hecha la semana?» (the batch
+ *    day). The simplest is marked; the weekend, no hurry.
+ * 3. «¿Hay algo que no coméis?» (`NoComemosPicker`): diets, allergies with
+ *    their permission line, and dislikes. Saved on «Siguiente», so the cards
+ *    already leave out what they can't eat.
+ * 4. «¿Qué soléis cocinar en casa?»: the one free box (dishes and the
+ *    different days), with the microphone.
+ * 5. The cards «¿Cocináis algo parecido a esto?» with four answers and «Ya
+ *    está: hacer mi menú». The repertoire step is stamped as done only when
+ *    it ends (not when it shows), and each step is in the draft: a reload
+ *    goes back to where they were (the prueba de cero's failure).
+ * Then the wait: «Preparando tu menú» and «Así lo he entendido» on one
+ * screen, and the first menu, made after the cards.
+ *
+ * Gone on 2026-12-11: «¿Quién hace la compra?» and its invitation (the first
+ * shopping list and Perfil → Mi casa invite), the ways of cooking and «¿Algo
+ * más?» (the one box), «¿Congeláis…?» (Perfil → Lo que Mimo sabe de ti) and
+ * the allergies asked twice.
+ *
+ * At `lg+` the column is 560 px with a photo beside it, a different one per
+ * question (`OnboardingShell`).
  */
-import { useEffect, useState, type ReactNode } from "react"
-import { useQueryClient } from "@tanstack/react-query"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { markOnboardedInCache } from "@/hooks/useOnboardingGate"
 import { useAuth } from "@/lib/auth"
 import { api } from "@/lib/api"
 import { useRouter } from "next/navigation"
-import { Check, ChevronLeft, Minus, Plus } from "lucide-react"
+import { Check, ChevronLeft, Loader2, Minus, Plus } from "lucide-react"
 import { cn } from "@/lib/utils"
 import {
-  COOKING_STYLES,
-  FREEZE_ANSWERS,
-  FREEZE_ANSWER_LABELS,
-  FREEZE_QUESTION,
-  cookingStyleParts,
+  ALLERGY_PRESETS,
+  COOK_MINUTES_CHOICES,
+  COOK_MINUTES_LABELS,
+  HOUSEHOLD_DIETS,
+  LEAVE_COOKING_LABELS,
+  MAX_AGE_MONTHS,
+  consentCoversReligiousDiet,
   firstMenuWeeks,
-  type CookingStyle,
-  type FreezeAnswer,
+  type CookMinutesChoice,
+  type HealthConsentState,
   type OnboardingDraft,
-  type WeekdayCookingChoice,
+  type RepertoireAnswer,
+  type RepertoireCard,
 } from "@ona/shared"
-import { RestrictionsPicker } from "./RestrictionsPicker"
-import { withTyped } from "@/lib/restrictionText"
+import { FieldLabel } from "@/components/FieldLabel"
+import { readFreeRestrictions } from "@/lib/readFreeRestrictions"
 import { Accent, OnboardingHeader, OnboardingShell } from "./OnboardingShell"
-import { OnboardingChannelChoice, OnboardingWhatsAppLink } from "./OnboardingWhatsApp"
-import { useWhatsAppLinkCode, useWhatsAppStatus } from "@/hooks/useWhatsApp"
+import { NoComemosPicker, pendingDislike, restrictionsToSave, type NoComemosConsent, type NoComemosValue } from "./NoComemosPicker"
 import { postTasteOffer, useTasteStatus } from "@/hooks/useTaste"
-import { TasteSwiper } from "@/components/taste/TasteSwiper"
-import { onboardingStepKey, trackUsage, type OnboardingStep } from "@/lib/usageEvents"
-import { RESTRICTIONS_STEP, onboardingOrder, resumeStep } from "@/lib/onboardingSteps"
-import { FamilyInviteOffer, useFamilyOfferOnce } from "@/components/household/FamilyInviteOffer"
+import { RepertoireIntake } from "@/components/taste/RepertoireIntake"
+import { onboardingStepKey, trackUsage } from "@/lib/usageEvents"
+import {
+  CARDS_STEP,
+  COOKING_DEFAULTS,
+  COOKING_STEP,
+  RESTRICTIONS_STEP,
+  SAY_STEP,
+  onboardingDraftPayload,
+  onboardingOrder,
+  onboardingSubmitPayload,
+  resumeStep,
+  type OnboardingAnswers,
+} from "@/lib/onboardingSteps"
+import { DishTypeIcon } from "@/components/weekType/DishTypeIcon"
 
-const PHOTO = "/images/recipes/lentejas-estofadas.jpg"
-
-interface OnboardingData {
-  adults: number
-  kidsCount: number
-  /** PRO-217 «¿Cómo cocináis en casa?» (the API reads how often they cook from it) */
-  cookingStyle: CookingStyle | null
-  /** PRO-221 «¿Congeláis la carne o el pescado cuando compráis?» (optional) */
-  freezesMeatFish: FreezeAnswer | null
-  restrictions: string[]
-  weekdayCooking: WeekdayCookingChoice | null
-  cookingNote: string
+/**
+ * One photo per question, about the question (prueba de cero, 2026-12-11).
+ * Seed photos for now (landscape): to swap for the landing's new vertical
+ * ones when they are in the repo.
+ */
+export const STEP_PHOTOS: Record<number | "wait", string> = {
+  1: "/images/recipes/cocido-madrileno.jpg",
+  [COOKING_STEP]: "/images/recipes/revuelto-de-calabacin.jpg",
+  [RESTRICTIONS_STEP]: "/images/recipes/acelgas-rehogadas.jpg",
+  [SAY_STEP]: "/images/recipes/tortilla-de-patatas.jpg",
+  [CARDS_STEP]: "/images/recipes/arroz-al-caldero.jpg",
+  wait: "/images/recipes/lentejas-estofadas.jpg",
 }
 
-/** PRO-138: «Entre semana, ¿cómo te gusta cocinar?» — the weekend is «sin prisa». */
-const WEEKDAY_COOKING_OPTIONS: Array<{ value: WeekdayCookingChoice; label: string; desc: string }> = [
-  { value: "rapido", label: "Rápido", desc: "En media hora, a la mesa" },
-  { value: "poco_trabajo", label: "Poco rato de trabajo", desc: "Aunque luego se haga solo" },
-  { value: "sin_prisa", label: "Sin prisa", desc: "Me da igual lo que tarde" },
-]
-
-/** Paper answer card; selected = ink border + ink check. */
-function OptionCard({
-  selected,
-  onClick,
-  label,
-  desc,
-  stacked,
-}: {
-  selected: boolean
-  onClick: () => void
-  label: string
-  desc?: string | null
-  stacked?: boolean
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onClick={onClick}
-      className={cn(
-        "relative flex min-h-[64px] w-full rounded-[20px] border bg-paper p-4 pr-12 text-left transition-colors active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
-        stacked ? "flex-col justify-start gap-1" : "items-center",
-        selected ? "border-ink ring-1 ring-ink" : "border-border-soft hover:border-ink",
-      )}
-    >
-      <span className={cn("font-serif-text text-[17px] font-[650] leading-tight text-ink", !stacked && "mr-2")}>
-        {label}
-      </span>
-      {desc && <span className="text-[13px] leading-snug text-ink-muted">{desc}</span>}
-      <span
-        aria-hidden="true"
-        className={cn(
-          "absolute right-4 top-4 flex h-6 w-6 items-center justify-center rounded-full border transition-colors",
-          selected ? "border-ink bg-ink text-cream" : "border-border bg-paper text-transparent",
-        )}
-      >
-        <Check size={14} strokeWidth={2.5} />
-      </span>
-    </button>
-  )
+interface FlowData extends OnboardingAnswers {
+  /** PRO-1089: «Hay un bebé de menos de 2 años» and its months as typed ("" = not said); null = no baby. */
+  babyMonths: string | null
 }
 
-/** Household counter in a paper card with 44 px − / + buttons. */
-function Counter({
-  label,
-  value,
-  onDec,
-  onInc,
-  decLabel,
-  incLabel,
-}: {
-  label: string
-  value: number
-  onDec: () => void
-  onInc: () => void
-  decLabel: string
-  incLabel: string
-}) {
+/** PRO-1089: the baby's months as the API takes them (null: not said), or false when not valid. */
+export function babyMonthsValue(months: string): number | null | false {
+  if (months.trim() === "") return null
+  const n = Number(months)
+  return Number.isInteger(n) && n >= 0 && n <= MAX_AGE_MONTHS ? n : false
+}
+
+/** D-182 fase 4: what `POST /user/:id/onboarding` says it put in the week type. */
+interface WeekTypeUnderstood {
+  /** `icon`: a `DishTypeIcon` key (a dish type, `any`, `fixed`, `recipe`, `taper`, `off`, `diners`). */
+  rows: Array<{ icon: string; what: string; when: string }>
+  /** The slots as they were, for «Corregir algo» (`PUT /households/me/week-type/:day/:meal`). */
+  undo: Array<{ day: number; meal: string; slot: Record<string, unknown> }>
+}
+
+/**
+ * PRO-1042: what the account already says before the sign-up (Mimo by
+ * WhatsApp, an API sign-up): the questions open with it filled in, and with
+ * a menu already made the end doesn't generate another on top.
+ */
+export interface OnboardingKnown {
+  adults?: number | null
+  kidsCount?: number | null
+  restrictions?: string[] | null
+  hasMenu?: boolean
+}
+
+/** «marisco, coliflor y hígado» / «marisco ni coliflor». */
+function joinList(items: string[], last: string): string {
+  if (items.length <= 1) return items[0] ?? ""
+  return `${items.slice(0, -1).join(", ")} ${last} ${items[items.length - 1]}`
+}
+
+/** Pure: the lines of «Así lo he entendido» that come from the screens themselves (what they don't eat, what they cook often). */
+export function understoodLines(v: { noComemos: NoComemosValue; consent: NoComemosConsent; often: string[] }): string[] {
+  const dietLabels = v.noComemos.diets
+    .filter((d) => d !== "halal" || v.consent.religion)
+    .map((d) => HOUSEHOLD_DIETS.find((x) => x.value === d)?.label.toLowerCase() ?? d)
+  const allergyLabels = v.consent.health ? v.noComemos.allergies.map((a) => ALLERGY_PRESETS.find((p) => p.value === a)?.label.toLowerCase() ?? a) : []
+  const out: string[] = []
+  if (dietLabels.length) out.push(`En casa sois ${joinList(dietLabels, "y")}`)
+  const without = [...allergyLabels, ...v.noComemos.dislikes]
+  if (without.length) out.push(`Sin ${joinList(without.slice(0, 5), "ni")}`)
+  if (v.often.length) out.push(`${joinList(v.often.slice(0, 3), "y")}, a menudo`)
+  return out
+}
+
+function Counter({ label, value, onDec, onInc, decLabel, incLabel }: { label: string; value: number; onDec: () => void; onInc: () => void; decLabel: string; incLabel: string }) {
   const btn =
     "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-paper text-ink transition-colors hover:border-ink active:scale-95 focus-visible:outline-2 focus-visible:outline-ink"
   return (
@@ -151,296 +165,356 @@ function Lead({ children }: { children: ReactNode }) {
   return <p className="mt-2 text-[14px] leading-relaxed text-ink-muted">{children}</p>
 }
 
-/** PRO-178: what «Siguiente» saves (`PUT /user/:id/onboarding-draft`). */
-export function onboardingDraftPayload(step: number, data: OnboardingData): OnboardingDraft {
-  return {
-    step,
-    adults: data.adults,
-    kidsCount: data.kidsCount,
-    cookingStyle: data.cookingStyle,
-    freezesMeatFish: data.freezesMeatFish,
-    weekdayCooking: data.weekdayCooking,
-    cookingNote: data.cookingNote.slice(0, 500),
-  }
+/** A one-choice row of chips (the cooking questions). */
+function ChoiceChips<T extends string | number | boolean>({ label, hint, options, value, onChange, testId }: {
+  label: string
+  hint?: string
+  options: Array<{ value: T; label: string }>
+  value: T
+  onChange: (v: T) => void
+  testId: string
+}) {
+  return (
+    <fieldset className="mt-6" data-testid={testId}>
+      <legend className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">{label}</legend>
+      {hint && <p className="mt-1 text-[13px] text-ink-muted">{hint}</p>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {options.map((o) => {
+          const on = o.value === value
+          return (
+            <button
+              key={String(o.value)}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onChange(o.value)}
+              className={cn(
+                "inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-4 text-[14px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
+                on ? "border-ink bg-ink text-cream" : "border-border bg-paper text-ink hover:border-ink",
+              )}
+            >
+              {on && <Check size={14} strokeWidth={2.5} aria-hidden="true" />}
+              {o.label}
+            </button>
+          )
+        })}
+      </div>
+    </fieldset>
+  )
 }
 
-export default function OnboardingFlow({ draft = null }: { draft?: OnboardingDraft | null } = {}) {
+const PILL =
+  "flex h-[52px] w-full items-center justify-center rounded-full bg-ink px-6 text-[16px] font-semibold text-cream transition-colors hover:bg-ink-mid active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+const GHOST =
+  "mt-1 flex h-11 w-full items-center justify-center rounded-full text-[15px] font-medium text-ink-muted transition-colors hover:text-ink disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+const BAR =
+  "sticky bottom-0 z-10 -mx-4 border-t border-border-soft bg-cream/95 px-4 pt-3 pb-[calc(var(--safe-bottom)+12px)] backdrop-blur-sm lg:mx-0 lg:border-t-0 lg:px-0 lg:pb-4"
+
+export default function OnboardingFlow({ draft = null, known = {} }: { draft?: OnboardingDraft | null; known?: OnboardingKnown } = {}) {
   const { user, updateUser } = useAuth()
   const router = useRouter()
   const queryClient = useQueryClient()
-  const [step, setStep] = useState(() => resumeStep(draft))
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [preparingMenu, setPreparingMenu] = useState(false)
-  const [error, setError] = useState("")
 
-  const [data, setData] = useState<OnboardingData>(() => ({
-    adults: draft?.adults ?? 2,
-    kidsCount: draft?.kidsCount ?? 0,
-    cookingStyle: draft?.cookingStyle ?? null,
-    freezesMeatFish: draft?.freezesMeatFish ?? null,
-    restrictions: [],
-    weekdayCooking: draft?.weekdayCooking ?? null,
+  // The repertoire's two steps, decided once from the first status: they are still to do unless the
+  // household already went through the cards. Stamped only when they end (the prueba de cero's failure).
+  const tasteStatus = useTasteStatus()
+  const [cards, setCards] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (cards !== null) return
+    if (tasteStatus.isError) setCards(false)
+    else if (tasteStatus.data) setCards(!tasteStatus.data.offeredInOnboarding)
+  }, [cards, tasteStatus.data, tasteStatus.isError])
+
+  const [step, setStep] = useState<number | null>(null)
+  useEffect(() => {
+    if (cards !== null && step === null) setStep(resumeStep(draft, { cards }))
+  }, [cards, step, draft])
+  /** Back on the cards after a reload: the deck is built again from the box. */
+  const resumedOnCards = useRef(draft?.step === CARDS_STEP)
+
+  const [error, setError] = useState("")
+  const [saving, setSaving] = useState(false)
+
+  const [data, setData] = useState<FlowData>(() => ({
+    adults: draft?.adults ?? (known.adults && known.adults >= 1 ? known.adults : 2),
+    kidsCount: draft?.kidsCount ?? known.kidsCount ?? 0,
+    cookMinutes: (draft?.cookMinutes as CookMinutesChoice | null | undefined) ?? COOKING_DEFAULTS.cookMinutes,
+    leaveCooking: draft?.leaveCooking ?? COOKING_DEFAULTS.leaveCooking,
+    batch: draft?.cookingStyle === "batch",
     cookingNote: draft?.cookingNote ?? "",
+    dislikes: draft?.dislikes ?? [],
+    babyMonths: null,
   }))
 
-  // RGPD art. 9 (PRO-21): restrictions are health data, only with this box.
-  const [healthConsent, setHealthConsent] = useState(false)
+  // «¿Hay algo que no coméis?»: what the account already has (Mimo, a reload after the step) fills it in.
+  const knownDiets = (known.restrictions ?? []).filter((r) => HOUSEHOLD_DIETS.some((d) => d.value === r))
+  const [noComemos, setNoComemos] = useState<NoComemosValue>(() => ({
+    diets: knownDiets,
+    allergies: (known.restrictions ?? []).filter((r) => !knownDiets.includes(r)),
+    dislikes: draft?.dislikes ?? [],
+  }))
+  const [typedDislike, setTypedDislike] = useState("")
+  const [restrictionsPending, setRestrictionsPending] = useState(false)
+  const consentState = useQuery({
+    queryKey: ["health-consent", user?.id],
+    queryFn: () => api.get<HealthConsentState>(`/user/${user!.id}/health-consent`),
+    enabled: Boolean(user),
+    staleTime: 0,
+  })
+  const [consent, setConsent] = useState<NoComemosConsent>({ health: false, religion: false })
+  useEffect(() => {
+    const s = consentState.data
+    if (!s) return
+    setConsent({ health: s.active, religion: Boolean(s.religionActive) || (s.active && consentCoversReligiousDiet(s.version)) })
+  }, [consentState.data])
 
-  // Allergies first (a beta tester, 2026-10-22: «estaría bien marcar las intolerancias
-  // antes incluso que la sugerencia de recetas»): when «Dime qué te apetece» is coming,
-  // «¿Hay algo que no comáis?» goes before it and is saved at once (with the consent),
-  // so those 10 dishes already leave out what they don't eat. Then the web questions
-  // skip it and the WhatsApp sign-up doesn't ask it again.
-  const [allergiesFirst, setAllergiesFirst] = useState<"ask" | "done">("ask")
-  const [allergiesAnswered, setAllergiesAnswered] = useState(false)
-  const [savingAllergies, setSavingAllergies] = useState(false)
-  /** Typed in the allergies box and not added yet: it counts as added (2026-10-22). */
-  const [typedRestriction, setTypedRestriction] = useState("")
-  const restrictionsWithTyped = withTyped(data.restrictions, typedRestriction)
-  const order = onboardingOrder(allergiesAnswered)
+  async function grant(which: "health" | "religion") {
+    if (!user) return
+    if (which === "health") await api.post(`/user/${user.id}/health-consent`, { consent: true, short: true })
+    else await api.post(`/user/${user.id}/religion-consent`, { consent: true })
+    setConsent((c) => ({ ...c, [which]: true }))
+  }
+
+  // The cards' «A menudo», for «Así lo he entendido».
+  const [often, setOften] = useState<string[]>([])
+  function onCardAnswer(card: RepertoireCard, answer: RepertoireAnswer) {
+    setOften((all) => (answer === "often" ? [...all.filter((n) => n !== card.name), card.name] : all.filter((n) => n !== card.name)))
+  }
+
+  // The wait: «Preparando tu menú» and «Así lo he entendido».
+  const [waiting, setWaiting] = useState(false)
+  const [understood, setUnderstood] = useState<WeekTypeUnderstood | null>(null)
+  const [menuReady, setMenuReady] = useState(false)
+  const [finished, setFinished] = useState<{ result: any; url: string } | null>(null)
+  const [correcting, setCorrecting] = useState(false)
+  const [cardsDone, setCardsDone] = useState(false)
+
+  const order = onboardingOrder({ cards: cards !== false })
   const position = (s: number) => order.indexOf(s) + 1
-  const visibleTotal = order.length
-  const isLastStep = order.indexOf(step) === order.length - 1
-
-  // WhatsApp-first (2026-10-10): when the channel is available, the first
-  // screen offers to do the first steps with Mimo in WhatsApp. Already linked
-  // (e.g. from /whatsapp/conectar) → straight to "Mimo te está escribiendo".
-  const whatsapp = useWhatsAppStatus()
-  const linkCode = useWhatsAppLinkCode()
-  const [channel, setChannel] = useState<"choose" | "whatsapp" | "web" | null>(null)
-  useEffect(() => {
-    if (channel !== null || whatsapp.isLoading) return
-    // A web sign-up left halfway (PRO-178) goes back to its questions.
-    setChannel(whatsapp.data?.available ? (whatsapp.data.linked ? "whatsapp" : draft ? "web" : "choose") : "web")
-  }, [channel, whatsapp.isLoading, whatsapp.data, draft])
-  const canBackToChannel = Boolean(whatsapp.data?.available)
-
-  // «Afina tu menú» step (PRO-146): decided once from the first status, so
-  // stamping it as shown doesn't hide it halfway through.
-  const tasteStatus = useTasteStatus()
-  const [tasteStep, setTasteStep] = useState<"pending" | "show" | "done">("pending")
-  useEffect(() => {
-    if (tasteStep !== "pending") return
-    if (tasteStatus.isError) setTasteStep("done")
-    else if (tasteStatus.data) {
-      if (tasteStatus.data.offeredInOnboarding) setTasteStep("done")
-      else {
-        setTasteStep("show")
-        postTasteOffer("onboarding").catch(() => {})
-      }
-    }
-  }, [tasteStep, tasteStatus.data, tasteStatus.isError])
-
-  // «Familia en el mismo hogar» (PRO-261): with 2 adults or more, step 1
-  // offers once to prepare the message for the other person.
-  const familyOffer = useFamilyOfferOnce("alta", channel === "web" && tasteStep === "done" && step === 1 && data.adults >= 2)
+  const total = order.length
+  const isLast = step !== null && order.indexOf(step) === order.length - 1
+  const eyebrow = (s: number) => `Primeros pasos · ${position(s)} de ${total}`
 
   // PRO-120: each step seen and passed, for the sign-up funnel (the API keeps one per person, step and day).
-  const shownStep: OnboardingStep | null =
-    tasteStep === "show" ? (allergiesFirst === "ask" ? "dieta" : "afina") : tasteStep !== "done" ? null : channel === "choose" ? "canal" : channel === "web" ? onboardingStepKey(step) : null
+  const shownStep = step === null || waiting ? null : onboardingStepKey(step)
   useEffect(() => {
     if (shownStep) trackUsage("onboarding_step", { step: shownStep, action: "visto" })
   }, [shownStep])
-  const stepDone = (key: OnboardingStep | null, via?: "web" | "whatsapp") => {
-    if (key) trackUsage("onboarding_step", { step: key, action: "hecho", ...(via ? { via } : {}) })
+  const stepDone = (s: number) => {
+    const key = onboardingStepKey(s)
+    if (key) trackUsage("onboarding_step", { step: key, action: "hecho" })
   }
 
-  /** Leaving the allergies step: what is typed and not added yet goes in (2026-10-22). */
-  function keepTyped(): OnboardingData {
-    if (step !== RESTRICTIONS_STEP || !typedRestriction.trim()) return data
-    const kept = { ...data, restrictions: restrictionsWithTyped }
-    setData(kept)
-    setTypedRestriction("")
-    return kept
+  function saveDraft(nextStep: number, d: FlowData = data, dislikes = noComemos.dislikes) {
+    if (user) api.put(`/user/${user.id}/onboarding-draft`, onboardingDraftPayload(nextStep, { ...d, dislikes })).catch(() => {})
   }
 
-  function next() {
+  function goTo(nextStep: number, dislikes?: string[]) {
+    setStep(nextStep)
+    // PRO-178: the next visit (any device, a reload) resumes here with these answers.
+    saveDraft(nextStep, data, dislikes)
+  }
+
+  /** «¿Hay algo que no coméis?»'s «Siguiente»: each restriction under its permission, before the cards. */
+  async function saveRestrictions(): Promise<string[] | null> {
+    if (!user) return null
+    const pending = pendingDislike(typedDislike)
+    if (pending.asks) return null
+    const dislikes = pending.add && !noComemos.dislikes.includes(pending.add) ? [...noComemos.dislikes, pending.add] : noComemos.dislikes
+    if (pending.add) {
+      setNoComemos((v) => ({ ...v, dislikes }))
+      setTypedDislike("")
+    }
+    let restrictions = restrictionsToSave(noComemos, consent)
+    setSaving(true)
+    setError("")
+    try {
+      if (consent.health && restrictions.some((r) => !HOUSEHOLD_DIETS.some((d) => d.value === r))) restrictions = await readFreeRestrictions(user.id, restrictions)
+      if (restrictions.length > 0 || (known.restrictions?.length ?? 0) > 0) {
+        const updated = await api.put<{ restrictions?: string[] }>(`/user/${user.id}`, { restrictions })
+        updateUser({ restrictions: updated.restrictions ?? restrictions })
+      } else {
+        // «Si coméis de todo»: noted as answered, nothing of health stored (PRO-347).
+        await api.post(`/user/${user.id}/allergies-none`).catch(() => undefined)
+      }
+    } catch {
+      setError("No hemos podido guardarlo. Inténtalo otra vez.")
+      return null
+    } finally {
+      setSaving(false)
+    }
+    return dislikes
+  }
+
+  async function next() {
+    if (step === null) return
     const i = order.indexOf(step)
-    if (i < 0 || i >= order.length - 1) return
-    const current = keepTyped()
-    stepDone(onboardingStepKey(step))
-    setStep(order[i + 1])
-    // PRO-178: the next visit (any device) resumes here with these answers.
-    if (user) api.put(`/user/${user.id}/onboarding-draft`, onboardingDraftPayload(order[i + 1], current)).catch(() => {})
+    let dislikes = noComemos.dislikes
+    if (step === RESTRICTIONS_STEP) {
+      const saved = await saveRestrictions()
+      if (!saved) return
+      dislikes = saved
+    }
+    stepDone(step)
+    if (i >= order.length - 1) return void complete(dislikes)
+    goTo(order[i + 1], dislikes)
   }
 
   function prev() {
-    keepTyped()
+    if (step === null) return
     const i = order.indexOf(step)
     if (i > 0) setStep(order[i - 1])
-    else if (canBackToChannel) setChannel("choose")
   }
 
-  async function answerAllergiesFirst() {
-    if (!user) return
-    setError("")
-    if (healthConsent && restrictionsWithTyped.length > 0) {
-      setSavingAllergies(true)
-      try {
-        await api.post(`/user/${user.id}/health-consent`, { consent: true })
-        const updated = await api.put<{ restrictions?: string[] }>(`/user/${user.id}`, { restrictions: restrictionsWithTyped })
-        updateUser({ restrictions: updated.restrictions ?? restrictionsWithTyped })
-        setData((d) => ({ ...d, restrictions: restrictionsWithTyped }))
-        setTypedRestriction("")
-      } catch {
-        setSavingAllergies(false)
-        setError("No hemos podido guardarlo. Inténtalo otra vez.")
-        return
-      }
-      setSavingAllergies(false)
-    }
-    stepDone("dieta")
-    setAllergiesAnswered(true)
-    setAllergiesFirst("done")
-    // Answered now, so the allergies step leaves the questions: never stay on it.
-    setStep((s) => (s === RESTRICTIONS_STEP ? 4 : s))
+  /** «¿Qué soléis cocinar en casa?» answered: on to the cards (the draft says so, for a reload). */
+  function onSaid() {
+    stepDone(SAY_STEP)
+    if (cardsDone) return void complete()
+    goTo(CARDS_STEP)
   }
 
-  async function handleComplete() {
-    if (!user) return
-    setIsSubmitting(true)
-    setError("")
-    stepDone(onboardingStepKey(step))
+  /** The cards ended (or «Ya está: hacer mi menú»): only now the step counts as done. */
+  function onCardsDone() {
+    stepDone(CARDS_STEP)
+    setCardsDone(true)
+    postTasteOffer("onboarding").catch(() => {})
+    void complete()
+  }
 
+  /** Save the sign-up, then the wait with «Así lo he entendido» while the first menu is made. */
+  async function complete(dislikes = noComemos.dislikes) {
+    if (!user) return
+    setError("")
+    setWaiting(true)
+    setUnderstood(null)
+    setMenuReady(false)
+    setFinished(null)
     try {
-      const payload = {
-        adults: data.adults,
-        kidsCount: data.kidsCount,
-        restrictions: healthConsent ? restrictionsWithTyped : [],
-        healthConsent,
-        weekdayCooking: data.weekdayCooking ?? undefined,
-        cookingNote: data.cookingNote.trim() || undefined,
-        cookingStyle: data.cookingStyle ?? undefined,
-        freezesMeatFish: data.freezesMeatFish ?? undefined,
+      const payload = onboardingSubmitPayload({ ...data, dislikes }, restrictionsToSave(noComemos, consent))
+      const { weekTypeUnderstood, ...result } = await api.post<any>(`/user/${user.id}/onboarding`, payload)
+      // PRO-1089: the baby goes to the house before the first menu, so the menu leaves out what doesn't go before 1.
+      if (data.babyMonths !== null) {
+        const ageMonths = babyMonthsValue(data.babyMonths)
+        await api.post("/household/profile/persons", { alias: "el bebé", ageBand: "0-2", ageMonths: ageMonths === false ? null : ageMonths }).catch(() => undefined)
       }
-      const result = await api.post<any>(`/user/${user.id}/onboarding`, payload)
-
-      // Land on a real first menu built from these answers, not an empty
-      // week. If generation fails, /menu still offers "Generar mi menú".
-      // Friday to Sunday (Madrid) the week is nearly over: build the next
-      // one too and open it (PRO-65). One after the other, so the second
-      // week's variety sees the first. The first menu starts today: the
-      // days already gone are not generated (PRO-244, `fromDate`).
-      setPreparingMenu(true)
-      const { weeks, open, today } = firstMenuWeeks()
+      if (weekTypeUnderstood?.rows?.length) setUnderstood(weekTypeUnderstood)
+      // The first menu, from these answers and the cards. Friday to Sunday (Madrid) the next
+      // week too, and it opens (PRO-65); from the next meal (PRO-244). With a menu already
+      // made by Mimo (PRO-1042), that one stays.
+      const { weeks, open, today } = known.hasMenu ? { weeks: [] as string[], open: "", today: "" } : firstMenuWeeks(new Date(), { fromNextMeal: true })
       for (const weekStart of weeks) {
         await api.post("/menu/generate", { userId: user.id, weekStart, fromDate: today }).catch(() => undefined)
       }
-
-      // Only now mark the user as onboarded (auth context + localStorage).
-      // Doing it before the generate let the onboarding page's own
-      // "already onboarded" redirect reach /menu first; /menu then found no
-      // week (404) and auto-created an empty one on top of the real menu.
-      updateUser(result)
-      markOnboardedInCache(queryClient, user.id)
-      router.push(weeks.length > 1 ? `/menu?week=${open}` : "/menu")
+      setFinished({ result, url: weeks.length > 1 ? `/menu?week=${open}` : "/menu" })
+      setMenuReady(true)
     } catch (err: any) {
-      setError(err.message || "Error al guardar")
-    } finally {
-      setIsSubmitting(false)
+      setWaiting(false)
+      setError(err?.message || "Error al guardar")
     }
   }
 
-  const canAdvance = () => {
-    switch (step) {
-      case 1:
-        return data.adults >= 1 && data.kidsCount >= 0
-      case 3:
-        return data.cookingStyle !== null
-      case 4:
-        return data.weekdayCooking !== null
-      case RESTRICTIONS_STEP:
-        return true
-      default:
-        return false
-    }
+  /** «Ver mi menú». Only now the user is marked onboarded (before, /onboarding's own redirect raced the menu). */
+  function viewMenu() {
+    if (!user || !finished) return
+    updateUser(finished.result)
+    markOnboardedInCache(queryClient, user.id)
+    router.push(finished.url)
   }
 
-  const pill =
-    "flex h-[52px] w-full items-center justify-center rounded-full bg-ink px-6 text-[16px] font-semibold text-cream transition-colors hover:bg-ink-mid active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+  const lines = understoodLines({ noComemos, consent, often })
+  const nothingToRead = !understood && lines.length === 0
+  // Nothing to read: straight to the menu when it is ready, no extra tap.
+  useEffect(() => {
+    if (waiting && menuReady && nothingToRead) viewMenu()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, menuReady, nothingToRead])
 
-  if (tasteStep === "show" && allergiesFirst === "ask") {
+  /** «Corregir algo»: the week type as it was and back to the box; sending it again reads it and remakes the menu. */
+  async function correct() {
+    if (!understood) return
+    setCorrecting(true)
+    try {
+      for (const u of understood.undo) await api.put(`/households/me/week-type/${u.day}/${u.meal}`, u.slot)
+    } catch {
+      // The text is what matters: they can still fix the week in Perfil.
+    }
+    setCorrecting(false)
+    setWaiting(false)
+    setUnderstood(null)
+    resumedOnCards.current = false
+    setStep(SAY_STEP)
+  }
+
+  if (step === null || cards === null) {
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-cream">
+        <p role="status" className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-muted">
+          Cargando…
+        </p>
+      </div>
+    )
+  }
+
+  if (waiting) {
     return (
       <div className="min-h-[100dvh] bg-cream lg:py-8">
-        <OnboardingShell photo={PHOTO}>
-          <div data-testid="onboarding-allergies-first" className="flex min-h-[100dvh] flex-col px-4 pt-[calc(var(--safe-top)+12px)] lg:min-h-[calc(100dvh-4rem)] lg:px-0 lg:pt-0">
-            <div className="flex-1 pb-8 pt-6 lg:pt-10">
-              {error && (
-                <div role="alert" className="mb-4 rounded-2xl bg-warn-bg p-3 text-[14px] text-terracotta-deep">
-                  {error}
-                </div>
-              )}
-              <OnboardingHeader eyebrow="Primeros pasos">
-                Antes de nada, ¿hay algo que <Accent>no comáis</Accent>?
+        <OnboardingShell photo={STEP_PHOTOS.wait}>
+          <div data-testid="onboarding-wait" className="flex min-h-[100dvh] flex-col px-4 pt-[calc(var(--safe-top)+12px)] lg:min-h-[calc(100dvh-4rem)] lg:px-0 lg:pt-0">
+            <div className="flex-1 pb-8 pt-4 lg:pt-10">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={STEP_PHOTOS.wait} alt="" className="mb-5 h-[170px] w-full rounded-[20px] object-cover lg:hidden" />
+              <OnboardingHeader eyebrow="Tu menú">
+                {menuReady ? (
+                  <>
+                    Tu menú <Accent>está listo</Accent>
+                  </>
+                ) : (
+                  <>
+                    Preparando tu <Accent>menú</Accent>…
+                  </>
+                )}
               </OnboardingHeader>
-              <Lead>Alergias, intolerancias o cosas que no os gustan. Así, desde el primer plato, no te propongo nada que no podáis comer.</Lead>
-              <RestrictionsPicker
-                consent={healthConsent}
-                onConsentChange={setHealthConsent}
-                restrictions={data.restrictions}
-                onChange={(restrictions) => setData({ ...data, restrictions })}
-                onTypingChange={setTypedRestriction}
-              />
+              <div className="mt-4 h-1 overflow-hidden rounded-full bg-border" role="progressbar" aria-label="Preparando tu menú" aria-busy={!menuReady}>
+                <div className={cn("h-1 rounded-full bg-ink transition-all duration-[2500ms]", menuReady ? "w-full" : "w-2/3 animate-pulse")} />
+              </div>
+              {(understood || lines.length > 0) && (
+                <>
+                  <Lead>{menuReady ? "Esto es lo que he entendido:" : "Mientras, esto es lo que he entendido:"}</Lead>
+                  <ul className="mt-3 space-y-2" data-testid="onboarding-understood">
+                    {understood?.rows.map((row, i) => (
+                      <li key={`r${i}`} data-testid="understood-row" className="flex items-center gap-3 rounded-[18px] border border-border-soft bg-paper p-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-cream-deep text-ink">
+                          <DishTypeIcon type={row.icon} size={22} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-serif-text text-[16px] font-[650] leading-tight text-ink">{row.what}</span>
+                          <span className="mt-0.5 block text-[13px] leading-snug text-ink-muted">{row.when}</span>
+                        </span>
+                      </li>
+                    ))}
+                    {lines.map((l) => (
+                      <li key={l} data-testid="understood-line" className="rounded-[18px] border border-border-soft bg-paper px-4 py-3 text-[15px] leading-snug text-ink">
+                        {l}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-3 text-[13px] text-ink-muted">Lo cambias cuando quieras en Perfil → Tu semana tipo.</p>
+                </>
+              )}
             </div>
-            <div className="sticky bottom-0 z-10 -mx-4 border-t border-border-soft bg-cream/95 px-4 pt-3 pb-[calc(var(--safe-bottom)+12px)] backdrop-blur-sm lg:mx-0 lg:border-t-0 lg:px-0 lg:pb-4">
-              <button type="button" onClick={() => void answerAllergiesFirst()} disabled={savingAllergies} className={pill}>
-                {savingAllergies ? "Guardando..." : "Siguiente"}
+            <div className={BAR}>
+              <button type="button" onClick={viewMenu} disabled={!menuReady} className={PILL}>
+                {menuReady ? (
+                  "Ver mi menú"
+                ) : (
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 size={18} className="animate-spin" aria-hidden="true" /> Preparando tu menú…
+                  </span>
+                )}
               </button>
-            </div>
-          </div>
-        </OnboardingShell>
-      </div>
-    )
-  }
-
-  if (tasteStep !== "done") {
-    return (
-      <div className="min-h-[100dvh] bg-cream lg:py-8">
-        <OnboardingShell photo={PHOTO}>
-          <div data-testid="onboarding-taste" className="flex min-h-[100dvh] flex-col pt-[var(--safe-top)] lg:min-h-[calc(100dvh-4rem)]">
-            {tasteStep === "pending" ? (
-              <p role="status" className="px-4 pt-6 text-[14px] text-ink-muted">
-                Cargando…
-              </p>
-            ) : (
-              <TasteSwiper
-                mode="onboarding"
-                onDone={() => {
-                  stepDone("afina")
-                  setTasteStep("done")
-                }}
-              />
-            )}
-          </div>
-        </OnboardingShell>
-      </div>
-    )
-  }
-
-  if (channel !== "web") {
-    return (
-      <div className="min-h-[100dvh] bg-cream lg:py-8">
-        <OnboardingShell photo={PHOTO}>
-          <div className="flex min-h-[100dvh] flex-col px-4 pt-[calc(var(--safe-top)+12px)] lg:min-h-[calc(100dvh-4rem)] lg:px-0 lg:pt-0">
-            <div className="flex-1 pb-8 pt-6 lg:pt-10">
-              {channel === null ? (
-                <p role="status" className="text-[14px] text-ink-muted">
-                  Cargando…
-                </p>
-              ) : channel === "choose" ? (
-                <OnboardingChannelChoice
-                  onWhatsApp={() => {
-                    stepDone("canal", "whatsapp")
-                    linkCode.mutate({ from: "onboarding" })
-                    setChannel("whatsapp")
-                  }}
-                  onWeb={() => {
-                    stepDone("canal", "web")
-                    setChannel("web")
-                  }}
-                />
-              ) : (
-                <OnboardingWhatsAppLink linkCode={linkCode} onWeb={() => setChannel("web")} allergiesAsked={allergiesAnswered} />
+              {understood && (
+                <button type="button" onClick={() => void correct()} disabled={!menuReady || correcting} className={GHOST}>
+                  {correcting ? "Volviendo…" : "Corregir algo"}
+                </button>
               )}
             </div>
           </div>
@@ -448,38 +522,64 @@ export default function OnboardingFlow({ draft = null }: { draft?: OnboardingDra
       </div>
     )
   }
+
+  const topBar = (
+    <div className="flex items-center gap-3">
+      <button
+        type="button"
+        onClick={prev}
+        disabled={order.indexOf(step) <= 0 || step === CARDS_STEP}
+        aria-label="Atrás"
+        className="-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink transition-colors hover:bg-cream-deep disabled:invisible focus-visible:outline-2 focus-visible:outline-ink"
+      >
+        <ChevronLeft size={22} />
+      </button>
+      <div className="flex flex-1 gap-1.5" role="progressbar" aria-label="Progreso" aria-valuemin={1} aria-valuemax={total} aria-valuenow={position(step)}>
+        {Array.from({ length: total }, (_, i) => (
+          <div key={i} className={cn("h-1 flex-1 rounded-full transition-colors", i < position(step) ? "bg-ink" : "bg-border")} />
+        ))}
+      </div>
+    </div>
+  )
+
+  // 4 and 5: «¿Qué soléis cocinar en casa?» and the cards, one component (the deck is built while they move on).
+  if (step === SAY_STEP || step === CARDS_STEP) {
+    return (
+      <div className="min-h-[100dvh] bg-cream lg:py-8">
+        <OnboardingShell photo={STEP_PHOTOS[step]}>
+          <div data-testid="onboarding-taste" className="flex min-h-[100dvh] flex-col pt-[calc(var(--safe-top)+12px)] lg:min-h-[calc(100dvh-4rem)] lg:pt-0">
+            <div className="px-4 lg:px-0">{topBar}</div>
+            <RepertoireIntake
+              source="alta"
+              onDone={onCardsDone}
+              alta={{
+                eyebrow: (screen) => eyebrow(screen === "say" ? SAY_STEP : CARDS_STEP),
+                text: data.cookingNote,
+                onText: (t) => setData((d) => ({ ...d, cookingNote: t })),
+                atCards: step === CARDS_STEP && resumedOnCards.current,
+                cardsDone,
+                onSaid,
+                onAnswer: onCardAnswer,
+              }}
+            />
+          </div>
+        </OnboardingShell>
+      </div>
+    )
+  }
+
+  const canAdvance =
+    step === 1
+      ? data.adults >= 1 && data.kidsCount >= 0 && (data.babyMonths === null || babyMonthsValue(data.babyMonths) !== false)
+      : step === RESTRICTIONS_STEP
+        ? !restrictionsPending && !saving
+        : true
 
   return (
     <div className="min-h-[100dvh] bg-cream lg:py-8">
-      <OnboardingShell photo={PHOTO}>
+      <OnboardingShell photo={STEP_PHOTOS[step] ?? STEP_PHOTOS[1]}>
         <div className="flex min-h-[100dvh] flex-col px-4 pt-[calc(var(--safe-top)+12px)] lg:min-h-[calc(100dvh-4rem)] lg:px-0 lg:pt-0">
-          {/* Back + progress */}
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={prev}
-              disabled={step === 1 && !canBackToChannel}
-              aria-label="Atrás"
-              className="-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink transition-colors hover:bg-cream-deep disabled:invisible focus-visible:outline-2 focus-visible:outline-ink"
-            >
-              <ChevronLeft size={22} />
-            </button>
-            <div
-              className="flex flex-1 gap-1.5"
-              role="progressbar"
-              aria-label="Progreso"
-              aria-valuemin={1}
-              aria-valuemax={visibleTotal}
-              aria-valuenow={position(step)}
-            >
-              {Array.from({ length: visibleTotal }, (_, i) => (
-                <div
-                  key={i}
-                  className={cn("h-1 flex-1 rounded-full transition-colors", i < position(step) ? "bg-ink" : "bg-border")}
-                />
-              ))}
-            </div>
-          </div>
+          {topBar}
 
           <div className="flex-1 pb-8 pt-6 lg:pt-10">
             {error && (
@@ -488,11 +588,10 @@ export default function OnboardingFlow({ draft = null }: { draft?: OnboardingDra
               </div>
             )}
 
-            {/* Step 1: Household size */}
             {step === 1 && (
-              <section>
-                <OnboardingHeader eyebrow={`Primeros pasos · ${position(1)} de ${visibleTotal}`}>
-                  ¿Para <Accent>cuántos</Accent> cocinas?
+              <section data-testid="onboarding-household">
+                <OnboardingHeader eyebrow={eyebrow(1)}>
+                  ¿<Accent>Cuántos</Accent> coméis en casa?
                 </OnboardingHeader>
                 <Lead>Adultos cuenta a partir de 11 años. Niños son los de 2 a 10. Los menores de 2 no cuentan.</Lead>
                 <div className="mt-6 grid grid-cols-2 gap-3">
@@ -513,125 +612,106 @@ export default function OnboardingFlow({ draft = null }: { draft?: OnboardingDra
                     incLabel="Añadir niño"
                   />
                 </div>
-                <p className="mt-3 text-[13px] italic text-ink-muted">
-                  Cada niño cuenta como media ración para la lista de la compra.
-                </p>
-                {familyOffer.show && <FamilyInviteOffer moment="alta" onDismiss={familyOffer.dismiss} className="mt-5" />}
-              </section>
-            )}
-
-            {/* Step 3: How the household cooks (PRO-217) */}
-            {step === 3 && (
-              <section data-testid="onboarding-cooking-style">
-                <OnboardingHeader eyebrow={`Primeros pasos · ${position(3)} de ${visibleTotal}`}>
-                  ¿Cómo cocináis <Accent>en casa</Accent>?
-                </OnboardingHeader>
-                <Lead>Cada casa se organiza a su manera.</Lead>
-                <div className="mt-6 space-y-3">
-                  {COOKING_STYLES.map((style) => {
-                    const { title, detail } = cookingStyleParts(style)
-                    return (
-                      <OptionCard
-                        key={style}
-                        stacked={Boolean(detail)}
-                        selected={data.cookingStyle === style}
-                        onClick={() => setData({ ...data, cookingStyle: style })}
-                        label={title}
-                        desc={detail}
-                      />
-                    )
-                  })}
-                </div>
-                {/* PRO-221: one tap, optional; «Sí» or «A veces» turns on «hoy toca descongelar». */}
-                <fieldset className="mt-7" data-testid="onboarding-freeze">
-                  <legend className="text-[15px] font-semibold text-ink">{FREEZE_QUESTION}</legend>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {FREEZE_ANSWERS.map((answer) => {
-                      const selected = data.freezesMeatFish === answer
-                      return (
-                        <button
-                          key={answer}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => setData({ ...data, freezesMeatFish: selected ? null : answer })}
-                          className={cn(
-                            "min-h-[44px] rounded-full border px-4 text-[14px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
-                            selected ? "border-ink bg-ink text-cream" : "border-border bg-paper text-ink hover:border-ink",
-                          )}
-                        >
-                          {FREEZE_ANSWER_LABELS[answer]}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </fieldset>
-              </section>
-            )}
-
-            {/* Step 4: Time to cook on weekdays (PRO-138) */}
-            {step === 4 && (
-              <section>
-                <OnboardingHeader eyebrow={`Primeros pasos · ${position(4)} de ${visibleTotal}`}>
-                  Entre semana, ¿cómo te gusta <Accent>cocinar</Accent>?
-                </OnboardingHeader>
-                <Lead>El fin de semana, sin prisa.</Lead>
-                <div className="mt-6 space-y-3">
-                  {WEEKDAY_COOKING_OPTIONS.map((opt) => (
-                    <OptionCard
-                      key={opt.value}
-                      stacked
-                      selected={data.weekdayCooking === opt.value}
-                      onClick={() => setData({ ...data, weekdayCooking: opt.value })}
-                      label={opt.label}
-                      desc={opt.desc}
-                    />
-                  ))}
-                </div>
-                <label htmlFor="onboarding-cooking-note" className="mt-6 block text-[14px] font-semibold text-ink">
-                  ¿Algo más? Cuéntanos tu caso <span className="font-normal text-ink-muted">(opcional)</span>
+                <p className="mt-3 text-[13px] italic text-ink-muted">Cada niño cuenta como media ración para la lista de la compra.</p>
+                <label className="mt-5 flex min-h-[44px] cursor-pointer items-center gap-3 text-[15px] text-ink">
+                  <input
+                    type="checkbox"
+                    checked={data.babyMonths !== null}
+                    onChange={(e) => setData({ ...data, babyMonths: e.target.checked ? "" : null })}
+                    data-testid="onboarding-baby"
+                    className="h-5 w-5 accent-ink"
+                  />
+                  Hay un bebé de menos de 2 años
                 </label>
-                <textarea
-                  id="onboarding-cooking-note"
-                  value={data.cookingNote}
-                  onChange={(e) => setData({ ...data, cookingNote: e.target.value })}
-                  maxLength={500}
-                  rows={3}
-                  placeholder="P. ej. «los lunes ceno tarde», «a mediodía como fuera», «teletrabajo y puedo dejar algo al fuego»"
-                  className="mt-2 w-full rounded-2xl border border-border bg-paper px-4 py-3 text-[15px] leading-snug text-ink placeholder:text-ink-light transition-colors focus:border-ink focus:outline-none"
-                />
+                {data.babyMonths !== null && (
+                  <div className="mt-2">
+                    <FieldLabel htmlFor="onboarding-baby-months" optional className="block text-[14px] font-semibold text-ink">
+                      Meses que tiene
+                    </FieldLabel>
+                    <input
+                      id="onboarding-baby-months"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={MAX_AGE_MONTHS}
+                      step={1}
+                      value={data.babyMonths}
+                      onChange={(e) => setData({ ...data, babyMonths: e.target.value })}
+                      aria-invalid={babyMonthsValue(data.babyMonths) === false}
+                      aria-describedby="onboarding-baby-note"
+                      data-testid="onboarding-baby-months"
+                      className="mt-2 w-32 rounded-2xl border border-border bg-paper px-4 py-3 text-[15px] text-ink transition-colors focus:border-ink focus:outline-none"
+                    />
+                    <p id="onboarding-baby-note" className="mt-2 text-[13px] text-ink-muted">
+                      {babyMonthsValue(data.babyMonths) === false
+                        ? `De 0 a ${MAX_AGE_MONTHS} meses.`
+                        : "No cuenta para la compra. Si tiene menos de un año, el menú deja fuera lo que no va en su plato."}
+                    </p>
+                  </div>
+                )}
               </section>
             )}
 
-            {/* Step 5: Restrictions */}
-            {step === RESTRICTIONS_STEP && (
-              <section>
-                <OnboardingHeader eyebrow={`Primeros pasos · ${position(RESTRICTIONS_STEP)} de ${visibleTotal}`}>
-                  ¿Hay algo que <Accent>no comas</Accent>?
+            {step === COOKING_STEP && (
+              <section data-testid="onboarding-cooking">
+                <OnboardingHeader eyebrow={eyebrow(COOKING_STEP)}>
+                  ¿Cómo cocináis <Accent>entre semana</Accent>?
                 </OnboardingHeader>
-                <Lead>Alergias, intolerancias o preferencias.</Lead>
-                <RestrictionsPicker
-                  consent={healthConsent}
-                  onConsentChange={setHealthConsent}
-                  restrictions={data.restrictions}
-                  onChange={(restrictions) => setData({ ...data, restrictions })}
-                  onTypingChange={setTypedRestriction}
+                <Lead>Va marcado lo más sencillo. El fin de semana, sin prisa.</Lead>
+                <ChoiceChips
+                  testId="onboarding-cooking-time"
+                  label="Rato en la cocina"
+                  options={COOK_MINUTES_CHOICES.map((m) => ({ value: m, label: COOK_MINUTES_LABELS[m] }))}
+                  value={data.cookMinutes}
+                  onChange={(m) => setData({ ...data, cookMinutes: m })}
+                />
+                <ChoiceChips
+                  testId="onboarding-cooking-leave"
+                  label="¿Puede quedarse algo haciéndose solo?"
+                  hint="En el horno o en la olla, mientras haces otra cosa."
+                  options={[
+                    { value: true, label: LEAVE_COOKING_LABELS.yes },
+                    { value: false, label: LEAVE_COOKING_LABELS.no },
+                  ]}
+                  value={data.leaveCooking}
+                  onChange={(v) => setData({ ...data, leaveCooking: v })}
+                />
+                <ChoiceChips
+                  testId="onboarding-cooking-batch"
+                  label="¿Cocináis un día para dejar hecha la semana?"
+                  options={[
+                    { value: false, label: "No, cada día lo suyo" },
+                    { value: true, label: "Sí, cocino de una vez" },
+                  ]}
+                  value={data.batch}
+                  onChange={(v) => setData({ ...data, batch: v })}
                 />
               </section>
             )}
 
+            {step === RESTRICTIONS_STEP && (
+              <section data-testid="onboarding-restrictions">
+                <OnboardingHeader eyebrow={eyebrow(RESTRICTIONS_STEP)}>
+                  ¿Hay algo que <Accent>no coméis</Accent>?
+                </OnboardingHeader>
+                <Lead>Si coméis de todo, pulsa {isLast ? "Empezar" : "Siguiente"}.</Lead>
+                <NoComemosPicker
+                  value={noComemos}
+                  onChange={setNoComemos}
+                  consent={consent}
+                  onGrant={grant}
+                  typed={typedDislike}
+                  onTyped={setTypedDislike}
+                  onPendingChange={setRestrictionsPending}
+                />
+              </section>
+            )}
           </div>
 
-          {/* Ink pill pinned to the bottom of the column */}
-          <div className="sticky bottom-0 z-10 -mx-4 border-t border-border-soft bg-cream/95 px-4 pt-3 pb-[calc(var(--safe-bottom)+12px)] backdrop-blur-sm lg:mx-0 lg:border-t-0 lg:px-0 lg:pb-4">
-            {!isLastStep ? (
-              <button type="button" onClick={next} disabled={!canAdvance()} className={pill}>
-                Siguiente
-              </button>
-            ) : (
-              <button type="button" onClick={handleComplete} disabled={!canAdvance() || isSubmitting} className={pill}>
-                {preparingMenu ? "Preparando tu menú..." : isSubmitting ? "Guardando..." : "Empezar"}
-              </button>
-            )}
+          <div className={BAR}>
+            <button type="button" onClick={() => void next()} disabled={!canAdvance} className={PILL}>
+              {saving ? "Guardando..." : isLast ? "Empezar" : "Siguiente"}
+            </button>
           </div>
         </div>
       </OnboardingShell>

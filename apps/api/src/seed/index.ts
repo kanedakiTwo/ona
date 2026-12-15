@@ -8,8 +8,8 @@
  * no rich step metadata). It is NOT lint-perfect — many recipes mention
  * ingredients in their step text that aren't in the ingredient list, and
  * many gramajes are calibrated for ~5–6 diners while we now mark them as
- * `servings: 4`. The real seed path going forward is the LLM regen
- * pipeline (`pnpm regen:recipes` + `pnpm apply:recipes`); this seed exists
+ * `servings: 4`. The catalogue was regenerated once with the LLM regen
+ * pipeline (generator removed in PRO-1316; `pnpm apply:recipes`); this seed exists
  * so a fresh dev DB can compile + boot the app end-to-end.
  *
  * Compromises:
@@ -36,6 +36,8 @@ import { CATALOG_RENAMES } from '../services/recipeRenames.js'
 import { applyCatalogSourceLinks } from '../services/catalogSourceLinks.js'
 import { applyCatalogRecipeTimes } from '../services/catalogRecipeTimes.js'
 import { applyCatalogTimeTrim } from '../services/recipeTimeTrim.js'
+import { applyRecipeWaitTimes } from '../services/recipeWaitTime.js'
+import { applyRecipeDishTypes } from '../services/dishTypes.js'
 import { applyCatalogRecipeFixes } from '../services/catalogRecipeFixes.js'
 import type { Meal, Season, Unit } from '@ona/shared'
 import { UNITS } from '@ona/shared'
@@ -138,6 +140,8 @@ async function seed(): Promise<void> {
             seasons,
             tags,
             internalTags,
+            // «Semana tipo» (D-182): recomputed below from the new ingredients.
+            dishTypes: null,
             updatedAt: new Date(),
           })
           .where(eq(recipes.id, recipeId))
@@ -198,6 +202,10 @@ async function seed(): Promise<void> {
   await applyCatalogRecipeTimes(db)
   // PRO-284: realistic totals (same fix as on boot).
   await applyCatalogTimeTrim(db)
+  // PRO-1078: totals count the waits (same fix as on boot).
+  await applyRecipeWaitTimes(db)
+  // «Semana tipo» (D-182): each recipe's dish types.
+  await applyRecipeDishTypes(db)
   console.log('Seed complete!')
   await pool.end()
 }

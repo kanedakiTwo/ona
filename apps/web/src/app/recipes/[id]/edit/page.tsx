@@ -1,47 +1,44 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { useParams } from "next/navigation"
+import { useLeave } from "@/hooks/useBack"
 import { Camera, Sparkles, Trash2 } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import {
-  useIngredients,
   useRecipe,
   useRegenerateRecipeImage,
   useUpdateRecipe,
   useUploadRecipeImage,
 } from "@/hooks/useRecipes"
 import { useUser } from "@/hooks/useUser"
-import {
-  SortableStepsList,
-  makeStep,
-  type StepDraft,
-} from "@/components/recipes/SortableStepsList"
-import {
-  SortableIngredientsList,
-  makeRowId,
-} from "@/components/recipes/SortableIngredientsList"
+import { useIngredientLines } from "@/hooks/useIngredientLines"
+import { IngredientLinesField, StepsTextField } from "@/components/recipes/form/RecipeTextFields"
+import { stepsText, type ResolvedIngredientRow, type SavedIngredientRow } from "@/lib/ingredientLines"
 import { ShoppingIssues } from "@/components/recipes/ShoppingIssues"
 import { FitChip, cycleFit } from "@/components/recipes/FitChip"
 import {
   AddRowButton,
   Field,
   FieldError,
-  FORCE_PILL,
   FormCard,
   FormErrors,
   FormHeader,
   ICON_BUTTON,
-  IngredientRowFields,
+  LABEL,
+  MoreOptions,
   SaveBar,
   TagList,
   choicePillClass,
   fieldClass,
 } from "@/components/recipes/form/RecipeFormUI"
+import { FieldLabel, RequiredNote } from "@/components/FieldLabel"
 import { LintFailureError } from "@/lib/api"
-import { createRecipeSchema, COURSES, COURSE_LABELS, unitAfterQuantity } from "@ona/shared"
-import type { Course, Difficulty, Ingredient, Meal, Season } from "@ona/shared"
+import { DietQuestions, dietQuestionsOf, withIngredientLine, type DietQuestion } from "@/components/recipes/form/DietQuestions"
+import { createRecipeSchema, formatIngredientText, moreTimePayload, splitSteps, COURSES, COURSE_LABELS } from "@ona/shared"
+import type { Course, CreateRecipeInput, Difficulty, Meal, RecipeStep, Season } from "@ona/shared"
 import { MEAL_LABELS, SEASON_LABELS } from "@/lib/labels"
+import { moreOptionsSummary } from "@/lib/recipeQuickSummary"
 
 const MEAL_OPTIONS: { value: Meal; label: string }[] = [
   { value: "breakfast", label: MEAL_LABELS.breakfast },
@@ -57,52 +54,54 @@ const SEASON_OPTIONS: { value: Season; label: string }[] = [
   { value: "winter", label: SEASON_LABELS.winter },
 ]
 
-const UNIT_OPTIONS = ["g", "ml", "u", "cda", "cdita", "pizca", "al_gusto"]
 const DIFFICULTY_OPTIONS: { value: Difficulty; label: string }[] = [
   { value: "easy", label: "Fácil" },
   { value: "medium", label: "Media" },
   { value: "hard", label: "Compleja" },
 ]
 
-interface IngredientRow {
-  /** Stable client-side id used by the sortable list. Stripped from the
-   *  payload at submit time. */
-  rowId: string
-  ingredientName: string
-  ingredientId: string
-  quantity: number | ""
-  unit: string
-  /** When true, the ingredient renders with an "opcional" badge on the
-   * detail view and the shopping aggregator skips it. Mirrors the field
-   * already present on `RecipeIngredient`. */
-  optional: boolean
-  /** Not editable here, but carried through a save so it isn't lost (a
-   *  note like "para guisar" is what answers "¿para qué?" at the shop). */
-  note?: string
-  section?: string
+/** What a saved step carries that the form doesn't edit (PRO-1259). */
+type StepExtras = Pick<RecipeStep, "durationMin" | "temperature" | "technique" | "ingredientRefs">
+
+/** Paragraphs of a notes / tips blob, one per entry of the editor. */
+function splitParas(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  return raw.split(/\n{2,}/).map((p) => p.trim()).filter((p) => p.length > 0)
 }
 
-function emptyRow(): IngredientRow {
-  return {
-    rowId: makeRowId(),
-    ingredientName: "",
-    ingredientId: "",
-    quantity: "",
-    unit: "g",
-    optional: false,
+/**
+ * The saved step each step of the box comes from (PRO-1259): the one with
+ * the same text, else the one in the same place when the count is the same
+ * (an edited step keeps its ingredients). A step with none is new.
+ */
+function matchSavedSteps<T extends { text: string }>(texts: string[], saved: readonly T[]): (T | null)[] {
+  const used = new Set<number>()
+  const out: (T | null)[] = texts.map((text) => {
+    const i = saved.findIndex((s, j) => !used.has(j) && s.text.trim() === text)
+    if (i < 0) return null
+    used.add(i)
+    return saved[i]
+  })
+  if (texts.length === saved.length) {
+    out.forEach((hit, i) => {
+      if (!hit && !used.has(i)) {
+        used.add(i)
+        out[i] = saved[i]
+      }
+    })
   }
+  return out
 }
 
 export default function EditRecipePage() {
   const params = useParams<{ id: string }>()
-  const router = useRouter()
+  // To the recipe: back in history when the form was opened from it (hooks/useBack.ts).
+  const leave = useLeave()
   const { user, isLoading: authLoading } = useAuth()
 
   const { data: recipe, isLoading: recipeLoading, error: recipeError } =
     useRecipe(params.id)
   const updateRecipe = useUpdateRecipe(params.id)
-  const { data: ingredientLibrary = [], isLoading: ingredientsLoading } =
-    useIngredients()
 
   const [name, setName] = useState("")
   const [servings, setServings] = useState<number>(2)
@@ -126,25 +125,42 @@ export default function EditRecipePage() {
   const [course, setCourse] = useState<Course | "">("")
   const [tags, setTags] = useState<string[]>([])
   const [tagInput, setTagInput] = useState("")
-  const [ingredientRows, setIngredientRows] = useState<IngredientRow[]>([emptyRow()])
-  // Steps carry a stable client-side id so the drag-and-drop list can
-  // reorder them without losing focus or remounting textareas. The id is
-  // form-local: the server still receives `{ index, text }`.
-  const [steps, setSteps] = useState<StepDraft[]>([makeStep()])
-  // Notes (a.k.a. tips — unified in the UI to a single multi-entry list).
-  // On load we merge any pre-existing `tips` content into the notes list
-  // so users who authored recipes under the split UI keep all their
-  // entries. On save the joined blob goes into `recipes.notes`; `tips`
-  // is cleared so the column drains over time without a migration.
+  // Ingredients, one per line (PRO-1115): the saved rows written as text.
+  // A line left as it was keeps its row exactly (useIngredientLines), id
+  // included, so the steps that point at it keep their ingredients (PRO-1259).
+  const [savedRows, setSavedRows] = useState<SavedIngredientRow[]>([])
+  const [ingredientText, setIngredientText] = useState("")
+  const ingredientLines = useIngredientLines(ingredientText, savedRows)
+  // Steps as one numbered text; left as it was, the saved steps go back as they are.
+  // Durations, temperature, technique and the step → ingredient links of
+  // each saved step go back with it (PRO-1259).
+  const [savedSteps, setSavedSteps] = useState<Array<{ text: string } & StepExtras>>([])
+  const [stepText, setStepText] = useState("")
+  const [resolving, setResolving] = useState(false)
+  // Notes and tips (trucos) — one multi-entry list in the UI. The
+  // paragraphs that came from `tips` and are left as they were go back to
+  // `tips` (Mimo reads them as «Trucos»); edited or new ones go to `notes`.
   const [notes, setNotes] = useState<string[]>([""])
+  const [loadedTips, setLoadedTips] = useState<string[]>([])
+  // D-1028 · «Y si tienes más tiempo…»: how the quick version gets better with more time.
+  const [moreTime, setMoreTime] = useState("")
 
   const [errors, setErrors] = useState<Record<string, string>>({})
-  // Set to true after the server returns lint warnings: the next click of
-  // "Guardar igualmente" re-submits with ?force=1 so the user can save a
-  // recipe whose quantities are unusual or whose steps mention an unbound
-  // ingredient. Mirrors the create flow on /recipes/new.
-  const [allowForce, setAllowForce] = useState(false)
+  // PRO-1116: a finding never stops the save (it stays on the recipe as
+  // «Revisa»); only the diet asks first, like on /recipes/new.
+  const [dietQuestions, setDietQuestions] = useState<DietQuestion[]>([])
+
+  function addDietLine(q: DietQuestion) {
+    setIngredientText((t) => withIngredientLine(t, q.term))
+    setDietQuestions((qs) => qs.filter((x) => x !== q))
+  }
   const [seeded, setSeeded] = useState(false)
+  // «Más opciones (opcional)», folded; open with `?mas=1` («Cambiar» on the
+  // ficha right after creating it) or when a save fails on something inside.
+  const [moreOpen, setMoreOpen] = useState(false)
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("mas") === "1") setMoreOpen(true)
+  }, [])
 
   // Hydrate the form from the loaded recipe — once.
   useEffect(() => {
@@ -172,34 +188,36 @@ export default function EditRecipePage() {
     setCourse(recipe.course ?? "")
     setTags(recipe.tags ?? [])
     // Round-trip the persisted blob(s) through split-on-blank-line so a
-    // recipe authored before the unified UI still renders one row per
-    // existing paragraph — and the legacy `tips` content gets folded in
-    // beneath the notes ones so nothing is silently dropped.
-    const splitParas = (raw: string | null | undefined): string[] => {
-      if (!raw) return []
-      return raw.split(/\n{2,}/).map((p) => p.trim()).filter((p) => p.length > 0)
-    }
+    // recipe still renders one row per existing paragraph — the `tips`
+    // ones beneath the notes ones.
     const merged = [...splitParas(recipe.notes), ...splitParas(recipe.tips)]
     setNotes(merged.length > 0 ? merged : [""])
-    setIngredientRows(
-      recipe.ingredients.length > 0
-        ? recipe.ingredients.map((ri) => ({
-            rowId: makeRowId(),
-            ingredientName: ri.ingredientName ?? "",
-            ingredientId: ri.ingredientId,
-            quantity: ri.quantity,
-            unit: ri.unit,
-            optional: ri.optional ?? false,
-            note: ri.note ?? undefined,
-            section: ri.section ?? undefined,
-          }))
-        : [emptyRow()]
+    setLoadedTips(splitParas(recipe.tips))
+    setMoreTime(recipe.moreTime ?? "")
+    const rows: SavedIngredientRow[] = recipe.ingredients.map((ri) => ({
+      id: ri.id,
+      ingredientId: ri.ingredientId,
+      ingredientName: ri.ingredientName ?? "",
+      quantity: ri.quantity,
+      unit: ri.unit,
+      optional: ri.optional ?? false,
+      note: ri.note ?? null,
+      section: ri.section ?? null,
+      displayQuantity: ri.displayQuantity ?? null,
+      displayUnit: ri.displayUnit ?? null,
+    }))
+    setSavedRows(rows)
+    setIngredientText(formatIngredientText(rows.map((r) => ({ ...r, note: r.note ?? undefined }))))
+    setSavedSteps(
+      recipe.steps.map((s) => ({
+        text: s.text,
+        durationMin: s.durationMin,
+        temperature: s.temperature,
+        technique: s.technique,
+        ingredientRefs: s.ingredientRefs ?? [],
+      })),
     )
-    setSteps(
-      recipe.steps.length > 0
-        ? recipe.steps.map((s) => makeStep(s.text))
-        : [makeStep()],
-    )
+    setStepText(stepsText(recipe.steps.map((s) => s.text)))
     setSeeded(true)
   }, [recipe, seeded])
 
@@ -209,15 +227,15 @@ export default function EditRecipePage() {
   useEffect(() => {
     if (authLoading || recipeLoading || !recipe) return
     if (!user) {
-      router.replace(`/recipes/${recipe.id}`)
+      leave(`/recipes/${recipe.id}`)
       return
     }
     const isOwner = recipe.authorId === user.id
     const isAdmin = user.role === 'admin'
     if (!isOwner && !isAdmin) {
-      router.replace(`/recipes/${recipe.id}`)
+      leave(`/recipes/${recipe.id}`)
     }
-  }, [authLoading, recipeLoading, recipe, user, router])
+  }, [authLoading, recipeLoading, recipe, user, leave])
 
   function toggleMeal(m: Meal) {
     cycleFit(mealFit, setMealFit, m)
@@ -233,57 +251,6 @@ export default function EditRecipePage() {
   }
   function removeTag(t: string) {
     setTags(tags.filter((x) => x !== t))
-  }
-
-  // All ingredient mutations key by `rowId` now that the rows are
-  // sortable. Reordering invalidates positional indices, so functions that
-  // used `idx` would target the wrong row mid-drag.
-  function setRowIngredient(rowId: string, ing: Ingredient) {
-    setIngredientRows((prev) =>
-      prev.map((r) =>
-        r.rowId === rowId ? { ...r, ingredientName: ing.name, ingredientId: ing.id } : r,
-      ),
-    )
-  }
-  function updateIngredientQuantity(rowId: string, value: string) {
-    setIngredientRows((prev) =>
-      prev.map((r) =>
-        r.rowId === rowId
-          ? (() => {
-              const quantity: number | "" = value === "" ? "" : Number(value)
-              // An amount on an "al gusto" / "pizca" row means the user is
-              // fixing it for the shopping list: switch to a buyable unit,
-              // or it would be saved as "1 al gusto" (PRO-90).
-              return { ...r, quantity, unit: unitAfterQuantity(r.ingredientName, r.unit, quantity) }
-            })()
-          : r,
-      ),
-    )
-  }
-  function updateIngredientUnit(rowId: string, value: string) {
-    setIngredientRows((prev) =>
-      prev.map((r) => (r.rowId === rowId ? { ...r, unit: value } : r)),
-    )
-  }
-  function toggleIngredientOptional(rowId: string) {
-    setIngredientRows((prev) =>
-      prev.map((r) => (r.rowId === rowId ? { ...r, optional: !r.optional } : r)),
-    )
-  }
-  function updateIngredientNote(rowId: string, value: string) {
-    setIngredientRows((prev) =>
-      prev.map((r) => (r.rowId === rowId ? { ...r, note: value } : r)),
-    )
-  }
-
-  function addIngredientRow() {
-    setIngredientRows((prev) => [...prev, emptyRow()])
-  }
-  function removeIngredientRow(rowId: string) {
-    setIngredientRows((prev) => {
-      if (prev.length <= 1) return prev
-      return prev.filter((r) => r.rowId !== rowId)
-    })
   }
 
   // Generic single-string-list helpers, shared by notes + tips.
@@ -305,37 +272,45 @@ export default function EditRecipePage() {
     setter(list.filter((_, i) => i !== idx))
   }
 
-  function updateStep(id: string, value: string) {
-    setSteps((prev) => prev.map((s) => (s.id === id ? { ...s, text: value } : s)))
-  }
-  function addStep() {
-    setSteps((prev) => [...prev, makeStep()])
-  }
-  function removeStep(id: string) {
-    setSteps((prev) => {
-      // Last row — clear it instead of dropping so the form always has a
-      // visible textarea (mirrors the notes/tips editor behaviour).
-      if (prev.length <= 1) return [makeStep()]
-      return prev.filter((s) => s.id !== id)
+  function buildPayload(resolvedRows: ResolvedIngredientRow[]) {
+    // An edited line keeps the id of a saved row of the same ingredient not
+    // kept by another line, so its steps keep it too (PRO-1259).
+    const taken = new Set(resolvedRows.flatMap((r) => (r.id ? [r.id] : [])))
+    const ingredientRows = resolvedRows.map((r) => {
+      if (r.id) return r
+      const prev = savedRows.find((s) => s.id && !taken.has(s.id) && s.ingredientId === r.ingredientId)
+      if (!prev?.id) return r
+      taken.add(prev.id)
+      return { ...r, id: prev.id }
     })
-  }
+    const cleanedIngredients = ingredientRows.map((r) => ({
+      ...(r.id ? { id: r.id } : {}),
+      ingredientId: r.ingredientId,
+      quantity: r.quantity,
+      unit: r.unit || "g",
+      optional: r.optional,
+      ...(r.note?.trim() ? { note: r.note.trim() } : {}),
+      ...(r.section ? { section: r.section } : {}),
+      ...(r.displayQuantity != null ? { displayQuantity: r.displayQuantity } : {}),
+      ...(r.displayUnit ? { displayUnit: r.displayUnit } : {}),
+    }))
 
-  function buildPayload() {
-    const cleanedIngredients = ingredientRows
-      .filter((r) => r.ingredientName.trim().length > 0)
-      .map((r) => ({
-        ingredientId: r.ingredientId,
-        quantity: typeof r.quantity === "number" ? r.quantity : 0,
-        unit: r.unit || "g",
-        optional: r.optional,
-        ...(r.note?.trim() ? { note: r.note.trim() } : {}),
-        ...(r.section ? { section: r.section } : {}),
-      }))
-
-    const cleanedSteps = steps
-      .map((s) => s.text.trim())
+    // Untouched, the saved steps go back as they are (a step with a line
+    // break inside would otherwise be read again).
+    const savedTexts = savedSteps.map((s) => s.text)
+    const stepTexts = (stepText === stepsText(savedTexts) ? savedTexts : splitSteps(stepText))
+      .map((s) => s.trim())
       .filter((s) => s.length > 0)
-      .map((text, index) => ({ index, text }))
+    // A step keeps its links to the rows still in the recipe.
+    const keptRowIds = new Set(ingredientRows.flatMap((r) => (r.id ? [r.id] : [])))
+    const cleanedSteps = matchSavedSteps(stepTexts, savedSteps).map((extras, index) => ({
+      index,
+      text: stepTexts[index],
+      ...(extras?.durationMin != null ? { durationMin: extras.durationMin } : {}),
+      ...(extras?.temperature != null ? { temperature: extras.temperature } : {}),
+      ...(extras?.technique ? { technique: extras.technique } : {}),
+      ingredientRefs: (extras?.ingredientRefs ?? []).filter((id) => keptRowIds.has(id)),
+    }))
 
     const payload: Record<string, unknown> = {
       name: name.trim(),
@@ -353,8 +328,9 @@ export default function EditRecipePage() {
       ingredients: cleanedIngredients,
       steps: cleanedSteps,
     }
-    if (typeof prepTime === "number" && prepTime > 0) payload.prepTime = prepTime
-    if (typeof cookTime === "number" && cookTime > 0) payload.cookTime = cookTime
+    // Null clears it: an absent time is kept as it was (PRO-1259).
+    payload.prepTime = typeof prepTime === "number" && prepTime > 0 ? prepTime : null
+    payload.cookTime = typeof cookTime === "number" && cookTime > 0 ? cookTime : null
     // Source URL is optional. Trim + omit when empty so the schema's
     // `z.string().url()` validator doesn't reject empty strings.
     const trimmedUrl = sourceUrl.trim()
@@ -370,40 +346,49 @@ export default function EditRecipePage() {
     } else {
       payload.sourceUrl = null
     }
-    const notesText = notes
-      .map((e) => e.trim())
-      .filter((e) => e.length > 0)
-      .join("\n\n")
-    // The schema is `z.string().optional()` — undefined means "no change /
-    // not set", null is rejected. We use empty string as the explicit
-    // "clear this column" signal; the backend treats empty strings as null
-    // when persisting (see persistence helper).
-    payload.notes = notesText
-    // Always clear the legacy `tips` column so the split never re-emerges
-    // for users who authored before the unification.
-    payload.tips = ""
+    // Each loaded tips paragraph still in the list, as it was, goes back to
+    // `tips`; the rest to `notes`. The schema is `z.string().optional()` —
+    // undefined keeps the column, null is rejected. Empty string is the
+    // explicit "clear this column" signal; the backend stores it as NULL.
+    const tipsLeft = [...loadedTips]
+    const noteParas: string[] = []
+    const tipParas: string[] = []
+    for (const entry of notes.map((e) => e.trim()).filter((e) => e.length > 0)) {
+      const t = tipsLeft.indexOf(entry)
+      if (t >= 0) {
+        tipsLeft.splice(t, 1)
+        tipParas.push(entry)
+      } else {
+        noteParas.push(entry)
+      }
+    }
+    payload.notes = noteParas.join("\n\n")
+    payload.tips = tipParas.join("\n\n")
+    // D-1028: '' clears the section.
+    payload.moreTime = moreTimePayload(moreTime)
 
     return payload
   }
 
-  const ingredientRowHints = ingredientRows.map((row) => {
-    const typed = row.ingredientName.trim()
-    if (!typed) return null
-    if (ingredientsLoading) return null
-    if (!row.ingredientId) return "no encontrado"
-    return null
-  })
-
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    // The user picked between two type="submit" buttons. The secondary one
-    // carries name="force"; the primary doesn't. Read from the native
-    // submitter — closure state would lag because React state updates are
-    // async relative to the click handler that fires before this runs.
+    // «Guardar así» (name="asis") saves without asking about the diet. Read
+    // from the native submitter: closure state would lag behind the click.
     const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null
-    const useForce = submitter?.name === "force"
+    const asIs = submitter?.name === "asis"
     setErrors({})
-    const payload = buildPayload()
+    setDietQuestions([])
+    // Lines → rows; the new ingredients are created now, like in the imports.
+    let payload: Record<string, unknown>
+    setResolving(true)
+    try {
+      payload = buildPayload(await ingredientLines.resolveRows())
+    } catch (err) {
+      setErrors({ _form: (err as Error).message || "No se han podido guardar los ingredientes." })
+      return
+    } finally {
+      setResolving(false)
+    }
     const parsed = createRecipeSchema.safeParse(payload)
     if (!parsed.success) {
       const next: Record<string, string> = {}
@@ -411,32 +396,30 @@ export default function EditRecipePage() {
         const key = issue.path.length > 0 ? String(issue.path[0]) : "_form"
         if (!next[key]) next[key] = issue.message
       }
+      if (Object.keys(next).some((k) => !["name", "ingredients", "steps"].includes(k))) setMoreOpen(true)
       setErrors(next)
       return
     }
-    const hasUnresolved = ingredientRows.some(
-      (r) => r.ingredientName.trim() && !r.ingredientId
-    )
-    if (hasUnresolved) {
-      setErrors({
-        ingredients:
-          "Hay ingredientes sin asociar a la base. Selecciona uno de la lista.",
-      })
-      return
-    }
-    updateRecipe.mutate({ ...parsed.data, force: useForce }, {
+    // The payload as built, not `parsed.data`: the schema's defaults
+    // (`internalTags: []`, `equipment: []`…) would wipe what the form doesn't
+    // show. What it leaves out the server keeps (PRO-1259).
+    updateRecipe.mutate({ ...(payload as CreateRecipeInput), force: true, askDiet: !asIs }, {
       onSuccess: (updated) => {
-        router.push(`/recipes/${updated.id}`)
+        leave(`/recipes/${updated.id}`)
       },
       onError: (err) => {
         if (err instanceof LintFailureError) {
+          const questions = dietQuestionsOf(err.issues)
+          if (questions) {
+            setDietQuestions(questions)
+            return
+          }
           const next: Record<string, string> = {}
           for (const issue of err.issues) {
             const key = issue.path && issue.path.length > 0 ? issue.path : "_form"
             if (!next[key]) next[key] = issue.message
           }
           setErrors(next)
-          setAllowForce(true)
         } else {
           setErrors({ _form: err.message ?? "Error al guardar la receta." })
         }
@@ -460,13 +443,7 @@ export default function EditRecipePage() {
     )
   }
 
-  const hasIngredient = ingredientRows.some(
-    (r) =>
-      r.ingredientName.trim() !== "" &&
-      r.ingredientId !== "" &&
-      typeof r.quantity === "number" &&
-      r.quantity > 0
-  )
+  const hasIngredient = ingredientLines.views.length > 0
   // What still blocks "Guardar cambios", in words: a recipe imported without
   // ingredients used to leave the button greyed out with no explanation.
   const saveBlocker =
@@ -475,12 +452,19 @@ export default function EditRecipePage() {
       : !(servings > 0)
         ? "Indica para cuántas personas es."
         : Object.keys(mealFit).length === 0
-          ? "Elige al menos una comida."
-          : Object.keys(seasonFit).length === 0
-            ? "Elige al menos una temporada."
-            : !hasIngredient
-              ? "Para guardar, añade al menos un ingrediente de la lista con su cantidad."
+          ? "Elige al menos una comida en «Más opciones»."
+          : !hasIngredient
+            ? "Para guardar, añade al menos un ingrediente, uno por línea."
+            : splitSteps(stepText).length === 0
+              ? "Escribe al menos un paso."
               : null
+  const summary = moreOptionsSummary({
+    servings,
+    prepTime,
+    cookTime,
+    meals: Object.keys(mealFit),
+    seasons: Object.keys(seasonFit),
+  })
 
   return (
     <div className="min-h-screen bg-cream">
@@ -500,106 +484,225 @@ export default function EditRecipePage() {
         />
 
         <form onSubmit={handleSubmit} className="mt-6 lg:mt-8" noValidate>
+          {/* What a recipe needs, in sight: name, ingredients, steps (PRO-1114). */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start lg:gap-6">
-            {/* Left column — photo and the recipe's data. */}
             <div className="min-w-0 space-y-4 lg:space-y-6">
-              {/* Hero photo — preview + AI regenerate + upload. Its buttons
-                  are type="button" and the file input has no name, so it
-                  never submits (or adds to) the form. */}
-              {params.id && user?.id ? (
-                <PhotoSection recipeId={params.id} userId={user.id} />
-              ) : null}
+              <FormCard title="La receta">
+                <Field label="Nombre" htmlFor="recipe-name" error={errors.name} required>
+                  <input
+                    id="recipe-name"
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className={fieldClass(!!errors.name)}
+                    required
+                  />
+                </Field>
+              </FormCard>
 
-              <FormCard title="Datos">
-                <div className="space-y-5">
-                  <Field label="Nombre" htmlFor="recipe-name" error={errors.name}>
-                    <input
-                      id="recipe-name"
-                      type="text"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      className={fieldClass(!!errors.name)}
-                      required
-                    />
-                  </Field>
+              <FormCard
+                title="Ingredientes"
+                description="Uno por línea: «200 g de lentejas», «1 cebolla», «sal». Después de una coma va una nota y «(opcional)» lo marca."
+                mark={{ required: true }}
+              >
+                {/* What the last saved version still lacks for the shopping
+                    list (shared with the detail page, which gives it mt-8). */}
+                <div className="[&>section]:mb-4 [&>section]:mt-0">
+                  <ShoppingIssues issues={recipe?.shoppingIssues} />
+                </div>
+                <IngredientLinesField
+                  text={ingredientText}
+                  onText={setIngredientText}
+                  views={ingredientLines.views}
+                  onChoose={ingredientLines.choose}
+                  hasError={!!errors.ingredients}
+                  errorAt={(idx) => lintAt(errors, "ingredients", idx)}
+                />
+                <FieldError>{errors.ingredients}</FieldError>
+              </FormCard>
+            </div>
 
-                  <Field label="Tiempos y comensales">
-                    <div className="grid grid-cols-3 gap-3">
-                      <div>
-                        <label htmlFor="recipe-servings" className="text-[12px] text-ink-muted">
-                          Comensales
-                        </label>
-                        <input
-                          id="recipe-servings"
-                          type="number"
-                          value={servings}
-                          onChange={(e) => setServings(Math.max(1, Number(e.target.value) || 1))}
-                          min={1}
-                          className={fieldClass(false, "mt-1 font-mono")}
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="recipe-prep" className="text-[12px] text-ink-muted">
-                          Prep (min)
-                        </label>
-                        <input
-                          id="recipe-prep"
-                          type="number"
-                          value={prepTime}
-                          onChange={(e) =>
-                            setPrepTime(e.target.value ? Number(e.target.value) : "")
-                          }
-                          min={0}
-                          className={fieldClass(false, "mt-1 font-mono")}
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="recipe-cook" className="text-[12px] text-ink-muted">
-                          Cocción (min)
-                        </label>
-                        <input
-                          id="recipe-cook"
-                          type="number"
-                          value={cookTime}
-                          onChange={(e) =>
-                            setCookTime(e.target.value ? Number(e.target.value) : "")
-                          }
-                          min={0}
-                          className={fieldClass(false, "mt-1 font-mono")}
-                        />
+            <div className="min-w-0 space-y-4 lg:space-y-6">
+              {/* Steps — one text, split on line breaks and numbering. */}
+              <FormCard
+                title="Pasos"
+                description="Un paso por línea o numerados («1.», «2)», «Paso 3:»). Puedes pegar el texto entero."
+                mark={{ required: true }}
+              >
+                <StepsTextField
+                  text={stepText}
+                  onText={setStepText}
+                  errorAt={(idx) => lintAt(errors, "steps", idx)}
+                />
+              </FormCard>
+            </div>
+          </div>
+
+          {/* The rest, folded; «Cambiar» on the ficha opens it (`?mas=1`). */}
+          <div className="mt-4 lg:mt-6">
+            <MoreOptions open={moreOpen} onToggle={() => setMoreOpen((o) => !o)} summary={summary}>
+              <div className="min-w-0 space-y-4 lg:space-y-6">
+                {/* Hero photo — preview + AI regenerate + upload. Its buttons
+                    are type="button" and the file input has no name, so it
+                    never submits (or adds to) the form. */}
+                {params.id && user?.id ? (
+                  <PhotoSection recipeId={params.id} userId={user.id} />
+                ) : null}
+
+                <FormCard title="Datos">
+                  <div className="space-y-5">
+                    {/* A heading, not a field: each of the three carries its own mark. */}
+                    <div>
+                      <div className={LABEL}>Tiempos y comensales</div>
+                      <div className="mt-2 grid grid-cols-3 gap-3">
+                        <div>
+                          <FieldLabel htmlFor="recipe-servings" required className="text-[12px] text-ink-muted">
+                            Comensales
+                          </FieldLabel>
+                          <input
+                            id="recipe-servings"
+                            type="number"
+                            required
+                            value={servings}
+                            onChange={(e) => setServings(Math.max(1, Number(e.target.value) || 1))}
+                            min={1}
+                            className={fieldClass(false, "mt-1 font-mono")}
+                          />
+                        </div>
+                        <div>
+                          <FieldLabel htmlFor="recipe-prep" optional className="text-[12px] text-ink-muted">
+                            Prep (min)
+                          </FieldLabel>
+                          <input
+                            id="recipe-prep"
+                            type="number"
+                            value={prepTime}
+                            onChange={(e) =>
+                              setPrepTime(e.target.value ? Number(e.target.value) : "")
+                            }
+                            min={0}
+                            className={fieldClass(false, "mt-1 font-mono")}
+                          />
+                        </div>
+                        <div>
+                          <FieldLabel htmlFor="recipe-cook" optional className="text-[12px] text-ink-muted">
+                            Cocción (min)
+                          </FieldLabel>
+                          <input
+                            id="recipe-cook"
+                            type="number"
+                            value={cookTime}
+                            onChange={(e) =>
+                              setCookTime(e.target.value ? Number(e.target.value) : "")
+                            }
+                            min={0}
+                            className={fieldClass(false, "mt-1 font-mono")}
+                          />
+                        </div>
                       </div>
                     </div>
-                  </Field>
 
-                  <Field
-                    label="Enlace a la fuente (vídeo o artículo)"
-                    htmlFor="recipe-source"
-                  >
-                    <input
-                      id="recipe-source"
-                      type="url"
-                      value={sourceUrl}
-                      onChange={(e) => setSourceUrl(e.target.value)}
-                      placeholder="https://…"
-                      className={fieldClass()}
-                    />
-                    <p className="mt-1.5 text-[13px] leading-snug text-ink-muted">
-                      Si importaste la receta desde una URL, ya viene rellenada.
-                      También puedes añadirla manualmente — aparecerá un botón
-                      &quot;Ver fuente&quot; en la receta.
-                    </p>
-                  </Field>
+                    <Field
+                      label="Enlace a la fuente (vídeo o artículo)"
+                      htmlFor="recipe-source"
+                      optional
+                    >
+                      <input
+                        id="recipe-source"
+                        type="url"
+                        value={sourceUrl}
+                        onChange={(e) => setSourceUrl(e.target.value)}
+                        placeholder="https://…"
+                        className={fieldClass()}
+                      />
+                      <p className="mt-1.5 text-[13px] leading-snug text-ink-muted">
+                        Si importaste la receta desde una URL, ya viene rellenada.
+                        También puedes añadirla manualmente — aparecerá un botón
+                        &quot;Ver fuente&quot; en la receta.
+                      </p>
+                    </Field>
 
-                  <Field label="Dificultad">
+                    <Field label="Dificultad" optional>
+                      <div className="flex flex-wrap gap-2">
+                        {DIFFICULTY_OPTIONS.map((opt) => {
+                          const active = difficulty === opt.value
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => setDifficulty(opt.value)}
+                              aria-pressed={active}
+                              className={choicePillClass(active)}
+                            >
+                              {opt.label}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </Field>
+
+                    <Field label="Tipo de plato" htmlFor="recipe-course" optional>
+                      <select
+                        id="recipe-course"
+                        value={course}
+                        onChange={(e) => setCourse(e.target.value as Course | "")}
+                        className={fieldClass()}
+                      >
+                        <option value="">Sin clasificar (auto)</option>
+                        {COURSES.map((c) => (
+                          <option key={c} value={c}>
+                            {COURSE_LABELS[c]}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+
+                    <Field label="Etiquetas" htmlFor="recipe-tags" optional plural>
+                      <input
+                        id="recipe-tags"
+                        type="text"
+                        value={tagInput}
+                        onChange={(e) => setTagInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === ",") {
+                            e.preventDefault()
+                            addTag()
+                          }
+                        }}
+                        placeholder="Escribe y pulsa Enter…"
+                        className={fieldClass()}
+                      />
+                      <TagList tags={tags} onRemove={removeTag} />
+                    </Field>
+                  </div>
+                </FormCard>
+              </div>
+
+              <div className="min-w-0 space-y-4 lg:space-y-6">
+                {/* Planificación — scheduling frequency hint consumed by the
+                    menu matcher ("Normal" = null, 1× weight; the other three
+                    are mutually exclusive), plus the meal / season fit. */}
+                <FormCard
+                  title="Planificación"
+                  description="Cuánto debería proponer este plato el planificador automático cuando regenera tu menú."
+                >
+                  <div className="space-y-5">
+                    <Field label="Frecuencia" optional>
                     <div className="flex flex-wrap gap-2">
-                      {DIFFICULTY_OPTIONS.map((opt) => {
-                        const active = difficulty === opt.value
+                      {([
+                        { value: null, label: "Normal", subtitle: "Por defecto" },
+                        { value: "frequent" as const, label: "Frecuente", subtitle: "Peso 2×" },
+                        { value: "occasional" as const, label: "Ocasional", subtitle: "Peso 0.4×" },
+                        { value: "weekends_only" as const, label: "Solo finde", subtitle: "Sólo S/D" },
+                      ] as const).map((opt) => {
+                        const active = (frequency ?? null) === opt.value
                         return (
                           <button
-                            key={opt.value}
+                            key={String(opt.value)}
                             type="button"
-                            onClick={() => setDifficulty(opt.value)}
+                            onClick={() => setFrequency(opt.value)}
                             aria-pressed={active}
+                            title={opt.subtitle}
                             className={choicePillClass(active)}
                           >
                             {opt.label}
@@ -607,217 +710,91 @@ export default function EditRecipePage() {
                         )
                       })}
                     </div>
-                  </Field>
+                    </Field>
 
-                  <Field label="Tipo de plato" htmlFor="recipe-course">
-                    <select
-                      id="recipe-course"
-                      value={course}
-                      onChange={(e) => setCourse(e.target.value as Course | "")}
-                      className={fieldClass()}
+                    {/* Meals — three-state fit chip cycles none → mid → perfect. */}
+                    <Field
+                      label="Tipo de comida"
+                      hint='Pulsa: vacío → encaja a veces → encaja perfectamente. El menú prioriza los "perfecto" frente a los "a veces".'
+                      error={errors.meals}
+                      required
                     >
-                      <option value="">Sin clasificar (auto)</option>
-                      {COURSES.map((c) => (
-                        <option key={c} value={c}>
-                          {COURSE_LABELS[c]}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
+                      <div className="flex flex-wrap gap-2">
+                        {MEAL_OPTIONS.map((opt) => (
+                          <FitChip
+                            key={opt.value}
+                            label={opt.label}
+                            fit={mealFit[opt.value]}
+                            onClick={() => toggleMeal(opt.value)}
+                          />
+                        ))}
+                      </div>
+                    </Field>
 
-                  <Field label="Etiquetas" htmlFor="recipe-tags">
-                    <input
-                      id="recipe-tags"
-                      type="text"
-                      value={tagInput}
-                      onChange={(e) => setTagInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === ",") {
-                          e.preventDefault()
-                          addTag()
-                        }
-                      }}
-                      placeholder="Escribe y pulsa Enter…"
-                      className={fieldClass()}
-                    />
-                    <TagList tags={tags} onRemove={removeTag} />
-                  </Field>
-                </div>
-              </FormCard>
-
-              {/* Planificación — scheduling frequency hint consumed by the
-                  menu matcher ("Normal" = null, 1× weight; the other three
-                  are mutually exclusive), plus the meal / season fit. */}
-              <FormCard
-                title="Planificación"
-                description="Cuánto debería proponer este plato el planificador automático cuando regenera tu menú."
-              >
-                <div className="space-y-5">
-                  <div className="flex flex-wrap gap-2">
-                    {([
-                      { value: null, label: "Normal", subtitle: "Por defecto" },
-                      { value: "frequent" as const, label: "Frecuente", subtitle: "Peso 2×" },
-                      { value: "occasional" as const, label: "Ocasional", subtitle: "Peso 0.4×" },
-                      { value: "weekends_only" as const, label: "Solo finde", subtitle: "Sólo S/D" },
-                    ] as const).map((opt) => {
-                      const active = (frequency ?? null) === opt.value
-                      return (
-                        <button
-                          key={String(opt.value)}
-                          type="button"
-                          onClick={() => setFrequency(opt.value)}
-                          aria-pressed={active}
-                          title={opt.subtitle}
-                          className={choicePillClass(active)}
-                        >
-                          {opt.label}
-                        </button>
-                      )
-                    })}
+                    {/* Optional since PRO-1114: none is every season. */}
+                    <Field label="Temporada" hint="Sin ninguna marcada, vale todo el año." error={errors.seasons} optional>
+                      <div className="flex flex-wrap gap-2">
+                        {SEASON_OPTIONS.map((opt) => (
+                          <FitChip
+                            key={opt.value}
+                            label={opt.label}
+                            fit={seasonFit[opt.value]}
+                            onClick={() => toggleSeason(opt.value)}
+                          />
+                        ))}
+                      </div>
+                    </Field>
                   </div>
+                </FormCard>
+                {/* Notes — unified list ("notas y trucos" used to be two boxes;
+                    users don't actually separate the two so we merged them into
+                    a single stack). New and edited entries persist into
+                    `recipes.notes`; untouched `tips` entries stay in `tips`. */}
+                <FormCard title="Notas" mark={{ optional: true, plural: true }}>
+                  <NotesEditor
+                    title=""
+                    placeholder="e.g. la madre la hacía con cebolla pochada — o cualquier truco"
+                    addLabel="Añadir nota"
+                    entries={notes}
+                    onUpdate={(idx, v) => updateAt(setNotes, notes, idx, v)}
+                    onAdd={() => addAt(setNotes, notes)}
+                    onRemove={(idx) => removeAt(setNotes, notes, idx)}
+                  />
+                </FormCard>
 
-                  {/* Meals — three-state fit chip cycles none → mid → perfect. */}
-                  <Field
-                    label="Tipo de comida"
-                    hint='Pulsa: vacío → encaja a veces → encaja perfectamente. El menú prioriza los "perfecto" frente a los "a veces".'
-                    error={errors.meals}
-                  >
-                    <div className="flex flex-wrap gap-2">
-                      {MEAL_OPTIONS.map((opt) => (
-                        <FitChip
-                          key={opt.value}
-                          label={opt.label}
-                          fit={mealFit[opt.value]}
-                          onClick={() => toggleMeal(opt.value)}
-                        />
-                      ))}
-                    </div>
-                  </Field>
-
-                  <Field label="Temporada" error={errors.seasons}>
-                    <div className="flex flex-wrap gap-2">
-                      {SEASON_OPTIONS.map((opt) => (
-                        <FitChip
-                          key={opt.value}
-                          label={opt.label}
-                          fit={seasonFit[opt.value]}
-                          onClick={() => toggleSeason(opt.value)}
-                        />
-                      ))}
-                    </div>
-                  </Field>
-                </div>
-              </FormCard>
-            </div>
-
-            {/* Right column — ingredients, steps and notes. */}
-            <div className="min-w-0 space-y-4 lg:space-y-6">
-              <FormCard title="Ingredientes">
-                {/* What the last saved version still lacks for the shopping
-                    list (shared with the detail page, which gives it mt-8). */}
-                <div className="[&>section]:mb-4 [&>section]:mt-0">
-                  <ShoppingIssues issues={recipe?.shoppingIssues} />
-                </div>
-                <SortableIngredientsList
-                  rows={ingredientRows}
-                  onReorder={setIngredientRows}
-                  renderRow={(row) => {
-                    const idx = ingredientRows.findIndex((r) => r.rowId === row.rowId)
-                    const hint = ingredientRowHints[idx]
-                    const selectedIng = row.ingredientId
-                      ? ingredientLibrary.find((ing) => ing.id === row.ingredientId) ?? null
-                      : null
-                    const fallbackText =
-                      !selectedIng && row.ingredientName ? row.ingredientName : undefined
-                    return (
-                      <IngredientRowFields
-                        selected={selectedIng}
-                        onSelect={(ing) => setRowIngredient(row.rowId, ing)}
-                        placeholder={
-                          ingredientsLoading ? "Cargando biblioteca…" : "Ingrediente"
-                        }
-                        hasError={!!hint}
-                        defaultText={fallbackText}
-                        quantity={row.quantity}
-                        onQuantity={(v) => updateIngredientQuantity(row.rowId, v)}
-                        unit={row.unit}
-                        units={UNIT_OPTIONS}
-                        onUnit={(v) => updateIngredientUnit(row.rowId, v)}
-                        optional={row.optional}
-                        onToggleOptional={() => toggleIngredientOptional(row.rowId)}
-                        note={row.note}
-                        onNote={(v) => updateIngredientNote(row.rowId, v)}
-                        onRemove={() => removeIngredientRow(row.rowId)}
-                        removable={ingredientRows.length > 1}
-                        hint={hint}
-                      />
-                    )
-                  }}
-                />
-                <AddRowButton onClick={addIngredientRow}>Añadir ingrediente</AddRowButton>
-                <FieldError>{errors.ingredients}</FieldError>
-              </FormCard>
-
-              {/* Steps — drag-and-drop reorderable. The grip handle on the
-                  left of each row drags; the textarea and trash do their own
-                  thing. */}
-              <FormCard title="Preparación">
-                <SortableStepsList
-                  steps={steps}
-                  onReorder={setSteps}
-                  onChange={updateStep}
-                  onRemove={removeStep}
-                />
-                <AddRowButton onClick={addStep}>Añadir paso</AddRowButton>
-              </FormCard>
-
-              {/* Notes — unified list ("notas y trucos" used to be two boxes;
-                  users don't actually separate the two so we merged them into
-                  a single stack). Persists into `recipes.notes`; `recipes.tips`
-                  is cleared on save. */}
-              <FormCard title="Notas">
-                <NotesEditor
-                  title=""
-                  placeholder="e.g. la madre la hacía con cebolla pochada — o cualquier truco"
-                  addLabel="Añadir nota"
-                  entries={notes}
-                  onUpdate={(idx, v) => updateAt(setNotes, notes, idx, v)}
-                  onAdd={() => addAt(setNotes, notes)}
-                  onRemove={(idx) => removeAt(setNotes, notes, idx)}
-                />
-              </FormCard>
-            </div>
+                {/* D-1028: shown at the end of the ficha, only with text. */}
+                <FormCard
+                  title="Y si tienes más tiempo…"
+                  description="Cómo queda aún mejor con más tiempo: el sofrito a fuego lento, la legumbre seca en remojo, el caldo casero…"
+                  mark={{ optional: true }}
+                >
+                  <textarea
+                    id="recipe-more-time"
+                    aria-label="Y si tienes más tiempo…"
+                    data-testid="recipe-more-time-input"
+                    value={moreTime}
+                    onChange={(e) => setMoreTime(e.target.value)}
+                    rows={3}
+                    maxLength={2000}
+                    className="min-h-[88px] w-full resize-y rounded-xl border border-border-soft bg-paper px-3.5 py-2.5 text-[16px] leading-relaxed text-ink placeholder:text-ink-light focus:border-ink focus:outline-none focus:ring-1 focus:ring-ink lg:text-[15px]"
+                  />
+                </FormCard>
+              </div>
+            </MoreOptions>
           </div>
 
-          {/* Submit: error summary (+ "Guardar igualmente" after lint
-              warnings) and the sticky ink pill. */}
+          {/* Submit: error summary, the diet question (PRO-1116) and the
+              sticky ink pill. */}
           {/* The bar must be a direct child of the form: a sticky element
               only sticks inside its parent's box. */}
+          <RequiredNote className="mt-4" />
           <div className="mt-6">
-            <FormErrors
-              errors={errors}
-              title={allowForce ? "Avisos" : "Algo no encaja:"}
-              footnote={
-                allowForce
-                  ? 'Estos avisos no impiden guardar. Corrige y pulsa "Guardar cambios" otra vez, o usa "Guardar igualmente" para aceptarlos tal cual.'
-                  : undefined
-              }
-            >
-              {allowForce && (
-                <button
-                  type="submit"
-                  name="force"
-                  disabled={updateRecipe.isPending}
-                  className={FORCE_PILL}
-                >
-                  {updateRecipe.isPending ? "Guardando…" : "Guardar igualmente"}
-                </button>
-              )}
-            </FormErrors>
+            <FormErrors errors={errors} title="Algo no encaja:" />
+            <DietQuestions questions={dietQuestions} onAdd={addDietLine} pending={updateRecipe.isPending || resolving} />
           </div>
           <SaveBar
-            submitLabel={updateRecipe.isPending ? "Guardando…" : "Guardar cambios"}
-            disabled={saveBlocker !== null || updateRecipe.isPending}
+            submitLabel={updateRecipe.isPending || resolving ? "Guardando…" : "Guardar cambios"}
+            disabled={saveBlocker !== null || updateRecipe.isPending || resolving}
             hint={saveBlocker}
             cancelHref={`/recipes/${params.id}`}
           />
@@ -870,6 +847,7 @@ function PhotoSection({ recipeId, userId }: { recipeId: string; userId: string }
 
   return (
     <FormCard
+      mark={{ optional: true }}
       title={
         <>
           <span className="font-medium italic text-terracotta-deep">Foto</span> de la receta
@@ -999,5 +977,12 @@ function NotesEditor({
       </div>
       <AddRowButton onClick={onAdd}>{addLabel}</AddRowButton>
     </div>
+  )
+}
+
+/** A server lint message for row `idx` of a list: "ingredients[3]" or "steps[3].text". */
+function lintAt(errors: Record<string, string>, list: "ingredients" | "steps", idx: number): string | null {
+  return (
+    Object.entries(errors).find(([k]) => k === `${list}[${idx}]` || k.startsWith(`${list}[${idx}].`))?.[1] ?? null
   )
 }

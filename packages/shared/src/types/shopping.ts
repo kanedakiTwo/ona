@@ -31,6 +31,18 @@ export interface ShoppingItem {
   pricePerUnit?: number | null
   /** Recipe notes for this ingredient ("picada", "morada en juliana") — the shop order uses them. */
   notes?: string[]
+  /**
+   * PRO-373: names of the bases (sofrito, verduras asadas…) whose ingredients
+   * are in this line — cooked once for the dishes of the week that use them.
+   */
+  bases?: string[]
+  /** PRO-1342: names of the sides (patatas panaderas…) whose ingredients are in this line. */
+  sides?: string[]
+  /**
+   * PRO-1341: a base the household buys made («la compro»): the dishes it is
+   * for («Para: Albóndigas, Arroz a la cubana»), under the product's line.
+   */
+  forDishes?: string[]
   /** Manual items: 'default' when the user typed no amount (stored as 1 u). */
   quantitySource?: 'user' | 'default'
   /**
@@ -47,8 +59,21 @@ export interface ShoppingItem {
    * known conversion). Ticking or un-ticking the line clears it.
    */
   haveQuantity?: number
-  /** What `haveQuantity` came from: marked bought or marked at home. */
-  haveSource?: 'checked' | 'inStock'
+  /**
+   * What `haveQuantity` came from: marked bought, marked at home, or the
+   * pantry (PRO-1417: a line nobody marked shows what the pantry holds of it,
+   * «Te faltan 200 g · ya tienes 800 g»; recomputed on every rebuild, never
+   * remembered as a mark).
+   */
+  haveSource?: 'checked' | 'inStock' | 'pantry'
+  /**
+   * Menu lines nobody marked «en casa» whose pantry rows don't come to less
+   * than the line (PRO-1417): the pantry's amount in `unit` when it covers the
+   * line (it stays to buy: the pantry never marks a line «en casa» by itself),
+   * or `null` when the pantry has it in an amount that doesn't compare («medio
+   * calabacín» in «u» for a line in g) — the row reads «ya tienes algo».
+   */
+  pantryHave?: number | null
   /**
    * Menu items: how much of the line each week's dishes ask for (PRO-270),
    * `{ <Monday YYYY-MM-DD>: amount }` in `unit`, each as that week's own list
@@ -103,6 +128,23 @@ export interface ShoppingItem {
    * `quantity` + `unit`.
    */
   amountText?: string
+  /**
+   * Menu items: lines typed by hand (or by Mimo) that are the same product
+   * and were joined into this one (PRO-1092: «Espinacas» and «Espinacas ·
+   * MANUAL»). Kept whole so they come back on their own when the menu no
+   * longer asks for the product. Set by `GET /shopping-list`.
+   */
+  manualParts?: ShoppingItem[]
+  /**
+   * Menu items: what those hand lines added to `quantity` («2 l»); empty when
+   * they had no amount (nothing to add).
+   */
+  manualAmount?: string
+  /**
+   * Menu items: what those hand lines ask on top that couldn't be added up
+   * («1 sobre», or units that don't convert), as the household wrote it.
+   */
+  manualExtra?: string
 }
 
 /** Lines that are still part of the list (not «No lo compro», PRO-175). */

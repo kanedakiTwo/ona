@@ -7,7 +7,7 @@
  * follows the shortcut («Total de hoy estimado»…).
  */
 import { test, expect, type Page } from '@playwright/test'
-import { registerFreshUser, completeOnboarding } from './_helpers'
+import { registerFreshUser, completeOnboarding, priceEveryLine } from './_helpers'
 
 const apiUrl = process.env.API_URL ?? 'http://localhost:8765'
 
@@ -55,13 +55,15 @@ test('/shopping: «Hoy» shows only today, «Dos semanas» restores the default 
   const todayCount = await listCount(page, headers, today, today)
   const defaultCount = await listCount(page, headers, today, defaultTo)
   expect(todayCount).toBeLessThanOrEqual(defaultCount)
+  // The € card only shows with a price; the progress card only once a product is ticked, so the lines are counted.
+  await priceEveryLine(page, headers, today, defaultTo)
 
   await page.goto('/shopping')
   const range = page.getByTestId('shopping-range')
   await expect(range).toBeVisible({ timeout: 15_000 })
   const defaultLabel = (await range.textContent()) ?? ''
-  const total = page.getByTestId('shopping-total')
-  await expect(total).toHaveText(String(defaultCount), { timeout: 15_000 })
+  const total = page.getByTestId('shopping-line')
+  await expect(total).toHaveCount(defaultCount, { timeout: 15_000 })
 
   const hoy = page.getByRole('button', { name: 'Hoy', exact: true })
   const manana = page.getByRole('button', { name: 'Mañana', exact: true })
@@ -92,7 +94,7 @@ test('/shopping: «Hoy» shows only today, «Dos semanas» restores the default 
   expect(semanaBox.x).toBeGreaterThanOrEqual(0)
   expect(semanaBox.x + semanaBox.width).toBeLessThanOrEqual(390)
 
-  // The € total card (shown once the list has rows) says «semanal» by default.
+  // The € total card (shown once a line has a price) says «las dos semanas» by default.
   const totalTitle = page.getByTestId('shopping-total-title')
   if (defaultCount > 0) await expect(totalTitle).toHaveText('Total de las dos semanas estimado', { timeout: 15_000 })
 
@@ -102,7 +104,7 @@ test('/shopping: «Hoy» shows only today, «Dos semanas» restores the default 
   await expect(semana).toHaveAttribute('aria-pressed', 'false')
   const day = Number(today.split('-')[2])
   await expect(range).toHaveText(new RegExp(`^${day} [a-z]{3}$`))
-  await expect(total).toHaveText(String(todayCount), { timeout: 15_000 })
+  await expect(total).toHaveCount(todayCount, { timeout: 15_000 })
   // PRO-69: with «Hoy» the card no longer says «semanal».
   if (todayCount > 0) await expect(totalTitle).toHaveText('Total de hoy estimado', { timeout: 15_000 })
 
@@ -123,16 +125,18 @@ test('/shopping: «Hoy» shows only today, «Dos semanas» restores the default 
   await semana.click()
   await expect(semana).toHaveAttribute('aria-pressed', 'true')
   // PRO-69: the tapped shortcut slides fully into view by itself, after the
-  // date chip has re-rendered with the wider range label.
-  await expect(semana).toBeInViewport({ ratio: 1 })
+  // date chip has re-rendered with the wider range label. `scrollLeft` is
+  // rounded to whole pixels, so up to a pixel may stay clipped (CI saw 0.9965
+  // of the chip shown), here too; a half-cut chip still fails.
+  await expect(semana).toBeInViewport({ ratio: 0.99 })
   await expect
     .poll(async () => {
       const b = (await semana.boundingBox())!
-      return b.x >= 0 && b.x + b.width <= 390
+      return b.x >= -1 && b.x + b.width <= 391
     })
     .toBe(true)
   await expect(range).toHaveText(defaultLabel)
-  await expect(total).toHaveText(String(defaultCount), { timeout: 15_000 })
+  await expect(total).toHaveCount(defaultCount, { timeout: 15_000 })
   if (defaultCount > 0) await expect(totalTitle).toHaveText('Total de las dos semanas estimado')
 
   // The arrows still move the range; no shortcut matches it then.

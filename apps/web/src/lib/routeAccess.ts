@@ -24,16 +24,19 @@ const BARE_ROUTES = new Set([
   "/terminos",
   "/aviso-legal",
   "/blog",
+  "/receta-del-dia",
   "/login",
   "/register",
   "/reset",
   "/recuperar",
+  "/confirmar-correo",
   "/onboarding",
+  "/mesa",
   "/newsletter/baja",
   "/offline",
 ])
-/** Bare sections with dynamic segments: waitlist page + opt-out, household invitations, blog articles, newsletter opt-out. */
-const BARE_PREFIXES = ["/lista/", "/invites/", "/blog/", "/newsletter/"]
+/** Bare sections with dynamic segments: waitlist page + opt-out, household invitations, blog articles, newsletter opt-out, the recipe of a given day and its photos. */
+const BARE_PREFIXES = ["/lista/", "/invites/", "/blog/", "/newsletter/", "/receta-del-dia/"]
 
 /**
  * Open without an account, but their chrome depends on the session: signed
@@ -44,7 +47,7 @@ const BARE_PREFIXES = ["/lista/", "/invites/", "/blog/", "/newsletter/"]
 const SESSION_ROUTES = new Set(["/recipes", "/whatsapp/conectar"])
 
 /** Bare pages that still need an account (they draw their own full-screen flow). */
-const BARE_BUT_PRIVATE = new Set(["/onboarding"])
+const BARE_BUT_PRIVATE = new Set(["/onboarding", "/mesa"])
 
 /**
  * Link handlers (route.ts, never rendered by RootShell): campaign links

@@ -5,7 +5,7 @@
  * charged. No struck-through prices, no fake quotas (constitution §8.3).
  */
 import { z } from 'zod'
-import { BILLING_PERIODS, PLANS, type BillingPeriod, type PlanKey } from './plans.js'
+import { BILLING_PERIODS, PAID_PLANS, type BillingPeriod, type PlanKey } from './plans.js'
 
 /** The four questions, asked before the plans so the prices don't anchor them. */
 export const PRICE_QUESTIONS = [
@@ -33,11 +33,11 @@ export interface FounderPlan {
 }
 
 /**
- * Derived from `PLANS` (specs/billing.md): Esencial first and featured
+ * Derived from `PAID_PLANS` (specs/billing.md): Esencial first and featured
  * (Miguel, 2026-10-15, replacing D-021's featured Plus anual), each plan
  * monthly or yearly. The screen shows two cards and a monthly/yearly switch.
  */
-export const FOUNDER_PLANS: readonly FounderPlan[] = PLANS.flatMap((p) =>
+export const FOUNDER_PLANS: readonly FounderPlan[] = PAID_PLANS.flatMap((p) =>
   BILLING_PERIODS.map((period) => ({
     id: `${p.key}-${period}` as FounderPlanId,
     plan: p.key,
@@ -58,7 +58,7 @@ export const FOUNDER_SUBTITLE = 'No pagas nada ahora'
 export const FOUNDER_HOUSEHOLD = 'para todo tu hogar'
 export const FOUNDER_CTA = 'Reservar mi plaza de fundador'
 export const FOUNDER_RESERVE_NOTE =
-  'Sin pagar nada ahora: te guardamos este precio para siempre y te avisamos antes de cobrar'
+  'Sin pagar nada ahora: te guardamos este precio mientras sigas suscrito y te avisamos antes de cobrar'
 export const FOUNDER_FOOTER =
   'Abrimos el 15 de diciembre. Empiezas con 14 días gratis con todo, sin tarjeta. Si te convence, eliges plan y pagas tu precio de fundador, que no subirá mientras sigas suscrito. Si no, no pagas nada'
 /** Beta households: free until launch, then the same 14-day trial as everyone (D-055). */

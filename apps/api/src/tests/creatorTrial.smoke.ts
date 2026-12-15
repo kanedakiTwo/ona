@@ -14,7 +14,6 @@
  */
 import { describe, expect, it } from 'vitest'
 import { and, eq } from 'drizzle-orm'
-import { MIN_DAYS_CARD_TO_CHARGE } from '@ona/shared'
 import { API_URL, reachable } from './smokeEnv.js'
 import { db } from '../db/connection.js'
 import { householdMembers, households, users, waitlistEntries } from '../db/schema.js'
@@ -113,14 +112,7 @@ describe.skipIf(!reachable)('4 weeks free with a creator link (PRO-353)', () => 
     const withLink = await register({ signupSource: 'cr-prueba' })
     await expectTrial(withLink.token, 28, '2027-01-12T11:00:00.000Z')
     const without = await register()
-<<<<<<< c5407a31a313a74be7583ec7b1b00185e6c4925e
-    // The last day of the beta, from 11:00 UTC on, the 15 days between card and charge push it to the 30th.
-    const minCardToCharge = Date.now() + MIN_DAYS_CARD_TO_CHARGE * 24 * 3600 * 1000
-    const firstCharge = minCardToCharge > Date.parse('2026-12-29T11:00:00.000Z') ? '2026-12-30T11:00:00.000Z' : '2026-12-29T11:00:00.000Z'
-    expect(await trial(without.token)).toEqual({ trialDays: 14, firstChargeAt: firstCharge })
-=======
     await expectTrial(without.token, 14, '2026-12-29T11:00:00.000Z')
->>>>>>> 95e6b0faca4470890a83b679ad8031e708e3916a
   })
 
   it('`ref=crema` or `ref=cr` give nothing', async () => {

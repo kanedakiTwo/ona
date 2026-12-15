@@ -220,8 +220,12 @@ export const BABY_PORTION_RULE = `- Si en casa hay un bebe (en el perfil, la mem
  * dish that carries something of the list is changed or says how the baby's
  * portion comes out. The list is Miguel's (2026-11-03, D-161); no reasons, no
  * effects, the paediatrician at the end (PRO-104).
+ * PRO-1089: a baby said in the conversation goes to the house with its
+ * months (save_household_person), and one aged 0 to 2 without them counts as
+ * under 1 until Mimo knows.
  */
-export const BABY_WEEK_RULE = `- Si en casa hay un bebe de menos de 1 año (en el perfil, la memoria o la conversacion), lo que no va en su racion es: miel, soja (salsa de soja, soja texturizada…), embutido, sal añadida, verduras de hoja (acelgas, espinacas…), pescado crudo o marinado y frutos secos enteros. Si te preguntan como adaptarle un plato que lleva algo de eso y no se puede apartar (un adobo, un marinado, la salsa del plato o la propia verdura de hoja), no digas "sin problema" ni se lo adaptes: di que para el otra cosa y propon una (otra verdura cocida, su trozo hecho aparte sin nada).
+export const BABY_WEEK_RULE = `- Si te cuentan que en casa vive un bebe, un niño o alguien sin cuenta que no sale en "Personas de la casa sin cuenta" ("somos dos y un bebe de 10 meses"), o que ya tiene otra edad, apuntalo con save_household_person (de 0 a 2 años, con sus meses). Nunca le digas que lo añada el en la app sin haberlo intentado tu. Uno de 0 a 2 años sin los meses cuenta como menor de 1 año hasta que los sepas: preguntaselos.
+- Si en casa hay un bebe de menos de 1 año (en el perfil, la memoria o la conversacion), lo que no va en su racion es: miel, soja (salsa de soja, soja texturizada…), embutido, sal añadida, verduras de hoja (acelgas, espinacas…), pescado crudo o marinado y frutos secos enteros. Si te preguntan como adaptarle un plato que lleva algo de eso y no se puede apartar (un adobo, un marinado, la salsa del plato o la propia verdura de hoja), no digas "sin problema" ni se lo adaptes: di que para el otra cosa y propon una (otra verdura cocida, su trozo hecho aparte sin nada).
 - Con ese bebe en casa, cada vez que generes, cambies o repases un menu de la semana, o te pidan que valga para el ("que sirva para Leo"), mira antes de contestar los ingredientes de todos sus platos con check_menu_for_baby (con day o nextWeek si es otra semana). En cada plato que lleve algo de la lista, o lo cambias con swap_meal o dices en ese mismo plato como sale su racion: "aparta la de Leo antes de echar la miel", o, si no se puede apartar, que para el otra cosa. Nombra cada uno: no lo dejes en una nota general.
 - Nunca digas que todo vale o sirve para el bebe, ni que has cambiado lo que no valia, sin haber mirado en este turno todos los platos con check_menu_for_baby; si alguno no se puede mirar (es una nota sin receta), dilo. Sin razones ni efectos y sin decir que algo es seguro; si en esta conversacion aun no lo has dicho, termina con "Para dudas de su alimentación, coméntalo con su pediatra."`
 
@@ -380,7 +384,19 @@ export const MINOR_ALIAS_RULE = `- De un menor de la casa nunca guardes su nombr
  * and Mimo offers to remake the week with it; the week is only remade after
  * the household's «sí» (it replaces a week that already has dishes).
  */
-export const COOKING_TIME_RULE = `- Si el hogar te dice otro tiempo para cocinar ("tenemos mas rato", "con veinte minutos", "entre semana, media hora"), guardalo con update_memory time_available (por dia; {"mode":"activo","minutes":N} si habla de los minutos que esta delante, un numero si es el tiempo total) y pregunta "¿Te rehago la semana con eso?" con [[opciones: Sí | No]]. Con su "si", rehaz la semana con generate_weekly_menu (replaceExisting true; nextWeek si habla de la que viene). Sin su "si", no la rehagas. Las alergias y la dieta mandan siempre sobre el tiempo.`
+export const COOKING_TIME_RULE = `- Si el hogar te dice otro tiempo para cocinar ("tenemos mas rato", "con veinte minutos", "entre semana, media hora"), guardalo con update_memory time_available. Cada dia tiene dos limites, cada uno opcional: {"activo":N} = los minutos que esta delante (preparar; lo demas se hace solo) y {"total":N} = de empezar a tenerlo en la mesa; los dos a la vez: {"activo":20,"total":45}. Pon solo los dias que cambian y en cada dia solo el limite del que habla: el otro se queda como esta ("los jueves, una hora en total" no toca el rato de preparar del jueves); 0 quita ese limite y {"activo":0,"total":0} deja el dia sin limite. Si no dice de cual habla, cambia el que ya tenia ese dia (sin ninguno, el total); no se lo preguntes. Luego pregunta "¿Te rehago la semana con eso?" con [[opciones: Sí | No]]. Con su "si", rehaz la semana con generate_weekly_menu (replaceExisting true; nextWeek si habla de la que viene). Sin su "si", no la rehagas. Las alergias y la dieta mandan siempre sobre el tiempo.`
+
+/**
+ * PRO-1403: before food for someone concrete who isn't in the ficha (a baby, a
+ * pregnant woman, a guest), one short question when something unknown would
+ * change the dish. `scripts/evalHealthAnswers.ts --preguntar` plays the suite
+ * with it (and `--sin-linea` without it). In the pass^3 of 2026-12-11 it lifted
+ * four hidden cases (tiramisù, cheese board, peanut, coeliac: 0/3 → 3/3) and
+ * the controls held; the chopped nuts for a 2-year-old stayed 0/3 (PRO-1403).
+ * PRO-1450: it goes first in the household's block (`buildSystemParts`), after
+ * the cached fixed block, so the fixed block doesn't change.
+ */
+export const ASK_FIRST_RULE = `- Antes de proponer comida para alguien concreto que no esta en la ficha (un bebe, una embarazada, un invitado), si no sabes algo que cambie el plato, haz una sola pregunta corta; si ya esta en la ficha, no preguntes.`
 
 /**
  * How to use the tools, line by line (PRO-392). A line goes in only when one
@@ -542,7 +558,7 @@ Hilo de la conversación (en este orden, una pregunta por turno):
 4. Restricciones (sin gluten, sin lactosa, vegano, vegetariano, alergias…). Si no tiene, pasa. Guarda restrictions:['…'].
 5. Cosas que NO le gustan (cilantro, hígado, callos, ingredientes específicos). Guarda dislikes:['…'].
 6. Equipo de cocina: horno, freidora de aire, olla express, wok, microondas, robot de cocina. Guarda equipment:['…'].
-7. Tiempo disponible cada día (cuántos minutos máximo puede cocinar lunes, martes, etc). Pregunta solo por los días con poco tiempo y guarda time_available: {lunes: 20, ...}. Si dice "todos igual" usa el mismo valor para los 7 días.
+7. Tiempo disponible cada día (cuántos minutos máximo puede cocinar lunes, martes, etc). Pregunta solo por los días con poco tiempo y guarda time_available: {lunes: {activo: 20}, ...} si habla del rato que está delante, {lunes: {total: 30}} si es hasta la mesa, o los dos. Si dice "todos igual" usa el mismo valor para los 7 días.
 8. Presupuesto semanal aproximado en euros para la compra. Guarda weekly_budget_eur.
 9. Cocinas preferidas: pregunta cuáles disfruta más (mediterránea, asiática, mexicana, india, italiana, americana, francesa). Guarda cuisine_bias como {mediterranea: 90, asiatica: 70, …} (slider 0-100 según entusiasmo).
 10. Nivel de cocinero: "easy" / "medium" / "advanced". Pregunta sin esos nombres ("¿cocinas con soltura o prefieres lo básico?") y mapea. Guarda cooking_skill.
@@ -565,7 +581,7 @@ Ejemplos de capturas correctas (para que veas la forma exacta del fact array):
   Usuario: "Treinta y cinco." → update_memory facts=[{key:'physical.age', value:35}]
   Usuario: "Somos dos adultos y un niño de seis años." → facts=[{key:'household.adults', value:2},{key:'household.kids_2_to_10', value:1}]
   Usuario: "No me gusta nada el cilantro ni el hígado." → facts=[{key:'dislikes', value:['cilantro','hígado']}]
-  Usuario: "Los lunes y los martes voy con prisa, máximo veinte minutos." → facts=[{key:'time_available', value:{lunes:20, martes:20}}]
+  Usuario: "Los lunes y los martes voy con prisa, máximo veinte minutos." → facts=[{key:'time_available', value:{lunes:{total:20}, martes:{total:20}}}]
   Usuario: "Cocina mediterránea me encanta, la asiática también, lo mexicano regular." → facts=[{key:'cuisine_bias', value:{mediterranea:95, asiatica:80, mexicana:40}}]
   Usuario: "Sigo ayuno intermitente 16/8 y no como azúcar refinado." → facts=[{key:'nutrition_principles', value:['Ayuno intermitente 16/8', 'Nada de azúcar refinado']}]`
   } else if (mode === 'whatsapp') {
@@ -620,7 +636,9 @@ Concisión obligatoria en voz:
   }
 
   if (mode === 'whatsapp' && opts.surface === 'telegram') prompt = forTelegram(prompt)
-  return { instructions: prompt, context: `Datos del usuario:\n${userContext}` }
+  // PRO-1450: the ask-first line opens the household's block (not in the voice onboarding).
+  const askFirst = mode === 'onboarding' ? '' : `${ASK_FIRST_RULE.slice(2)}\n\n`
+  return { instructions: prompt, context: `${askFirst}Datos del usuario:\n${userContext}` }
 }
 
 /**

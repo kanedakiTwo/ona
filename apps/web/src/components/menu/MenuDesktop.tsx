@@ -105,7 +105,7 @@ interface Props {
   onAddMealAuto: (day: number, meal: MealKey, dishType: string | null) => Promise<unknown>
   /** A missing meal as a note («Escribir un plato», «Usar "<lo escrito>" como plato»). */
   onAddNote: (day: number, meal: MealKey, text: string) => void
-  /** «Ya lo tengo hecho» → «Nevera» / «Congelador». */
+  /** «Ya lo tengo en casa» → «Nevera» / «Congelador». */
   onAddFreezer: (day: number, meal: MealKey, recipeId: string, variant: "freezer" | "fridge") => void
   /** «¿Todos los viernes? Ponlo en tu semana tipo» in «Sin plato todavía». */
   weekTypeLink?: boolean

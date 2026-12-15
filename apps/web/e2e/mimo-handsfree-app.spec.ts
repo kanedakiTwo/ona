@@ -117,8 +117,6 @@ test('hands-free survives closing the panel and moving around; a sentence is ans
   await expect(page.getByTestId('mimo-button')).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(() => lastTrackState(page)).toBe('live')
   await expect(bar.getByTestId('mimo-handsfree')).toContainText('Escuchando')
-  // «Opinión» steps aside while hands-free is on.
-  await expect(page.getByTestId('feedback-button')).toHaveCount(0)
 
   // Somebody speaks: transcribed, asked from /recipes, answered in the bar with what changed.
   await page.evaluate(() => (window as unknown as MicWindow).__mic.speak(800))

@@ -20,12 +20,17 @@ import { nutrientsToPercentages, TARGET_MACROS, detectSeason, recipeDishesOf, is
 import type { DayMenu, Meal, NutrientBalance, WeekPlan } from '@ona/shared'
 import { fridgeTextOf, parseWeekPlanAnswer, weekPlanIsEmpty, weekPlanSchema } from '@ona/shared'
 import { describeWeekPlan } from '../weekPlan.js'
+<<<<<<< f60c21d0dcb87bbe5fc617a83f836091f68498be
 import { COOKING_STYLES, dishTimeLabel, MINIMAL_ACTIVE_MINUTES, WEEKDAY_COOKING_CHOICES, householdMultiplier, isCookingStyle } from '@ona/shared'
+=======
+import { COOKING_STYLES, MINIMAL_ACTIVE_MINUTES, WEEKDAY_COOKING_CHOICES, householdMultiplier, isCookingStyle, mergeTimeAvailable } from '@ona/shared'
+>>>>>>> 95e6b0faca4470890a83b679ad8031e708e3916a
 import { generateMenu } from '../menuGenerator.js'
 import { loadSlotPickContext, pickForSlot, slotPickOptions } from '../menuSlotPick.js'
 import { isCapricho } from '../menuCaprichos.js'
 import { hasConditions, parseRecipeCriteria, searchByCriteria, type RecipeCriteria } from '../recipeCriteria.js'
 import { loadFichaMenuConstraints, withFichaFilters } from '../profile/reader.js'
+import { FichaError, writeProfileFact } from '../profile/fichaStore.js'
 import { calculateMenuCaloriesFromDB } from '../calorieCalculator.js'
 import { calculateMenuNutrientsFromDB } from '../nutrientCalculator.js'
 import { updateBalance } from '../nutrientBalance.js'
@@ -69,6 +74,7 @@ import { loadMatchableRecipes } from '../matchableRecipes.js'
 import { unlistedDietMentions } from '../stepDietMentions.js'
 import { generationSkips, loadPreviousWeek, saveWeekRow, unskipDay, withoutPastMeals } from '../menuWeek.js'
 import { askedBeforeMenu, buttonAsksForWeek, claimMenuGeneration } from '../menuRequestGuard.js'
+import { loadCreatorFirstMenu } from '../creatorRecipes.js'
 import { cookingFreqForMealCounts, placeSignupDishes, recipeForDish, weekTypeForMealCounts, type PlacedDish, type SignupDish } from '../signupFirstMenu.js'
 import { loadUserRestrictions, findRecipesWithWhatIHave } from '../withWhatIHave.js'
 import { withHouseholdRestrictions } from '../householdAllergies.js'
@@ -504,6 +510,9 @@ export function mergeMemoryFacts(
     } else if (Array.isArray(value) && f.remove?.length) {
       const removed = new Set(f.remove.map(norm))
       value = value.filter((item) => !removed.has(norm(item)))
+    } else if (f.key === 'time_available' && !f.replace && value && typeof value === 'object' && !Array.isArray(value)) {
+      // 2026-12-15: two limits a day; only the days and the limit said change (0 takes one away).
+      value = mergeTimeAvailable(existing?.value, value)
     }
     out.push({ key: f.key, value, confidence })
   }
@@ -1242,11 +1251,13 @@ async function generateAndSaveWeek(
   signup?: { pastMeals: Meal[]; dishes: SignupDish[] },
 ): Promise<SkillResult & { left?: SignupDish[] }> {
     const { userId, db } = ctx
+    // PRO-1194: the sign-up's weeks of a household that came with a creator's link take her recipes.
+    const creator = signup && fromDate ? await loadCreatorFirstMenu(userId, weekStart, fromDate, db).catch(() => null) : null
     const generated = await generateMenu(
       userId, weekStart, undefined, db,
       previous.locked, previous.days, previous.bannedRecipeIds, generationSkips(previous.skippedDays, weekStart, fromDate),
       weekPlan,
-      { onlyFavorites },
+      { onlyFavorites, ...(creator ? { creator } : {}) },
     )
     const { favoritesShort } = generated
     // PRO-1296: what the week couldn't keep, said with a way out.
@@ -1256,7 +1267,7 @@ async function generateAndSaveWeek(
     let left: SignupDish[] | undefined
     if (signup) {
       days = withoutPastMeals(days, weekStart, fromDate, signup.pastMeals)
-      const placing = placeSignupDishes(days, signup.dishes, previous.locked)
+      const placing = placeSignupDishes(days, signup.dishes, previous.locked, creator?.ids)
       days = placing.days
       placedDishes = placing.placed
       left = placing.left
@@ -1613,6 +1624,65 @@ function reactivatedLine(menu: { skippedDays?: number[] | null } | null | undefi
   return menu?.skippedDays?.includes(t.dayIndex) ? ` El ${t.label} estaba marcado sin cocinar: ya vuelve a estar activo.` : ''
 }
 
+/**
+ * PRO-1419: the dishes the household said it doesn't want, saved in the ficha
+ * as an affinity −2 of kind `dish` (about the household). The menu reads it as
+ * a dislike against the recipe's name (`fichaMenuConstraints`): the weekly
+ * generator, the autopilot, «Aleatorio» and every swap leave it out. Returns
+ * the line for the summary, true to what was saved.
+ */
+async function noteDishesNotWanted(
+  ctx: SkillContext,
+  slot: ReadonlyArray<{ recipeId: string; recipeName?: string }>,
+  week: { days: DayMenu[]; weekStart: string; dayIndex: number; meal: string },
+): Promise<string> {
+  // An old menu row may carry the id only: its name from the recipe.
+  const unnamed = slot.filter((d) => !d.recipeName?.trim()).map((d) => d.recipeId)
+  const byId = new Map<string, string>(
+    unnamed.length ? (await ctx.db.select({ id: recipes.id, name: recipes.name }).from(recipes).where(inArray(recipes.id, unnamed))).map((r: { id: string; name: string }) => [r.id, r.name]) : [],
+  )
+  const dishes = [...new Set(slot.map((d) => (d.recipeName?.trim() || byId.get(d.recipeId) || '').trim()).filter(Boolean))]
+  if (dishes.length === 0) return ' No había ningún plato de receta en esa comida, así que no he apuntado nada en la ficha.'
+  const saved: string[] = []
+  let failure = ''
+  for (const dish of dishes) {
+    try {
+      await writeProfileFact(ctx.userId, { type: 'affinity', value: { kind: 'dish', target: dish.slice(0, 280), score: -2 }, about: 'household', channel: ctx.channel === 'whatsapp' ? 'whatsapp' : 'web' }, { db: ctx.db })
+      saved.push(`"${dish}"`)
+    } catch (err) {
+      failure = err instanceof FichaError ? err.message : 'no he podido guardarlo'
+    }
+  }
+  const ok = saved.length ? ` Apuntado en la ficha del hogar como plato que no quieren: ${saved.join(', ')}; no vuelve a salir en ningún menú (ni semana nueva, ni piloto automático, ni «Aleatorio»).${stillThisWeek(week, slot, dishes)}` : ''
+  const ko = failure ? ` No he podido apuntar en la ficha que no lo quieren (${failure}): no digas que ha quedado apuntado.` : ''
+  return ok + ko
+}
+
+/**
+ * PRO-1419: the menu already saved can carry the rejected dish on other days
+ * (also as leftovers or táper). Only this slot changes: the line tells Mimo
+ * where it still is, so it offers to change those too instead of saying it's gone.
+ */
+function stillThisWeek(
+  week: { days: DayMenu[]; weekStart: string; dayIndex: number; meal: string },
+  slot: ReadonlyArray<{ recipeId: string }>,
+  names: string[],
+): string {
+  const ids = new Set(slot.map((d) => d.recipeId))
+  const norm = new Set(names.map((n) => normalizeText(n).trim()))
+  const where: string[] = []
+  week.days.forEach((day, d) => {
+    for (const [m, s] of Object.entries(day ?? {})) {
+      if (d === week.dayIndex && m === week.meal) continue
+      const hit = recipeDishesOf(s?.dishes ?? []).some((x) => ids.has(x.recipeId) || norm.has(normalizeText(x.recipeName ?? '').trim()))
+      if (hit) where.push(`la ${MEAL_LABEL[m] ?? m} del ${menuDayOf(week.weekStart, d).label}`)
+    }
+  })
+  if (where.length === 0) return ''
+  const list = where.length === 1 ? where[0] : `${where.slice(0, -1).join(', ')} y ${where[where.length - 1]}`
+  return ` Ojo: en el menú ya guardado de esta semana todavía sale en ${list}; solo he cambiado esta comida. Díselo y ofrece cambiarlo también ahí.`
+}
+
 const swapMeal: SkillDefinition = {
   name: 'swap_meal',
   description:
@@ -1636,12 +1706,16 @@ const swapMeal: SkillDefinition = {
         type: 'boolean',
         description: 'Solo true si el usuario ya ha confirmado que quiere ese plato aunque choque con su alergia/dieta (la herramienta te lo habrá avisado).',
       },
+      notWanted: {
+        type: 'boolean',
+        description: 'true si lo cambian porque en casa no quieren ese plato («no nos gusta», «eso no lo comemos», «no la queremos»): queda apuntado en la ficha del hogar como plato que no quieren (afinidad −2) y no vuelve a salir en ningún menú. No lo pases si solo lo cambian por esta vez (hoy no apetece, falta tiempo o un ingrediente).',
+      },
       newRecipe: NEW_RECIPE_PROP,
     },
     required: ['meal'],
   },
   async handler(
-    params: { day?: string; dayIndex?: number; nextWeek?: boolean; meal: string; recipeId?: string; recipeName?: string; confirmRestriction?: boolean; newRecipe?: NewRecipeParam },
+    params: { day?: string; dayIndex?: number; nextWeek?: boolean; meal: string; recipeId?: string; recipeName?: string; confirmRestriction?: boolean; notWanted?: boolean; newRecipe?: NewRecipeParam },
     ctx: SkillContext,
   ): Promise<SkillResult> {
     const { userId, db } = ctx
@@ -1664,6 +1738,10 @@ const swapMeal: SkillDefinition = {
     if (dayIndex >= days.length) {
       return { data: null, summary: 'Indice de dia fuera de rango.', uiHint: 'text' }
     }
+
+    // PRO-1419: «no la queremos» goes to the ficha before the pick, so neither
+    // this swap nor any later week, autopilot or «Aleatorio» brings it back.
+    const notWantedLine = params.notWanted ? await noteDishesNotWanted(ctx, recipeDishesOf(days[dayIndex]?.[meal]?.dishes ?? []), { days, weekStart: t.weekStart, dayIndex, meal }) : ''
 
     // Manual override path: if the user (or the model) named a specific
     // recipe, look it up and place it directly. Prefer recipes the user
@@ -1727,7 +1805,7 @@ const swapMeal: SkillDefinition = {
           if (dishNow(updatedNew, dayIndex, meal) !== created.name) return notSaved(slotLabel)
           return {
             data: { ...updatedNew, change: changeOf(t, meal, created.name), recipeId: created.id },
-            summary: `Hecho. "${untrustedText(created.name, 80)}" no estaba en sus recetas ni en el catalogo: la he creado como receta del hogar (raciones e ingredientes estimados; se puede revisar en la app) y la he puesto en la ${slotLabel}. Sus ingredientes ya salen en la lista de la compra.${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: created.id, name: created.name })}`,
+            summary: `Hecho. "${untrustedText(created.name, 80)}" no estaba en sus recetas ni en el catalogo: la he creado como receta del hogar (raciones e ingredientes estimados; se puede revisar en la app) y la he puesto en la ${slotLabel}. Sus ingredientes ya salen en la lista de la compra.${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: created.id, name: created.name })}${notWantedLine}`,
             uiHint: 'menu',
           }
         }
@@ -1742,7 +1820,7 @@ const swapMeal: SkillDefinition = {
         if (dishNow(updatedNote, dayIndex, meal) !== note) return notSaved(slotLabel)
         return {
           data: { ...updatedNote, change: changeOf(t, meal, note) },
-          summary: `Hecho. "${untrustedText(note, 80)}" no esta en sus recetas ni en el catalogo, asi que lo he puesto como nota en la ${slotLabel}.${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { name: note })}${closest} ${NOTE_THEN_RECIPE_HINT}${chosen ? ` Si prefiere "${chosen.name}", ofrecele cambiar la nota por esa receta.` : ''}`,
+          summary: `Hecho. "${untrustedText(note, 80)}" no esta en sus recetas ni en el catalogo, asi que lo he puesto como nota en la ${slotLabel}.${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { name: note })}${closest} ${NOTE_THEN_RECIPE_HINT}${chosen ? ` Si prefiere "${chosen.name}", ofrecele cambiar la nota por esa receta.` : ''}${notWantedLine}`,
           uiHint: 'menu',
         }
       }
@@ -1772,7 +1850,7 @@ const swapMeal: SkillDefinition = {
       if (dishNow(updatedManual, dayIndex, meal) !== chosen.name) return notSaved(slotLabel)
       return {
         data: { ...updatedManual, change: changeOf(t, meal, chosen.name) },
-        summary: `Hecho. He puesto "${chosen.name}" en la ${slotLabel}.${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: chosen.id, name: chosen.name })}`,
+        summary: `Hecho. He puesto "${chosen.name}" en la ${slotLabel}.${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: chosen.id, name: chosen.name })}${notWantedLine}`,
         uiHint: 'menu',
       }
     }
@@ -1821,7 +1899,7 @@ const swapMeal: SkillDefinition = {
     if (!newRecipe) {
       return {
         data: null,
-        summary: `No he cambiado nada: no hay ninguna receta que encaje en la ${slotLabel} con lo que sabemos de la casa (gustos y «sin…», reglas del menú, tiempo de ese día, lo que ya hay en la semana). Díselo así y pregúntale qué le apetece; con un plato nombrado, vuelve a llamar con recipeName.`,
+        summary: `No he cambiado nada: no hay ninguna receta que encaje en la ${slotLabel} con lo que sabemos de la casa (gustos y «sin…», reglas del menú, tiempo de ese día, lo que ya hay en la semana). Díselo así y pregúntale qué le apetece; con un plato nombrado, vuelve a llamar con recipeName.${notWantedLine}`,
         uiHint: 'text',
       }
     }
@@ -1840,7 +1918,7 @@ const swapMeal: SkillDefinition = {
     if (dishNow(updated, dayIndex, meal) !== newRecipe.name) return notSaved(slotLabel)
     return {
       data: { ...updated, change: changeOf(t, meal, newRecipe.name), ...(swappedCapricho ? { capricho: true } : {}) },
-      summary: `Cambiado: la ${slotLabel} ahora es "${newRecipe.name}".${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: newRecipe.id, name: newRecipe.name })}`,
+      summary: `Cambiado: la ${slotLabel} ahora es "${newRecipe.name}".${reactivatedLine(menu, t)}${repeatNote(days, t.weekStart, dayIndex, meal, { recipeId: newRecipe.id, name: newRecipe.name })}${notWantedLine}`,
       uiHint: 'menu',
     }
   },
@@ -3397,7 +3475,7 @@ const addRecipeToMine: SkillDefinition = {
 const updateMemory: SkillDefinition = {
   name: 'update_memory',
   description:
-    'Guarda en la memoria del usuario un dato persistente que mencione en la conversación (disgustos, equipo de cocina, presupuesto, preferencias de cocina, días con poco tiempo, hábitos de preparación, etc.). «Sin X», «no me sugieras X», «prescindir de X», «no comemos X» van SIEMPRE en dislikes (no en notes), también las familias enteras: «legumbres», «arroz», «patata», «casquería», «cerdo», «carne roja», «marisco», «pescado» (el menú las entiende con todo lo que llevan). Una dieta no es un gusto: «vegetariano», «vegano», «sin carne ni pescado», «sin alcohol», «sin cerdo» (por dieta, no porque no les guste), «halal», «sin gluten», «sin lactosa» y las alergias van en restrictions, con esas palabras. Las notes no cambian el menú: lo que es una regla del menú va en dislikes, en note_ficha_fact (menu_rule) o en la semana tipo. Llámalo SIEMPRE que el usuario diga "recuerda que…", "ya no me gusta…", "no me apetece nunca…", "tengo / no tengo (electrodoméstico)", "los lunes no cocino", "el presupuesto semanal es…", "preferimos cocina mediterránea", "siempre congelo el pescado", "pongo las legumbres en remojo la noche antes". Acepta un array de hechos para cubrir varios cambios en un único turno. Usa claves canónicas: dislikes (array), equipment (array), restrictions (array), weekly_budget_eur (number), cuisine_bias (object cuisine->0..100), time_available (object weekday->minutes), cooking_skill ("easy"|"medium"|"advanced"), meal_times (object meal->"HH:MM"), notes (array), nutrition_principles (array), prep_habits (array), physical.age, physical.weight_kg, physical.height_cm, physical.activity_level, household.adults, household.kids_2_to_10, caprichos_per_week (platos de capricho que el menú puede poner a la semana: 0 «vamos justos», 1 lo normal, 3 «nos da igual el precio»), region (comunidad autónoma del hogar, código: AN Andalucía, AR Aragón, AS Asturias, IB Illes Balears, CN Canarias, CB Cantabria, CM Castilla-La Mancha, CL Castilla y León, CT Cataluña, EX Extremadura, GA Galicia, MD Madrid, MC Murcia, NC Navarra, PV País Vasco, RI La Rioja, VC Comunitat Valenciana, CE Ceuta, ML Melilla; sus festivos van como fin de semana en el menú).',
+    'Guarda en la memoria del usuario un dato persistente que mencione en la conversación (disgustos, equipo de cocina, presupuesto, preferencias de cocina, días con poco tiempo, hábitos de preparación, etc.). «Sin X», «no me sugieras X», «prescindir de X», «no comemos X» van SIEMPRE en dislikes (no en notes), también las familias enteras: «legumbres», «arroz», «patata», «casquería», «cerdo», «carne roja», «marisco», «pescado» (el menú las entiende con todo lo que llevan). Una dieta no es un gusto: «vegetariano», «vegano», «sin carne ni pescado», «sin alcohol», «sin cerdo» (por dieta, no porque no les guste), «halal», «sin gluten», «sin lactosa» y las alergias van en restrictions, con esas palabras. Las notes no cambian el menú: lo que es una regla del menú va en dislikes, en note_ficha_fact (menu_rule) o en la semana tipo. Llámalo SIEMPRE que el usuario diga "recuerda que…", "ya no me gusta…", "no me apetece nunca…", "tengo / no tengo (electrodoméstico)", "los lunes no cocino", "el presupuesto semanal es…", "preferimos cocina mediterránea", "siempre congelo el pescado", "pongo las legumbres en remojo la noche antes". Acepta un array de hechos para cubrir varios cambios en un único turno. Usa claves canónicas: dislikes (array), equipment (array), restrictions (array), weekly_budget_eur (number), cuisine_bias (object cuisine->0..100), time_available (object weekday->{"activo":minutos de trabajo,"total":minutos hasta la mesa}, cada uno opcional; solo cambian los dias y el limite que pasas, 0 lo quita), cooking_skill ("easy"|"medium"|"advanced"), meal_times (object meal->"HH:MM"), notes (array), nutrition_principles (array), prep_habits (array), physical.age, physical.weight_kg, physical.height_cm, physical.activity_level, household.adults, household.kids_2_to_10, caprichos_per_week (platos de capricho que el menú puede poner a la semana: 0 «vamos justos», 1 lo normal, 3 «nos da igual el precio»), region (comunidad autónoma del hogar, código: AN Andalucía, AR Aragón, AS Asturias, IB Illes Balears, CN Canarias, CB Cantabria, CM Castilla-La Mancha, CL Castilla y León, CT Cataluña, EX Extremadura, GA Galicia, MD Madrid, MC Murcia, NC Navarra, PV País Vasco, RI La Rioja, VC Comunitat Valenciana, CE Ceuta, ML Melilla; sus festivos van como fin de semana en el menú).',
   parameters: {
     type: 'object',
     properties: {

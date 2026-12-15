@@ -236,6 +236,52 @@ export function replaceWeakOutsiders(
   return { days: swapped ? out : days, swapped }
 }
 
+/**
+ * Pure (2026-12-15, a dish on Sunday's dinner and again on Monday): no recipe
+ * of the day before the week (last week's Sunday, `before`) on its Monday,
+ * nor of the day after it (next week's Monday, `after`) on its Sunday — the
+ * repertoire, the favourites and the catalogue alike. Each such lunch or
+ * dinner dish is swapped for what `pick` finds out of that border day
+ * (`avoid`) and the week; with nothing, it stays (never an empty meal).
+ * Locked, skipped and kept slots, tápers, leftovers, fixed dishes and batch
+ * dishes stay as they are; a dish of the week type's dish type is swapped
+ * within that type (the caller's `pick`).
+ */
+export function avoidWeekBorderRepeats(
+  days: DayMenu[],
+  o: Omit<FavoriteShareOptions, 'share' | 'chosen' | 'reserve' | 'random' | 'weak' | 'pick'> & {
+    before: ReadonlySet<string>
+    after: ReadonlySet<string>
+    pick: (dayIndex: number, meal: string, dish: RecipeDish, days: DayMenu[], used: ReadonlySet<string>, avoid: ReadonlySet<string>) => RecipeDish | null
+  },
+): { days: DayMenu[]; swapped: number } {
+  const borders: Array<[number, ReadonlySet<string>]> = [[0, o.before], [6, o.after]]
+  if (borders.every(([dayIndex, avoid]) => avoid.size === 0 || !days[dayIndex])) return { days, swapped: 0 }
+  const out = days.map((d) => ({ ...(d ?? {}) }))
+  const used = new Set<string>()
+  for (const day of out) for (const slot of Object.values(day)) for (const d of slot?.dishes ?? []) if (d.kind === 'recipe') used.add(d.recipeId)
+  let swapped = 0
+  for (const [dayIndex, avoid] of borders) {
+    if (avoid.size === 0 || !out[dayIndex] || o.skippedDays?.has(dayIndex)) continue
+    for (const [meal, slot] of Object.entries(out[dayIndex])) {
+      if (!SHARE_MEALS.has(meal) || !slot) continue
+      if (o.locked?.[String(dayIndex)]?.[meal] || o.keep?.(dayIndex, meal) || slot.taper) continue
+      slot.dishes.forEach((d, position) => {
+        if (!counts(d) || !avoid.has(d.recipeId) || d.batchDate) return
+        const other = o.pick(dayIndex, meal, d, out, used, avoid)
+        if (!other || avoid.has(other.recipeId) || used.has(other.recipeId)) return
+        const dishes = [...out[dayIndex][meal]!.dishes]
+        dishes[position] = other
+        out[dayIndex][meal] = { ...out[dayIndex][meal]!, dishes }
+        used.delete(d.recipeId)
+        used.add(other.recipeId)
+        swapped++
+      })
+    }
+  }
+  return { days: swapped ? out : days, swapped }
+}
+
 /** Pure (D-1037): the share of a week's lunch and dinner dishes that are chosen ones, and how many dishes count. */
 export function servedShare(days: ReadonlyArray<DayMenu | null | undefined>, chosen: ReadonlySet<string>): { share: number; dishes: number } {
   let dishes = 0
@@ -247,11 +293,12 @@ export function servedShare(days: ReadonlyArray<DayMenu | null | undefined>, cho
  * D-1037 audit: last week's menu (its newest row), for «never the same
  * repertoire dish on the same day as last week» and «"A veces" every other
  * week at most». Per day index, the recipes; [] on any error or none.
+ * `weeks` = 1: next week's (its Monday, for the week's border on Sunday).
  */
-export async function loadLastWeekRecipes(userId: string, weekStart: string, db: any): Promise<Array<Set<string>>> {
+export async function loadLastWeekRecipes(userId: string, weekStart: string, db: any, weeks = -1): Promise<Array<Set<string>>> {
   try {
     const scope = await resolveScope(userId)
-    const last = addDaysIso(weekStart.slice(0, 10), -7)
+    const last = addDaysIso(weekStart.slice(0, 10), 7 * weeks)
     const [row] = await db
       .select({ days: menus.days })
       .from(menus)

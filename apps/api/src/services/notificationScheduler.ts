@@ -62,6 +62,7 @@ import { cooksOfWeek } from './cookToday.js'
 import { sendTrialEndingEmailsIfDue } from './trialEmails.js'
 import { sendFounderOffersIfDue } from './founderOffer.js'
 import { sendChargeNoticesIfDue } from './chargeNotice.js'
+import { rotatePlanGrantsIfDue } from './planGrants.js'
 import { logEntriesFor, planMoment, type DeliveryResult } from './notifications/budget.js'
 import { budgetKeyFor, loadFullBudgetState, recordNotices } from './notifications/budgetStore.js'
 import { awakeFireAt, isAwakeInstant } from './notifications/hours.js'
@@ -898,6 +899,14 @@ async function tickOnce(): Promise<true> {
     if (r && r.sent + r.failed + r.skipped > 0) console.log(`[charge-notice] ${r.sent} sent, ${r.failed} failed, ${r.skipped} skipped`)
   } catch (err) {
     console.error('[notificationScheduler] charge notices failed:', err)
+  }
+  // Plazas regaladas: free the seats 21 days without real use (admins hear
+  // it) and the owners' «se acaba» email, 7 days before (once a day, 09:00).
+  try {
+    const r = await rotatePlanGrantsIfDue(now)
+    if (r && r.freed + r.endNotices > 0) console.log(`[plan-grants] ${r.freed} freed, ${r.endNotices} end notices`)
+  } catch (err) {
+    console.error('[notificationScheduler] plan grant rotation failed:', err)
   }
   return true
 }

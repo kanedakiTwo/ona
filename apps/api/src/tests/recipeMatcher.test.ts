@@ -16,6 +16,7 @@ import {
   type RecipeWithIngredients,
 } from '../services/recipeMatcher.js'
 import { cuisineBiasOf, tasteWeight } from '../services/menuTastes.js'
+import { fichaMenuConstraints, withFichaFilters, type ReadableFact } from '../services/profile/reader.js'
 
 // Fixture pool. Every recipe matches the baseline `lunch` + `spring`
 // query so each test can vary only the predicate it exercises.
@@ -107,31 +108,31 @@ describe('matchRecipes: time budget (user_memories.time_available, PRO-138)', ()
 
   it('total mode: 20 min of prep but 120 in total does not fit in 30', () => {
     const stew = { ...base, id: 'stew', prepTime: 20, totalTime: 120 }
-    expect(matchRecipes([stew], { ...baseOptions, timeBudget: { mode: 'total', minutes: 30 } })).toHaveLength(0)
+    expect(matchRecipes([stew], { ...baseOptions, timeBudget: { total: 30 } })).toHaveLength(0)
   })
 
   it('total mode without totalTime uses prep + cook', () => {
     const a = { ...base, id: 'a', prepTime: 10, cookTime: 15 }
     const b = { ...base, id: 'b', prepTime: 10, cookTime: 40 }
-    expect(ids(matchRecipes([a, b], { ...baseOptions, timeBudget: { mode: 'total', minutes: 30 } }))).toEqual(['a'])
+    expect(ids(matchRecipes([a, b], { ...baseOptions, timeBudget: { total: 30 } }))).toEqual(['a'])
   })
 
   it('work mode: 15 min of work and 200 in total fits in 20', () => {
     const cocido = { ...base, id: 'cocido', prepTime: 20, activeTime: 15, totalTime: 200 }
-    expect(ids(matchRecipes([cocido], { ...baseOptions, timeBudget: { mode: 'activo', minutes: 20 } }))).toEqual(['cocido'])
+    expect(ids(matchRecipes([cocido], { ...baseOptions, timeBudget: { activo: 20 } }))).toEqual(['cocido'])
   })
 
   it('work mode without activeTime uses prepTime', () => {
     const a = { ...base, id: 'a', prepTime: 15, totalTime: 90 }
     const b = { ...base, id: 'b', prepTime: 35, totalTime: 50 }
-    expect(ids(matchRecipes([a, b], { ...baseOptions, timeBudget: { mode: 'activo', minutes: 20 } }))).toEqual(['a'])
+    expect(ids(matchRecipes([a, b], { ...baseOptions, timeBudget: { activo: 20 } }))).toEqual(['a'])
   })
 
   it('a recipe without the time the limit is about does not pass on a limited day', () => {
     const none = { ...base, id: 'none' }
     const onlyCook = { ...base, id: 'onlyCook', cookTime: 10 }
-    expect(matchRecipes([none], { ...baseOptions, timeBudget: { mode: 'total', minutes: 30 } })).toHaveLength(0)
-    expect(matchRecipes([none, onlyCook], { ...baseOptions, timeBudget: { mode: 'activo', minutes: 30 } })).toHaveLength(0)
+    expect(matchRecipes([none], { ...baseOptions, timeBudget: { total: 30 } })).toHaveLength(0)
+    expect(matchRecipes([none, onlyCook], { ...baseOptions, timeBudget: { activo: 30 } })).toHaveLength(0)
   })
 
   it('without a limit every recipe passes, timed or not', () => {
@@ -141,7 +142,7 @@ describe('matchRecipes: time budget (user_memories.time_available, PRO-138)', ()
     ]
     expect(matchRecipes(recipes, baseOptions)).toHaveLength(2)
     expect(matchRecipes(recipes, { ...baseOptions, timeBudget: null })).toHaveLength(2)
-    expect(matchRecipes(recipes, { ...baseOptions, timeBudget: { mode: 'total', minutes: 0 } })).toHaveLength(2)
+    expect(matchRecipes(recipes, { ...baseOptions, timeBudget: { total: 0 } })).toHaveLength(2)
   })
 
   it('legacy maxPrepMinutes is a total-time limit', () => {
@@ -330,6 +331,51 @@ describe('findRecipeForSlot: cuisines and cooking level of the ficha (PRO-1201)'
     expect(tasteWeight(dish('asia', 'asiatica'), { cuisineBias: { japonesa: 85 } })).toBe(1.5)
     expect(tasteWeight(espanola, { cuisineBias: { mediterranea: 30 } })).toBe(0.15)
     expect(cuisineBiasOf({ 'Oriente Medio': 120, Española: '50', mala: 'x' })).toEqual({ 'oriente-medio': 100, espanola: 50 })
+  })
+})
+
+// PRO-1419 (Familia Ruiz, 2026-12-09): a dish the household told Mimo it
+// doesn't want is saved as an affinity −2 of kind `dish` and never comes back.
+describe('findRecipeForSlot: a dish the household rejected (PRO-1419)', () => {
+  const dish = (id: string, name: string, ingredientName: string): RecipeWithIngredients => ({
+    id,
+    name,
+    meals: ['lunch'],
+    seasons: ['spring'],
+    tags: [],
+    ingredients: [{ ingredientId: `i-${id}`, ingredientName, quantity: 100, unit: 'g' }],
+  })
+  const vegetal = dish('vegetal', 'Pasta boloñesa vegetal', 'soja texturizada')
+  const conCarne = dish('carne', 'Macarrones con tomate y carne picada', 'carne picada')
+  const tortilla = dish('tortilla', 'Tortilla de patatas', 'patata')
+  const rejected = (value: unknown): ReadableFact => ({
+    id: 'f1', subjectUserId: null, subjectPersonId: null, type: 'affinity', value,
+    origin: 'user', confidence: 1, validUntil: null, sourceMemoryId: null, status: 'active',
+  })
+  const filtersFor = (value: unknown) =>
+    withFichaFilters({ dislikes: [], availableEquipment: undefined }, fichaMenuConstraints({ householdId: 'h1', portrait: null, persons: [], facts: [rejected(value)] }))
+
+  it('1.000 draws (week, autopilot, «Aleatorio» share this pick): the rejected dish never comes out', () => {
+    const filters = filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: -2 })
+    expect(filters.dislikes).toEqual(['pasta boloñesa vegetal'])
+    const count: Record<string, number> = {}
+    for (let i = 0; i < 1000; i++) {
+      const r = findRecipeForSlot([vegetal, conCarne, tortilla], { ...baseOptions, ...filters })!
+      count[r.id] = (count[r.id] ?? 0) + 1
+    }
+    expect(count.vegetal ?? 0).toBe(0)
+    // Only that dish: another pasta and the rest still come out.
+    expect(count.carne).toBeGreaterThan(0)
+    expect(count.tortilla).toBeGreaterThan(0)
+  })
+
+  it('also when Mimo saved it as an ingredient, or with another kind; a style, a −1 or a positive leave it in', () => {
+    expect(filtersFor({ kind: 'ingredient', target: 'Pasta boloñesa vegetal', score: -2 }).dislikes).toEqual(['pasta boloñesa vegetal'])
+    expect(filtersFor({ kind: 'recipe', target: 'Pasta boloñesa vegetal', score: -2 }).dislikes).toEqual(['pasta boloñesa vegetal'])
+    expect(filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: -1 }).dislikes).toEqual([])
+    expect(filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: 2 }).dislikes).toEqual([])
+    const out = matchRecipes([vegetal, conCarne], { ...baseOptions, ...filtersFor({ kind: 'dish', target: 'Pasta boloñesa vegetal', score: -1 }) })
+    expect(out.map((r) => r.id).sort()).toEqual(['carne', 'vegetal'])
   })
 })
 

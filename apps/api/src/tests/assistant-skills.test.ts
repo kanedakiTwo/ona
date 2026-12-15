@@ -1740,7 +1740,8 @@ describe('skill export coverage', () => {
     // and 98 with check_menu_for_baby (PRO-1035, mimoBabyWeek.test.ts).
     // and 100 with forget_allergy + withdraw_health_permission (PRO-1305, chatAllergies tests).
     // and 101 with change_recipe_ingredients (PRO-1415, recipeIngredientEdit tests).
-    expect(skills.length).toBe(101)
+    // and 102 with save_household_person (PRO-1089, fichaMimo.test.ts).
+    expect(skills.length).toBe(102)
   })
 
   it('every skill has a unique name', () => {

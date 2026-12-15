@@ -32,6 +32,9 @@ const HIDDEN_ON: RegExp[] = [
  * stroke. Its 60 px (+ safe-area inset) fit the `pb-20` + safe-area reserve
  * that the app `<main>` keeps (app/layout.tsx).
  */
+/** What the «Primeros pasos» guide on /menu lights up (FirstStepsGuide). */
+const FIRST_STEPS_TARGET: Record<string, string | undefined> = { "/shopping": "shopping", "/recipes": "recipes", "/profile": "profile" }
+
 export default function Navbar() {
   const { user } = useAuth()
   const pathname = usePathname()
@@ -53,7 +56,7 @@ export default function Navbar() {
             <li key={item.href} className="flex">
               <TransitionLink
                 href={item.href}
-              data-first-steps={item.href === "/shopping" ? "shopping" : undefined}
+              data-first-steps={FIRST_STEPS_TARGET[item.href]}
                 onClick={() => {
                   if (!isActive) haptic.light()
                 }}

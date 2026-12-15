@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react"
 import { Camera, PenLine } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
+import { noteReplace } from "@/lib/navHistory"
 import { useAuth } from "@/lib/auth"
 import { uploadRecipeImage, useCreateRecipe } from "@/hooks/useRecipes"
 import { useIngredientLines } from "@/hooks/useIngredientLines"
@@ -306,7 +307,11 @@ function NewRecipePageInner() {
         }
         // Land on the ficha with «Lista. He puesto…» and «Cambiar» (PRO-1114);
         // on the editor when the own photo didn't upload, to try again there.
-        router.push(photoFailed ? `/recipes/${created.id}/edit?foto=fallo` : `/recipes/${created.id}?creada=1`)
+        // In this form's place, so «‹» there goes back to where «Nueva receta»
+        // was opened (the menu, the catalogue), not to an empty form.
+        const dest = photoFailed ? `/recipes/${created.id}/edit?foto=fallo` : `/recipes/${created.id}?creada=1`
+        noteReplace(dest)
+        router.replace(dest)
       },
       onError: (err) => {
         // The diet question (PRO-1116), or what still can't be saved (a
@@ -355,7 +360,7 @@ function NewRecipePageInner() {
       <div className="mx-auto max-w-[var(--page-max)] px-4 pb-10 pt-4 sm:px-5 lg:px-8 lg:pt-8">
         <FormHeader
           backHref="/recipes"
-          backLabel="Volver al catalogo"
+          backLabel="Volver al catálogo"
           eyebrow="Nueva entrada"
           title="Una nueva"
           accent="receta"
@@ -379,7 +384,10 @@ function NewRecipePageInner() {
         <div hidden={mode !== "import"} className={mode === "import" ? "mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-6" : "hidden"}>
           <PhotoRecipeUpload onExtracted={handlePhotoExtracted} />
           <UrlRecipeImport
-            onImported={(recipeId) => router.push(`/recipes/${recipeId}/edit`)}
+            onImported={(recipeId) => {
+              noteReplace(`/recipes/${recipeId}/edit`)
+              router.replace(`/recipes/${recipeId}/edit`)
+            }}
           />
         </div>
 

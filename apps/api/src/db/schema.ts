@@ -49,6 +49,15 @@ export const users = pgTable('users', {
    */
   firstStepsPending: boolean('first_steps_pending').notNull().default(false),
   /**
+   * When the account proved its email (specs/auth.md → «Correo comprobado»):
+   * the welcome email's «Confirma tu correo» button, or linking WhatsApp.
+   * Only POST /register writes null; the column default is now(), so every
+   * account created before it existed (and any row inserted another way)
+   * counts as confirmed. While null: a small Mimo cap and no emails but the
+   * confirmation and the password reset.
+   */
+  emailConfirmedAt: timestamp('email_confirmed_at', { withTimezone: true }).defaultNow(),
+  /**
    * The one WhatsApp reminder card on /menu (PRO-107): stamped the first time
    * it is shown, so it never shows again (nor after «Ahora no»).
    */
@@ -116,6 +125,18 @@ export const users = pgTable('users', {
   healthConsentAt: timestamp('health_consent_at', { withTimezone: true }),
   healthConsentVersion: text('health_consent_version'),
   healthConsentWithdrawnAt: timestamp('health_consent_withdrawn_at', { withTimezone: true }),
+  /**
+   * Legal 2026-12-11: «halal» has its own permission when the health one
+   * doesn't name it (v4, the sign-up's short line; or none), and the physical
+   * data theirs, given in Perfil. Same record as the health one: in force when
+   * `*_at` is later than `*_withdrawn_at`.
+   */
+  religionConsentAt: timestamp('religion_consent_at', { withTimezone: true }),
+  religionConsentVersion: text('religion_consent_version'),
+  religionConsentWithdrawnAt: timestamp('religion_consent_withdrawn_at', { withTimezone: true }),
+  physicalConsentAt: timestamp('physical_consent_at', { withTimezone: true }),
+  physicalConsentVersion: text('physical_consent_version'),
+  physicalConsentWithdrawnAt: timestamp('physical_consent_withdrawn_at', { withTimezone: true }),
   /**
    * «No tengo ninguna» on «Tus alergias y tu dieta» (PRO-347): the person
    * said they have no allergy nor diet. Not health data, so it needs no
@@ -443,6 +464,12 @@ export interface CatalogSourceInfo {
    * through `catalogSourceCredit` — ever leaves the API; the rest stays inside.
    */
   credit?: string | null
+  /**
+   * PRO-1194: the `cr-<alias>` of the creator this recipe is from (one who
+   * collaborates, with her own link). Whoever signs up with that link gets
+   * her recipes in the first menu (services/creatorRecipes.ts).
+   */
+  creatorRef?: string | null
   batch: string
   auditIssues: string[]
   allergenDoubt: boolean
@@ -1929,6 +1956,34 @@ export const subscriptions = pgTable('subscriptions', {
   check('subscriptions_period_check', sql.raw("period IN ('mensual','anual')")),
 ])
 
+// ─── Plazas regaladas (Miguel, 11-dic; specs/billing.md) ─────
+// Esencial given by Mimoia for 3 months, without Stripe: the household counts
+// as subscribed to Esencial while starts_at ≤ now < ends_at and it isn't
+// revoked. At most one live per household and 15 live (active or waiting)
+// in all, checked under a lock in services/planGrants.ts. The daily rotation
+// frees a seat after 21 days without real use (revoked_reason).
+export const planGrants = pgTable('plan_grants', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  householdId: uuid('household_id').notNull().references(() => households.id, { onDelete: 'cascade' }),
+  /** 'esencial' today. */
+  plan: text('plan').notNull().default('esencial'),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  /** Why: «creadora», «usa mucho»… (admin's words, never shown to the household). */
+  note: text('note').notNull(),
+  /** The admin who gave it; null once their account is deleted. */
+  grantedBy: uuid('granted_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  /** «sin uso 21 días» (the rotation) or the admin's «Quitar». */
+  revokedReason: text('revoked_reason'),
+  /** When the owner got «tu Esencial regalado acaba el …» (once, 7 days before the end). */
+  endNoticeAt: timestamp('end_notice_at', { withTimezone: true }),
+}, (t) => [
+  index('idx_plan_grants_household').on(t.householdId),
+  check('plan_grants_plan_check', sql.raw("plan IN ('esencial','plus')")),
+])
+
 // ─── Failed payments (PRO-386, specs/billing.md) ────────────
 // One row per Stripe invoice whose payment failed (`invoice.payment_failed`):
 // the claim that makes the notice go once per invoice, and what the growth
@@ -2064,6 +2119,8 @@ export const householdPersons = pgTable('household_persons', {
   alias: text('alias').notNull(),
   /** '0-2' | '3-5' | '6-12' | '13-17' | 'adulto'. */
   ageBand: text('age_band').notNull(),
+  /** PRO-1089: aged 0 to 2, the month they were born (AAAA-MM-01), from «10 meses». Null: not said. */
+  birthMonth: date('birth_month', { mode: 'string' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [

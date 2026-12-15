@@ -109,15 +109,18 @@ test('/privacidad: a diet for religious reasons goes with the health data', asyn
   )
   // «4. Base legal», in Legal's words (E-19).
   await expect(page.getByTestId('privacy-religious-diet-basis')).toHaveText(
-    /que nos das aparte, una única vez \(desde tu perfil o con el botón del chat\), y que puedes retirar cuando quieras en tu perfil o pidiéndoselo a Mimo\. Si lo retiras, los borramos\.$/,
+    /que nos das aparte \(al marcar una alergia en el alta, en tu perfil o con el botón del chat; el de los datos físicos, en tu perfil\), y que puedes retirar cuando quieras en tu perfil o pidiéndoselo a Mimo\. Si lo retiras, los borramos\.$/,
   )
+  // Legal (2026-12-11): the household's diet needs no permission.
+  await expect(page.getByTestId('privacy-household-diet')).toHaveText('La dieta de tu casa (vegetariana, vegana o sin alcohol): la usamos para hacer tus menús, como el resto de tus preferencias.')
 })
 
 // PRO-1305 (Legal E-103 §2.6, D-1025): the allergies told to Mimo in the chat, as Legal asked (same meaning, own words).
 test('/privacidad: one permission and Mimo notes down the allergies said in the chat; 30 days without it', async ({ page }) => {
   await page.goto('/privacidad')
   const chat = page.getByTestId('privacy-chat-allergies')
-  await expect(chat).toContainText('Lo das una sola vez, desde tu perfil o cuando Mimo te lo pide en el chat (en la web o por WhatsApp).')
+  await expect(chat).toContainText('Lo das una vez: al marcar la primera alergia en el alta o en tu perfil, o cuando Mimo te lo pide en el chat (en la web o por WhatsApp).')
+  await expect(chat).toContainText('Para tu edad, sexo, peso, altura y nivel de actividad te pedimos un permiso aparte, en tu perfil, solo si quieres que calculemos tus calorías.')
   await expect(chat).toContainText('Mimo anota en la ficha de tu casa las alergias, intolerancias y cosas que no podéis comer que le cuentes, y te avisa cada vez.')
   await expect(chat).toContainText('la tenemos en cuenta en tus menús durante un máximo de 30 días')
   await expect(chat).toContainText('nos confirmas que eres su madre, padre o tutor (si tiene menos de 14 años) o que esa persona está de acuerdo.')

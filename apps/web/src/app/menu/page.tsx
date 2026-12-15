@@ -19,6 +19,7 @@ import { MonthMenuCard } from "@/components/recipes/MonthMenuCard"
 import { PriceSurveySheet } from "@/components/menu/PriceSurveySheet"
 import { WhatsAppNudgeCard } from "@/components/menu/WhatsAppNudgeCard"
 import { SeanEllisCard } from "@/components/menu/SeanEllisCard"
+import { EmailConfirmNotice } from "@/components/menu/EmailConfirmNotice"
 import { AutoplanCard } from "@/components/menu/AutoplanCard"
 import { PendingSignUpCard } from "@/components/menu/PendingSignUpCard"
 import { AccountAccessNotice } from "@/components/billing/AccountAccessNotice"
@@ -506,16 +507,18 @@ export default function MenuPage() {
             regenerateMeal.mutate({ ...base, recipeId })
           },
           toggleLock: () => lockMeal.mutate({ ...base, locked: !isLockedAt(day, meal) }),
+          // «Deshacer» of a change (2026-12-11): the meal's lock as it was before.
+          setLocked: (locked) => lockMeal.mutate({ ...base, locked }),
           remove: () => {
             haptic.medium()
             deleteMealSlot.mutate(base)
           },
           setServings: (servings) => updateSlotServings.mutate({ ...base, servings }),
-          // PRO-72: vetoing also swaps this slot for another recipe (the
-          // matcher skips vetoed ids), so the vetoed dish leaves the day.
-          ban: (recipeId) => {
-            haptic.medium()
-            banRecipe.mutate({ menuId, recipeId }, { onSuccess: () => regenerateMeal.mutate(base) })
+          // «Que <antiguo> no vuelva esta semana» in the notice after a change (2026-12-11): the
+          // veto alone, the meal already has another dish.
+          vetoWeek: (recipeId) => {
+            haptic.light()
+            banRecipe.mutate({ menuId, recipeId })
           },
           addDish: (payload) => {
             haptic.light()
@@ -663,6 +666,7 @@ export default function MenuPage() {
       userId={user.id}
       ready={Boolean(menu) && !menuLoading && !isPastWeek && !blankWeek && !generating && !tasteStatus.isPending && !repertoireOffer.pending && !tasteIntroOpen}
       dishIsToday={dishIsToday}
+      dishDay={selectedDay}
       // Nothing today: step 1 shows the next dish, on its day.
       onOpen={() => {
         if (!showWeekGrid && selectedDay === todayIndex && nextDish) goToDish(nextDish)
@@ -960,9 +964,10 @@ export default function MenuPage() {
                 <PendingSignUpCard />
                 <NoHealthDataNotice />
                 <AfinaNoticeCard />
-                <RepertoireMenuCard />
+                <RepertoireMenuCard weekStart={weekStart} />
                 <WhatsAppNudgeCard />
                 <SeanEllisCard />
+                <EmailConfirmNotice />
                 {favoritesNotice}
                 {statusCard}
                 {adjustCard}
@@ -1004,9 +1009,10 @@ export default function MenuPage() {
             <AccountAccessNotice />
             <NoHealthDataNotice />
             <AfinaNoticeCard />
-            <RepertoireMenuCard />
+            <RepertoireMenuCard weekStart={weekStart} />
             <WhatsAppNudgeCard />
             <SeanEllisCard />
+            <EmailConfirmNotice />
             {statusCard}
             {adjustCard}
           </div>
@@ -1044,9 +1050,10 @@ export default function MenuPage() {
 
       <NoHealthDataNotice />
       <AfinaNoticeCard />
-      <RepertoireMenuCard />
+      <RepertoireMenuCard weekStart={weekStart} />
       <WhatsAppNudgeCard />
       <SeanEllisCard />
+      <EmailConfirmNotice />
 
       {!showWeekGrid && (
         <WeekStrip

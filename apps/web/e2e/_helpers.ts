@@ -31,7 +31,9 @@ export async function finishAlta(page: Page): Promise<void> {
   await expect
     .poll(async () => /\/menu/.test(page.url()) || (await view.isVisible()), { timeout: 60_000 })
     .toBe(true)
-  if (!/\/menu/.test(page.url())) await view.click()
+  // With nothing to read the button shows for a moment before it goes to /menu by
+  // itself: a click that finds it gone is fine, the URL below is what counts.
+  if (!/\/menu/.test(page.url())) await view.click({ timeout: 10_000 }).catch(() => undefined)
   await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
 }
 

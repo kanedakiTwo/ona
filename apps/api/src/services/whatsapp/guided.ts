@@ -67,6 +67,11 @@ export interface MessageGuide {
    * last messages of its kind already said (listed in the prompt, checked in code).
    */
   formulas?: ReadonlyArray<readonly [RegExp, string]>
+  /**
+   * PRO-1483: if that day the person talked about cooking another dish, the
+   * message asks about that dish or the change, not only the menu's.
+   */
+  followsTodaysTalk?: boolean
 }
 
 /** PRO-1327 (reviewer: «dejarlo apuntado» in almost every check-in). Folded text. */
@@ -93,12 +98,14 @@ export const MESSAGE_GUIDES: Record<GuidedKind, MessageGuide> = {
   dinner_checkin: {
     // PRO-1327: no «para apuntarlo» here (the writer turned it into a muletilla).
     purpose: 'Preguntar qué tal salió hoy la cena del menú. Los botones responden: 👍, 👎 o «No la hice».',
-    mustCarry: 'El nombre exacto del plato y UNA sola pregunta, con un único «?»: qué tal salió. Nada más que preguntar.',
+    mustCarry:
+      'El nombre exacto del plato y UNA sola pregunta, con un único «?»: qué tal salió. Nada más que preguntar. Si ese día se habló de cocinar otro plato (te lo paso), la pregunta es por ese plato o por el cambio («¿Al final hiciste … en vez de …?»), no solo por el del menú.',
     tone: 'Una o dos frases, ligero, sin presionar ni sonar a control. Sin justificar la pregunta.',
     maxChars: 280,
     asks: true,
     oneQuestion: true,
     formulas: NOTE_IT_FORMULAS,
+    followsTodaysTalk: true,
   },
   shopping_reminder: {
     purpose: 'Recordar, el día que este hogar suele comprar, que tiene la lista de la compra a mano.',
@@ -257,6 +264,7 @@ export function validateGuided(
   fallback: string,
   previous: readonly string[] = [],
   lastAvisos: readonly string[] = [],
+  recent: GuidedContext['recent'] = [],
 ): { ok: true } | { ok: false; reason: string } {
   const guide = MESSAGE_GUIDES[spec.kind]
   const t = text.trim()
@@ -288,7 +296,48 @@ export function validateGuided(
   if (lastAvisos.length > 0 && openingOf(t) && openingOf(t) === openingOf(lastAvisos[0])) return { ok: false, reason: 'same_opening' }
   if (repeatsFormula(t, guide, previous)) return { ok: false, reason: 'repeated_formula' }
   if (spec.dishes?.length && agreementMismatch(t, spec.dishes)) return { ok: false, reason: 'agreement' }
+  if (guide.followsTodaysTalk && ignoresTodaysTalk(t, spec, recent)) return { ok: false, reason: 'ignores_todays_talk' }
   return { ok: true }
+}
+
+// ─── PRO-1483: what was talked about that day ───────────────────
+
+/** Verbs after which someone names what they cook or cook instead (folded text). */
+const TALKED_DISH_RE =
+  /\b(?:(?:voy|vamos) a (?:hacer|preparar|cocinar|cenar)|(?:he|hemos) (?:hecho|preparado|cocinado|cenado)|al final (?:hago|hacemos|hice|hicimos|he hecho|hemos hecho|ceno|cenamos|cenare|cenaremos)|(?:quiero|queremos|me apetece|nos apetece|prefiero|preferimos) (?:hacer|preparar|cocinar|cenar)|hoy (?:ceno|cenamos|hago|hacemos|preparo)|(?:dame|pasame|mandame|busca(?:me)?) (?:una |la )?receta (?:de|del|para)|en (?:vez|lugar) de (?:eso|esto|la cena) (?:hago|hacemos|ceno|cenamos))\s+([^.!?¿¡,;:\n]+)/g
+const DISH_STOPWORDS = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'un', 'una', 'unos', 'unas', 'con', 'y', 'en', 'al', 'a', 'para', 'por', 'que', 'mejor', 'hoy', 'esta', 'noche', 'cena', 'cenar', 'otra', 'vez', 'algo', 'nada', 'eso', 'esto', 'menu', 'plato', 'receta', 'ahora', 'luego', 'despues', 'manana', 'tarde', 'pronto', 'mismo', 'rato', 'casa', 'compra', 'lista', 'todo', 'tambien'])
+const dishWords = (s: string) => fold(s).replace(/[^a-zñ0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !DISH_STOPWORDS.has(w))
+/** Words that ask about the change itself («¿al final…?», «en vez de…», «¿cambiaste…?»). */
+const CHANGE_RE = /\bal final\b|\ben (?:vez|lugar) de\b|\bcambi[a-z]*|\botra cosa\b|\bversion\b/
+
+/**
+ * Pure: the dish the person said that day they cook (or cook instead) when it
+ * isn't the menu's, newest first, up to five words; null when they didn't.
+ * «Voy a hacer la tortilla» with *Tortilla de patatas* on the menu is the
+ * menu's; «al final cenamos pizza casera» is not.
+ */
+export function dishTalkedToday(recent: GuidedContext['recent'], menuDishes: readonly string[]): string | null {
+  const menu = new Set(menuDishes.flatMap(dishWords))
+  for (const r of [...recent].reverse()) {
+    if (r.who !== 'usuario') continue
+    for (const m of fold(r.text).matchAll(TALKED_DISH_RE)) {
+      const phrase = m[1].split(/\s+(?:en (?:vez|lugar) de|que|porque|pero|y luego)\s+/)[0].trim().split(/\s+/).slice(0, 5).join(' ')
+      const words = dishWords(phrase)
+      if (words.length > 0 && words.some((w) => !menu.has(w))) return phrase
+    }
+  }
+  return null
+}
+
+/** Pure: that day they talked about another dish and the message names neither it nor the change. */
+export function ignoresTodaysTalk(text: string, spec: GuideSpec, recent: GuidedContext['recent']): boolean {
+  const talked = dishTalkedToday(recent, spec.dishes ?? [])
+  if (!talked) return false
+  const t = fold(text)
+  if (CHANGE_RE.test(t)) return false
+  const menu = new Set((spec.dishes ?? []).flatMap(dishWords))
+  const said = new Set(dishWords(text))
+  return !dishWords(talked).some((w) => !menu.has(w) && said.has(w))
 }
 
 /** PRO-1327: says one of its kind's formulas that a previous message of the kind already said. */
@@ -334,6 +383,11 @@ export function guidedUserPrompt(spec: GuideSpec, ctx: GuidedContext, fallback: 
     parts.push(`<conversacion_reciente>\n${ctx.recent.map((r) => `${r.who.toUpperCase()}: ${clip(r.text.replace(/\s+/g, ' '), 300)}`).join('\n')}\n</conversacion_reciente>`)
   if (ctx.previous.length)
     parts.push(`<mensajes_anteriores_de_este_tipo>\nNo repitas ninguna de sus frases:\n${ctx.previous.map((p) => `«${clip(p.replace(/\s+/g, ' '), 400)}»`).join('\n')}\n</mensajes_anteriores_de_este_tipo>`)
+  const talked = MESSAGE_GUIDES[spec.kind].followsTodaysTalk ? dishTalkedToday(ctx.recent, spec.dishes ?? []) : null
+  if (talked)
+    parts.push(
+      `<hoy_se_hablo_de>\nHoy en la conversación se habló de cocinar «${talked}», no ${spec.dishes?.length ? `«${spec.dishes.join(' / ')}»` : 'el plato del menú'}. Pregunta por ese plato o por el cambio (por ejemplo, si al final hizo eso en vez del plato del menú), sin quitar el nombre del plato del menú.\n</hoy_se_hablo_de>`,
+    )
   const openings = [...new Set((ctx.lastAvisos ?? []).slice(0, 3).map(openingOf).filter(Boolean))]
   if (openings.length)
     parts.push(`<aperturas_recientes>\nLos últimos avisos a este hogar empezaban así; empieza de otra forma:\n${openings.map((o) => `- ${o}`).join('\n')}\n</aperturas_recientes>`)
@@ -402,7 +456,7 @@ export async function composeGuided(spec: GuideSpec, fallback: string, deps: Gui
     const res = await withTimeout(writer(guidedSystemPrompt(spec.kind, spec.language), guidedUserPrompt(spec, ctx, fallback)), deps.timeoutMs ?? GUIDED_TIMEOUT_MS)
     recordAnthropicCost('whatsapp_guided', GUIDED_MODEL, res.usage, deps.userId)
     const text = (res.text ?? '').trim()
-    const check = validateGuided(text, spec, fallback, ctx.previous, ctx.lastAvisos ?? [])
+    const check = validateGuided(text, spec, fallback, ctx.previous, ctx.lastAvisos ?? [], ctx.recent)
     if (!check.ok) {
       console.warn(`[whatsapp] guided ${spec.kind} rejected (${check.reason}); fixed text instead`)
       return { text: fallback, source: 'fallback', reason: `invalid:${check.reason}` }

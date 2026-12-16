@@ -2,7 +2,7 @@
  * «Plazas regaladas», admin side (11-dic, specs/billing.md). Admin JWT; every
  * change lands in `admin_audit_log`.
  *
- *   GET  /admin/plan-grants              live seats (active or waiting) + «N de 15 en uso»
+ *   GET  /admin/plan-grants              live seats (active or waiting) + «N de 45 en uso»
  *   POST /admin/plan-grants              { email | householdId, note, startsAt? } → 201; 404 no household;
  *                                        409 SEATS_FULL (15 live) or ALREADY_GRANTED (one per household)
  *   POST /admin/plan-grants/:id/revoke   «Quitar»: revoked now (404 if not live)

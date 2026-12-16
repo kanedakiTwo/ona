@@ -630,14 +630,14 @@ function FinalCTA() {
   return (
     <section className="bg-[#F2EDE0] px-6 pb-16 pt-32 md:px-10 md:pb-12 md:pt-48">
       <div className="mx-auto max-w-5xl text-center">
-        <h2 className="text-editorial-xl">
-          La cena de <span className="font-italic italic text-[#C65D38]">esta</span> noche,
+        <h2 className="text-editorial-xl" data-testid="final-headline">
+          Se acabó el
           <br />
-          ya pensada.
-          <br />
-          Las <span className="font-italic italic">siguientes</span>,
-          <br />
-          <span className="text-[#C65D38]">también</span>.
+          <span className="font-italic italic text-[#C65D38]">
+            “hmm… ¿y hoy
+            <br />
+            qué cenamos?”
+          </span>
         </h2>
         <div className="mt-12 flex flex-col items-center gap-4">
           <MagneticButton href={finalCta.href} size="lg" testId="final-cta">

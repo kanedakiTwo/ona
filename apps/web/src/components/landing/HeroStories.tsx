@@ -13,8 +13,9 @@
  *
  * The first message is the hero's «foto grande»: the crema de calabaza with
  * «Esta noche cenáis: Crema de calabaza · Mañana: Tortilla de patatas».
- * PHOTOS: placeholders from the catalogue (landscape, cropped to 4:5); swap
- * each `img` for its new vertical photo when it exists.
+ * PHOTOS: messages 2 and 3 have their own vertical 4:5 photos in
+ * /public/landing (AI-generated, 2026-12-16); the rest are still catalogue
+ * placeholders (landscape, cropped to 4:5): swap each `img` when its own exists.
  */
 
 import { useState } from "react"
@@ -52,16 +53,16 @@ export const STORIES: Story[] = [
   },
   {
     day: "Sábado",
-    img: "/images/recipes/ensalada-de-atun.jpg",
-    alt: "Verdura fresca de la compra",
+    img: "/landing/compra-verduras.jpg",
+    alt: "Verduras frescas en la frutería del barrio",
     mimo: "Aquí tienes la compra de la semana, por pasillos.",
-    card: { kind: "list", lines: ["Calabaza · 1 kg", "Merluza · 4 lomos", "Bacalao desalado · 400 g", "Huevos · 1 docena"] },
+    card: { kind: "list", lines: ["Calabaza · 1 kg", "Contramuslos de pollo · 8", "Bacalao desalado · 400 g", "Huevos · 1 docena"] },
   },
   {
     day: "Lunes",
-    img: `${CATALOGUE_PHOTO}/865101f8-ddbf-4f3a-b69f-5ffb5c0065a4.jpg`,
-    alt: "Merluza en salsa verde",
-    mimo: "Saca la merluza del congelador para esta noche.",
+    img: "/landing/pollo-guisado.jpg",
+    alt: "Contramuslos de pollo guisados",
+    mimo: "Saca el pollo del congelador para esta noche.",
   },
   {
     day: "Martes",

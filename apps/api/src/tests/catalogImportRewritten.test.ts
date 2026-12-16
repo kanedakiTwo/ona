@@ -137,7 +137,7 @@ describe('a batch with reescrita: true (PRO-1097)', () => {
       { index: 1, text: 'Añadir el pimentón, los garbanzos y la sal, y cocer todo junto.', durationMin: 15, temperature: null, technique: 'guisar', ingredientRefs: ['ing_2', 'ing_0', 'ing_3'] },
     ])
     // The labels go the same way as the rewriter's.
-    expect(guiso).toMatchObject({ course: 'main', difficulty: 'easy', prepTime: 15, cookTime: 20, tips: 'Mejor de un día para otro.', freezable: true, fridgeDays: 4, meals: ['lunch', 'dinner'], seasons: ['autumn', 'winter'] })
+    expect(guiso).toMatchObject({ course: 'main', difficulty: 'easy', prepTime: 10, cookTime: 30, activeTime: 15, tips: 'Mejor de un día para otro.', freezable: true, fridgeDays: 4, meals: ['lunch', 'dinner'], seasons: ['autumn', 'winter'] })
     expect(guiso.tags).toEqual(expect.arrayContaining(['cuchara', 'guiso', 'española']))
     expect(guiso.internalTags).toEqual(expect.arrayContaining(['catalogo-tanda', 'tipo:guiso', 'proteina:legumbre', 'tecnica:sofreir', 'tecnica:guisar', 'cocina:espanola']))
     // For 4: 8 servings → half; the allergen doubt travels with the draft.
@@ -177,6 +177,35 @@ describe('a batch with reescrita: true (PRO-1097)', () => {
   it('the check says the batch comes rewritten', () => {
     const r = checkCocinaBatch(rewrittenBatch())
     expect(r.ok && r.warnings.some((w) => w.includes('«reescrita»: true'))).toBe(true)
+  })
+})
+
+describe('PRO-1459 · the batch\'s minutes are saved as Cocina wrote them', () => {
+  /** The first recipe of veganos-01 (2026-12-11), its times as the batch brings them. */
+  function veganTimes(json: any, times: Record<string, number | undefined>) {
+    for (const k of ['prepTime', 'cookTime', 'activeTime', 'totalTime']) delete json.recipes[0][k]
+    Object.assign(json.recipes[0], times)
+    return json
+  }
+
+  it('prepTime and cookTime go as they are, and the activeTime to its own column (prep 4, cook 12, work 14)', async () => {
+    const { deps: d, saved } = deps()
+    await importCatalogBatch(throughRoute(veganTimes(rewrittenBatch(), { prepTime: 4, cookTime: 12, activeTime: 14, totalTime: 16 })), 'veganos-01', d)
+    expect(saved[0]).toMatchObject({ prepTime: 4, cookTime: 12, activeTime: 14 })
+  })
+
+  it('a batch with only activeTime and totalTime keeps today\'s split, and the activeTime is saved too', async () => {
+    const { deps: d, saved } = deps()
+    await importCatalogBatch(throughRoute(veganTimes(rewrittenBatch(), { activeTime: 15, totalTime: 35 })), 'cocina-20', d)
+    expect(saved[0]).toMatchObject({ prepTime: 15, cookTime: 20, activeTime: 15 })
+  })
+
+  it('a batch the model rewrites saves no activeTime, as before (the API boot computes it from the steps)', async () => {
+    const { deps: d, saved } = deps()
+    const json = rewrittenBatch()
+    delete json.reescrita
+    await importCatalogBatch(throughRoute(json), 'cocina-20', d)
+    expect(saved[0].activeTime ?? null).toBeNull()
   })
 })
 

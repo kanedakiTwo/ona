@@ -181,6 +181,8 @@ export interface PersistDraftInput {
   servings: number
   prepTime: number | null
   cookTime: number | null
+  /** PRO-1459: the batch's «tiempo de trabajo», as Cocina wrote it (null: computed at boot from the steps). */
+  activeTime?: number | null
   difficulty: Difficulty
   meals: Meal[]
   seasons: Season[]
@@ -433,14 +435,25 @@ export function catalogTags(r: CatalogRewrite, extra: readonly string[] = []): {
   return { tags: [...tags], internalTags: [...internal] }
 }
 
-/** Pure: active + total minutes → prep + cook (persistRecipe derives the total from them). */
-export function timesFrom(r: CatalogRewrite, draft: CatalogDraftInput): { prepTime: number | null; cookTime: number | null } {
+/**
+ * Pure: the recipe's minutes (persistRecipe derives the total from prep + cook).
+ * PRO-1459: a batch Cocina already rewrote (`draft.rewritten`) keeps its own
+ * prepTime and cookTime when it brings them, and its activeTime (the «tiempo
+ * de trabajo» the catador reviewed) is saved as it is. Otherwise, as before:
+ * active + total minutes → prep + cook, and no activeTime (the API boot
+ * computes it from the steps, catalogRecipeTimes.ts).
+ */
+export function timesFrom(r: CatalogRewrite, draft: CatalogDraftInput): { prepTime: number | null; cookTime: number | null; activeTime: number | null } {
+  const activeTime = draft.rewritten ? r.activeTime ?? null : null
+  if (draft.rewritten && (draft.prepTime != null || draft.cookTime != null)) {
+    return { prepTime: draft.prepTime ?? null, cookTime: draft.cookTime ?? null, activeTime }
+  }
   const active = r.activeTime ?? draft.prepTime ?? null
   const total = r.totalTime ?? (draft.prepTime != null || draft.cookTime != null ? (draft.prepTime ?? 0) + (draft.cookTime ?? 0) : null)
-  if (active == null && total == null) return { prepTime: null, cookTime: null }
-  if (active == null) return { prepTime: null, cookTime: total }
-  if (total == null || total < active) return { prepTime: active, cookTime: null }
-  return { prepTime: active, cookTime: total - active || null }
+  if (active == null && total == null) return { prepTime: null, cookTime: null, activeTime }
+  if (active == null) return { prepTime: null, cookTime: total, activeTime }
+  if (total == null || total < active) return { prepTime: active, cookTime: null, activeTime }
+  return { prepTime: active, cookTime: total - active || null, activeTime }
 }
 
 /** Most days a cooked dish is told to keep in the fridge (PRO-372). */
@@ -630,7 +643,7 @@ export async function importCatalogRecipe(
   })
   const substituteIds = await substituteIdsFor(draft.name, ingredients, deps)
   const { tags, internalTags } = catalogTags(rewrite, draft.tags ?? [])
-  const { prepTime, cookTime } = timesFrom(rewrite, draft)
+  const { prepTime, cookTime, activeTime } = timesFrom(rewrite, draft)
   const n = ingredients.length
   const difficulty = ((DIFFICULTIES as readonly string[]).includes(rewrite.difficulty ?? '') ? rewrite.difficulty : (DIFFICULTIES as readonly string[]).includes(draft.difficulty ?? '') ? draft.difficulty : 'medium') as Difficulty
 
@@ -639,6 +652,7 @@ export async function importCatalogRecipe(
     servings: HOUSE_SERVINGS,
     prepTime,
     cookTime,
+    activeTime,
     difficulty,
     meals: pick(MEALS, rewrite.meals?.length ? rewrite.meals : draft.meals, ['lunch', 'dinner']),
     seasons: pick(SEASONS, rewrite.seasons?.length ? rewrite.seasons : draft.seasons, [...SEASONS]),

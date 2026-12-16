@@ -550,9 +550,21 @@ export interface CatalogDraftBatchView {
   lastImportedAt: string | null
 }
 
+/** D-1065: a published recipe the Yaya sent to the kitchen («Hay que mirarla»), with her reason. */
+export interface MesaFixView {
+  id: string
+  name: string
+  /** One of MESA_NO_REASONS. */
+  reason: string | null
+  note: string | null
+  at: string | null
+}
+
 export interface CatalogDraftsView {
   pending: number
   batches: CatalogDraftBatchView[]
+  /** D-1065: what the Yaya asked the kitchen to fix, oldest first. Cocina's fix (PATCH /admin/catalog-recipes/:id) sends it back to her. */
+  mesaMirar: MesaFixView[]
 }
 
 export type CatalogImportJobStatus = 'running' | 'done' | 'failed' | 'interrupted'

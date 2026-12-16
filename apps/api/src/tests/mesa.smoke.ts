@@ -8,6 +8,10 @@
  *   - a label change writes the fit map and its list, audited;
  *   - «Sí» never publishes a draft with an allergen doubt; it publishes one in
  *     her queue (audited as `catalog_draft.publish`).
+ *   - D-1065: after the drafts, the published recipes, the most used first;
+ *     «Está bien» and «Hay que mirarla» take one out of her queue (audited),
+ *     «Quitarla» retires it (still opened by id: menus that have it keep it),
+ *     «Deshacer» undoes only her own; one retired by Cocina stays retired.
  *
  *   API_URL=… DATABASE_URL=… SMOKE_USER_TOKEN=… SMOKE_USER_ID=… pnpm --filter @ona/api exec vitest run src/tests/mesa.smoke.ts
  */
@@ -17,6 +21,8 @@ import { API_URL, reachable, TOKEN, USER_ID } from './smokeEnv.js'
 import { db } from '../db/connection.js'
 import { adminAuditLog, recipes, type CatalogSourceInfo } from '../db/schema.js'
 import { approveFromMesa, loadMesaQueue, patchMesaTags, rejectFromMesa, undoMesaNo } from '../services/mesa.js'
+import { loadMesaFixes } from '../services/catalogReview.js'
+import { MESA_FIX_TAG, MESA_OK_TAG, MESA_RETIRED_TAG, RETIRED_RECIPE_TAG } from '@ona/shared'
 
 const tag = `mesa${Date.now().toString(36)}`
 const created: string[] = []
@@ -37,6 +43,15 @@ async function insertDraft(name: string, source: Partial<CatalogSourceInfo> = {}
       catalogSource: { origin: 'cocina', batch: tag, auditIssues: [], allergenDoubt: false, ...source },
     })
     .returning({ id: recipes.id })
+  created.push(row.id)
+  return row.id
+}
+
+/** A published copy of a catalogue recipe (D-1065), not gone over yet. */
+async function insertPublished(name: string, internalTags: string[] = []): Promise<string> {
+  const [src] = await db.select().from(recipes).where(and(isNull(recipes.authorId), eq(recipes.status, 'published'))).orderBy(asc(recipes.name)).limit(1)
+  const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = src
+  const [row] = await db.insert(recipes).values({ ...rest, name, status: 'published', internalTags, catalogSource: null }).returning({ id: recipes.id })
   created.push(row.id)
   return row.id
 }
@@ -99,5 +114,52 @@ describe.skipIf(!reachable)('La mesa de la Yaya against Postgres', () => {
     expect(await approveFromMesa(second, USER_ID)).toMatchObject({ ok: true })
     expect((await sourceOf(second)).status).toBe('published')
     expect((await auditFor(second)).map((a) => a.action)).toContain('catalog_draft.publish')
+  })
+
+  it('D-1065: the published recipes after the drafts; «Está bien», «Hay que mirarla», «Quitarla» and «Deshacer»', async () => {
+    const draft = await insertDraft(`Borrador delante ${tag}`)
+    const bien = await insertPublished(`Publicada bien ${tag}`)
+    const mirar = await insertPublished(`Publicada mirar ${tag}`)
+    const fuera = await insertPublished(`Publicada fuera ${tag}`)
+    const deCocina = await insertPublished(`Retirada por Cocina ${tag}`, [RETIRED_RECIPE_TAG])
+
+    // The most used first: with these three on top, they come right after every draft.
+    const use = async () => new Map([[bien, 3e6], [mirar, 2e6], [fuera, 1e6]])
+    const q = await loadMesaQueue(db, 5000, use)
+    const ids = q.recetas.map((r) => r.id)
+    const firstPublished = q.recetas.findIndex((r) => r.kind === 'publicada')
+    expect(ids.indexOf(draft)).toBeLessThan(firstPublished)
+    expect(ids.slice(firstPublished, firstPublished + 3)).toEqual([bien, mirar, fuera])
+    expect(ids).not.toContain(deCocina)
+    expect(q.repaso.total).toBeGreaterThanOrEqual(3)
+
+    // «Está bien»: stays published, never comes back.
+    expect(await approveFromMesa(bien, USER_ID)).toMatchObject({ ok: true })
+    const ok = await sourceOf(bien)
+    expect([ok.status, ok.internalTags]).toEqual(['published', expect.arrayContaining([MESA_OK_TAG])])
+    expect(await approveFromMesa(bien, USER_ID)).toEqual({ ok: false, code: 'NOT_FOUND' })
+
+    // «Hay que mirarla» goes to Cocina with her reason; «Deshacer» takes it back.
+    expect(await rejectFromMesa(mirar, { motivo: 'le_falta', nota: 'sin sal' }, USER_ID)).toMatchObject({ ok: true })
+    expect((await sourceOf(mirar)).internalTags).toContain(MESA_FIX_TAG)
+    expect((await auditFor(mirar)).map((a) => a.payload)).toContainEqual(expect.objectContaining({ verdict: 'mirar', reason: 'le_falta', note: 'sin sal', by: 'mesa' }))
+    // Listed for Miguel and Cocina in «Recetas pendientes», with her reason.
+    expect((await loadMesaFixes(db)).find((f) => f.id === mirar)).toMatchObject({ name: `Publicada mirar ${tag}`, reason: 'le_falta', note: 'sin sal' })
+    expect(await undoMesaNo(mirar, USER_ID)).toMatchObject({ ok: true })
+    expect((await sourceOf(mirar)).internalTags).not.toContain(MESA_FIX_TAG)
+    expect((await loadMesaFixes(db)).map((f) => f.id)).not.toContain(mirar)
+
+    // «Quitarla»: retired (gone from the catalogue and new menus), still opened by id.
+    expect(await rejectFromMesa(fuera, { motivo: 'repetida', retirar: true }, USER_ID)).toMatchObject({ ok: true })
+    expect((await sourceOf(fuera)).internalTags).toEqual(expect.arrayContaining([RETIRED_RECIPE_TAG, MESA_RETIRED_TAG]))
+    expect((await fetch(`${API_URL}/recipes/${fuera}`)).status).toBe(200)
+    expect((await loadMesaQueue(db, 5000, use)).recetas.map((r) => r.id)).not.toContain(fuera)
+    expect(await undoMesaNo(fuera, USER_ID)).toMatchObject({ ok: true })
+    expect((await sourceOf(fuera)).internalTags).not.toContain(RETIRED_RECIPE_TAG)
+
+    // One retired by Cocina or Miguel is not hers to undo.
+    expect(await undoMesaNo(deCocina, USER_ID)).toEqual({ ok: false, code: 'NOT_FOUND' })
+    expect((await sourceOf(deCocina)).internalTags).toContain(RETIRED_RECIPE_TAG)
+    expect((await auditFor(bien)).map((a) => a.action)).toContain('catalog_recipe.review')
   })
 })

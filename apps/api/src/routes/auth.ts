@@ -145,6 +145,9 @@ router.post('/register', registerLimiter, validate(registerSchema), async (req, 
         username,
         email,
         passwordHash,
+        // From the first moment, not only from the next login (La mesa de la
+        // Yaya: an account made with a REVIEWER_EMAILS email opens /mesa at once).
+        role: roleForEmail(email),
         ageConfirmedAt: new Date(),
         inviteCampaignId: campaignId,
         invitedByCode,

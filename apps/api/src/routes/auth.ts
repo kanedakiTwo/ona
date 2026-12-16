@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { db } from '../db/connection.js'
 import { users } from '../db/schema.js'
 import { validate } from '../middleware/validate.js'
+import { AUTH_LIMITS } from '../config/authLimits.js'
 import { registerSchema, loginSchema, WAITLIST_NEWSLETTER_CONSENT_VERSION } from '@ona/shared'
 import {
   REGISTRATION_INVITE_REQUIRED,
@@ -15,7 +16,16 @@ import {
   isHouseholdInviteUsable,
   registrationAccess,
 } from '../services/inviteCampaigns.js'
-import { registerConflict } from '../services/registerConflict.js'
+import { REGISTER_SAME_MAILBOX, registerConflict } from '../services/registerConflict.js'
+import {
+  confirmEmailEmail,
+  confirmEmailToken,
+  confirmEmailUrl,
+  confirmEmailWithToken,
+  sameMailboxCandidates,
+  sameMailboxTaken,
+} from '../services/emailConfirmation.js'
+import { maskEmail, sendEmail } from '../services/email.js'
 import { env } from '../config/env.js'
 import { consumeToken } from '../services/passwordReset.js'
 import { rateLimit } from '../middleware/rateLimit.js'
@@ -43,13 +53,11 @@ const router = Router()
 // because the e2e suite registers one user per test from localhost; that flag
 // is ignored on a deployed runtime (NODE_ENV=production or Railway).
 const registerLimiter = rateLimit({
-  max: 10,
-  windowMs: 60 * 60 * 1000, // 10 new accounts per IP per hour
+  ...AUTH_LIMITS.register,
   message: 'Demasiados registros desde esta red. Inténtalo más tarde.',
 })
 const loginLimiter = rateLimit({
-  max: 20,
-  windowMs: 5 * 60 * 1000, // 20 login attempts per IP per 5 minutes
+  ...AUTH_LIMITS.login,
   message: 'Demasiados intentos de inicio de sesión. Espera unos minutos.',
 })
 
@@ -105,6 +113,12 @@ router.post('/register', registerLimiter, validate(registerSchema), async (req, 
       res.status(409).json(conflict)
       return
     }
+    // Correo comprobado: «ana+x@…» (and «a.na@gmail.com») is ana's mailbox,
+    // not another account nor another free trial. Admins' aliases may.
+    if (sameMailboxTaken(email, await sameMailboxCandidates(email))) {
+      res.status(409).json(REGISTER_SAME_MAILBOX)
+      return
+    }
     // Use the link up now; if someone used it meanwhile, it no longer lets you in.
     if (waitlistToken && !(await consumeWaitlistInvite(waitlistToken))) {
       res.status(410).json(WAITLIST_INVITE_ERRORS.used)
@@ -139,6 +153,9 @@ router.post('/register', registerLimiter, validate(registerSchema), async (req, 
           : null,
         // «Primeros pasos» on the first /menu visit (PRO-07): only new sign-ups.
         firstStepsPending: true,
+        // Correo comprobado: to confirm (the welcome's button or WhatsApp),
+        // except an admin's own email, which the server's config vouches for.
+        emailConfirmedAt: env.ADMIN_EMAILS.includes(email) ? new Date() : null,
         // Friday newsletter, a separate unticked box (PRO-95, specs/newsletter.md).
         ...(newsletterOptIn === true
           ? {
@@ -186,6 +203,8 @@ router.post('/register', registerLimiter, validate(registerSchema), async (req, 
         kind: welcomeKind({ access, joiningHousehold: !!householdInviteToken }),
         // PRO-1040: the «Conecta WhatsApp» step only when Perfil can connect it.
         whatsapp: isWhatsAppAvailableFor(user.email),
+        // Correo comprobado: its button confirms the email.
+        confirmUrl: user.emailConfirmedAt ? undefined : confirmEmailUrl(env.WEB_PUBLIC_URL, confirmEmailToken(user.id, user.email)),
       },
       defaultAccountMailerDeps(),
     ).catch((e) => console.error('[register] welcome email failed (continuing):', e?.message ?? e))
@@ -273,6 +292,63 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
     res.json({ token, user: userWithoutPassword })
   } catch (err) {
     console.error('Login error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// POST /auth/confirm-email { token }
+// Public: the «Confirma tu correo» button of the welcome (or of «Reenviar»).
+// 200 { status: 'confirmed' | 'already' }; 400 TOKEN_INVALID for a bad,
+// expired or someone else's link.
+const confirmSchema = z.object({ token: z.string().min(1).max(2000) })
+
+router.post('/auth/confirm-email', loginLimiter, async (req, res) => {
+  try {
+    const parsed = confirmSchema.safeParse(req.body)
+    const outcome = parsed.success ? await confirmEmailWithToken(parsed.data.token) : 'invalid'
+    if (outcome === 'invalid') {
+      res.status(400).json({
+        code: 'TOKEN_INVALID',
+        error: 'El enlace no es válido o ha caducado. Entra en Mimoia y pulsa «Reenviar» en el aviso del menú.',
+      })
+      return
+    }
+    res.json({ status: outcome })
+  } catch (err) {
+    console.error('Confirm email error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// POST /auth/confirm-email/resend (auth) — «Reenviar» in the /menu notice.
+// Sends only the confirmation email; nothing when already confirmed.
+const resendLimiter = rateLimit({
+  max: 5,
+  windowMs: 60 * 60 * 1000, // 5 per IP per hour
+  message: 'Ya te hemos mandado varios. Mira en la carpeta de spam o espera un rato.',
+})
+
+router.post('/auth/confirm-email/resend', authMiddleware, resendLimiter, async (req: AuthRequest, res) => {
+  try {
+    const [u] = await db
+      .select({ id: users.id, email: users.email, confirmedAt: users.emailConfirmedAt })
+      .from(users)
+      .where(eq(users.id, req.userId!))
+      .limit(1)
+    if (!u) {
+      res.status(404).json({ error: 'User not found' })
+      return
+    }
+    if (u.confirmedAt) {
+      res.json({ status: 'already' })
+      return
+    }
+    const confirmUrl = confirmEmailUrl(env.WEB_PUBLIC_URL, confirmEmailToken(u.id, u.email))
+    const r = await sendEmail(confirmEmailEmail({ email: u.email, confirmUrl, publicUrl: env.WEB_PUBLIC_URL }))
+    console.log(`[account-mail] confirm email to ${maskEmail(u.email)}: ${r.status}`)
+    res.json({ status: r.status })
+  } catch (err) {
+    console.error('Resend confirm email error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

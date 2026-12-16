@@ -35,7 +35,9 @@ import { env } from '../config/env.js'
 import { db as defaultDb } from '../db/connection.js'
 import { LIVE_STATUSES, firstChargeInstant, formatDayEs, isBeta } from './billing.js'
 import { creatorRefsSql } from './creatorTrial.js'
+import { liveGrantExistsSql } from './planGrants.js'
 import { renderBrandEmail, sendEmail, type EmailMessage, type EmailResult } from './email.js'
+import { mayEmailAccount } from './emailConfirmation.js'
 import { MIGUEL, brandAssets } from './emailBrand.js'
 import { resolvedWeeks } from './inviteOffer.js'
 import { isSendingHour } from './trialEmails.js'
@@ -79,6 +81,8 @@ export interface OfferCandidate {
   householdCreatedAt: Date
   ownerId: string
   ownerEmail: string
+  /** Correo comprobado (specs/auth.md): false = not confirmed, so no email (WhatsApp would mean it is). */
+  ownerEmailConfirmed?: boolean
   /** 28 with a creator's link (PRO-353); `TRIAL_DAYS` when left out. */
   trialDays?: number
 }
@@ -101,7 +105,7 @@ export function createDbOfferRepo(db: typeof defaultDb = defaultDb): OfferRepo {
       const to = now
       const live = sql.join(LIVE_STATUSES.map((s) => sql`${s}`), sql`, `)
       const rows = await db.execute(sql`
-        SELECT h.id AS "householdId", h.created_at AS "householdCreatedAt", u.id AS "ownerId", u.email AS "ownerEmail",
+        SELECT h.id AS "householdId", h.created_at AS "householdCreatedAt", u.id AS "ownerId", u.email AS "ownerEmail", (u.email_confirmed_at IS NOT NULL) AS "ownerEmailConfirmed",
           ${creatorRefsSql('h')} AS "creatorRefs"
         FROM households h
         JOIN users u ON u.id = h.owner_id
@@ -109,10 +113,11 @@ export function createDbOfferRepo(db: typeof defaultDb = defaultDb): OfferRepo {
           AND u.suspended_at IS NULL
           AND GREATEST(h.created_at, ${launch.toISOString()}::timestamptz) BETWEEN ${from.toISOString()}::timestamptz AND ${to.toISOString()}::timestamptz
           AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.household_id = h.id AND s.status IN (${live}))
+          AND NOT ${liveGrantExistsSql('h')}
         LIMIT 1000
       `)
       return (
-        rows.rows as Array<{ householdId: string; householdCreatedAt: Date | string; ownerId: string; ownerEmail: string; creatorRefs: string[] | null }>
+        rows.rows as Array<{ householdId: string; householdCreatedAt: Date | string; ownerId: string; ownerEmail: string; ownerEmailConfirmed: boolean; creatorRefs: string[] | null }>
       ).map(({ creatorRefs, ...r }) => ({
         ...r,
         householdCreatedAt: new Date(r.householdCreatedAt),
@@ -221,7 +226,8 @@ export async function sendFounderOffers(now: Date, deps: OfferDeps) {
       console.error('[founder-offer] whatsapp failed:', err)
     }
     if (wa.status === 'ok') out.whatsapp += 1
-    const mail = wa.status !== 'ok' && c.ownerEmail ? await deps.sendEmail(founderOfferEmail({ ...copy, email: c.ownerEmail, publicUrl: deps.publicUrl })) : null
+    // Correo comprobado: never to an unconfirmed email (then neither channel went: unclaimed, it goes later).
+    const mail = wa.status !== 'ok' && c.ownerEmail && mayEmailAccount({ emailConfirmed: c.ownerEmailConfirmed }) ? await deps.sendEmail(founderOfferEmail({ ...copy, email: c.ownerEmail, publicUrl: deps.publicUrl })) : null
     if (mail) out.email[mail.status] += 1
     if (mail?.status !== 'sent' && mail?.status !== 'failed' && wa.status !== 'ok') {
       await deps.repo.unclaim(c.householdId)

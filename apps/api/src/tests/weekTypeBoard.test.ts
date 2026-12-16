@@ -10,19 +10,19 @@
 import { describe, expect, it } from 'vitest'
 import { timeAvailableForChoice, timeAvailableWithDay, validateMemoryFactValue, weekTimeBudgets } from '@ona/shared'
 import { weekTimeBudgets as generatorTimeBudgets } from '../services/onboardingPreferences.js'
-import { DAY_TIME_CHOICES, dayTimeCell, offSlotText, slotDiners } from '../../../web/src/lib/weekTypeBoard'
+import { DAY_TIME_CHOICES, DAY_TOTAL_CHOICES, dayTimeCell, offSlotText, slotDiners } from '../../../web/src/lib/weekTypeBoard'
 
 const ALL = [0, 1, 2, 3, 4, 5, 6]
 
 describe('the time of each day, by default', () => {
   it('is what the sign-up answered: «Lo mínimo» is 20 min of work every day', () => {
     const t = weekTimeBudgets(timeAvailableForChoice('lo_minimo'), {})
-    expect(ALL.map((d) => t[d])).toEqual(ALL.map(() => ({ mode: 'activo', minutes: 20 })))
+    expect(ALL.map((d) => t[d])).toEqual(ALL.map(() => ({ activo: 20 })))
   })
 
   it('«Rápido» is 30 min in total Monday to Friday, and the weekend without a limit', () => {
     const t = weekTimeBudgets(timeAvailableForChoice('rapido'), {})
-    expect([0, 1, 2, 3, 4].map((d) => t[d])).toEqual([0, 1, 2, 3, 4].map(() => ({ mode: 'total', minutes: 30 })))
+    expect([0, 1, 2, 3, 4].map((d) => t[d])).toEqual([0, 1, 2, 3, 4].map(() => ({ total: 30 })))
     expect(t[5]).toBeUndefined()
     expect(t[6]).toBeUndefined()
   })
@@ -35,8 +35,8 @@ describe('the time of each day, by default', () => {
     expect(weekTimeBudgets(undefined, {})).toEqual({})
     const quick = weekTimeBudgets(null, { priority: 'quick' })
     expect(Object.keys(quick).map(Number)).toEqual([0, 1, 2, 3, 4])
-    expect(quick[0]).toEqual({ mode: 'total', minutes: 30 })
-    expect(weekTimeBudgets(undefined, { cookingFreq: 'rarely' })[4]).toEqual({ mode: 'total', minutes: 30 })
+    expect(quick[0]).toEqual({ total: 30 })
+    expect(weekTimeBudgets(undefined, { cookingFreq: 'rarely' })[4]).toEqual({ total: 30 })
   })
 
   it('the screen and the menu generator use the very same rule', () => {
@@ -47,10 +47,10 @@ describe('the time of each day, by default', () => {
 describe('changing the time of one day', () => {
   it('changes only that day and keeps the sign-up answer of the others', () => {
     const stored = timeAvailableForChoice('lo_minimo')
-    const next = timeAvailableWithDay(stored, {}, 3, { mode: 'total', minutes: 60 })
+    const next = timeAvailableWithDay(stored, {}, 3, { total: 60 })
     const t = weekTimeBudgets(next, {})
-    expect(t[3]).toEqual({ mode: 'total', minutes: 60 })
-    for (const d of [0, 1, 2, 4, 5, 6]) expect(t[d]).toEqual({ mode: 'activo', minutes: 20 })
+    expect(t[3]).toEqual({ total: 60 })
+    for (const d of [0, 1, 2, 4, 5, 6]) expect(t[d]).toEqual({ activo: 20 })
     expect(validateMemoryFactValue('time_available', next).ok).toBe(true)
   })
 
@@ -58,32 +58,45 @@ describe('changing the time of one day', () => {
     const next = timeAvailableWithDay(timeAvailableForChoice('rapido'), {}, 0, null)
     expect(next).not.toHaveProperty('lunes')
     expect(weekTimeBudgets(next, {})[0]).toBeUndefined()
-    expect(weekTimeBudgets(next, {})[1]).toEqual({ mode: 'total', minutes: 30 })
+    expect(weekTimeBudgets(next, {})[1]).toEqual({ total: 30 })
   })
 
   it('a household with no answer keeps our default on the other days (it is written out)', () => {
-    const next = timeAvailableWithDay(undefined, { priority: 'quick' }, 5, { mode: 'activo', minutes: 20 })
+    const next = timeAvailableWithDay(undefined, { priority: 'quick' }, 5, { activo: 20 })
     const t = weekTimeBudgets(next, { priority: 'quick' })
-    expect([0, 1, 2, 3, 4].map((d) => t[d])).toEqual([0, 1, 2, 3, 4].map(() => ({ mode: 'total', minutes: 30 })))
-    expect(t[5]).toEqual({ mode: 'activo', minutes: 20 })
+    expect([0, 1, 2, 3, 4].map((d) => t[d])).toEqual([0, 1, 2, 3, 4].map(() => ({ total: 30 })))
+    expect(t[5]).toEqual({ activo: 20 })
     expect(t[6]).toBeUndefined()
     // Without «Rapidez», only that day gets a limit.
-    expect(timeAvailableWithDay(undefined, {}, 2, { mode: 'total', minutes: 30 })).toEqual({ miercoles: { mode: 'total', minutes: 30 } })
+    expect(timeAvailableWithDay(undefined, {}, 2, { total: 30 })).toEqual({ miercoles: { total: 30 } })
   })
 
-  it('reads the old shape Mimo still writes (plain minutes = total)', () => {
-    const next = timeAvailableWithDay({ lunes: 45 }, {}, 1, { mode: 'activo', minutes: 20 })
-    expect(next).toEqual({ lunes: { mode: 'total', minutes: 45 }, martes: { mode: 'activo', minutes: 20 } })
+  it('reads the old shapes (plain minutes = total; one `mode` + `minutes`) and writes the two-limit one', () => {
+    const next = timeAvailableWithDay({ lunes: 45, miercoles: { mode: 'activo', minutes: 15 } }, {}, 1, { activo: 20 })
+    expect(next).toEqual({ lunes: { total: 45 }, martes: { activo: 20 }, miercoles: { activo: 15 } })
+  })
+
+  it('a day keeps both limits at once (2026-12-15)', () => {
+    const next = timeAvailableWithDay(timeAvailableForChoice('lo_minimo'), {}, 3, { activo: 20, total: 45 })
+    expect(next.jueves).toEqual({ activo: 20, total: 45 })
+    expect(validateMemoryFactValue('time_available', next).ok).toBe(true)
+    expect(weekTimeBudgets(next, {})[3]).toEqual({ activo: 20, total: 45 })
   })
 })
 
 describe('what the board says', () => {
   it('a day of work only: «Preparar 20 min», total without a limit', () => {
-    expect(dayTimeCell({ mode: 'activo', minutes: 20 })).toMatchObject({ prep: '20 min', total: 'Sin límite', short: 'Preparar 20 min', slow: false })
+    expect(dayTimeCell({ activo: 20 })).toMatchObject({ prep: '20 min', total: 'Sin límite', short: 'Preparar 20 min', slow: false })
   })
 
-  it('a day «pronto en la mesa»: the preparation fits in the total', () => {
-    expect(dayTimeCell({ mode: 'total', minutes: 60 })).toMatchObject({ prep: '1 h', total: '1 h', short: '1 h en total', slow: false })
+  it('a day «pronto en la mesa»: total only, preparation without its own limit', () => {
+    expect(dayTimeCell({ total: 60 })).toMatchObject({ prep: 'Sin límite', total: '1 h', short: '1 h en total', slow: false })
+  })
+
+  it('a day with both limits says both', () => {
+    const cell = dayTimeCell({ activo: 20, total: 45 })
+    expect(cell).toMatchObject({ prep: '20 min', total: '45 min', short: 'Prep. 20 min · Total 45 min', slow: false })
+    expect(cell.label).toBe('preparar como mucho 20 min y como mucho 45 min en total, de empezar a la mesa')
   })
 
   it('a day without a limit is «Sin prisa»', () => {
@@ -91,8 +104,9 @@ describe('what the board says', () => {
     expect(dayTimeCell(undefined).slow).toBe(true)
   })
 
-  it('the time chips are the sign-up limits plus an hour', () => {
+  it('the time chips are the sign-up limits plus an hour; the total ones, half an hour to an hour and a half', () => {
     expect(DAY_TIME_CHOICES.map((c) => c.minutes)).toEqual([20, 30, 60])
+    expect(DAY_TOTAL_CHOICES.map((c) => c.minutes)).toEqual([30, 60, 90])
   })
 
   it('diners: the household number, or the slot one in terracotta when it differs', () => {

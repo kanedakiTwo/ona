@@ -682,7 +682,7 @@ export function subscriptionSummary(sub: NonNullable<BillingState['subscription'
 // ─── Plazas regaladas (Miguel, 11-dic) ───────────────────────
 
 /** Seats given at once (active or waiting to start): never more. */
-export const PLAN_GRANT_SEATS = 15
+export const PLAN_GRANT_SEATS = 45
 /** How long a given seat lasts, in calendar months. */
 export const GRANT_MONTHS = 3
 /** A seat whose household hasn't really used Mimoia for this many days is freed (the daily rotation). */

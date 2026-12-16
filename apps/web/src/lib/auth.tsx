@@ -30,14 +30,15 @@ interface AuthState {
   token: string | null
   user: User | null
   isLoading: boolean
-  login: (username: string, password: string) => Promise<void>
+  /** Resolves to the signed-in account (its role picks where to land). */
+  login: (username: string, password: string) => Promise<User>
   register: (
     username: string,
     email: string,
     password: string,
     ageConfirmed: boolean,
     invite?: { inviteCode?: string; householdInviteToken?: string; waitlistToken?: string; newsletterOptIn?: boolean } & SignupAttribution,
-  ) => Promise<void>
+  ) => Promise<User>
   logout: () => void
   updateUser: (updates: Partial<User>) => void
 }
@@ -81,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.setItem("ona_user", JSON.stringify(data.user))
     setToken(data.token)
     setUser(data.user)
+    return data.user
   }, [])
 
   const register = useCallback(
@@ -103,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem("ona_user", JSON.stringify(data.user))
       setToken(data.token)
       setUser(data.user)
+      return data.user
     },
     []
   )

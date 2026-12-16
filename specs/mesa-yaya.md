@@ -5,7 +5,8 @@ The iPad page from which «la Yaya», the cook of the house (D-1044), gives the 
 ## User Capabilities
 
 - The revisora (or an admin) opens `/mesa`: full screen, no tab bar, no sidebar, no Mimo. Anyone else is sent to `/menu`; signed out, to `/login?next=/mesa`
-- She sees the catalogue drafts that wait for her yes, the oldest first, ten at a time: «Receta n de N · de 10 en 10», «Por hoy, basta» and «Inicio» go back to `/menu`
+- The mesa is the revisora's home: she lands on it after signing up (her email in `REVIEWER_EMAILS` makes her a revisora from that moment, with no household sign-up), after logging in, from `/`, and from the home-screen icon (it opens `/menu`, which sends her on while she has no household sign-up)
+- She sees the catalogue drafts that wait for her yes, the oldest first, ten at a time: «Receta n de N · de 10 en 10». For her, «Por hoy, basta» closes on «Por hoy has terminado · Quedan N esperando» with «Seguir», and there is no «Inicio»; an admin's «Inicio» and «Por hoy, basta» go back to `/menu`
 - On the left, «Así la verá la gente»: the recipe's real page (`/recipes/:id`) in a phone-sized frame — exactly what households will see, scrollable
 - On the right, «Lo que usa la cocina · no lo ve la gente», changed by touch and saved at once:
   - ¿Cuándo? Desayuno / Comida / Cena / Merienda — each tap goes no → sí → «si acaso» → no; at least one stays
@@ -13,7 +14,7 @@ The iPad page from which «la Yaya», the cook of the house (D-1044), gives the 
   - Temporada: Primavera / Verano / Otoño / Invierno; at least one stays
   - Dificultad: Fácil / Media / Difícil
   - ¿Se congela? «Sí, se congela» / «No se congela»
-- Read only, below: plate, time («18 min de trabajo · 50 en total»), days in the fridge, tags, allergens («Ninguno de los 14» or the list, «· los revisa Miguel»), kcal per serving, batch and credit; and «El catador dice: …» when the batch brought the catador's opinion
+- Read only, below: plate, time («16 min de trabajo · 3 h 8 min en total»), days in the fridge, tags (the free ones, as the recipe page shows them: never «lunch» or «winter»), allergens («Ninguno de los 14» or the list, «· los revisa Miguel»), kcal per serving, batch and credit; and «El catador dice: …» when the batch brought the catador's opinion
 - «Sí, vale» publishes it (same as «Publicar» in «Recetas pendientes»): ««X» ya está a la vista de todos», or ««X» saldrá en cuanto tenga su foto» when its photo isn't made yet
 - «No» opens «¿Por qué no?»: six reasons (Es muy complicada, No es casera, No me fío de cómo está escrita, Le falta algo, En casa no gustaría, Ya hay otra igual) and an optional note; «No la publiques» needs a reason. Then «No se publica» with «Deshacer» (back in her queue) or «Siguiente receta»
 - After ten: «Por hoy has terminado» with «Otras 10»; with none left, «No queda ninguna»

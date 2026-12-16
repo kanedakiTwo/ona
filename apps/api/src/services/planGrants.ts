@@ -1,5 +1,5 @@
 /**
- * «Plazas regaladas» (Miguel, 11-dic; specs/billing.md): 15 seats of Esencial
+ * «Plazas regaladas» (Miguel, 11-dic; specs/billing.md): 45 seats of Esencial
  * for 3 months, given by an admin to whoever we care about (creators, the
  * households that use Mimoia most…). No Stripe.
  *

@@ -7,6 +7,7 @@
  */
 
 import { test, expect } from '@playwright/test'
+import { recipePath } from '@ona/shared'
 
 const API_URL = process.env.API_URL ?? 'http://localhost:8765'
 
@@ -29,7 +30,8 @@ test('the server HTML of a catalogue recipe has its title, canonical and a valid
   expect(res.ok()).toBe(true)
   const html = await res.text()
 
-  expect(html).toContain(`<link rel="canonical" href="https://mimoia.com/recipes/${recipe.id}"/>`)
+  // The canonical is the address with the dish's name (2026-12-16).
+  expect(html).toContain(`<link rel="canonical" href="https://mimoia.com${recipePath(recipe)}"/>`)
   expect(html).toMatch(/<title>[^<]+ · Mimoia<\/title>/)
 
   const match = html.match(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/)
@@ -38,7 +40,7 @@ test('the server HTML of a catalogue recipe has its title, canonical and a valid
   expect(ld['@context']).toBe('https://schema.org')
   expect(ld['@type']).toBe('Recipe')
   expect(ld.name).toBe(recipe.name)
-  expect(ld.url).toBe(`https://mimoia.com/recipes/${recipe.id}`)
+  expect(ld.url).toBe(`https://mimoia.com${recipePath(recipe)}`)
   expect(ld.author).toMatchObject({ '@type': 'Organization', name: 'Mimoia' })
   expect(ld.recipeIngredient.length).toBeGreaterThan(0)
   expect(ld.recipeInstructions.length).toBeGreaterThan(0)

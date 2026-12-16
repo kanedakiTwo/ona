@@ -24,6 +24,7 @@ export function FeaturedRecipeCard({
   return (
     <Link
       href={recipePath(recipe)}
+      data-recipe-id={recipe.id}
       data-testid="featured-recipe"
       className={`group relative block h-[220px] overflow-hidden bg-bone text-ink outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink lg:h-[290px] lg:rounded-[22px] ${className}`}
     >

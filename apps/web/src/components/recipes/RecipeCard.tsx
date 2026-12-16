@@ -67,6 +67,7 @@ export function RecipeCard({
   return (
     <Link
       href={recipePath(recipe)}
+      data-recipe-id={recipe.id}
       data-testid="recipe-card"
       className="group flex flex-col gap-1.5 rounded-[16px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-cream lg:gap-2"
     >

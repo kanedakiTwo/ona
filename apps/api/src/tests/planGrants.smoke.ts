@@ -86,7 +86,9 @@ describe.skipIf(!reachable)('plazas regaladas', () => {
 
     // The trial-ending email and the founder offer leave out a household with a live seat (the SQL runs).
     const c = await register('c')
-    const lastTrialDays = new Date('2026-12-27T10:00:00Z')
+    // From launch day the trial counts from the sign-up: 12 days on is in both windows
+    // (a fixed day, 27 December, fell out of the email's window from 16 December on).
+    const lastTrialDays = new Date(Date.now() + 12 * DAY)
     const trialIds = (await createDbTrialEmailRepo().listCandidates(lastTrialDays)).map((x) => x.householdId)
     const offerIds = (await createDbOfferRepo().listCandidates(lastTrialDays)).map((x) => x.householdId)
     expect(trialIds).toContain(c.householdId)

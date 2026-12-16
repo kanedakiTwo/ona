@@ -14,12 +14,12 @@ const API_URL = process.env.API_URL ?? 'http://localhost:8765'
 // Raw server HTML through `next dev`: the first hit of a route compiles it.
 test.describe.configure({ timeout: 90_000 })
 
-async function sitemapRecipeIds(request: import('@playwright/test').APIRequestContext): Promise<string[]> {
+async function sitemapRecipes(request: import('@playwright/test').APIRequestContext): Promise<Array<{ id: string; name: string }>> {
   const res = await request.get(`${API_URL}/recipes/sitemap`)
   expect(res.ok()).toBe(true)
-  const rows = (await res.json()) as Array<{ id: string }>
+  const rows = (await res.json()) as Array<{ id: string; name: string }>
   expect(rows.length, 'seeded catalogue recipes').toBeGreaterThan(0)
-  return rows.map((r) => r.id)
+  return rows
 }
 
 test('the server HTML of a catalogue recipe has its title, canonical and a valid Recipe JSON-LD', async ({ request }) => {
@@ -48,10 +48,11 @@ test('the server HTML of a catalogue recipe has its title, canonical and a valid
 })
 
 test('sitemap.xml lists the catalogue recipes', async ({ request }) => {
-  const ids = await sitemapRecipeIds(request)
+  const rows = await sitemapRecipes(request)
   const res = await request.get('/sitemap.xml', { timeout: 60_000 })
   expect(res.ok()).toBe(true)
   const xml = await res.text()
   expect(xml).toContain('<loc>https://mimoia.com/recipes</loc>')
-  for (const id of ids.slice(0, 3)) expect(xml).toContain(`<loc>https://mimoia.com/recipes/${id}</loc>`)
+  // Each recipe at its address with the dish's name (2026-12-16).
+  for (const r of rows.slice(0, 3)) expect(xml).toContain(`<loc>https://mimoia.com${recipePath(r)}</loc>`)
 })

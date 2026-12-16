@@ -10,6 +10,7 @@ import {
   useNextSuffix,
   waitlistTokenFromLocation,
 } from "@/lib/safeNext"
+import { reviewerHome } from "@/lib/mesa"
 import { ApiError, apiPublic } from "@/lib/api"
 import { ArrowRight } from "lucide-react"
 import { Accent, AUTH_PILL, AuthError, AuthField, AuthFooterLink, AuthHeading, AuthShell } from "@/components/auth/AuthShell"
@@ -39,7 +40,7 @@ export default function RegisterPage() {
   useEffect(() => {
     if (isLoading || sessionChecked.current) return
     sessionChecked.current = true
-    if (user) router.replace(nextFromLocation() ?? "/menu")
+    if (user) router.replace(nextFromLocation() ?? reviewerHome(user.role) ?? "/menu")
   }, [isLoading, user, router])
   const [error, setError] = useState<string | null>(null)
   // Closed beta (PRO-27): no invitation → point to the waitlist.
@@ -87,7 +88,7 @@ export default function RegisterPage() {
     setIsSubmitting(true)
     try {
       const next = nextFromLocation()
-      await register(username, email, password, ageConfirmed, {
+      const account = await register(username, email, password, ageConfirmed, {
         inviteCode: campaignCodeFromLocation(),
         householdInviteToken: householdInviteTokenFromNext(next),
         waitlistToken: entry.state === "ok" ? entry.token : undefined,
@@ -95,7 +96,8 @@ export default function RegisterPage() {
         // Who invited them and where the visit came from (PRO-162).
         ...signupAttributionForRegister(),
       })
-      router.push(next ?? "/onboarding")
+      // The revisora skips the household sign-up: her app is the mesa.
+      router.push(next ?? reviewerHome(account.role) ?? "/onboarding")
     } catch (err) {
       if (err instanceof ApiError && err.code === "REGISTRATION_INVITE_REQUIRED") {
         setClosedBeta(true)

@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next"
+import { recipePath } from "@ona/shared"
 import { SITE_URL } from "./site"
 
 /**
@@ -11,6 +12,8 @@ export const PUBLIC_PAGES = ["/", "/como-funciona", "/precios", "/recipes", "/re
 
 export interface SitemapRecipe {
   id: string
+  /** The address carries the dish's name (`recipePath`); without it, the bare id still opens the page. */
+  name?: string | null
   updatedAt: string | null
 }
 
@@ -28,7 +31,7 @@ export function sitemapEntries(
     ...recipes
       .filter((r) => typeof r?.id === "string" && r.id)
       .map((r) => ({
-        url: `${siteUrl}/recipes/${r.id}`,
+        url: `${siteUrl}${r.name ? recipePath({ id: r.id, name: r.name }) : `/recipes/${r.id}`}`,
         ...(r.updatedAt ? { lastModified: r.updatedAt } : {}),
       })),
   ]

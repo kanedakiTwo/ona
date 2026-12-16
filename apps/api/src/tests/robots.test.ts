@@ -60,7 +60,14 @@ describe('only mimoia.com in search engines', () => {
 
 describe('default head of the pages without their own metadata', () => {
   it('gives the home a canonical without the query, so /?ref=… is the same page', () => {
-    expect(rootHead('/')).toEqual({ title: 'Mimoia — Tu semana de comidas, ya pensada', canonical: 'https://mimoia.com/', noindex: false })
+    expect(rootHead('/')).toMatchObject({ title: 'Mimoia — Tu semana de comidas, ya pensada', canonical: 'https://mimoia.com/', noindex: false })
+    // Who we are, only on the home: the site's name and logo in Google's results.
+    const ld = rootHead('/')!.jsonLd as { '@graph': Array<Record<string, unknown>> }
+    expect(ld['@graph']).toEqual([
+      expect.objectContaining({ '@type': 'WebSite', name: 'Mimoia', url: 'https://mimoia.com/' }),
+      expect.objectContaining({ '@type': 'Organization', name: 'Mimoia', logo: 'https://mimoia.com/icons/icon-512.png' }),
+    ])
+    expect(rootHead('/terminos')!.jsonLd).toBeNull()
   })
 
   it('gives each public page its own title and canonical', () => {

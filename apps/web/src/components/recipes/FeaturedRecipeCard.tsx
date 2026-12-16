@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { recipeMinutes } from "@ona/shared"
+import { recipeMinutes, recipePath } from "@ona/shared"
 import { DISPLAY_UI, type CatalogCardRecipe } from "@/components/recipes/RecipeCard"
 
 /**
@@ -23,7 +23,7 @@ export function FeaturedRecipeCard({
 
   return (
     <Link
-      href={`/recipes/${recipe.id}`}
+      href={recipePath(recipe)}
       data-testid="featured-recipe"
       className={`group relative block h-[220px] overflow-hidden bg-bone text-ink outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink lg:h-[290px] lg:rounded-[22px] ${className}`}
     >

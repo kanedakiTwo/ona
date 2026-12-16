@@ -112,6 +112,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <meta name="description" content={SITE_DESCRIPTION} />
             {head.canonical && <link rel="canonical" href={head.canonical} />}
             {head.noindex && <meta name="robots" content="noindex" />}
+            {head.jsonLd && (
+              <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(head.jsonLd).replace(/</g, "\\u003c") }} />
+            )}
           </>
         )}
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />

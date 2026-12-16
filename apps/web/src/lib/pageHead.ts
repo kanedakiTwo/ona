@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@ona/shared"
 import { isRecipeSegment } from "./recipeShell"
 import { SITE_URL } from "./site"
 
@@ -40,6 +41,24 @@ export interface RootHead {
   title: string
   canonical: string | null
   noindex: boolean
+  /** Only on the home: who we are, as `schema.org` data (the site's name and logo in Google's results). */
+  jsonLd: Record<string, unknown> | null
+}
+
+/**
+ * The home's `WebSite` + `Organization` (2026-12-16): Google takes the
+ * site's name from `WebSite` (results read «Mimoia», not «mimoia.com») and
+ * the logo from `Organization`.
+ */
+export function siteJsonLd(siteUrl = SITE_URL): Record<string, unknown> {
+  const home = `${siteUrl}/`
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "WebSite", "@id": `${home}#web`, name: BRAND_NAME, url: home, inLanguage: "es-ES", publisher: { "@id": `${home}#org` } },
+      { "@type": "Organization", "@id": `${home}#org`, name: BRAND_NAME, url: home, logo: `${siteUrl}/icons/icon-512.png` },
+    ],
+  }
 }
 
 /** The default head tags of a page, or null when the page sets its own. */
@@ -51,5 +70,6 @@ export function rootHead(pathname: string | null | undefined): RootHead | null {
     title: title ?? DEFAULT_TITLE,
     canonical: title ? `${SITE_URL}${p}` : null,
     noindex: NOINDEX_PAGES.has(p),
+    jsonLd: p === "/" ? siteJsonLd() : null,
   }
 }

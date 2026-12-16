@@ -63,6 +63,7 @@ export METRICS_READ_TOKEN="smoke-metrics-token"
 export BASKET_EXTENSION_EMAILS="@test.local"   # basketExtensionRoute.smoke.ts
 export RED_TIENDAS_EMAILS="@red.test.local"   # redOrders.smoke.ts
 export ADMIN_EMAILS="smoke-ext-admin@test.local,smoke-case-admin@test.local"   # un hogar de los nuestros en basketExtensionRoute.smoke.ts; el admin con otras mayúsculas en authRoute.smoke.ts (PRO-1271)
+export REVIEWER_EMAILS="smoke-yaya@test.local"   # la revisora desde el registro (authRoute.smoke.ts, La mesa de la Yaya)
 export API_PORT
 # Same path production takes on deploy (not `drizzle-kit push`).
 pnpm --filter @ona/api db:migrate >/dev/null

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { motion, useScroll, useTransform, useInView, animate } from "motion/react"
 import { ArrowUpRight } from "lucide-react"
 import { useAuth } from "@/lib/auth"
+import { reviewerHome } from "@/lib/mesa"
 import WaitlistSection, { WAITLIST_ANCHOR } from "@/components/waitlist/WaitlistSection"
 import { useRegistrationMode, useSignupCta } from "@/hooks/useRegistrationMode"
 import { rememberSignupAttribution } from "@/lib/signupAttribution"
@@ -33,7 +34,7 @@ export default function LandingPage() {
 
   useEffect(() => {
     if (!isLoading && user) {
-      router.push(user.onboardingDone ? "/menu" : "/onboarding")
+      router.push(reviewerHome(user.role) ?? (user.onboardingDone ? "/menu" : "/onboarding"))
     }
   }, [user, isLoading, router])
 

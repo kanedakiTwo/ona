@@ -5,7 +5,9 @@
  * for an iPad in landscape: on the left, the recipe's real page in a phone
  * frame (what households will see); on the right, the labels the kitchen
  * uses, changed by touch; below, «No» (with its reason) and «Sí, vale»
- * (publishes it). Ten at a time.
+ * (publishes it). Ten at a time. After the new ones, the recipes already
+ * published, once each (D-1065): «Está bien» or «Hay que mirarla» (to the
+ * kitchen, or out of the catalogue if she decides so).
  */
 import { useEffect, useState } from "react"
 import Link from "next/link"
@@ -22,12 +24,14 @@ import {
   SEASON_ORDER,
   cycleMeal,
   mealChipLabel,
+  mesaCopy,
+  mesaPosition,
   mesaTags,
   timeLine,
   toggleSeason,
 } from "@/lib/mesa"
 
-type NoStep = { recipe: MesaRecipe; reason: MesaNoReason | null; note: string; sent: boolean }
+type NoStep = { recipe: MesaRecipe; reason: MesaNoReason | null; note: string; sent: boolean; retirar: boolean }
 
 const kicker = "text-[13px] font-medium uppercase tracking-[0.18em] text-ink-muted"
 
@@ -69,6 +73,7 @@ export function MesaProbar() {
   const [paused, setPaused] = useState(false)
 
   const [list, setList] = useState<MesaRecipe[]>([])
+  const [batch, setBatch] = useState(0)
   const [total, setTotal] = useState(0)
   const [done, setDone] = useState(0)
   const [noStep, setNoStep] = useState<NoStep | null>(null)
@@ -77,6 +82,7 @@ export function MesaProbar() {
   useEffect(() => {
     if (queue.data) {
       setList(queue.data.recetas)
+      setBatch(queue.data.recetas.length)
       setTotal(queue.data.total)
       setDone(0)
     }
@@ -89,6 +95,7 @@ export function MesaProbar() {
   }, [notice])
 
   const current = paused ? null : (list[0] ?? null)
+  const copy = mesaCopy(current?.kind ?? "nueva")
 
   function next() {
     setList((l) => l.slice(1))
@@ -99,18 +106,21 @@ export function MesaProbar() {
     if (!current || yes.isPending) return
     try {
       const r = await yes.mutateAsync(current.id)
-      setNotice(r.waitingPhoto ? `«${r.name}» saldrá en cuanto tenga su foto.` : `«${r.name}» ya está a la vista de todos.`)
+      setNotice(copy.yesDone(r.name, r.waitingPhoto))
       next()
     } catch {
-      setNotice("No se ha podido publicar. Prueba otra vez.")
+      setNotice("No se ha podido guardar. Prueba otra vez.")
     }
   }
 
-  async function sendNo() {
+  async function sendNo(retirar = false) {
     if (!noStep?.reason || no.isPending) return
     try {
-      await no.mutateAsync({ id: noStep.recipe.id, input: { motivo: noStep.reason, ...(noStep.note.trim() ? { nota: noStep.note.trim() } : {}) } })
-      setNoStep({ ...noStep, sent: true })
+      await no.mutateAsync({
+        id: noStep.recipe.id,
+        input: { motivo: noStep.reason, ...(noStep.note.trim() ? { nota: noStep.note.trim() } : {}), ...(retirar ? { retirar: true } : {}) },
+      })
+      setNoStep({ ...noStep, sent: true, retirar })
     } catch {
       setNotice("No se ha podido guardar. Prueba otra vez.")
     }
@@ -144,7 +154,7 @@ export function MesaProbar() {
     }
   }
 
-  const position = total > 0 ? Math.min(done + 1, total) : 0
+  const position = batch > 0 ? Math.min(done + 1, batch) : 0
 
   return (
     <div className="fixed inset-0 flex flex-col gap-4 overflow-y-auto bg-cream px-5 pb-[calc(16px+var(--safe-bottom))] pt-[calc(16px+var(--safe-top))] font-body text-ink lg:px-10" data-testid="mesa">
@@ -158,8 +168,8 @@ export function MesaProbar() {
           </Link>
         )}
         {current && (
-          <span className="text-[17px] text-ink-mid">
-            Receta <strong className="text-ink">{position}</strong> de {total} <span className="text-ink-muted">· de 10 en 10</span>
+          <span className="text-[17px] text-ink-mid" data-testid="mesa-posicion">
+            {mesaPosition(position, batch, queue.data?.repaso)}
           </span>
         )}
         {isReviewer ? (
@@ -229,6 +239,12 @@ export function MesaProbar() {
                 <span className="text-[13px] font-medium uppercase tracking-[0.18em] text-terracotta-deep">Lo que usa la cocina · no lo ve la gente</span>
                 <span className="text-[14px] text-ink-muted">Toca para cambiar</span>
               </div>
+              <span
+                data-testid="mesa-tipo"
+                className={`w-fit rounded-full px-3 py-1 text-[14px] font-medium ${current.kind === "publicada" ? "bg-forest/10 text-forest" : "bg-cream-deep text-ink"}`}
+              >
+                {copy.badge}
+              </span>
               <h1 className="font-display text-[30px] leading-tight tracking-[-0.02em]">{current.name}</h1>
 
               <Row label="¿Cuándo?">
@@ -338,11 +354,11 @@ export function MesaProbar() {
           <nav className="grid grid-cols-2 gap-4" aria-label="Tu respuesta">
             <button
               type="button"
-              onClick={() => setNoStep({ recipe: current, reason: null, note: "", sent: false })}
+              onClick={() => setNoStep({ recipe: current, reason: null, note: "", sent: false, retirar: false })}
               className="flex h-[70px] items-center justify-center gap-2.5 rounded-full border-2 border-warn-text bg-warn-bg text-[24px] font-semibold text-warn-text"
             >
               <X size={26} strokeWidth={2.4} aria-hidden="true" />
-              No
+              {copy.no}
             </button>
             <button
               type="button"
@@ -351,20 +367,20 @@ export function MesaProbar() {
               className="flex h-[70px] items-center justify-center gap-2.5 rounded-full bg-forest text-[24px] font-semibold text-cream disabled:opacity-60"
             >
               <Check size={26} strokeWidth={2.4} aria-hidden="true" />
-              {yes.isPending ? "Publicando…" : "Sí, vale"}
+              {yes.isPending ? copy.yesPending : copy.yes}
             </button>
           </nav>
-          <p className="-mt-2 text-center text-[15px] text-ink-muted">«Sí, vale» la publica: desde ese momento la ven todas las casas.</p>
+          <p className="-mt-2 text-center text-[15px] text-ink-muted">{copy.footer}</p>
         </>
       )}
 
       {noStep && (
-        <div className="fixed inset-0 z-10 flex items-end justify-center bg-ink/40" role="dialog" aria-modal="true" aria-label="¿Por qué no?">
+        <div className="fixed inset-0 z-10 flex items-end justify-center bg-ink/40" role="dialog" aria-modal="true" aria-label={mesaCopy(noStep.recipe.kind).dialogTitle}>
           <div className="flex w-full max-w-[900px] flex-col gap-5 rounded-t-[32px] bg-paper px-8 pb-[calc(28px+var(--safe-bottom))] pt-7">
             {!noStep.sent ? (
               <>
                 <div className="flex items-baseline justify-between gap-4">
-                  <h2 className="font-display text-[36px] leading-none tracking-[-0.02em]">¿Por qué no?</h2>
+                  <h2 className="font-display text-[36px] leading-none tracking-[-0.02em]">{mesaCopy(noStep.recipe.kind).dialogTitle}</h2>
                   <button type="button" onClick={() => setNoStep(null)} className="min-h-[44px] text-[17px] text-ink-mid">
                     Cancelar
                   </button>
@@ -393,19 +409,49 @@ export function MesaProbar() {
                     className="rounded-2xl border-2 border-border bg-cream px-4 py-3 text-[18px] text-ink focus:border-ink focus:outline-none"
                   />
                 </label>
-                <button
-                  type="button"
-                  onClick={sendNo}
-                  disabled={!noStep.reason || no.isPending}
-                  className="min-h-[64px] rounded-full bg-ink text-[20px] font-semibold text-cream disabled:opacity-40"
-                >
-                  {no.isPending ? "Guardando…" : "No la publiques"}
-                </button>
+                {noStep.recipe.kind === "publicada" ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => sendNo(false)}
+                        disabled={!noStep.reason || no.isPending}
+                        className="min-h-[64px] rounded-full bg-ink text-[20px] font-semibold text-cream disabled:opacity-40"
+                      >
+                        {no.isPending ? "Guardando…" : "Que la arregle la cocina"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => sendNo(true)}
+                        disabled={!noStep.reason || no.isPending}
+                        className="min-h-[64px] rounded-full border-2 border-warn-text bg-warn-bg text-[20px] font-semibold text-warn-text disabled:opacity-40"
+                      >
+                        Quitarla del todo
+                      </button>
+                    </div>
+                    <p className="-mt-2 text-[15px] text-ink-muted">Quitarla: deja de salir en las recetas y en los menús nuevos. Quien ya la tenga en su menú, la conserva.</p>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => sendNo(false)}
+                    disabled={!noStep.reason || no.isPending}
+                    className="min-h-[64px] rounded-full bg-ink text-[20px] font-semibold text-cream disabled:opacity-40"
+                  >
+                    {no.isPending ? "Guardando…" : "No la publiques"}
+                  </button>
+                )}
               </>
             ) : (
               <>
-                <h2 className="font-display text-[34px] leading-none tracking-[-0.02em]">No se publica</h2>
-                <p className="text-[18px] text-ink-mid">«{noStep.recipe.name}» vuelve a la cocina con tu motivo: {MESA_NO_REASON_LABEL[noStep.reason!].toLowerCase()}.</p>
+                <h2 className="font-display text-[34px] leading-none tracking-[-0.02em]">
+                  {noStep.recipe.kind === "publicada" ? (noStep.retirar ? "Quitada" : "A la cocina") : "No se publica"}
+                </h2>
+                <p className="text-[18px] text-ink-mid">
+                  {noStep.retirar
+                    ? `«${noStep.recipe.name}» ya no saldrá en las recetas ni en los menús nuevos. Tu motivo: ${MESA_NO_REASON_LABEL[noStep.reason!].toLowerCase()}.`
+                    : `«${noStep.recipe.name}» vuelve a la cocina con tu motivo: ${MESA_NO_REASON_LABEL[noStep.reason!].toLowerCase()}.`}
+                </p>
                 <div className="flex justify-end gap-3">
                   <button type="button" onClick={undoNo} disabled={undo.isPending} className="min-h-[60px] rounded-full border-2 border-border px-7 text-[19px] font-semibold">
                     Deshacer

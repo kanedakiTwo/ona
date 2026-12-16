@@ -19,7 +19,7 @@ import { householdHasDiet, repertoireSets } from '../services/tasteStore.js'
 import { ensureFavoriteShare, hasRepertoire, repertoireRestsToday, reserveNewIdea, servedShare, NEW_IDEAS_PER_WEEK, REPERTOIRE_SHARE } from '../services/menuFavoriteShare.js'
 import { DISCOVERIES_PER_WEEK, everydayPolicy, isDiscovery } from '../services/everydayMenu.js'
 import { fitsCookingFormats, tasteWeight, FORMAT_WEIGHT } from '../services/menuTastes.js'
-import { EVERYDAY_RECIPES, withEverydayTag } from '../services/everydayRecipes.js'
+import { EVERYDAY_RECIPES, NOT_EVERYDAY_RECIPES, UNPUBLISHED_RECIPES, isListedEveryday, isListedUnpublished, withEverydayTag, withoutEverydayTag } from '../services/everydayRecipes.js'
 import { CLIENT_USAGE_EVENTS, PASSIVE_USAGE_EVENTS, USAGE_EVENTS, USAGE_SCREENS, clientEventProps, sanitizeProps } from '../services/usageEvents.js'
 import { BREAKDOWN_EVENTS, USAGE_DEFINITIONS, buildRepertoireUsage, buildTotals, dayRange } from '../services/usageReport.js'
 
@@ -323,13 +323,40 @@ describe('ways of cooking', () => {
 })
 
 describe('the «diario» tag', () => {
-  it('Cocina’s 122 recipes, added once, by id or by name', () => {
-    expect(EVERYDAY_RECIPES).toHaveLength(122)
+  it('Cocina’s 90 recipes, added once, by id or by name', () => {
+    expect(EVERYDAY_RECIPES).toHaveLength(90)
     const [name, id] = EVERYDAY_RECIPES[0]
     expect(withEverydayTag({ id, name: 'otro nombre', internalTags: ['tipo:x'] })).toEqual(['tipo:x', EVERYDAY_RECIPE_TAG])
     expect(withEverydayTag({ id: 'staging-id', name: name.toUpperCase(), internalTags: null })).toEqual([EVERYDAY_RECIPE_TAG])
     expect(withEverydayTag({ id, name, internalTags: [EVERYDAY_RECIPE_TAG] })).toBeNull()
     expect(withEverydayTag({ id: 'x', name: 'Khachapuri', internalTags: [] })).toBeNull()
+  })
+
+  it('the 32 off the list lose it, by id or by name, and nothing else does (E-176)', () => {
+    expect(NOT_EVERYDAY_RECIPES).toHaveLength(32)
+    const everydayIds = new Set(EVERYDAY_RECIPES.map(([, id]) => id))
+    for (const [name, id] of NOT_EVERYDAY_RECIPES) {
+      expect(everydayIds.has(id)).toBe(false)
+      expect(isListedEveryday({ id: 'staging-id', name })).toBe(false)
+    }
+    const [name, id] = NOT_EVERYDAY_RECIPES.find(([n]) => n === 'Pasta carbonara')!
+    expect(withoutEverydayTag({ id, name: 'otro nombre', internalTags: ['tipo:x', EVERYDAY_RECIPE_TAG] })).toEqual(['tipo:x'])
+    expect(withoutEverydayTag({ id: 'staging-id', name: name.toUpperCase(), internalTags: [EVERYDAY_RECIPE_TAG] })).toEqual([])
+    expect(withoutEverydayTag({ id, name, internalTags: ['tipo:x'] })).toBeNull()
+    expect(withoutEverydayTag({ id, name, internalTags: null })).toBeNull()
+    // A recipe Cocina tags by editing, off the list, keeps it.
+    expect(withoutEverydayTag({ id: 'x', name: 'Khachapuri', internalTags: [EVERYDAY_RECIPE_TAG] })).toBeNull()
+    const [keptName, keptId] = EVERYDAY_RECIPES[0]
+    expect(withoutEverydayTag({ id: keptId, name: keptName, internalTags: [EVERYDAY_RECIPE_TAG] })).toBeNull()
+    // Neither list tags the other back on the next boot.
+    expect(withEverydayTag({ id, name, internalTags: [] })).toBeNull()
+  })
+
+  it('«Pasta boloñesa vegetal» goes back to draft, by id or by name', () => {
+    expect(UNPUBLISHED_RECIPES.map(([n]) => n)).toEqual(['Pasta boloñesa vegetal'])
+    expect(isListedUnpublished({ id: '6bdde1e1-4b7a-4daf-a519-72e683b0f007', name: 'otro' })).toBe(true)
+    expect(isListedUnpublished({ id: 'staging-id', name: 'Pasta boloñesa vegetal' })).toBe(true)
+    expect(isListedUnpublished({ id: 'staging-id', name: 'Espaguetis a la boloñesa' })).toBe(false)
   })
 })
 

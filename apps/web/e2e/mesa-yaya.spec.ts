@@ -90,6 +90,47 @@ test('the revisora: sees the draft as households will, changes a label, says no 
   }
 })
 
+test('D-1065: a published recipe she goes over says so, shows how far she is in the catalogue, and «Quitarla del todo» sends retirar', async ({ page }) => {
+  test.setTimeout(90_000)
+  // A real published recipe for the frame; the queue and her answer are mocked,
+  // so the shared test database never loses a seed recipe.
+  const list: Array<{ id: string; name: string }> = await (await page.request.get(`${API_URL}/recipes`)).json()
+  const recipe = list[0]
+  test.skip(!recipe, 'no published recipes on this API')
+  await loginAsAdmin(page)
+  const card = {
+    id: recipe.id, kind: 'publicada', name: recipe.name, imageUrl: null, mealFit: { lunch: 'perfect' }, seasonFit: {},
+    frequency: null, difficulty: 'easy', course: 'Principal', activeTime: 20, totalTime: 40, freezable: null, fridgeDays: null,
+    tags: [], allergens: [], kcal: null, credit: null, batch: 'catalogo', catador: null,
+  }
+  await page.route('**/mesa/recetas', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { total: 1, repaso: { hechas: 120, total: 516 }, recetas: [card] } })
+      : route.fallback(),
+  )
+  let sent: unknown = null
+  await page.route(`**/mesa/recetas/${recipe.id}/no`, async (route) => {
+    sent = route.request().postDataJSON()
+    await route.fulfill({ json: { id: recipe.id, name: recipe.name } })
+  })
+
+  await page.goto('/mesa')
+  const panel = page.getByRole('region', { name: 'Lo que usa la cocina' })
+  await expect(panel.getByRole('heading', { name: recipe.name })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('mesa-tipo')).toHaveText('Ya publicada · la ven las casas')
+  await expect(page.getByTestId('mesa-posicion')).toContainText('llevas 120 de 516 del catálogo')
+  await expect(page.getByRole('button', { name: 'Está bien' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Hay que mirarla' }).click()
+  const sheet = page.getByRole('dialog', { name: '¿Qué le pasa?' })
+  await expect(sheet.getByRole('button', { name: 'Quitarla del todo' })).toBeDisabled()
+  await sheet.getByRole('button', { name: 'Es muy complicada' }).click()
+  await expect(sheet.getByText('Quien ya la tenga en su menú, la conserva.')).toBeVisible()
+  await sheet.getByRole('button', { name: 'Quitarla del todo' }).click()
+  await expect(sheet.getByRole('heading', { name: 'Quitada' })).toBeVisible()
+  expect(sent).toEqual({ motivo: 'complicada', retirar: true })
+})
+
 test('a household account never sees the mesa', async ({ page }) => {
   const r = await page.request.post(`${API_URL}/register`, { data: { username: `casa_${uniqueId()}`.slice(0, 30), email: `casa-${uniqueId()}@test.local`, password: 'casa-pass-1', ageConfirmed: true } })
   test.skip(!r.ok(), 'registration closed on this API')

@@ -882,6 +882,7 @@ export type {
   CatalogDraftView,
   CatalogDraftBatchView,
   CatalogDraftsView,
+  MesaFixView,
   CatalogImportJobStatus,
   CatalogImportOutcomeView,
   CatalogImportJobView,
@@ -912,5 +913,5 @@ export type { BatchCookItem } from './utils/batchDay.js'
 export { moveSlotInWeek, dishKey, slotKey, MENU_CHANGED_CODE, withLock, swapLocks } from './utils/menuSlots.js'
 export type { MenuSheetName, MenuSheetAction } from './constants/menuSheets.js'
 export { MENU_SHEETS, MENU_SHEET_ACTIONS, isMenuSheetAction } from './constants/menuSheets.js'
-export { MESA_NO_REASONS, MESA_NO_REASON_LABEL, mesaNoSchema, mesaTagsPatchSchema } from './types/mesa.js'
-export type { MesaNoReason, MesaNoInput, MesaTagsPatch, MesaRecipe, MesaQueue } from './types/mesa.js'
+export { MESA_NO_REASONS, MESA_NO_REASON_LABEL, MESA_OK_TAG, MESA_FIX_TAG, MESA_RETIRED_TAG, mesaNoSchema, mesaTagsPatchSchema } from './types/mesa.js'
+export type { MesaNoReason, MesaNoInput, MesaTagsPatch, MesaRecipe, MesaRecipeKind, MesaQueue } from './types/mesa.js'

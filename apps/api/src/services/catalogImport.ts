@@ -116,6 +116,8 @@ export interface CatalogDraftInput {
    * so no AI call; `sourceSteps` is empty.
    */
   rewritten?: CatalogRewrite | null
+  /** D-1045: the catador's opinion from the batch, for La mesa de la Yaya. */
+  catador?: { verdict: string; why: string | null } | null
   /** PRO-373: bases it uses, resolved by name against the catalogue or the same batch. */
   bases?: DraftBase[]
   /** PRO-1341: on a base, «solo casera» (never «la compro»). */
@@ -210,7 +212,7 @@ export interface PersistDraftInput {
     substituteIngredientIds: string[]
   }>
   steps: Array<{ index: number; text: string; durationMin: number | null; temperature: number | null; technique: string | null; ingredientRefs: string[] }>
-  catalogSource: CatalogSourceRef & { batch: string; auditIssues: CatalogAuditIssue[]; allergenDoubt: boolean }
+  catalogSource: CatalogSourceRef & { batch: string; auditIssues: CatalogAuditIssue[]; allergenDoubt: boolean; catador?: { verdict: string; why: string | null } | null }
   /** PRO-373: rows of `recipe_bases` (servings for the house's 4); PRO-1341: with Cocina's «la hago» / «la compro». */
   bases?: Array<{ baseRecipeId: string; servingsUsed: number; startsWith?: BaseChoice | null }>
   /** PRO-1341: «Si no la haces», the product resolved to a catalogue ingredient. */
@@ -506,6 +508,7 @@ export function catalogSourceRecord(src: PersistDraftInput['catalogSource']): Ca
     batch: src.batch,
     auditIssues: src.auditIssues,
     allergenDoubt: src.allergenDoubt,
+    ...(src.catador ? { catador: src.catador } : {}),
   }
 }
 
@@ -683,7 +686,7 @@ export async function importCatalogRecipe(
       technique: s.technique ?? null,
       ingredientRefs: [...new Set((s.ingredientRefs ?? []).filter((k) => Number.isInteger(k) && k >= 0 && k < n))].map((k) => `ing_${k}`),
     })),
-    catalogSource: { ...draft.source, batch, auditIssues: audit.issues, allergenDoubt: !!rewrite.allergenDoubt },
+    catalogSource: { ...draft.source, batch, auditIssues: audit.issues, allergenDoubt: !!rewrite.allergenDoubt, catador: draft.catador ?? null },
     ...(bases.links.length > 0 ? { bases: bases.links } : {}),
     ...(baseBought ? { baseBought } : {}),
     ...(draft.homeMadeOnly ? { baseHomeMadeOnly: true } : {}),
@@ -801,6 +804,7 @@ export function draftsFromCocinaJson(json: unknown, fallback: CatalogSourceRef):
       // A rewritten batch's steps are already the house's: nothing of a source to read.
       sourceSteps: rewritten ? [] : steps,
       rewritten: rewritten ? rewriteFromBatch(r) : null,
+      catador: r.catador && typeof r.catador.verdict === 'string' && r.catador.verdict.trim() ? { verdict: r.catador.verdict.trim(), why: typeof r.catador.why === 'string' && r.catador.why.trim() ? r.catador.why.trim() : null } : null,
       ...(Array.isArray(r.bases) && r.bases.length > 0
         ? {
             bases: r.bases.map((b: any) => ({

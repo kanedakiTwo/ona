@@ -190,8 +190,12 @@ describe('PRO-1459 · the batch\'s minutes are saved as Cocina wrote them', () =
 
   it('prepTime and cookTime go as they are, and the activeTime to its own column (prep 4, cook 12, work 14)', async () => {
     const { deps: d, saved } = deps()
-    await importCatalogBatch(throughRoute(veganTimes(rewrittenBatch(), { prepTime: 4, cookTime: 12, activeTime: 14, totalTime: 16 })), 'veganos-01', d)
+    const json = veganTimes(rewrittenBatch(), { prepTime: 4, cookTime: 12, activeTime: 14, totalTime: 16 })
+    json.recipes[0].catador = { verdict: 'aprobada', why: 'Rápido, con verdura y con sabor.' }
+    await importCatalogBatch(throughRoute(json), 'veganos-01', d)
     expect(saved[0]).toMatchObject({ prepTime: 4, cookTime: 12, activeTime: 14 })
+    // D-1045: the catador's opinion travels to the draft, for La mesa de la Yaya.
+    expect(saved[0].catalogSource.catador).toEqual({ verdict: 'aprobada', why: 'Rápido, con verdura y con sabor.' })
   })
 
   it('a batch with only activeTime and totalTime keeps today\'s split, and the activeTime is saved too', async () => {

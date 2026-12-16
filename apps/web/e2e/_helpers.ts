@@ -31,8 +31,13 @@ export async function finishAlta(page: Page): Promise<void> {
   await expect
     .poll(async () => /\/menu/.test(page.url()) || (await view.isVisible()), { timeout: 60_000 })
     .toBe(true)
-  if (!/\/menu/.test(page.url())) await view.click()
-  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+  // The wait can re-render the button or go to /menu by itself mid-click (the
+  // button gets detached and a plain click waits out the test): tap again
+  // with a short timeout until the route changes.
+  await expect(async () => {
+    if (!/\/menu/.test(page.url())) await view.click({ timeout: 5_000 }).catch(() => {})
+    await expect(page).toHaveURL(/\/menu/, { timeout: 5_000 })
+  }).toPass({ timeout: 45_000 })
 }
 
 /** Unique-per-run identifier — keeps DB state from colliding between specs. */

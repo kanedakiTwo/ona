@@ -3,6 +3,7 @@
  * her card does. Pure, so the rules are tested (apps/api/src/tests/mesaWeb.test.ts).
  */
 import type { MesaRecipe } from "@ona/shared"
+import { minutesLabel, publicTagsOf } from "./recipeView"
 
 type Meal = "breakfast" | "lunch" | "dinner" | "snack"
 type Season = "spring" | "summer" | "autumn" | "winter"
@@ -50,8 +51,23 @@ export function toggleSeason(fit: MesaRecipe["seasonFit"], season: Season): Mesa
   return Object.keys(next).length > 0 ? next : null
 }
 
-/** «18 min de trabajo · 50 en total», or what there is of it. */
+/** «18 min de trabajo · 3 h 8 min en total», or what there is of it. */
 export function timeLine(r: Pick<MesaRecipe, "activeTime" | "totalTime">): string | null {
-  const parts = [r.activeTime != null ? `${r.activeTime} min de trabajo` : null, r.totalTime != null ? `${r.totalTime} en total` : null].filter(Boolean)
+  const active = minutesLabel(r.activeTime)
+  const total = minutesLabel(r.totalTime)
+  const parts = [active ? `${active} de trabajo` : null, total ? `${total} en total` : null].filter(Boolean)
   return parts.length ? parts.join(" · ") : null
+}
+
+/** Her «Etiquetas» line: the free tags only, as the recipe page shows them (never «lunch» or «winter»). */
+export function mesaTags(r: Pick<MesaRecipe, "tags">): string[] {
+  return publicTagsOf({ tags: r.tags })
+}
+
+/**
+ * Where a revisora lands when nothing else is asked (logging in, signing up,
+ * the home-screen icon that opens /menu): her mesa. Null for everyone else.
+ */
+export function reviewerHome(role: string | null | undefined): "/mesa" | null {
+  return role === "reviewer" ? "/mesa" : null
 }

@@ -13,6 +13,7 @@ import { Check, ChevronLeft, X } from "lucide-react"
 import { MESA_NO_REASONS, MESA_NO_REASON_LABEL, type MesaNoReason, type MesaRecipe, type MesaTagsPatch } from "@ona/shared"
 import { useMesaNo, useMesaQueue, useMesaTags, useMesaUndoNo, useMesaYes } from "@/hooks/useMesa"
 import { allergenLabel } from "@/lib/recipeView"
+import { useAuth } from "@/lib/auth"
 import {
   DIFFICULTY_OPTIONS,
   FREQUENCY_OPTIONS,
@@ -21,6 +22,7 @@ import {
   SEASON_ORDER,
   cycleMeal,
   mealChipLabel,
+  mesaTags,
   timeLine,
   toggleSeason,
 } from "@/lib/mesa"
@@ -60,6 +62,11 @@ export function MesaProbar() {
   const no = useMesaNo()
   const undo = useMesaUndoNo()
   const tags = useMesaTags()
+  // The mesa is the revisora's whole app (her home-screen icon lands here):
+  // no «Inicio» to a menu she doesn't use, and «Por hoy, basta» closes here.
+  const { user } = useAuth()
+  const isReviewer = user?.role === "reviewer"
+  const [paused, setPaused] = useState(false)
 
   const [list, setList] = useState<MesaRecipe[]>([])
   const [total, setTotal] = useState(0)
@@ -81,7 +88,7 @@ export function MesaProbar() {
     return () => clearTimeout(t)
   }, [notice])
 
-  const current = list[0] ?? null
+  const current = paused ? null : (list[0] ?? null)
 
   function next() {
     setList((l) => l.slice(1))
@@ -142,18 +149,32 @@ export function MesaProbar() {
   return (
     <div className="fixed inset-0 flex flex-col gap-4 overflow-y-auto bg-cream px-5 pb-[calc(16px+var(--safe-bottom))] pt-[calc(16px+var(--safe-top))] font-body text-ink lg:px-10" data-testid="mesa">
       <header className="flex items-center justify-between gap-4">
-        <Link href="/menu" className="inline-flex min-h-[44px] items-center gap-2 text-[18px] font-medium">
-          <ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />
-          Inicio
-        </Link>
+        {isReviewer ? (
+          <span aria-hidden="true" className="min-w-[120px]" />
+        ) : (
+          <Link href="/menu" className="inline-flex min-h-[44px] items-center gap-2 text-[18px] font-medium">
+            <ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />
+            Inicio
+          </Link>
+        )}
         {current && (
           <span className="text-[17px] text-ink-mid">
             Receta <strong className="text-ink">{position}</strong> de {total} <span className="text-ink-muted">· de 10 en 10</span>
           </span>
         )}
-        <Link href="/menu" className="min-h-[44px] content-center text-[17px] text-ink-mid">
-          Por hoy, basta
-        </Link>
+        {isReviewer ? (
+          current ? (
+            <button type="button" onClick={() => setPaused(true)} className="min-h-[44px] min-w-[120px] text-right text-[17px] text-ink-mid">
+              Por hoy, basta
+            </button>
+          ) : (
+            <span aria-hidden="true" className="min-w-[120px]" />
+          )
+        ) : (
+          <Link href="/menu" className="min-h-[44px] content-center text-[17px] text-ink-mid">
+            Por hoy, basta
+          </Link>
+        )}
       </header>
 
       {queue.isLoading && <p className="m-auto text-[19px] text-ink-mid">Buscando las recetas que esperan tu sí…</p>}
@@ -170,17 +191,25 @@ export function MesaProbar() {
         <div className="m-auto flex max-w-[560px] flex-col items-center gap-5 text-center" data-testid="mesa-fin">
           <h1 className="font-display text-[44px] leading-none tracking-[-0.025em]">{total - done > 0 ? "Por hoy has terminado" : "No queda ninguna"}</h1>
           <p className="text-[19px] leading-snug text-ink-mid">
-            {total - done > 0 ? `Quedan ${total - done} esperando. Cuando quieras, otras 10.` : "Todas las recetas tienen ya tu respuesta. Gracias."}
+            {total - done > 0
+              ? `Quedan ${total - done} esperando. Cuando quieras, ${paused ? "seguimos" : "otras 10"}.`
+              : "Todas las recetas tienen ya tu respuesta. Gracias."}
           </p>
           <div className="flex gap-3">
             {total - done > 0 && (
-              <button type="button" onClick={() => queue.refetch()} className="min-h-[60px] rounded-full bg-ink px-8 text-[19px] font-semibold text-cream">
-                Otras 10
+              <button
+                type="button"
+                onClick={() => (paused ? setPaused(false) : queue.refetch())}
+                className="min-h-[60px] rounded-full bg-ink px-8 text-[19px] font-semibold text-cream"
+              >
+                {paused ? "Seguir" : "Otras 10"}
               </button>
             )}
-            <Link href="/menu" className="inline-flex min-h-[60px] items-center rounded-full border-2 border-border px-8 text-[19px] font-semibold">
-              Volver
-            </Link>
+            {!isReviewer && (
+              <Link href="/menu" className="inline-flex min-h-[60px] items-center rounded-full border-2 border-border px-8 text-[19px] font-semibold">
+                Volver
+              </Link>
+            )}
           </div>
         </div>
       )}
@@ -281,10 +310,10 @@ export function MesaProbar() {
                     <dd>{current.fridgeDays} días</dd>
                   </>
                 )}
-                {current.tags.length > 0 && (
+                {mesaTags(current).length > 0 && (
                   <>
                     <dt className="text-ink-mid">Etiquetas</dt>
-                    <dd>{current.tags.join(" · ")}</dd>
+                    <dd>{mesaTags(current).join(" · ")}</dd>
                   </>
                 )}
                 <dt className="text-ink-mid">Alérgenos</dt>

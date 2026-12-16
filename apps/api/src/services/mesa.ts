@@ -45,10 +45,12 @@ const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ?
 
 /**
  * Pure: does this catalogue draft wait for her yes? Not judged yet, no
- * allergen doubt, no audit issue.
+ * allergen doubt, no audit issue, and no fix of hers held for Miguel
+ * (`MESA_FIX_TAG`, «Arreglar»: back once the recipe is fixed).
  */
-export function inMesaQueue(source: Partial<CatalogSourceInfo> | null | undefined): boolean {
+export function inMesaQueue(source: Partial<CatalogSourceInfo> | null | undefined, internalTags?: readonly string[] | null): boolean {
   const s = source ?? {}
+  if ((internalTags ?? []).includes(MESA_FIX_TAG)) return false
   if (typeof s.reviewOk === 'boolean') return false
   if (s.allergenDoubt) return false
   return !(Array.isArray(s.auditIssues) && s.auditIssues.length > 0)
@@ -89,6 +91,7 @@ function queueWhere() {
     sql`NOT (coalesce(${recipes.catalogSource}, '{}'::jsonb) ? 'reviewOk')`,
     sql`coalesce((${recipes.catalogSource}->>'allergenDoubt')::boolean, false) = false`,
     sql`jsonb_array_length(coalesce(${recipes.catalogSource}->'auditIssues', '[]'::jsonb)) = 0`,
+    sql`NOT (${tagsOf} @> ARRAY[${MESA_FIX_TAG}]::text[])`,
   )
 }
 
@@ -174,6 +177,12 @@ const COLUMNS = {
   catalogSource: recipes.catalogSource,
 }
 
+/** One recipe as her card shows it, as it is now (after «Arreglar»), or null. */
+export async function loadMesaCard(id: string, db: Db = defaultDb): Promise<MesaRecipe | null> {
+  const [row] = await db.select(COLUMNS).from(recipes).where(eq(recipes.id, id))
+  return row ? mesaRecipeView(row as MesaRow) : null
+}
+
 /**
  * Pure (D-1065): which published recipes fill the rest of her sitting — the
  * most used first (times in a menu plus times cooked), then the oldest.
@@ -257,7 +266,7 @@ async function lockQueued(tx: Tx, id: string) {
     .where(and(eq(recipes.id, id), isNull(recipes.authorId)))
     .for('update')
   if (!row) return null
-  const queued = row.status === DRAFT ? inMesaQueue(row.catalogSource) : row.status === PUBLISHED && inPublishedReview(row.internalTags)
+  const queued = row.status === DRAFT ? inMesaQueue(row.catalogSource, row.internalTags) : row.status === PUBLISHED && inPublishedReview(row.internalTags)
   if (!queued) return null
   return { ...row, kind: row.status === DRAFT ? ('nueva' as const) : ('publicada' as const), source: (row.catalogSource ?? {}) as Partial<CatalogSourceInfo> }
 }
@@ -390,6 +399,6 @@ export async function approveFromMesa(
       return { ok: true, id, name: locked.name, batch: locked.importBatch ?? 'catalogo', waitingPhoto: false } as const
     })
   }
-  if (!row || row.status !== DRAFT || !inMesaQueue(row.catalogSource)) return { ok: false, code: 'NOT_FOUND' }
+  if (!row || row.status !== DRAFT || !inMesaQueue(row.catalogSource, row.internalTags)) return { ok: false, code: 'NOT_FOUND' }
   return publish(id, reviewerId)
 }

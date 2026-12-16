@@ -1,11 +1,11 @@
 /**
- * La mesa de la Yaya (D-1045, specs/mesa-yaya.md): her queue and her four
- * actions. The page keeps its own copy of the 10 it is showing; a fresh
+ * La mesa de la Yaya (D-1045, specs/mesa-yaya.md): her queue and her
+ * actions, «Arreglar» included (D-1065). The page keeps its own copy of the 10 it is showing; a fresh
  * fetch («Otras 10») brings the next ones.
  */
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api"
-import type { MesaNoInput, MesaQueue, MesaRecipe, MesaTagsPatch } from "@ona/shared"
+import type { MesaArreglo, MesaGuardarArregloInput, MesaNoInput, MesaPropuesta, MesaQueue, MesaRecipe, MesaTagsPatch } from "@ona/shared"
 
 export function useMesaQueue(enabled: boolean) {
   return useQuery({
@@ -38,5 +38,19 @@ export function useMesaUndoNo() {
 export function useMesaTags() {
   return useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: MesaTagsPatch }) => api.patch<MesaRecipe>(`/mesa/recetas/${id}/etiquetas`, patch),
+  })
+}
+
+/** «Arreglar»: what she says → the changes Mimo reads in it (nothing saved yet). */
+export function useMesaFixProposal() {
+  return useMutation({
+    mutationFn: ({ id, texto }: { id: string; texto: string }) => api.post<MesaPropuesta>(`/mesa/recetas/${id}/arreglar`, { texto }),
+  })
+}
+
+/** «Arreglar»: what she accepted, saved at once (allergen changes held for Miguel). */
+export function useMesaFixSave() {
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: MesaGuardarArregloInput }) => api.post<MesaArreglo>(`/mesa/recetas/${id}/arreglar/guardar`, input),
   })
 }

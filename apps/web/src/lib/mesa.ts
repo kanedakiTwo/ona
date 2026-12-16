@@ -85,7 +85,7 @@ export function mesaCopy(kind: MesaRecipe["kind"]) {
         no: "Hay que mirarla",
         yes: "Está bien",
         yesPending: "Guardando…",
-        footer: "«Está bien» la deja como está. «Hay que mirarla» la manda a la cocina, o la quita si tú lo decides.",
+        footer: "«Está bien» la deja como está. «Arreglar» la cambia al momento. «Hay que mirarla» la manda a la cocina, o la quita si tú lo decides.",
         yesDone: (name: string) => `«${name}» se queda como está. Gracias.`,
         dialogTitle: "¿Qué le pasa?",
       }
@@ -94,7 +94,7 @@ export function mesaCopy(kind: MesaRecipe["kind"]) {
         no: "No",
         yes: "Sí, vale",
         yesPending: "Publicando…",
-        footer: "«Sí, vale» la publica: desde ese momento la ven todas las casas.",
+        footer: "«Arreglar» la cambia antes de decidir. «Sí, vale» la publica: desde ese momento la ven todas las casas.",
         yesDone: (name: string, waitingPhoto = false) => (waitingPhoto ? `«${name}» saldrá en cuanto tenga su foto.` : `«${name}» ya está a la vista de todos.`),
         dialogTitle: "¿Por qué no?",
       }

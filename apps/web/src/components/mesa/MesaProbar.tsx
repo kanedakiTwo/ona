@@ -7,12 +7,15 @@
  * uses, changed by touch; below, «No» (with its reason) and «Sí, vale»
  * (publishes it). Ten at a time. After the new ones, the recipes already
  * published, once each (D-1065): «Está bien» or «Hay que mirarla» (to the
- * kitchen, or out of the catalogue if she decides so).
+ * kitchen, or out of the catalogue if she decides so). On any of them,
+ * «Arreglar»: she says what she'd change and what she accepts is saved at
+ * once (MesaArreglar).
  */
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Check, ChevronLeft, X } from "lucide-react"
-import { MESA_NO_REASONS, MESA_NO_REASON_LABEL, type MesaNoReason, type MesaRecipe, type MesaTagsPatch } from "@ona/shared"
+import { Check, ChevronLeft, PencilLine, X } from "lucide-react"
+import { MESA_NO_REASONS, MESA_NO_REASON_LABEL, type MesaArreglo, type MesaNoReason, type MesaRecipe, type MesaTagsPatch } from "@ona/shared"
+import { MesaArreglar } from "./MesaArreglar"
 import { useMesaNo, useMesaQueue, useMesaTags, useMesaUndoNo, useMesaYes } from "@/hooks/useMesa"
 import { allergenLabel } from "@/lib/recipeView"
 import { useAuth } from "@/lib/auth"
@@ -77,6 +80,9 @@ export function MesaProbar() {
   const [total, setTotal] = useState(0)
   const [done, setDone] = useState(0)
   const [noStep, setNoStep] = useState<NoStep | null>(null)
+  const [fixing, setFixing] = useState<MesaRecipe | null>(null)
+  // Bumped after «Arreglar» saves, so the recipe page on the left shows the fix.
+  const [frame, setFrame] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
@@ -139,6 +145,18 @@ export function MesaProbar() {
   function afterNo() {
     setNoStep(null)
     next()
+  }
+
+  function afterFix(arreglo: MesaArreglo | null) {
+    setFixing(null)
+    if (!arreglo) return
+    const fresh = arreglo.recipe
+    if (fresh) {
+      setList((l) => (l[0]?.id === fresh.id ? [fresh, ...l.slice(1)] : l))
+      setFrame((f) => f + 1)
+    }
+    // Held for Miguel (it touched the allergens): the recipe leaves her queue until it is fixed.
+    if (arreglo.parados.length) next()
   }
 
   async function changeTags(patch: MesaTagsPatch, optimistic: Partial<MesaRecipe>) {
@@ -230,7 +248,7 @@ export function MesaProbar() {
             <section className="flex min-h-[560px] flex-col gap-2 lg:w-[406px] lg:flex-shrink-0">
               <span className={kicker}>Así la verá la gente</span>
               <div className="mx-auto w-full max-w-[406px] flex-1 overflow-hidden rounded-[34px] border-8 border-ink bg-cream">
-                <iframe key={current.id} src={`/recipes/${current.id}`} title={`Así la verá la gente: ${current.name}`} className="h-full min-h-[540px] w-full border-0" />
+                <iframe key={`${current.id}-${frame}`} src={`/recipes/${current.id}`} title={`Así la verá la gente: ${current.name}`} className="h-full min-h-[540px] w-full border-0" />
               </div>
             </section>
 
@@ -351,7 +369,7 @@ export function MesaProbar() {
             </section>
           </div>
 
-          <nav className="grid grid-cols-2 gap-4" aria-label="Tu respuesta">
+          <nav className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1fr)] gap-4" aria-label="Tu respuesta">
             <button
               type="button"
               onClick={() => setNoStep({ recipe: current, reason: null, note: "", sent: false, retirar: false })}
@@ -359,6 +377,14 @@ export function MesaProbar() {
             >
               <X size={26} strokeWidth={2.4} aria-hidden="true" />
               {copy.no}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFixing(current)}
+              className="flex h-[70px] items-center justify-center gap-2.5 rounded-full border-2 border-ink bg-paper text-[24px] font-semibold text-ink"
+            >
+              <PencilLine size={24} strokeWidth={2.2} aria-hidden="true" />
+              Arreglar
             </button>
             <button
               type="button"
@@ -465,6 +491,8 @@ export function MesaProbar() {
           </div>
         </div>
       )}
+
+      {fixing && <MesaArreglar recipe={fixing} onClose={afterFix} />}
 
       {notice && (
         <div role="status" className="fixed inset-x-0 bottom-[calc(110px+var(--safe-bottom))] z-20 mx-auto w-fit max-w-[90vw] rounded-full bg-ink px-6 py-3 text-[17px] text-cream shadow-lg">

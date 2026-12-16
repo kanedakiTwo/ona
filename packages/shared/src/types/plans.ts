@@ -456,6 +456,12 @@ export function trialDaysLeftLabel(daysLeft: number): string {
   return daysLeft === 1 ? 'Te queda 1 día de prueba' : `Te quedan ${daysLeft} días de prueba`
 }
 
+/** Ajustes → Suscripción during the trial (Miguel, 2026-12-16: «Sin plan» read as having nothing): «Prueba gratis · te quedan 12 días». */
+export function trialHubLabel(daysLeft: number): string {
+  if (daysLeft <= 0) return 'Prueba gratis · último día'
+  return daysLeft === 1 ? 'Prueba gratis · te queda 1 día' : `Prueba gratis · te quedan ${daysLeft} días`
+}
+
 /**
  * What Gratis hears when it tries Mimo (API 402 `PLAN_GRATIS`, Mimo's panel
  * on the web, Mimo on WhatsApp once a day). Legal reviews it.

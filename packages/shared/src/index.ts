@@ -538,6 +538,7 @@ export {
   planAllows,
   trialLastDayLabel,
   trialDaysLeftLabel,
+  trialHubLabel,
   FOUNDER_OFFER_FALLBACK_DAY,
   founderPriceIfSubscribing,
   founderOfferStands,

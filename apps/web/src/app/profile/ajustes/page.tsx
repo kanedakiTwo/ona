@@ -24,7 +24,7 @@ import {
   Shield,
   Wrench,
 } from 'lucide-react'
-import { grantSummary, subscriptionSummary } from '@ona/shared'
+import { grantSummary, subscriptionSummary, trialHubLabel } from '@ona/shared'
 import { MenuSheet, SheetAction } from '@/components/menu/MenuSheet'
 import { GroupLabel, MoreButton, ProfileCard, ProfileHubLink, Switch } from '../sections/ProfileCards'
 import { SUB_LIST, SubPage } from '@/components/profile/SubPage'
@@ -241,7 +241,9 @@ function PlanBlock() {
             ? 'Beta: Plus gratis'
             : billing.data.access?.state === 'gratis'
               ? 'Plan Gratis'
-              : 'Sin plan'
+              : billing.data.access?.state === 'trial' && billing.data.access.daysLeft != null
+                ? trialHubLabel(billing.data.access.daysLeft)
+                : 'Sin plan'
   return (
     <section aria-labelledby="settings-plan-title" data-testid="settings-plan" className="grid gap-3">
       <span id="settings-plan-title">

@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { eq, sql } from 'drizzle-orm'
-import { PLAN_GRANT_SEATS, TRIAL_DAYS, TRIAL_ENDING_NOTICE_DAYS, grantEndsAt } from '@ona/shared'
+import { PLAN_GRANT_SEATS, grantEndsAt } from '@ona/shared'
 import { API_URL, reachable } from './smokeEnv.js'
 import { db } from '../db/connection.js'
 import { users } from '../db/schema.js'
@@ -86,15 +86,9 @@ describe.skipIf(!reachable)('plazas regaladas', () => {
 
     // The trial-ending email and the founder offer leave out a household with a live seat (the SQL runs).
     const c = await register('c')
-<<<<<<< f47606b5c97c4d58399fe32883006f94d50c5825
-    // The last days of c's trial, counted from today (a fixed 27 December left out
-    // a household created after the 16th at 10:00 UTC).
-    const lastTrialDays = new Date(Date.now() + (TRIAL_DAYS - TRIAL_ENDING_NOTICE_DAYS) * DAY)
-=======
     // 12 days after c's sign-up: inside the trial-ending window (it was a fixed
     // 2026-12-27, which stopped matching anyone who signed up after 2026-12-16 10:00 UTC).
     const lastTrialDays = new Date(Date.now() + 12 * DAY)
->>>>>>> 78e78bb128e87a70607dc603a59e23945dc54fe3
     const trialIds = (await createDbTrialEmailRepo().listCandidates(lastTrialDays)).map((x) => x.householdId)
     const offerIds = (await createDbOfferRepo().listCandidates(lastTrialDays)).map((x) => x.householdId)
     expect(trialIds).toContain(c.householdId)

@@ -4,7 +4,7 @@
  * (bare: no tab bar, no sidebar, no Mimo; but only with an account).
  */
 import { describe, expect, it } from 'vitest'
-import { cycleMeal, mealChipLabel, mesaTags, reviewerHome, timeLine, toggleSeason } from '../../../web/src/lib/mesa'
+import { cycleMeal, mealChipLabel, mesaCopy, mesaPosition, mesaTags, reviewerHome, timeLine, toggleSeason } from '../../../web/src/lib/mesa'
 import { isBareRoute, needsAccount } from '../../../web/src/lib/routeAccess'
 
 describe('los botones de «¿Cuándo?»', () => {
@@ -62,5 +62,20 @@ describe('/mesa en la app', () => {
   it('full screen, but only with an account', () => {
     expect(isBareRoute('/mesa')).toBe(true)
     expect(needsAccount('/mesa')).toBe(true)
+  })
+})
+
+describe('D-1065 · lo que dicen la tarjeta y los botones', () => {
+  it('a new one is published by «Sí, vale»; one already published stays with «Está bien»', () => {
+    expect(mesaCopy('nueva')).toMatchObject({ yes: 'Sí, vale', no: 'No', badge: 'Nueva · todavía no la ve nadie' })
+    expect(mesaCopy('publicada')).toMatchObject({ yes: 'Está bien', no: 'Hay que mirarla', badge: 'Ya publicada · la ven las casas', dialogTitle: '¿Qué le pasa?' })
+    expect(mesaCopy('nueva').yesDone('Pisto', true)).toBe('«Pisto» saldrá en cuanto tenga su foto.')
+    expect(mesaCopy('publicada').yesDone('Pisto')).toBe('«Pisto» se queda como está. Gracias.')
+  })
+
+  it('where she is: in the sitting and, while some are left, in the catalogue', () => {
+    expect(mesaPosition(3, 10, { hechas: 120, total: 516 })).toBe('Receta 3 de 10 · llevas 120 de 516 del catálogo')
+    expect(mesaPosition(1, 6, { hechas: 516, total: 516 })).toBe('Receta 1 de 6')
+    expect(mesaPosition(1, 6, undefined)).toBe('Receta 1 de 6')
   })
 })

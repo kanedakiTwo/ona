@@ -71,3 +71,37 @@ export function mesaTags(r: Pick<MesaRecipe, "tags">): string[] {
 export function reviewerHome(role: string | null | undefined): "/mesa" | null {
   return role === "reviewer" ? "/mesa" : null
 }
+
+/**
+ * D-1065: what her card and its buttons say. A new recipe (a draft) is
+ * published by her «Sí, vale»; one already published (she goes over the whole
+ * catalogue) stays as it is with «Está bien», or goes back to the kitchen —
+ * or out, if she says so — with «Hay que mirarla».
+ */
+export function mesaCopy(kind: MesaRecipe["kind"]) {
+  return kind === "publicada"
+    ? {
+        badge: "Ya publicada · la ven las casas",
+        no: "Hay que mirarla",
+        yes: "Está bien",
+        yesPending: "Guardando…",
+        footer: "«Está bien» la deja como está. «Hay que mirarla» la manda a la cocina, o la quita si tú lo decides.",
+        yesDone: (name: string) => `«${name}» se queda como está. Gracias.`,
+        dialogTitle: "¿Qué le pasa?",
+      }
+    : {
+        badge: "Nueva · todavía no la ve nadie",
+        no: "No",
+        yes: "Sí, vale",
+        yesPending: "Publicando…",
+        footer: "«Sí, vale» la publica: desde ese momento la ven todas las casas.",
+        yesDone: (name: string, waitingPhoto = false) => (waitingPhoto ? `«${name}» saldrá en cuanto tenga su foto.` : `«${name}» ya está a la vista de todos.`),
+        dialogTitle: "¿Por qué no?",
+      }
+}
+
+/** D-1065: «Receta 3 de 10 · llevas 120 de 516» (the catalogue part only while she has some left to go over). */
+export function mesaPosition(position: number, batch: number, repaso: { hechas: number; total: number } | undefined): string {
+  const head = `Receta ${position} de ${batch}`
+  return repaso && repaso.total > 0 && repaso.hechas < repaso.total ? `${head} · llevas ${repaso.hechas} de ${repaso.total} del catálogo` : head
+}

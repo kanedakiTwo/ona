@@ -101,7 +101,8 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15-alpine
+        # La copia oficial de Amazon: Docker Hub corta a las máquinas de GitHub con 429 (16-dic).
+        image: public.ecr.aws/docker/library/postgres:15-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -256,7 +257,8 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15-alpine
+        # La copia oficial de Amazon: Docker Hub corta a las máquinas de GitHub con 429 (16-dic).
+        image: public.ecr.aws/docker/library/postgres:15-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

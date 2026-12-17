@@ -456,6 +456,12 @@ export function trialDaysLeftLabel(daysLeft: number): string {
   return daysLeft === 1 ? 'Te queda 1 día de prueba' : `Te quedan ${daysLeft} días de prueba`
 }
 
+/** Ajustes → Suscripción during the trial (Miguel, 2026-12-16: «Sin plan» read as having nothing): «Prueba gratis · te quedan 12 días». */
+export function trialHubLabel(daysLeft: number): string {
+  if (daysLeft <= 0) return 'Prueba gratis · último día'
+  return daysLeft === 1 ? 'Prueba gratis · te queda 1 día' : `Prueba gratis · te quedan ${daysLeft} días`
+}
+
 /**
  * What Gratis hears when it tries Mimo (API 402 `PLAN_GRATIS`, Mimo's panel
  * on the web, Mimo on WhatsApp once a day). Legal reviews it.
@@ -676,7 +682,7 @@ export function subscriptionSummary(sub: NonNullable<BillingState['subscription'
 // ─── Plazas regaladas (Miguel, 11-dic) ───────────────────────
 
 /** Seats given at once (active or waiting to start): never more. */
-export const PLAN_GRANT_SEATS = 15
+export const PLAN_GRANT_SEATS = 45
 /** How long a given seat lasts, in calendar months. */
 export const GRANT_MONTHS = 3
 /** A seat whose household hasn't really used Mimoia for this many days is freed (the daily rotation). */

@@ -1,7 +1,7 @@
 /**
- * «Plazas regaladas» (11-dic, specs/billing.md): 15 seats of Esencial for
+ * «Plazas regaladas» (11-dic, specs/billing.md): 45 seats of Esencial for
  * 3 months without Stripe. Access with a seat (never Gratis, no 402; Stripe
- * wins), the default dates, the cap of 15, the admin routes and the daily
+ * wins), the default dates, the cap of 45, the admin routes and the daily
  * rotation at 21 days without real use (with and without use).
  */
 import express, { type RequestHandler } from 'express'
@@ -156,12 +156,12 @@ describe('access with a seat', () => {
   })
 })
 
-describe('cap of 15', () => {
+describe('cap of 45', () => {
   const dates = { startsAt: BETA_TRIAL_END, endsAt: grantEndsAt(BETA_TRIAL_END), now: new Date('2026-12-11T10:00:00Z') }
-  it('the 16th is refused; one per household', () => {
-    expect(PLAN_GRANT_SEATS).toBe(15)
-    expect(grantRefusal({ liveSeats: 14, householdHasLive: false, ...dates })).toBeNull()
-    expect(grantRefusal({ liveSeats: 15, householdHasLive: false, ...dates })).toBe('SEATS_FULL')
+  it('the 46th is refused; one per household', () => {
+    expect(PLAN_GRANT_SEATS).toBe(45)
+    expect(grantRefusal({ liveSeats: 44, householdHasLive: false, ...dates })).toBeNull()
+    expect(grantRefusal({ liveSeats: 45, householdHasLive: false, ...dates })).toBe('SEATS_FULL')
     expect(grantRefusal({ liveSeats: 3, householdHasLive: true, ...dates })).toBe('ALREADY_GRANTED')
     expect(grantRefusal({ liveSeats: 3, householdHasLive: false, ...dates, startsAt: new Date('2026-01-01'), endsAt: new Date('2026-04-01') })).toBe('BAD_DATES')
   })
@@ -225,10 +225,10 @@ describe('admin routes', () => {
     expect((await call('GET', '/admin/plan-grants', undefined, false)).status).toBe(403)
   })
 
-  it('GET: «N de 15 en uso» and each seat with its days without use', async () => {
+  it('GET: «N de 45 en uso» and each seat with its days without use', async () => {
     const { call } = await adminApp()
     const body = await (await call('GET', '/admin/plan-grants')).json()
-    expect(body).toMatchObject({ seats: 15, inUse: 1 })
+    expect(body).toMatchObject({ seats: 45, inUse: 1 })
     expect(body.grants[0]).toMatchObject({ householdName: 'Casa de prueba', ownerEmail: 'titular@example.com', plan: 'esencial', note: 'creadora', active: false, idleDays: null })
   })
 
@@ -248,11 +248,11 @@ describe('admin routes', () => {
     expect(created[0].endsAt).toEqual(new Date('2027-03-14T23:00:00Z'))
   })
 
-  it('POST: 409 with a clear message when the 15 are given; 404 unknown email; 400 without a reason', async () => {
-    const full = await adminApp({ create: async () => ({ ok: false, code: 'SEATS_FULL', liveSeats: 15 }) })
+  it('POST: 409 with a clear message when the 45 are given; 404 unknown email; 400 without a reason', async () => {
+    const full = await adminApp({ create: async () => ({ ok: false, code: 'SEATS_FULL', liveSeats: 45 }) })
     const r = await full.call('POST', '/admin/plan-grants', { email: 'titular@example.com', note: 'creadora' })
     expect(r.status).toBe(409)
-    expect(await r.json()).toEqual({ error: 'Ya están las 15 plazas repartidas. Quita una antes de regalar otra.', code: 'SEATS_FULL' })
+    expect(await r.json()).toEqual({ error: 'Ya están las 45 plazas repartidas. Quita una antes de regalar otra.', code: 'SEATS_FULL' })
     const twice = await adminApp({ create: async () => ({ ok: false, code: 'ALREADY_GRANTED', liveSeats: 3 }) })
     expect((await twice.call('POST', '/admin/plan-grants', { email: 'titular@example.com', note: 'x' })).status).toBe(409)
     const { call } = await adminApp()
@@ -309,7 +309,7 @@ describe('rotation: 21 days without real use frees the seat', () => {
     expect(sent).toHaveLength(1)
     expect(sent[0].to).toBe('admin@example.com')
     expect(sent[0].subject).toBe('Plaza libre: Casa de prueba')
-    expect(sent[0].text).toContain('Plaza libre: Casa de prueba (titular@example.com) llevaba 21 días sin usar Mimoia. Quedan 11 plazas libres.')
+    expect(sent[0].text).toContain(`Plaza libre: Casa de prueba (titular@example.com) llevaba 21 días sin usar Mimoia. Quedan ${PLAN_GRANT_SEATS - 4} plazas libres.`)
   })
 
   it('with real use in the last 21 days → kept', async () => {

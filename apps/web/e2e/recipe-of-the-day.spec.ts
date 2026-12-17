@@ -9,6 +9,7 @@
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { test, expect, type Page } from '@playwright/test'
+import { recipePath } from '@ona/shared'
 import { testDatabaseUrl } from './_catalogDrafts'
 
 type PgClient = {
@@ -109,7 +110,7 @@ test.describe('La receta del día', () => {
     await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', new RegExp(`/receta-del-dia/${today}/foto/horizontal$`))
 
     await main.getByRole('link', { name: 'Ver la receta' }).click()
-    await expect(page).toHaveURL(new RegExp(`/recipes/${recipeId}$`))
+    await expect(page).toHaveURL(new RegExp(`${recipePath({ id: recipeId, name: NAME })}$`))
   })
 
   test('a later day without one shows the last, with its date', async ({ page }) => {

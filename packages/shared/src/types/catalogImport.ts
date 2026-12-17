@@ -154,6 +154,8 @@ export const cocinaRecipeSchema = catalogRewriteLabelsSchema.extend({
   soloCasera: z.boolean().optional(),
   /** PRO-1341: «Si no la haces», on a base. */
   siNoLaHaces: boughtBaseSchema.nullish(),
+  /** D-1045: the catador's opinion (its «veredicto» and «porque»), shown at La mesa de la Yaya. */
+  catador: z.object({ verdict: z.string().trim().min(1).max(60), why: z.string().trim().max(600).nullish() }).nullish(),
 })
 
 export const cocinaBatchFileSchema = z.preprocess(

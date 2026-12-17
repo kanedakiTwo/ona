@@ -1,5 +1,6 @@
 import type { NextConfig } from 'next'
 import withPWA from 'next-pwa'
+import { NOINDEX_OTHER_HOSTS } from './src/lib/robots'
 
 const nextConfig: NextConfig = {
   transpilePackages: ['@ona/shared'],
@@ -34,6 +35,11 @@ const nextConfig: NextConfig = {
     // recipe photos with plain <img>; next/image (one call site) just emits
     // the original URL.
     unoptimized: true,
+  },
+  // Only mimoia.com in search engines: staging and the Railway addresses get
+  // `X-Robots-Tag: noindex` on every page (lib/robots.ts).
+  async headers() {
+    return [NOINDEX_OTHER_HOSTS]
   },
   // One canonical host. Railway serves both mimoia.com and www.mimoia.com
   // (each with its own cert); www bounces to the apex keeping path + query.

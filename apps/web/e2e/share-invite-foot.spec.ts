@@ -13,6 +13,7 @@
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { test, expect, type Page } from '@playwright/test'
+import { recipePath } from '@ona/shared'
 import { completeOnboarding, e2eInvite, generateWeekWithListRows, registerFreshUser, submitRegisterForm, uniqueId } from './_helpers'
 import { testDatabaseUrl } from './_catalogDrafts'
 import { pinClock } from './_clock'
@@ -63,7 +64,7 @@ test('the shared list and the shared recipe carry the household’s «Hecho con 
   await expect(async () => {
     await page.evaluate(() => navigator.clipboard.writeText(''))
     await page.getByRole('button', { name: /compartir receta/i }).first().click()
-    await expect.poll(() => clipboard(page), { timeout: 3_000 }).toContain(`/recipes/${recipe.id}?ref=receta&invita=${code}`)
+    await expect.poll(() => clipboard(page), { timeout: 3_000 }).toContain(`${recipePath(recipe)}?ref=receta&invita=${code}`)
   }).toPass({ timeout: 30_000 })
 
   // Whoever opens it, signed out, sees the foot and keeps the code on the way in.

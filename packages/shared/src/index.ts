@@ -384,6 +384,8 @@ export {
   matchesCatalogIntent,
 } from './utils/catalog.js'
 export type { CatalogScope, CatalogRecipeLike, CatalogFilterState, CatalogIntent } from './utils/catalog.js'
+export { parseRecipeRef, pickRecipeByRef, recipeIdRange, recipePath, recipeSlug } from './utils/recipePath.js'
+export type { RecipeRef } from './utils/recipePath.js'
 export { madeWithMimoLine, menuShareText, recipeSharePayload, shortInviteLink, shoppingListShareText, shoppingListShareUrl, withOnaFooter } from './utils/sharePayloads.js'
 export { shoppingProgress, parseShoppingAmount } from './utils/shoppingProgress.js'
 export type { ShoppingProgress } from './utils/shoppingProgress.js'
@@ -538,6 +540,7 @@ export {
   planAllows,
   trialLastDayLabel,
   trialDaysLeftLabel,
+  trialHubLabel,
   FOUNDER_OFFER_FALLBACK_DAY,
   founderPriceIfSubscribing,
   founderOfferStands,

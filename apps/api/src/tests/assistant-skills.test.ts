@@ -944,8 +944,8 @@ describe('swap_meal', () => {
       const { sumDinersByRecipe } = await import('../services/shoppingList.js')
       vi.mocked(createRecipeFromParts).mockClear()
       const menu = freshMenu()
-      // queries: menu → candidates by name (none) → loose by words (none) → update
-      const db = makeDb([menu], [], [], [{ ...menu }])
+      // queries: menu → candidates by name (none) → loose by words (none) → user restrictions (none) → update
+      const db = makeDb([menu], [], [], [{ restrictions: [] }], [{ ...menu }])
       const newRecipe = {
         servings: 4,
         ingredients: [
@@ -967,6 +967,31 @@ describe('swap_meal', () => {
       expect(r.summary).toContain('lista de la compra')
       // The shopping aggregator scales recipe dishes only: the pizza is in.
       expect(sumDinersByRecipe(menu.days as any, 2).get('r-new')).toBe(2)
+    })
+
+    // PRO-1476: a recipe Mimo creates for the slot is checked like a named one.
+    it('a created recipe that breaks an allergy is saved but not placed until the user confirms', async () => {
+      const { createRecipeFromParts } = await import('../services/recipeImport.js')
+      vi.mocked(createRecipeFromParts).mockResolvedValueOnce({ recipeId: 'r-katsu', name: 'Pollo katsu', warnings: [] } as any)
+      const menu = freshMenu()
+      // queries: menu → candidates (none) → loose (none) → user restrictions → recipe → ingredients → steps
+      const db = makeDb(
+        [menu],
+        [],
+        [],
+        [{ restrictions: ['sin gluten'] }],
+        [{ name: 'Pollo katsu', allergens: ['gluten', 'huevo'] }],
+        [{ ingredientName: 'panko', allergenTags: ['gluten'] }],
+        [{ index: 0, text: 'Reboza el pollo.' }],
+      )
+      const r = await skill.handler(
+        { dayIndex: 3, meal: 'dinner', recipeName: 'pollo katsu', newRecipe: { ingredients: [{ name: 'panko', quantity: 100, unit: 'g' }] } },
+        ctx(db),
+      )
+      expect(r.uiHint).toBe('text')
+      expect(r.summary).toMatch(/No he cambiado el menu.*receta del hogar.*sin gluten.*r-katsu.*confirmRestriction/)
+      expect(menu.days[3].dinner).toBeUndefined()
+      expect(menu.days[3].lunch.dishes[0].recipeId).toBe('r-old')
     })
 
     it('if saving the recipe fails, the dish still goes in as a note', async () => {

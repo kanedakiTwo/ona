@@ -575,6 +575,44 @@
       "por": "PRO-61, PRO-193 y Cocina 2026-11-12 (freekeh)"
     },
     {
+      "ingrediente": "Harina de arroz o de maíz (sin gluten)",
+      "alergenos": [],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1476 (hogares de prueba, el katsu de 2026-12-14)"
+    },
+    {
+      "ingrediente": "Panko sin gluten",
+      "alergenos": [],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1476 (hogares de prueba, el katsu de 2026-12-14)"
+    },
+    {
+      "ingrediente": "Ketchup sin gluten",
+      "alergenos": [],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1476 (hogares de prueba, el katsu de 2026-12-14)"
+    },
+    {
+      "ingrediente": "Salsa Worcestershire sin gluten",
+      "alergenos": [
+        "pescado"
+      ],
+      "dudas": [
+        "sulfitos"
+      ],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1476 (hogares de prueba, el katsu de 2026-12-14)",
+      "nota": "Sin gluten, pero lleva anchoa; los sulfitos dependen de la marca."
+    },
+    {
+      "ingrediente": "Tamari sin gluten",
+      "alergenos": [
+        "soja"
+      ],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1476 (hogares de prueba, el katsu de 2026-12-14)"
+    },
+    {
       "ingrediente": "copos de avena",
       "alergenos": [
         "gluten"

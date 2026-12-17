@@ -74,6 +74,7 @@ import { RecipeWaitlistCta } from "@/components/recipes/RecipeWaitlistCta"
 import { createdStripText } from "@/lib/recipeQuickSummary"
 import { useReferralLink } from "@/components/referrals/InviteHouseholdButton"
 import { rememberSignupAttribution } from "@/lib/signupAttribution"
+import { MesaRevisarLink } from "@/components/mesa/MesaRevisarLink"
 
 /**
  * Recipe detail — "D · Luz y foto" (2026-10-08).
@@ -549,6 +550,7 @@ export default function RecipeDetailPage() {
   const header = (
     <>
       <RecipeHeader recipe={timed ?? recipe} tags={tags} isDesktop={isDesktop} />
+      {user?.role === "reviewer" && !recipe.authorId && <MesaRevisarLink recipeId={recipe.id} />}
       {justCreated && canEdit && <CreatedStrip recipe={recipe} />}
     </>
   )

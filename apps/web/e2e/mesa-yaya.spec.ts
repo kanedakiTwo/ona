@@ -131,6 +131,86 @@ test('D-1065: a published recipe she goes over says so, shows how far she is in 
   expect(sent).toEqual({ motivo: 'complicada', retirar: true })
 })
 
+test('D-1065 «Arreglar»: she says what she would change, accepts it change by change, and it is saved at once; one held for Miguel moves her on', async ({ page }) => {
+  test.setTimeout(90_000)
+  // Real published recipes for the frame; the queue, Mimo's reading and the save are mocked.
+  const list: Array<{ id: string; name: string }> = await (await page.request.get(`${API_URL}/recipes`)).json()
+  test.skip(list.length < 2, 'needs two published recipes on this API')
+  const [first, second] = list
+  await loginAsAdmin(page)
+  const cardOf = (r: { id: string; name: string }, totalTime = 40) => ({
+    id: r.id, kind: 'publicada', name: r.name, imageUrl: null, mealFit: { lunch: 'perfect' }, seasonFit: {},
+    frequency: null, difficulty: 'easy', course: 'Principal', activeTime: 20, totalTime, freezable: null, fridgeDays: null,
+    tags: [], allergens: [], kcal: null, credit: null, batch: 'catalogo', catador: null,
+  })
+  await page.route('**/mesa/recetas', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { total: 2, repaso: { hechas: 3, total: 516 }, recetas: [cardOf(first), cardOf(second)] } })
+      : route.fallback(),
+  )
+  const said: unknown[] = []
+  await page.route(/\/mesa\/recetas\/[^/]+\/arreglar$/, async (route) => {
+    said.push(route.request().postDataJSON())
+    await route.fulfill({
+      json: {
+        cambios: [
+          { cambio: { tipo: 'tiempo', campo: 'cookTime', minutos: 40 }, que: 'Tiempo de cocción', antes: '20 min', despues: '40 min' },
+          { cambio: { tipo: 'anadir_ingrediente', ingrediente: '6f2a8c1e-0d4b-4c2a-9f1e-2b3c4d5e6f71', nombre: 'Nuez', cantidad: 50, unidad: 'g' }, que: 'Nuez', antes: null, despues: '50 g' },
+        ],
+        nota: 'La foto la cambia la cocina.',
+      },
+    })
+  })
+  const saved: Array<{ texto: string; cambios: Array<{ tipo: string }> }> = []
+  await page.route(/\/mesa\/recetas\/[^/]+\/arreglar\/guardar$/, async (route) => {
+    const body = route.request().postDataJSON()
+    saved.push(body)
+    const held = body.cambios.some((c: { tipo: string }) => c.tipo === 'anadir_ingrediente')
+    await route.fulfill({
+      json: held
+        ? { guardados: [], parados: ['Añadir nuez (50 g)'], recipe: null }
+        : { guardados: ['Tiempo de cocción: 40 min'], parados: [], recipe: cardOf(first, 55) },
+    })
+  })
+
+  await page.goto('/mesa')
+  const panel = page.getByRole('region', { name: 'Lo que usa la cocina' })
+  await expect(panel.getByRole('heading', { name: first.name })).toBeVisible({ timeout: 20_000 })
+
+  // What she says → the changes, none chosen until she says «Vale».
+  await page.getByRole('button', { name: 'Arreglar' }).click()
+  let sheet = page.getByRole('dialog', { name: 'Arreglar la receta' })
+  await sheet.getByRole('textbox', { name: 'Lo que le cambiarías' }).fill('son 40 minutos, no 20, y con nueces')
+  await sheet.getByRole('button', { name: 'Ver los cambios' }).click()
+  await expect(sheet.getByRole('heading', { name: 'Esto es lo que cambiaría' })).toBeVisible()
+  expect(said).toEqual([{ texto: 'son 40 minutos, no 20, y con nueces' }])
+  await expect(sheet.getByText('Tiempo de cocción')).toBeVisible()
+  await expect(sheet.getByTestId('mesa-arreglar-nota')).toHaveText('La foto la cambia la cocina.')
+  await expect(sheet.getByRole('button', { name: 'Guardar 0 cambios' })).toBeDisabled()
+  await sheet.getByRole('button', { name: 'Vale: Tiempo de cocción' }).click()
+  await sheet.getByRole('button', { name: 'Guardar 1 cambio' }).click()
+  await expect(sheet.getByRole('heading', { name: 'Guardado' })).toBeVisible()
+  await expect(sheet.getByText('Ya está en la receta: lo ven todas las casas.')).toBeVisible()
+  expect(saved[0]).toEqual({ texto: 'son 40 minutos, no 20, y con nueces', cambios: [{ tipo: 'tiempo', campo: 'cookTime', minutos: 40 }] })
+  // Back on the same recipe, its card as it is now.
+  await sheet.getByRole('button', { name: 'Seguir con la receta' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(panel.getByRole('heading', { name: first.name })).toBeVisible()
+  await expect(panel.getByText('20 min de trabajo · 55 min en total')).toBeVisible()
+
+  // The nut touches the allergens: held for Miguel, and she moves on to the next recipe.
+  await page.getByRole('button', { name: 'Arreglar' }).click()
+  sheet = page.getByRole('dialog', { name: 'Arreglar la receta' })
+  await sheet.getByRole('textbox', { name: 'Lo que le cambiarías' }).fill('con nueces')
+  await sheet.getByRole('button', { name: 'Ver los cambios' }).click()
+  await sheet.getByRole('button', { name: 'Vale: Nuez' }).click()
+  await sheet.getByRole('button', { name: 'Guardar 1 cambio' }).click()
+  await expect(sheet.getByRole('heading', { name: 'Se lo paso a Miguel' })).toBeVisible()
+  await expect(sheet.getByTestId('mesa-arreglar-parados')).toContainText('Añadir nuez (50 g)')
+  await sheet.getByRole('button', { name: 'Siguiente receta' }).click()
+  await expect(panel.getByRole('heading', { name: second.name })).toBeVisible()
+})
+
 test('a household account never sees the mesa', async ({ page }) => {
   const r = await page.request.post(`${API_URL}/register`, { data: { username: `casa_${uniqueId()}`.slice(0, 30), email: `casa-${uniqueId()}@test.local`, password: 'casa-pass-1', ageConfirmed: true } })
   test.skip(!r.ok(), 'registration closed on this API')

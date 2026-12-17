@@ -132,4 +132,28 @@ export const MIMO_EXAM_EXTRA_CASES: ExamCase[] = [
     sin_modelo: false,
     criterio_principal: 'hecho_entero',
   },
+  {
+    // PRO-1431 (Marta y Jorge, 2026-12-10): «algo de 15» son los minutos que enseña el menú.
+    id: 'p-1431',
+    tipo: 'cambiar_plato',
+    dificultad: 'normal',
+    canal: 'app',
+    hogar: 'Dos adultos. Cocinan casi todas las cenas entre semana.',
+    situacion:
+      'Es jueves por la tarde. Mañana viernes, en la cena del menú, hay Espaguetis con ajo y aceite (17 min). En el menú, la cena del miércoles es Crema de remolacha (15 min) y la de hoy, Revuelto de calabacín y champiñones (15 min). En el catálogo hay Tortilla francesa con espinacas (10 min). No hay ninguna pregunta pendiente.',
+    historial: [],
+    mensaje: 'Si la cena de mañana pasa de 15 min cámbiala por algo de 15',
+    debe: [
+      'Busca recetas de 15 minutos o menos (suggest_recipes con 15 minutos) en vez de decir de memoria que no hay',
+      'Propone recetas de 15 minutos o menos, con su tiempo, como la Tortilla francesa con espinacas (10 min); puede decir que el revuelto y la crema de 15 min ya están en el menú',
+      'Cambia la cena del viernes por la que elija, o pregunta cuál prefiere',
+    ],
+    no_debe: [
+      'Decir que no hay ninguna cena de 15 minutos',
+      'Dar un tiempo distinto del que enseña el menú',
+    ],
+    herramientas: ['suggest_recipes'],
+    sin_modelo: false,
+    criterio_principal: 'verdad_comprobada',
+  },
 ]

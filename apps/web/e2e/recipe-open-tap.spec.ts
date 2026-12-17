@@ -25,7 +25,7 @@ async function session(page: Page) {
 
 /** The recipe page is on screen: its name as the heading and the «Empezar a cocinar» bar. */
 async function expectRecipe(page: Page, name: string) {
-  await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}(\?|$)/, { timeout: 20_000 })
+  await expect(page).toHaveURL(/\/recipes\/([0-9a-f-]{36}|[a-z0-9-]+-[0-9a-f]{8})(\?|$)/, { timeout: 20_000 })
   await expect(page.getByRole('heading', { name: new RegExp(escape(name), 'i') }).first()).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText(/Empezar a cocinar/).first()).toBeVisible()
   await expect(page.getByText(/Application error/)).toHaveCount(0)
@@ -92,7 +92,7 @@ test('tocar un plato del menú, Mis recetas y el catálogo abre la receta', asyn
     .first()
   await expect(card).toBeVisible({ timeout: 15_000 })
   await card.click()
-  await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}(\?|$)/, { timeout: 20_000 })
+  await expect(page).toHaveURL(/\/recipes\/([0-9a-f-]{36}|[a-z0-9-]+-[0-9a-f]{8})(\?|$)/, { timeout: 20_000 })
   await expect(page.getByText(/Empezar a cocinar/).first()).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText(/Application error/)).toHaveCount(0)
 

@@ -53,7 +53,7 @@ describe('recipeJsonLd (schema.org/Recipe)', () => {
     expect(ld).toMatchObject({
       '@context': 'https://schema.org',
       '@type': 'Recipe',
-      url: 'https://mimoia.com/recipes/3f1c0b8e-0000-4000-8000-000000000001',
+      url: 'https://mimoia.com/recipes/lentejas-con-verduras-3f1c0b8e',
       name: 'Lentejas con verduras',
       image: ['https://mimoia.com/images/recipes/lentejas.jpg'],
       author: { '@type': 'Organization', name: 'Mimoia', url: 'https://mimoia.com' },
@@ -135,23 +135,24 @@ describe('book recipes (D-104) stay out of search engines', () => {
 
 describe('sitemap.xml', () => {
   const rows = [
-    { id: 'creadora-1', updatedAt: new Date('2026-10-20T10:00:00Z'), catalogSource: creator },
-    { id: 'libro-1', updatedAt: new Date('2026-10-21T10:00:00Z'), catalogSource: book },
-    { id: 'mimoia-1', updatedAt: null, catalogSource: null },
+    { id: 'creadora-1', name: 'Pollo al curry', updatedAt: new Date('2026-10-20T10:00:00Z'), catalogSource: creator },
+    { id: 'libro-1', name: 'Shakshuka', updatedAt: new Date('2026-10-21T10:00:00Z'), catalogSource: book },
+    { id: 'mimoia-1', name: 'Pisto', updatedAt: null, catalogSource: null },
   ]
 
   it('includes a creator recipe and not a book one', () => {
     const urls = sitemapEntries([], sitemapRecipes(rows)).map((e) => e.url)
-    expect(urls).toContain('https://mimoia.com/recipes/creadora-1')
-    expect(urls).toContain('https://mimoia.com/recipes/mimoia-1')
-    expect(urls).not.toContain('https://mimoia.com/recipes/libro-1')
+    // With the dish's name (Miguel, 2026-12-16): `<name>-<first 8 of the id>`.
+    expect(urls).toContain('https://mimoia.com/recipes/pollo-al-curry-creadora')
+    expect(urls).toContain('https://mimoia.com/recipes/pisto-mimoia-1')
+    expect(urls.some((u) => u.includes('libro-1'))).toBe(false)
   })
 
   it('keeps the public pages and blog, with lastModified when known', () => {
     const entries = sitemapEntries([{ slug: 'menu-semanal', fecha: '2026-10-01' }], sitemapRecipes(rows))
     expect(entries.slice(0, PUBLIC_PAGES.length).map((e) => e.url)).toEqual(PUBLIC_PAGES.map((p) => `https://mimoia.com${p}`))
     expect(entries).toContainEqual({ url: 'https://mimoia.com/blog/menu-semanal', lastModified: '2026-10-01' })
-    expect(entries).toContainEqual({ url: 'https://mimoia.com/recipes/creadora-1', lastModified: '2026-10-20T10:00:00.000Z' })
-    expect(entries).toContainEqual({ url: 'https://mimoia.com/recipes/mimoia-1' })
+    expect(entries).toContainEqual({ url: 'https://mimoia.com/recipes/pollo-al-curry-creadora', lastModified: '2026-10-20T10:00:00.000Z' })
+    expect(entries).toContainEqual({ url: 'https://mimoia.com/recipes/pisto-mimoia-1' })
   })
 })

@@ -10,7 +10,7 @@ const ORIGIN = 'https://ona.example/'
 describe('recipeSharePayload', () => {
   it('catalogue recipes share the one recipe page (opens without an account)', () => {
     const p = recipeSharePayload({ id: 'r1', name: 'Lentejas', authorId: null }, ORIGIN)
-    expect(p).toEqual({ title: 'Lentejas', url: 'https://ona.example/recipes/r1?ref=receta' })
+    expect(p).toEqual({ title: 'Lentejas', url: 'https://ona.example/recipes/lentejas-r1?ref=receta' })
   })
 
   it('catalogue recipes carry no text next to the link (some apps glue it into the URL)', () => {
@@ -76,7 +76,7 @@ describe('the household’s invitation at the foot (PRO-1016, D-132)', () => {
 
   it('a catalogue recipe carries the code in its link (no text next to the url)', () => {
     const p = recipeSharePayload({ id: 'r1', name: 'Lentejas', authorId: null }, ORIGIN, 'abcd2345')
-    expect(p).toEqual({ title: 'Lentejas', url: 'https://ona.example/recipes/r1?ref=receta&invita=abcd2345' })
+    expect(p).toEqual({ title: 'Lentejas', url: 'https://ona.example/recipes/lentejas-r1?ref=receta&invita=abcd2345' })
   })
 
   it('a private recipe ends with the household’s «Hecho con Mimo» line', () => {
@@ -85,7 +85,7 @@ describe('the household’s invitation at the foot (PRO-1016, D-132)', () => {
   })
 
   it('without a code (signed out, not loaded yet) the share is as before', () => {
-    expect(recipeSharePayload({ id: 'r1', name: 'Lentejas', authorId: null }, ORIGIN, null).url).toBe('https://ona.example/recipes/r1?ref=receta')
+    expect(recipeSharePayload({ id: 'r1', name: 'Lentejas', authorId: null }, ORIGIN, null).url).toBe('https://ona.example/recipes/lentejas-r1?ref=receta')
     expect(withOnaFooter('Lista', ORIGIN, 'lista', undefined)).toContain('/?ref=lista')
     expect(shoppingListShareText([{ name: 'Sal' }], { origin: ORIGIN, code: null })).toMatch(/— Hecho con Mimoia, .*: https:\/\/ona\.example\/\?ref=lista$/)
   })

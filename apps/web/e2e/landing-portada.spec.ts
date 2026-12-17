@@ -117,3 +117,26 @@ test('the allergy message swaps to a dish with no egg and the label line sits un
   await expect(body).not.toContainText('Bacalao con tomate')
   await expect(page.getByTestId('hero-pase-alergias')).toHaveText('Con alergias, revisa siempre las etiquetas de lo que compras.')
 })
+
+test('the shopping and Monday messages show the vegetables and the chicken, and the closing line asks the dinner question (Miguel, 2026-12-16)', async ({ page }) => {
+  await page.goto('/')
+  const pase = page.getByTestId('hero-pase')
+  await expect(pase).toHaveAttribute('data-active', '0', { timeout: 15_000 })
+
+  await pase.getByRole('button', { name: 'Mensaje 2 de 6' }).click()
+  await expect(page.getByTestId('hero-pase-mimo')).toHaveText('Aquí tienes la compra de la semana, por pasillos.')
+  await expect(page.getByTestId('hero-pase-body')).toContainText('Contramuslos de pollo · 8')
+  await expect(page.getByTestId('hero-pase-body')).not.toContainText('Merluza · 4 lomos')
+  await expect(page.getByRole('img', { name: 'Verduras frescas en la frutería del barrio' })).toBeAttached()
+
+  await pase.getByRole('button', { name: 'Mensaje 3 de 6' }).click()
+  await expect(page.getByTestId('hero-pase-mimo')).toHaveText('Saca el pollo del congelador para esta noche.')
+  await expect(page.getByRole('img', { name: 'Contramuslos de pollo guisados' })).toBeAttached()
+
+  const closing = page.getByTestId('final-headline')
+  await closing.scrollIntoViewIfNeeded()
+  await expect(closing).toHaveText(/Se acabó el\s*“hmm… ¿y hoy\s*qué cenamos\?”/)
+  await expect(page.locator('body')).not.toContainText('Saca la merluza del congelador')
+  await expect(page.locator('body')).not.toContainText('Las siguientes, también')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})

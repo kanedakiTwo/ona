@@ -49,19 +49,42 @@ export function useRecipesWithWhatIHave(ingredientIds: string[]) {
   })
 }
 
+const RECIPE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 /**
  * Fetch a single recipe. When `servings` is supplied (and positive), the
  * API scales the response per Task 11; the cache key includes `servings`
  * so changing the scaler triggers a refetch.
+ *
+ * `ref` is the recipe's id or the address with its name
+ * (`lentejas-estofadas-454474e2`, @ona/shared `recipePath`). A name address
+ * is resolved once to the full id (that GET also fills the cache), so the
+ * page and every update keyed by the id (heart, notes, photos, sides) share
+ * one cache entry.
  */
-export function useRecipe(id: string | undefined, servings?: number) {
+export function useRecipe(ref: string | undefined, servings?: number) {
+  const queryClient = useQueryClient()
   const hasServings = servings != null && Number.isFinite(servings) && servings > 0
   const qs = hasServings ? `?servings=${servings}` : ""
-  return useQuery<Recipe>({
+  const isId = !!ref && RECIPE_UUID.test(ref)
+  const resolved = useQuery<string>({
+    queryKey: ["recipe-ref", ref],
+    queryFn: async () => {
+      const recipe = await api.get<Recipe>(`/recipes/${encodeURIComponent(ref ?? "")}`)
+      queryClient.setQueryData(["recipe", recipe.id, null], recipe)
+      return recipe.id
+    },
+    enabled: !!ref && !isId,
+    staleTime: Infinity,
+  })
+  const id = isId ? ref : resolved.data
+  const query = useQuery<Recipe>({
     queryKey: ["recipe", id, hasServings ? servings : null],
     queryFn: () => api.get(`/recipes/${id}${qs}`),
     enabled: !!id,
   })
+  if (!ref || id) return query
+  return { ...query, isLoading: resolved.isLoading, isError: resolved.isError, error: resolved.error } as typeof query
 }
 
 export interface CreateRecipeResponse extends Recipe {

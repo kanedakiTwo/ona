@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { db } from '../db/connection.js'
 import { users } from '../db/schema.js'
 import { validate } from '../middleware/validate.js'
+import { AUTH_LIMITS } from '../config/authLimits.js'
 import { registerSchema, loginSchema, WAITLIST_NEWSLETTER_CONSENT_VERSION } from '@ona/shared'
 import {
   REGISTRATION_INVITE_REQUIRED,
@@ -52,13 +53,11 @@ const router = Router()
 // because the e2e suite registers one user per test from localhost; that flag
 // is ignored on a deployed runtime (NODE_ENV=production or Railway).
 const registerLimiter = rateLimit({
-  max: 10,
-  windowMs: 60 * 60 * 1000, // 10 new accounts per IP per hour
+  ...AUTH_LIMITS.register,
   message: 'Demasiados registros desde esta red. Inténtalo más tarde.',
 })
 const loginLimiter = rateLimit({
-  max: 20,
-  windowMs: 5 * 60 * 1000, // 20 login attempts per IP per 5 minutes
+  ...AUTH_LIMITS.login,
   message: 'Demasiados intentos de inicio de sesión. Espera unos minutos.',
 })
 
@@ -146,6 +145,9 @@ router.post('/register', registerLimiter, validate(registerSchema), async (req, 
         username,
         email,
         passwordHash,
+        // From the first moment, not only from the next login (La mesa de la
+        // Yaya: an account made with a REVIEWER_EMAILS email opens /mesa at once).
+        role: roleForEmail(email),
         ageConfirmedAt: new Date(),
         inviteCampaignId: campaignId,
         invitedByCode,

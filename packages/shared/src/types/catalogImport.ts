@@ -154,6 +154,8 @@ export const cocinaRecipeSchema = catalogRewriteLabelsSchema.extend({
   soloCasera: z.boolean().optional(),
   /** PRO-1341: «Si no la haces», on a base. */
   siNoLaHaces: boughtBaseSchema.nullish(),
+  /** D-1045: the catador's opinion (its «veredicto» and «porque»), shown at La mesa de la Yaya. */
+  catador: z.object({ verdict: z.string().trim().min(1).max(60), why: z.string().trim().max(600).nullish() }).nullish(),
 })
 
 export const cocinaBatchFileSchema = z.preprocess(
@@ -548,9 +550,21 @@ export interface CatalogDraftBatchView {
   lastImportedAt: string | null
 }
 
+/** D-1065: a published recipe the Yaya sent to the kitchen («Hay que mirarla»), with her reason. */
+export interface MesaFixView {
+  id: string
+  name: string
+  /** One of MESA_NO_REASONS. */
+  reason: string | null
+  note: string | null
+  at: string | null
+}
+
 export interface CatalogDraftsView {
   pending: number
   batches: CatalogDraftBatchView[]
+  /** D-1065: what the Yaya asked the kitchen to fix, oldest first. Cocina's fix (PATCH /admin/catalog-recipes/:id) sends it back to her. */
+  mesaMirar: MesaFixView[]
 }
 
 export type CatalogImportJobStatus = 'running' | 'done' | 'failed' | 'interrupted'

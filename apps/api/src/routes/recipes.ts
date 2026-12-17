@@ -117,7 +117,7 @@ import { z } from 'zod'
 import { estimateRecipeTimes } from '../services/catalogRecipeTimes.js'
 import { TIMES_ESTIMATED_TAG } from '../services/householdRecipeTimes.js'
 import { requireSpendCapacity } from '../middleware/spendCap.js'
-import { requireRecipeId } from '../middleware/recipeId.js'
+import { requireRecipeId, resolveRecipeRef } from '../middleware/recipeId.js'
 import { ingredientIdsNamed, loadSeasonalProduce, madridMonth } from '../services/seasonalProduce.js'
 
 const router = Router()
@@ -706,7 +706,7 @@ router.get('/recipes/seasonal-produce', async (req, res) => {
 })
 
 // GET /recipes/sitemap — the catalogue recipes `sitemap.xml` lists (PRO-1077):
-// published Mimoia recipes without the book ones (D-104), `[{ id, updatedAt }]`.
+// published Mimoia recipes without the book ones (D-104), `[{ id, name, updatedAt }]`.
 // Public. **Must be declared before `/recipes/:id`.**
 router.get('/recipes/sitemap', async (_req, res) => {
   try {
@@ -750,7 +750,7 @@ router.get('/recipes/with-what-i-have', authMiddleware, async (req: AuthRequest,
 // Anonymous callers can only fetch system recipes (`authorId IS NULL`);
 // requesting another user's recipe returns 404 (same shape as "not found"
 // so we don't leak the existence of private recipes).
-router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req: AuthRequest, res) => {
+router.get('/recipes/:id', resolveRecipeRef(), optionalAuthMiddleware, async (req: AuthRequest, res) => {
   try {
     const id = String(req.params.id)
     const row = await fetchRecipeById(id)

@@ -23,9 +23,10 @@ for (const viewport of [
     await expect(grid).toBeVisible({ timeout: 20_000 })
     const heroIds = await page
       .getByTestId('featured-recipe')
-      .evaluateAll((els) => els.map((e) => (e.getAttribute('href') ?? e.querySelector('a')?.getAttribute('href') ?? '').split('/').pop()?.split('?')[0]))
+      .evaluateAll((els) => els.map((e) => e.getAttribute('data-recipe-id') ?? e.querySelector('a')?.getAttribute('data-recipe-id') ?? ''))
     const expected = api.filter((r) => !heroIds.includes(r.id))
     const firstCard = grid.getByTestId('recipe-card').first()
-    await expect(firstCard).toHaveAttribute('href', new RegExp(`/recipes/${expected[0].id}`))
+    // The link carries the dish's name; the card, its full id.
+    await expect(firstCard).toHaveAttribute('data-recipe-id', expected[0].id)
   })
 }

@@ -99,4 +99,37 @@ describe('La mesa de la Yaya · rutas', () => {
     expect(ok.status).toBe(200)
     expect(patchTags).toHaveBeenCalledWith(ID, { frequency: 'weekends_only' }, YAYA)
   })
+
+  it('«Arreglar»: what she says → the proposal (nothing saved); empty text is a 400', async () => {
+    const propuesta = { cambios: [{ cambio: { tipo: 'tiempo', campo: 'cookTime', minutos: 40 }, que: 'Tiempo de cocción', antes: '20 min', despues: '40 min' }], nota: null }
+    const propose = vi.fn(async (id: string) => (id === ID ? { ok: true as const, propuesta } : { ok: false as const, code: 'NOT_FOUND' as const }))
+    const saveFix = vi.fn()
+    const url = await serve({ propose, saveFix })
+    const ok = await post(`${url}/mesa/recetas/${ID}/arreglar`, { texto: ' son 40 minutos, no 20 ' })
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toEqual(propuesta)
+    expect(propose).toHaveBeenCalledWith(ID, 'son 40 minutos, no 20')
+    expect(saveFix).not.toHaveBeenCalled()
+    expect((await post(`${url}/mesa/recetas/${ID}/arreglar`, { texto: '' })).status).toBe(400)
+    expect((await post(`${url}/mesa/recetas/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/arreglar`, { texto: 'menos sal' })).status).toBe(404)
+  })
+
+  it('«Arreglar» saves as her what she accepted; a stale change is a 409; a household user never reaches it', async () => {
+    const arreglo = { guardados: ['Tiempo de cocción: 40 min'], parados: [], recipe: null }
+    const saveFix = vi.fn(async (_id: string, input: { cambios: Array<{ tipo: string }> }) =>
+      input.cambios[0].tipo === 'quitar_paso' ? ({ ok: false as const, code: 'STALE' as const }) : ({ ok: true as const, arreglo }),
+    )
+    const url = await serve({ saveFix })
+    const body = { texto: 'son 40 minutos', cambios: [{ tipo: 'tiempo', campo: 'cookTime', minutos: 40 }] }
+    const ok = await post(`${url}/mesa/recetas/${ID}/arreglar/guardar`, body)
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toEqual(arreglo)
+    expect(saveFix).toHaveBeenCalledWith(ID, body, YAYA)
+    expect((await post(`${url}/mesa/recetas/${ID}/arreglar/guardar`, { texto: 'quita el paso', cambios: [{ tipo: 'quitar_paso', paso: 9 }] })).status).toBe(409)
+    expect((await post(`${url}/mesa/recetas/${ID}/arreglar/guardar`, { texto: 'nada', cambios: [] })).status).toBe(400)
+    expect((await post(`${url}/mesa/recetas/${ID}/arreglar/guardar`, { texto: 'x y', cambios: [{ tipo: 'nombre', texto: 'Otro' }] })).status).toBe(400)
+    const household = await serve({ saveFix }, 'user')
+    expect((await post(`${household}/mesa/recetas/${ID}/arreglar/guardar`, body)).status).toBe(403)
+    expect(saveFix).toHaveBeenCalledTimes(2)
+  })
 })

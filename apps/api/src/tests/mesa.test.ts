@@ -35,6 +35,11 @@ describe('inMesaQueue · qué borradores esperan su sí', () => {
     expect(inMesaQueue({ ...base, reviewOk: true })).toBe(false)
     expect(inMesaQueue({ ...base, reviewOk: false })).toBe(false)
   })
+
+  it('never one whose «Arreglar» was held for Miguel (back once the recipe is fixed)', () => {
+    expect(inMesaQueue(base, ['mesa_mirar'])).toBe(false)
+    expect(inMesaQueue(base, ['otra'])).toBe(true)
+  })
 })
 
 const row: MesaRow = {

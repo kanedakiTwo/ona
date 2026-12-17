@@ -31,7 +31,6 @@ export async function finishAlta(page: Page): Promise<void> {
   await expect
     .poll(async () => /\/menu/.test(page.url()) || (await view.isVisible()), { timeout: 60_000 })
     .toBe(true)
-<<<<<<< e368a33758d0eda62b8dd7aea0be09c38cbcdc04
   // The button can re-render or go away while the wait goes to /menu by
   // itself (a click on it then waited until the test timed out, PRO-1322):
   // short clicks, again, until the route changes.
@@ -39,11 +38,6 @@ export async function finishAlta(page: Page): Promise<void> {
     if (!/\/menu/.test(page.url())) await view.click({ timeout: 3_000 }).catch(() => {})
     await expect(page).toHaveURL(/\/menu/, { timeout: 4_000 })
   }).toPass({ timeout: 30_000 })
-=======
-  // The wait can still go to /menu by itself right then: the button is gone, and that is fine.
-  if (!/\/menu/.test(page.url())) await view.click({ timeout: 10_000 }).catch(() => {})
-  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
->>>>>>> 78e78bb128e87a70607dc603a59e23945dc54fe3
 }
 
 /** Unique-per-run identifier — keeps DB state from colliding between specs. */

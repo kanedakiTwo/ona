@@ -20,6 +20,12 @@ export const env = {
    * added never expire — they age out as users naturally re-login.
    */
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '90d',
+  /**
+   * «Continuar con Google» (PRO-1503): the OAuth client id of the Google Cloud
+   * project (public, not a secret: the browser sees it). Unset → no Google
+   * button and `POST /auth/google` answers 404.
+   */
+  GOOGLE_CLIENT_ID: (process.env.GOOGLE_CLIENT_ID || '').trim(),
   PORT: parseInt(process.env.API_PORT || '8000', 10),
   ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || '',
   /**

@@ -186,6 +186,13 @@ export default function PrivacidadPage() {
             te atiende si tienes un problema con un cobro. Nosotros guardamos solo el plan, su estado, sus fechas y las
             referencias de Stripe, nunca tu tarjeta.
           </p>
+          <p data-testid="privacy-google">
+            <strong>Google</strong> (solo si entras con «Continuar con Google»): Google nos confirma quién eres y nos da
+            tu nombre, tu email y un identificador de tu cuenta de Google, que guardamos para reconocerte la próxima vez.
+            No recibimos tu contraseña de Google ni nada más de tu cuenta. Google presta ese servicio como responsable
+            de su propio tratamiento, con su política de privacidad (policies.google.com/privacy). Si borras tu cuenta
+            de Mimoia, se borran también esos datos.
+          </p>
           <p data-testid="privacy-telegram">
             <strong>Telegram</strong> (solo si conectas a Mimo por Telegram): tus mensajes con Mimo y sus respuestas
             pasan por Telegram, que no trata los datos por cuenta nuestra, sino como responsable de su propio servicio,

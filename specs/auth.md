@@ -18,6 +18,15 @@ User registration, login, and session management for Mimoia.
 - `/login` and `/register` honour `?next=<path>`: after success the user lands on `next` instead of `/menu` / `/onboarding`. Only same-origin relative paths are accepted (`safeNext`: must start with `/`, not `//` or `/\`, no newlines), so it can't become an open redirect. The "Crear cuenta" / "Inicia sesión" cross-links carry `next` along. Used by `/whatsapp/conectar`, `/invites/[token]`, the private-recipe notice and the signed-out redirect of every protected page (see "Public vs Protected Routes").
 - Sign out: «Salir» at the bottom left of the desktop sidebar (`md+`, Miguel 2026-10-21) and «Cerrar sesión» in Perfil → gear → Ajustes → «Cuenta y privacidad» (`/profile/ajustes`, PRO-1202). Both clear the session and this device's cached data and go back to the landing (`logout` in `lib/auth.tsx`)
 
+## Continuar con Google (PRO-1503, 2026-12-17)
+
+- **«Continuar con Google»** sits above the form on `/login` and `/register`, with «o con tu correo» under it. It is Google's own button (Google Identity Services, `accounts.google.com/gsi/client`, popup), shown only when the API has `GOOGLE_CLIENT_ID` (`GET /auth/providers` → `{ google: { clientId } | null }`); without it, or if Google's script doesn't load, the pages are as before. Works in the Android app too (a TWA: it is Chrome).
+- The browser gets an ID token and sends it to **`POST /auth/google { credential, …}`** (login rate limit). The API checks it against Google's public keys (`services/googleIdToken.ts`: RS256, our client id as audience, Google as issuer, not expired, `email_verified`; no client secret, no new dependency).
+- **An account joined to that Google account (`users.google_sub`, migration 0128), or with its email, signs in** → `/menu` (or `next`). The first time, the email's account gets joined and its email counts as confirmed. If that email's account is already joined to another Google account: 409 `GOOGLE_OTHER_ACCOUNT`, nothing changes. Suspended: 403 `SUSPENDED`. Roles are reconciled as on login.
+- **No account yet:** the answer is `needs_signup` and a card asks «Vas a crear tu cuenta con <email>» with «Tengo 14 años o más» (required) and the Friday email box (optional, unticked); «Crear cuenta gratis» sends the same credential with `ageConfirmed: true`. On `/register`, if the boxes were already ticked, the account is made at once. The new account goes through the same `signUp` as `POST /register` (`services/accountSignup.ts`: closed beta and its links, one account per mailbox, campaign use, household, referral code, waitlist, welcome email) → `/onboarding`. «Tu nombre» is the Google first name (else the full name, else the email before the @), «Ana 2», «Ana 3»… when taken; the email starts confirmed; the password is a random one nobody knows (`signup_completed` carries `method: 'google'`).
+- Out of this version: Apple and other providers; unjoining Google from Perfil. An account made with Google has no password: to delete the account (which asks for it) or to log in with email, set one with «¿Has olvidado la contraseña?».
+- Tests: `apps/api/src/tests/googleIdToken.test.ts` (token check, account rules, «Tu nombre»), `authRoute.smoke.ts` (off without `GOOGLE_CLIENT_ID`), e2e `google-sign-in.spec.ts` (390×844, Google and the API stand-ins).
+
 ## Correo comprobado (2026-12-15)
 
 - **The sign-up never waits for the email.** The account is created and used at once; no step is added before the first menu. The welcome email ([Email](./email.md)) carries **«Confirma tu correo»** instead of «Abrir Mimoia»: a signed link (`/confirmar-correo?t=…`, JWT with `JWT_SECRET`, 30 days, bound to the account and its email) that the open page `/confirmar-correo` sends to `POST /auth/confirm-email { token }` (200 `{ status: confirmed | already }`, 400 `TOKEN_INVALID` «El enlace no es válido o ha caducado…») and then offers «Ir a mi menú». **Connecting WhatsApp** also confirms it (`linkPhoneToUser`). Stored in `users.email_confirmed_at` (migration 0125); `GET /user/:id` answers `emailConfirmed`. Each confirmation counts once as `email_confirmed` (`via` email / whatsapp, [Metrics](./metrics.md)).
@@ -119,7 +128,9 @@ The `users` table holds the canonical scalar fields (`sex`, `age`, `weight`, `he
 
 ## Source
 
-- [apps/api/src/routes/auth.ts](../apps/api/src/routes/auth.ts) — register, login endpoints; auth rate limiters
+- [apps/api/src/routes/auth.ts](../apps/api/src/routes/auth.ts) — register, login, Google endpoints; auth rate limiters
+- [apps/api/src/services/accountSignup.ts](../apps/api/src/services/accountSignup.ts) — `signUp`, the one path that creates an account (password or Google)
+- [apps/api/src/services/googleIdToken.ts](../apps/api/src/services/googleIdToken.ts) · [apps/web/src/components/auth/GoogleSignIn.tsx](../apps/web/src/components/auth/GoogleSignIn.tsx) — «Continuar con Google» (PRO-1503)
 - [apps/api/src/middleware/auth.ts](../apps/api/src/middleware/auth.ts) — JWT validation (incl. `TOKEN_EXPIRED`, `INVALID_TOKEN`)
 - [apps/api/src/config/jwtSecret.ts](../apps/api/src/config/jwtSecret.ts) — boot-time `JWT_SECRET` strength check
 - [apps/api/src/middleware/rateLimit.ts](../apps/api/src/middleware/rateLimit.ts) — fixed-window IP rate limiter

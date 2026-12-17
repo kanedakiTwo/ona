@@ -3,12 +3,14 @@
 import { useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { nextFromLocation, useNextSuffix } from "@/lib/safeNext"
+import { campaignCodeFromLocation, householdInviteTokenFromNext, nextFromLocation, useNextSuffix } from "@/lib/safeNext"
 import { reviewerHome } from "@/lib/mesa"
 import { ArrowRight } from "lucide-react"
 import { Accent, AUTH_PILL, AuthError, AuthField, AuthFooterLink, AuthHeading, AuthShell } from "@/components/auth/AuthShell"
 import { RequiredNote } from "@/components/FieldLabel"
 import { useAuth } from "@/lib/auth"
+import { GoogleSignIn } from "@/components/auth/GoogleSignIn"
+import { signupAttributionForRegister } from "@/lib/signupAttribution"
 
 const HERO_IMG = "https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=1200&q=85&auto=format&fit=crop"
 
@@ -56,6 +58,22 @@ export default function LoginPage() {
           </>
         }
         lead="Entra a tu cuenta y sigue cocinando con criterio."
+      />
+
+      {/* PRO-1503: an account with that Google email signs in; a new one is created (from here too). */}
+      <GoogleSignIn
+        context="signin"
+        extra={() => {
+          const next = nextFromLocation()
+          return {
+            inviteCode: campaignCodeFromLocation(),
+            householdInviteToken: householdInviteTokenFromNext(next),
+            ...signupAttributionForRegister(),
+          }
+        }}
+        onDone={({ created, role }) =>
+          router.push(nextFromLocation() ?? reviewerHome(role) ?? (created ? "/onboarding" : "/menu"))
+        }
       />
 
       <form onSubmit={handleSubmit} className="mt-7 flex flex-col gap-5">

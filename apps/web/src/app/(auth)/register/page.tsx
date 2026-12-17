@@ -16,6 +16,7 @@ import { ArrowRight } from "lucide-react"
 import { Accent, AUTH_PILL, AuthError, AuthField, AuthFooterLink, AuthHeading, AuthShell } from "@/components/auth/AuthShell"
 import { FieldMark, RequiredNote } from "@/components/FieldLabel"
 import { useAuth } from "@/lib/auth"
+import { GoogleSignIn } from "@/components/auth/GoogleSignIn"
 import { NEWSLETTER_OPT_IN_HINT, NEWSLETTER_OPT_IN_LABEL, suggestEmailFix } from "@ona/shared"
 import { signupAttributionForRegister } from "@/lib/signupAttribution"
 
@@ -149,6 +150,26 @@ export default function RegisterPage() {
           </>
         }
       />
+
+      {/* PRO-1503: «Continuar con Google»; the boxes below count if already ticked. */}
+      {entry.state !== "loading" && entry.state !== "error" && (
+        <GoogleSignIn
+          context="signup"
+          extra={() => {
+            const next = nextFromLocation()
+            return {
+              ...(ageConfirmed ? { ageConfirmed: true, newsletterOptIn } : {}),
+              inviteCode: campaignCodeFromLocation(),
+              householdInviteToken: householdInviteTokenFromNext(next),
+              waitlistToken: entry.state === "ok" ? entry.token : undefined,
+              ...signupAttributionForRegister(),
+            }
+          }}
+          onDone={({ created, role }) =>
+            router.push(nextFromLocation() ?? reviewerHome(role) ?? (created ? "/onboarding" : "/menu"))
+          }
+        />
+      )}
 
       <form onSubmit={handleSubmit} className="mt-7 flex flex-col gap-5">
         {closedBeta && (

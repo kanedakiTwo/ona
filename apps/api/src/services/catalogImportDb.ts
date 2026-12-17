@@ -115,6 +115,7 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
         servingsConfidence: 'explicit',
         prepTime: times.prepTime,
         cookTime: times.cookTime,
+        activeTime: input.activeTime ?? null,
         ...(times.advancePrep.length ? { advancePrep: times.advancePrep } : {}),
         difficulty: input.difficulty,
         meals: input.meals,

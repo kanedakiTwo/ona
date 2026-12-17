@@ -42,7 +42,7 @@ test('give a seat, the household sees Esencial · regalado, then take it back', 
   await page.goto('/admin/plazas')
   const section = page.getByTestId('plan-grants-section')
   await expect(section).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByTestId('plan-grants-count')).toContainText(/de 15 en uso/)
+  await expect(page.getByTestId('plan-grants-count')).toContainText(/de 45 en uso/)
   await section.getByLabel(/Correo del titular/).fill(creds.email)
   await section.getByLabel(/Motivo/).fill('creadora')
   await section.getByRole('button', { name: 'Regalar plaza' }).click()

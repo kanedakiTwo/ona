@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { BRAND_NAME } from "@ona/shared"
+import { BRAND_NAME, recipePath } from "@ona/shared"
 import { minutesLabel, recipeTotalMinutes } from "./recipeView"
 import { SITE_URL } from "./site"
 
@@ -55,7 +55,8 @@ export function recipePreviewDescription(recipe: PreviewRecipe): string {
 
 export function recipeMetadata(recipe: PreviewRecipe | null): Metadata {
   if (!recipe) return GENERIC_RECIPE_METADATA
-  const path = `/recipes/${recipe.id}`
+  // Miguel, 2026-12-16: the address with the dish's name (@ona/shared recipePath).
+  const path = recipePath(recipe)
   const description = recipePreviewDescription(recipe)
   const image = absoluteImageUrl(recipe.imageUrl)
   return {

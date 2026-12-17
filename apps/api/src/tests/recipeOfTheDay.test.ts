@@ -93,7 +93,7 @@ describe('the view of the recipe of the day', () => {
       cuisine: 'española',
       credit: 'Receta de la Yaya',
       sourceUrl: 'https://www.youtube.com/watch?v=abc',
-      url: `${WEB}/recipes/${LENTEJAS}`,
+      url: `${WEB}/recipes/lentejas-estofadas-${LENTEJAS.slice(0, 8)}`,
       imageUrl: '/images/recipes/lentejas-estofadas.jpg',
       photos: {
         vertical: `${WEB}/receta-del-dia/2026-11-03/foto/vertical`,
@@ -268,7 +268,7 @@ describe('Mimo: get_recipe_of_the_day (D-051)', () => {
       expect(calls).toEqual(['GET /recipe-of-the-day', `GET /recipes/${LENTEJAS}`])
       expect(r.data.recipeOfTheDay.title).toBe('Lentejas estofadas')
       expect(r.summary).toContain('«Lentejas estofadas»')
-      expect(r.summary).toContain(`${WEB}/recipes/${LENTEJAS}`)
+      expect(r.summary).toContain(`${WEB}/recipes/lentejas-estofadas-${LENTEJAS.slice(0, 8)}`)
       expect(r.summary).toContain('Alérgenos: gluten.')
       expect(r.summary).toContain('no está elegida para este hogar')
     }

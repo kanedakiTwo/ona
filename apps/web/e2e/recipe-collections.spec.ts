@@ -8,6 +8,7 @@
  */
 
 import { test, expect } from '@playwright/test'
+import { recipePath } from '@ona/shared'
 import { E2E_ADMIN } from './global-setup'
 import { uniqueId } from './_helpers'
 
@@ -55,7 +56,8 @@ test.describe('mobile', () => {
       await expect(page).toHaveURL(new RegExp(`/recipes/coleccion/${slug}$`))
       await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible({ timeout: 15_000 })
       await expect(page.getByText('Para cuando viene gente')).toBeVisible()
-      const cards = page.locator(`a[href="/recipes/${first.id}"], a[href="/recipes/${second.id}"]`)
+      // The cards link the address with the dish's name (2026-12-16).
+      const cards = page.locator(`a[href="${recipePath(first)}"], a[href="${recipePath(second)}"]`)
       await expect(cards.first()).toBeVisible()
       await expect(page.getByText(first.name).first()).toBeVisible()
       await expect(page.getByText(second.name).first()).toBeVisible()

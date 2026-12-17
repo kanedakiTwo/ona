@@ -11,6 +11,7 @@ import { applyCatalogIngredientAisles } from '../services/catalogIngredientAisle
 import { applyNutritionCompleteness } from '../services/nutritionCompleteness.js'
 import { applyEdibleFractions } from '../services/nutrition/edibleFraction.js'
 import { applyWrongUsdaMatchFixes } from '../services/nutrition/wrongUsdaMatches.js'
+import { applyIngredientRepairs } from '../services/nutrition/ingredientRepairs.js'
 import { applyCompoundIngredientTags } from '../services/compoundIngredients.js'
 import { applyNameAllergenTags } from '../services/nutrition/allergenBackfill.js'
 import { logRecipeAllergenMismatches } from '../services/nutrition/recipeAllergenSync.js'
@@ -97,6 +98,15 @@ async function main() {
   } catch (err) {
     console.error('[wrong-usda-match] failed:', err)
   }
+  // Idempotent (PRO-1047), after PRO-1399's: the other ingredients auto-create
+  // saved with another food's USDA entry («Panko sin gluten» = vital wheat
+  // gluten) get their values, only while they still hold the wrong ones, and
+  // their recipes are recomputed.
+  try {
+    await applyIngredientRepairs(db)
+  } catch (err) {
+    console.error('[ingredient-repairs] failed:', err)
+  }
   // Idempotent (PRO-198): the obvious compound ingredients («Sobras del
   // cocido», «Caldo de cocido», generic sausages…) get what they contain,
   // only while they have no contains tag.
@@ -149,8 +159,10 @@ async function main() {
   } catch (err) {
     console.error('[undercooked-marks] failed:', err)
   }
-  // Idempotent, additive (D-1037): Cocina's «de diario» recipes (COC-513) get
-  // their hidden tag `diario`, read by the menu (PRO-1200) and the repertoire deck.
+  // Idempotent (D-1037): Cocina's «de diario» recipes (COC-513) get their
+  // hidden tag `diario`, read by the menu (PRO-1200) and the repertoire deck;
+  // the ones Cocina took off the list lose it, and «Pasta boloñesa vegetal»
+  // goes back to draft (E-176).
   try {
     await applyEverydayTags(db)
   } catch (err) {

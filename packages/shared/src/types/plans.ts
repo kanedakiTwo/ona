@@ -14,6 +14,7 @@
  * trial ends without a plan, or when its cancelled plan runs out (PRO-385).
  */
 import { z } from 'zod'
+import { BRAND_NAME } from '../constants/brand.js'
 
 /** The paid plans (Stripe, checkout). */
 export const PLAN_KEYS = ['esencial', 'plus'] as const
@@ -89,6 +90,16 @@ export const MIMO_PLAN_CREDITS: Record<PlanKey, number> = {
   esencial: mimoCreditsFromEur(MIMO_PLAN_CAP_EUR.esencial),
   plus: mimoCreditsFromEur(MIMO_PLAN_CAP_EUR.plus),
 }
+
+/**
+ * Mimo's cap while the account hasn't confirmed its email (specs/auth.md →
+ * «Correo comprobado»): 1 euro, 1.000 credits, a sixth of Esencial's. Enough
+ * for the first days; confirming (the welcome email's button, or connecting
+ * WhatsApp) gives the plan's. It keeps an account made with a made-up email
+ * from spending a whole month of Mimo.
+ */
+export const MIMO_UNCONFIRMED_CAP_EUR = 1
+export const MIMO_UNCONFIRMED_CREDITS = mimoCreditsFromEur(MIMO_UNCONFIRMED_CAP_EUR)
 
 /** «6.000», «15.000»: always grouped with a dot (`toLocaleString('es-ES')` leaves four figures ungrouped). */
 export function formatMimoCredits(credits: number): string {
@@ -445,6 +456,12 @@ export function trialDaysLeftLabel(daysLeft: number): string {
   return daysLeft === 1 ? 'Te queda 1 día de prueba' : `Te quedan ${daysLeft} días de prueba`
 }
 
+/** Ajustes → Suscripción during the trial (Miguel, 2026-12-16: «Sin plan» read as having nothing): «Prueba gratis · te quedan 12 días». */
+export function trialHubLabel(daysLeft: number): string {
+  if (daysLeft <= 0) return 'Prueba gratis · último día'
+  return daysLeft === 1 ? 'Prueba gratis · te queda 1 día' : `Prueba gratis · te quedan ${daysLeft} días`
+}
+
 /**
  * What Gratis hears when it tries Mimo (API 402 `PLAN_GRATIS`, Mimo's panel
  * on the web, Mimo on WhatsApp once a day). Legal reviews it.
@@ -509,6 +526,12 @@ export interface BillingState {
      */
     paymentDueBy?: string | null
   } | null
+  /**
+   * «Plazas regaladas» (11-dic): Esencial given by Mimoia, without Stripe,
+   * active or waiting to start (not revoked, not over). Null when there is
+   * none or when a paid Stripe subscription gives the plan (Stripe wins).
+   */
+  grant?: { plan: PlanKey; startsAt: string; endsAt: string } | null
 }
 
 /**
@@ -653,5 +676,62 @@ export function subscriptionSummary(sub: NonNullable<BillingState['subscription'
     tone: 'good',
     line: sub.nextChargeAt ? `Próximo cobro: ${dayEs(sub.nextChargeAt, true)}.` : 'Activa.',
     hub: `${name} · ${planByKey(sub.plan).prices[sub.period].label}`,
+  }
+}
+
+// ─── Plazas regaladas (Miguel, 11-dic) ───────────────────────
+
+/** Seats given at once (active or waiting to start): never more. */
+export const PLAN_GRANT_SEATS = 45
+/** How long a given seat lasts, in calendar months. */
+export const GRANT_MONTHS = 3
+/** A seat whose household hasn't really used Mimoia for this many days is freed (the daily rotation). */
+export const PLAN_GRANT_IDLE_DAYS = 21
+/** What a seat gives. */
+export const PLAN_GRANT_PLAN: PlanKey = 'esencial'
+
+/**
+ * Default start of a seat: when the household's trial ends (beta households:
+ * 29 December, 00:00 Madrid), or now if it already ended.
+ */
+export function grantDefaultStart(householdCreatedAt: Date | string | null, now: Date, trialDays?: number): Date {
+  const { endsAt } = trialEndsAt(householdCreatedAt, LAUNCH_DATE, trialDays)
+  return endsAt.getTime() > now.getTime() ? endsAt : now
+}
+
+/**
+ * End of a seat: 00:00 Madrid of the same day `months` later (clamped to the
+ * month's last day). 29 December → 29 March (the last day it counts: 28 March).
+ */
+export function grantEndsAt(startsAt: Date, months: number = GRANT_MONTHS): Date {
+  const [y, m, d] = madridIsoDate(startsAt.getTime()).split('-').map(Number)
+  const target = new Date(Date.UTC(y, m - 1 + months, 1))
+  const lastOfMonth = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate()
+  target.setUTCDate(Math.min(d, lastOfMonth))
+  return new Date(madridMidnight(target.toISOString().slice(0, 10)))
+}
+
+/** The seat gives Esencial now: started, not over, not revoked. */
+export function isGrantActive(
+  g: { startsAt: Date | string; endsAt: Date | string; revokedAt?: Date | string | null },
+  now: Date,
+): boolean {
+  if (g.revokedAt) return false
+  const t = now.getTime()
+  return new Date(g.startsAt).getTime() <= t && t < new Date(g.endsAt).getTime()
+}
+
+/** «28 de marzo de 2027»: the last day a seat counts (the day before its end, Madrid). */
+export function grantLastDayLabel(endsAt: string): string {
+  return dayEs(new Date(new Date(endsAt).getTime() - 1).toISOString(), true)
+}
+
+/** How a given seat reads on Perfil → Suscripción and the profile hub. Never a price. */
+export function grantSummary(grant: NonNullable<BillingState['grant']>): { hub: string; badge: string; line: string } {
+  const name = planByKey(grant.plan).name
+  return {
+    hub: `${name} · regalado`,
+    badge: 'Regalado',
+    line: `Tienes ${name} gratis hasta el ${grantLastDayLabel(grant.endsAt)}, un regalo de ${BRAND_NAME}. No hace falta tarjeta; si quieres seguir después, te avisamos antes.`,
   }
 }

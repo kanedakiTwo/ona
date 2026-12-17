@@ -23,7 +23,8 @@
  */
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import {
-  REPERTOIRE_ANSWER_LABELS,
+  REPERTOIRE_CARD_ANSWERS,
+  REPERTOIRE_CARD_LABELS,
   TASTE_BATCH_SIZE,
   TASTE_PREFETCH_AT,
   TASTE_PROTEIN_STREAK,
@@ -157,17 +158,18 @@ interface RepertoireProps {
   onAnswer: (card: RepertoireCard, answer: RepertoireAnswer) => void
   /** After the last card or «Ya está», with how many were answered. */
   onDone: (answered: number) => void
+  /** The sign-up: «Ya está: hacer mi menú» as the pill at the bottom, instead of «Ya está» on top. */
+  doneLabel?: string
+  /** The sign-up: «Primeros pasos · 5 de 5» above the question. */
+  eyebrow?: string
 }
 
 /**
  * The swipe cards. `mode="page"` / `"onboarding"` are «Afina tu menú»;
  * `mode="repertoire"` is «¿Cocináis algo parecido a esto?» of the
  * repertoire intake (D-1037): the deck comes ready from the API, the dishes
- * they named first, and each card has six buttons in two groups («Sí, lo
- * cocinamos»: a menudo / a veces / mejor en finde; «No lo cocinamos»: podría
- * comerlo a menudo / me apetece de vez en cuando / no es para nosotros; the
- * full wording in `REPERTOIRE_ANSWER_LABELS` is each button's accessible name)
- * instead of the gestures and «Me apetece / No para mí / Me encanta», plus
+ * they named first, and each card has four buttons (a menudo / a veces /
+ * me apetece probarlo / no es para nosotros, since 2026-12-11) instead of the gestures and «Me apetece / No para mí / Me encanta», plus
  * «Deshacer» back to the previous card. «Lo has dicho tú» only on cards the
  * API marks `named` (exact matches of what they said).
  */
@@ -175,36 +177,25 @@ export function TasteSwiper(props: AfinaProps | RepertoireProps) {
   return props.mode === "repertoire" ? <RepertoireSwiper {...props} /> : <AfinaSwiper {...props} />
 }
 
-const ANSWER_STYLE: Record<RepertoireAnswer, string> = {
+/**
+ * The four answers since the prueba de cero (2026-12-11), two by two: «A
+ * menudo · A veces · Me apetece probarlo · No es para nosotros»
+ * (`REPERTOIRE_CARD_ANSWERS`). «Mejor en fin de semana» is deduced from each
+ * day's time; «Me apetece probarlo» is a new dish now and then.
+ */
+const ANSWER_STYLE: Record<(typeof REPERTOIRE_CARD_ANSWERS)[number], string> = {
   often: "bg-ink text-cream hover:bg-ink-mid",
   sometimes: "border border-border bg-paper text-ink hover:border-ink",
-  weekend: "border border-border bg-paper text-ink hover:border-ink",
-  want: "border border-border bg-paper text-terracotta-deep hover:border-ink",
   wantSometimes: "border border-border bg-paper text-terracotta-deep hover:border-ink",
   notForUs: "border border-border bg-paper text-ink-mid hover:border-ink",
 }
-
-/** The buttons' short text: the group says «Sí, lo cocinamos» / «No lo cocinamos». */
-const ANSWER_SHORT: Record<RepertoireAnswer, string> = {
-  often: "A menudo",
-  sometimes: "A veces",
-  weekend: "En finde",
-  want: "Pero podría a menudo",
-  wantSometimes: "Pero de vez en cuando",
-  notForUs: "No es para nosotros",
-}
-
-const ANSWER_GROUPS: Array<{ title: string; answers: RepertoireAnswer[] }> = [
-  { title: "Sí, lo cocinamos", answers: ["often", "sometimes", "weekend"] },
-  { title: "No lo cocinamos", answers: ["want", "wantSometimes", "notForUs"] },
-]
 
 /** Pure: the dishes they named first, the rest after, each group in the API's order. */
 export function repertoireOrder<T extends { named: boolean }>(deck: T[]): T[] {
   return [...deck.filter((c) => c.named), ...deck.filter((c) => !c.named)]
 }
 
-function RepertoireSwiper({ deck, onAnswer, onDone }: RepertoireProps) {
+function RepertoireSwiper({ deck, onAnswer, onDone, doneLabel, eyebrow }: RepertoireProps) {
   const [cards] = useState(() => repertoireOrder(deck))
   const [idx, setIdx] = useState(0)
   const card = cards[idx]
@@ -223,9 +214,13 @@ function RepertoireSwiper({ deck, onAnswer, onDone }: RepertoireProps) {
   return (
     <div className="flex flex-1 flex-col gap-4 px-5 pt-5 pb-[calc(var(--safe-bottom)+20px)]" data-testid="repertoire-cards">
       <div className="flex items-center justify-between gap-3">
-        <button type="button" onClick={() => onDone(idx)} className="min-h-[44px] p-0 text-[14px] font-medium text-ink-mid">
-          Ya está
-        </button>
+        {doneLabel ? (
+          <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-muted">{eyebrow}</span>
+        ) : (
+          <button type="button" onClick={() => onDone(idx)} className="min-h-[44px] p-0 text-[14px] font-medium text-ink-mid">
+            Ya está
+          </button>
+        )}
         <div className="flex items-center gap-4">
           {/* Back to the previous card; answering it again re-sends its answer (the last one wins). */}
           {idx > 0 && (
@@ -268,27 +263,28 @@ function RepertoireSwiper({ deck, onAnswer, onDone }: RepertoireProps) {
         </div>
       </div>
 
-      <div className="flex flex-col gap-2.5" data-testid="repertoire-answers">
-        {ANSWER_GROUPS.map((g) => (
-          <div key={g.title} role="group" aria-label={g.title} className="flex flex-col gap-1.5">
-            <span className="text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-muted">{g.title}</span>
-            <div className="grid grid-cols-3 gap-2">
-              {g.answers.map((a) => (
-                <button
-                  key={a}
-                  type="button"
-                  onClick={() => answer(a)}
-                  aria-label={REPERTOIRE_ANSWER_LABELS[a]}
-                  data-answer={a}
-                  className={`min-h-[52px] rounded-[16px] px-2 text-[14px] font-medium leading-tight transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${ANSWER_STYLE[a]}`}
-                >
-                  {ANSWER_SHORT[a]}
-                </button>
-              ))}
-            </div>
-          </div>
+      <div className="grid grid-cols-2 gap-2" role="group" aria-label="Respuestas" data-testid="repertoire-answers">
+        {REPERTOIRE_CARD_ANSWERS.map((a) => (
+          <button
+            key={a}
+            type="button"
+            onClick={() => answer(a)}
+            data-answer={a}
+            className={`min-h-[52px] rounded-[16px] px-2 text-[15px] font-medium leading-tight transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${ANSWER_STYLE[a]}`}
+          >
+            {REPERTOIRE_CARD_LABELS[a]}
+          </button>
         ))}
       </div>
+      {doneLabel && (
+        <button
+          type="button"
+          onClick={() => onDone(idx)}
+          className="flex h-[52px] w-full items-center justify-center rounded-full bg-ink px-6 text-[16px] font-semibold text-cream transition-colors hover:bg-ink-mid active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        >
+          {doneLabel}
+        </button>
+      )}
     </div>
   )
 }

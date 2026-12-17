@@ -5,13 +5,27 @@
  * en cuando» (`wantSometimes`) are new ideas, the latter not two weeks running.
  */
 import { describe, expect, it } from 'vitest'
-import { isRepertoireFrequency, REPERTOIRE_ANSWERS, REPERTOIRE_ANSWER_LABELS, REPERTOIRE_REASON_KIND } from '@ona/shared'
+import { isRepertoireFrequency, REPERTOIRE_ANSWERS, REPERTOIRE_ANSWER_LABELS, REPERTOIRE_ANSWER_VERDICT, REPERTOIRE_CARD_ANSWERS, REPERTOIRE_CARD_LABELS, REPERTOIRE_REASON_KIND } from '@ona/shared'
 import { repertoireMarkOf, repertoireSets } from '../services/tasteStore.js'
 import { repertoireRestsToday } from '../services/menuFavoriteShare.js'
 
 const row = (recipeId: string, verdict: string, answer: string) => ({ recipeId, verdict, reason: { kind: REPERTOIRE_REASON_KIND, answer } })
 
-describe('the six answers', () => {
+describe('the four answers of the cards (2026-12-11)', () => {
+  it('A menudo · A veces · Me apetece probarlo · No es para nosotros, each with a use', () => {
+    expect(REPERTOIRE_CARD_ANSWERS).toEqual(['often', 'sometimes', 'wantSometimes', 'notForUs'])
+    expect(REPERTOIRE_CARD_ANSWERS.map((a) => REPERTOIRE_CARD_LABELS[a])).toEqual(['A menudo', 'A veces', 'Me apetece probarlo', 'No es para nosotros'])
+    // «Me apetece probarlo»: a new idea now and then (never two weeks running), not the repertoire.
+    expect(isRepertoireFrequency('wantSometimes')).toBe(false)
+    const sets = repertoireSets([row('a', REPERTOIRE_ANSWER_VERDICT.often, 'often'), row('b', REPERTOIRE_ANSWER_VERDICT.wantSometimes, 'wantSometimes')])
+    expect([...sets.wantSometimes]).toEqual(['b'])
+    expect(sets.all.has('b')).toBe(false)
+    // «En finde» is no longer asked: a long dish of theirs goes to the weekend by the day's time (menuNeverEmpty.test.ts).
+    expect(REPERTOIRE_CARD_ANSWERS).not.toContain('weekend')
+  })
+})
+
+describe('the six answers (older cards, still read)', () => {
   it('in button order, with Miguel\'s wording', () => {
     expect(REPERTOIRE_ANSWERS).toEqual(['often', 'sometimes', 'weekend', 'want', 'wantSometimes', 'notForUs'])
     expect(REPERTOIRE_ANSWER_LABELS.weekend).toBe('Mejor en fin de semana')

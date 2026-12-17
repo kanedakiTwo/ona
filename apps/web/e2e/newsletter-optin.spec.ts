@@ -1,13 +1,13 @@
 /**
  * PRO-95: the Friday-menu box for beta households. Registering at 390×844
  * with «Quiero recibir cada viernes por email una receta de la semana y novedades de Mimoia» ticked (PRO-132)
- * makes the account a newsletter recipient (an admin dry run says so); the
- * profile switch turns it off again.
+ * makes the account a newsletter recipient once its email is confirmed (an
+ * admin dry run says so); the profile switch turns it off again.
  */
 
 import { test, expect, type APIRequestContext } from '@playwright/test'
 import { E2E_ADMIN } from './global-setup'
-import { completeOnboarding, fillUntilEnabled, freshCreds, useE2ECampaign } from './_helpers'
+import { completeOnboarding, confirmEmailFromMail, fillUntilEnabled, freshCreds, useE2ECampaign } from './_helpers'
 
 const API_URL = process.env.API_URL ?? 'http://localhost:8765'
 
@@ -61,6 +61,9 @@ test('register with the newsletter box → recipient; the profile switch turns i
     await box.check()
   })
   await Promise.all([page.waitForURL(/\/onboarding|\/menu/, { timeout: 20_000 }), submit.click()])
+  // Until the email is confirmed it gets no newsletter; the «Confirma tu correo» link makes it a recipient.
+  await expect.poll(() => adminIncludes(page.request, creds.email)).toBe(false)
+  test.skip(!(await confirmEmailFromMail(page, creds.email)), 'needs E2E_MAIL_URL (fake Resend of global-setup.ts)')
   await expect.poll(() => adminIncludes(page.request, creds.email)).toBe(true)
 
   await completeOnboarding(page)

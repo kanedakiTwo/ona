@@ -64,10 +64,11 @@ describe('recipeMetadata (link previews)', () => {
     expect(m.description).toBe(
       'Receta para 4 personas · 45 min · 3 ingredientes. Ingredientes, pasos y modo cocina en Mimoia, el planificador de menús semanales.',
     )
-    expect(m.alternates?.canonical).toBe('/recipes/r1')
+    // The address with the dish's name (Miguel, 2026-12-16).
+    expect(m.alternates?.canonical).toBe('/recipes/lentejas-con-verduras-r1')
     expect(m.metadataBase?.toString()).toBe('https://mimoia.com/')
     expect(m.openGraph).toMatchObject({
-      url: '/recipes/r1',
+      url: '/recipes/lentejas-con-verduras-r1',
       title: 'Lentejas con verduras',
       siteName: 'Mimoia',
       locale: 'es_ES',

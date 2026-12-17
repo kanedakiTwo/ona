@@ -6,15 +6,34 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import { listSafeDay, madridMondayIn, pinnedDay } from './_clock'
 
 /**
- * PRO-383: with 2 adults or more (2 is the default) the web sign-up asks
- * «¿Quién hace la compra?» right after the household. Answer it («Yo» skips
- * the invitation) and go on.
+ * The web sign-up (2026-12-11) up to «¿Hay algo que no coméis?»: household
+ * and «¿Cómo cocináis entre semana?» as they come (the simplest marked).
+ * With `registerFreshUser` the cards count as shown, so «¿Hay algo que no
+ * coméis?» is the last screen and its button says «Empezar». Call it on
+ * /onboarding.
  */
-export async function answerShopper(page: Page, label: 'Yo' | 'Otra persona de casa' | 'Nos turnamos' = 'Yo'): Promise<void> {
-  const step = page.getByTestId('onboarding-shopper')
-  await expect(step.getByRole('heading', { name: /quién hace la compra/i })).toBeVisible()
-  await step.getByRole('button', { name: label, exact: true }).click()
-  await page.getByRole('button', { name: /siguiente/i }).click()
+export async function walkAltaToRestrictions(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: /cuántos coméis en casa/i })).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: /^siguiente$/i }).click()
+  await expect(page.getByTestId('onboarding-cooking')).toBeVisible()
+  await page.getByRole('button', { name: /^siguiente$/i }).click()
+  await expect(page.getByTestId('onboarding-restrictions')).toBeVisible()
+}
+
+/**
+ * «Empezar» on the last screen of the sign-up, then the wait: with nothing
+ * to read it goes to /menu by itself; with what it understood (a diet, an
+ * allergy, a dislike) it waits for «Ver mi menú».
+ */
+export async function finishAlta(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^empezar$/i }).click()
+  const view = page.getByTestId('onboarding-wait').getByRole('button', { name: 'Ver mi menú' })
+  await expect
+    .poll(async () => /\/menu/.test(page.url()) || (await view.isVisible()), { timeout: 60_000 })
+    .toBe(true)
+  // The wait can still go to /menu by itself right then: the button is gone, and that is fine.
+  if (!/\/menu/.test(page.url())) await view.click({ timeout: 10_000 }).catch(() => {})
+  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
 }
 
 /** Unique-per-run identifier — keeps DB state from colliding between specs. */
@@ -98,13 +117,19 @@ export async function submitLoginForm(page: Page, creds: Pick<TestCreds, 'userna
  * account without the health-data consent gets «No tenemos tus alergias…»,
  * which would hold back the notice each spec is about. It is marked as seen
  * on this browser; `health-consent.spec.ts` passes `{ keepHealthNotice: true }`.
+ *
+ * The account starts with its email unconfirmed (Correo comprobado,
+ * specs/auth.md), so /menu would also offer «Confirma tu correo»; it is
+ * hidden on this browser as «Ahora no» does; `email-confirm.spec.ts` passes
+ * `{ keepEmailNotice: true }`.
  */
 export async function registerFreshUser(
   page: Page,
-  opts: { keepFirstSteps?: boolean; keepTaste?: boolean; keepHealthNotice?: boolean; emailDomain?: string } = {},
+  opts: { keepFirstSteps?: boolean; keepTaste?: boolean; keepHealthNotice?: boolean; keepEmailNotice?: boolean; emailDomain?: string } = {},
 ): Promise<TestCreds> {
   const fresh = freshCreds()
   if (!opts.keepHealthNotice) await page.addInitScript(() => localStorage.setItem('ona.health.notice.seen', '1'))
+  if (!opts.keepEmailNotice) await page.addInitScript(() => localStorage.setItem('ona.emailNotice.hiddenUntil', String(Date.now() + 864e5)))
   // Red de tiendas: @red.test.local accounts are the only ones with RED_TIENDAS_EMAILS in CI.
   const creds = opts.emailDomain ? { ...fresh, email: `${fresh.username}@${opts.emailDomain}` } : fresh
   await page.goto('/register')
@@ -390,4 +415,24 @@ export async function chooseOtherRecipe(page: Page): Promise<void> {
   await expect(change.or(other).first()).toBeVisible()
   if (await change.count()) await change.click()
   await page.getByRole('dialog').getByRole('button', { name: /^elegir otro$/i }).click()
+}
+
+/**
+ * Correo comprobado (specs/auth.md): open the «Confirma tu correo» link of the
+ * last email sent to `email` (the welcome or «Reenviar»), read from the fake
+ * Resend of global-setup.ts. Needs `E2E_MAIL_URL` (CI and test-e2e.sh); returns
+ * false without it so the caller can skip.
+ */
+export async function confirmEmailFromMail(page: Page, email: string): Promise<boolean> {
+  const mailUrl = process.env.E2E_MAIL_URL
+  if (!mailUrl) return false
+  let path: string | undefined
+  await expect(async () => {
+    const msgs = (await (await page.request.get(`${mailUrl}/__messages?to=${encodeURIComponent(email)}`)).json()) as Array<{ text: string }>
+    path = [...msgs].reverse().map((m) => m.text.match(/\/confirmar-correo\?t=[\w.%-]+/)?.[0]).find(Boolean)
+    expect(path, 'an email with the «Confirma tu correo» link').toBeTruthy()
+  }).toPass({ timeout: 15_000 })
+  await page.goto(path!)
+  await expect(page.getByTestId('email-confirmed')).toBeVisible({ timeout: 15_000 })
+  return true
 }

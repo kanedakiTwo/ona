@@ -171,6 +171,8 @@ export const API_ROUTE_TEMPLATES: readonly string[] = [
   '/menu/autoplan/viewed',
   '/menu/generate',
   '/mesa/recetas',
+  '/mesa/recetas/:x/arreglar',
+  '/mesa/recetas/:x/arreglar/guardar',
   '/mesa/recetas/:x/deshacer',
   '/mesa/recetas/:x/etiquetas',
   '/mesa/recetas/:x/no',

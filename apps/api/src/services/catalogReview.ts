@@ -183,9 +183,11 @@ export async function loadCatalogDrafts(db: Db = defaultDb): Promise<CatalogDraf
 }
 
 /**
- * D-1065: the published catalogue recipes the Yaya sent to the kitchen
- * («Hay que mirarla»: `MESA_FIX_TAG`, not retired), with the reason of her
- * last «review» in the audit log, oldest first. Cocina's fix drops the mark.
+ * D-1065: the catalogue recipes the Yaya sent to the kitchen («Hay que
+ * mirarla»: `MESA_FIX_TAG`, not retired) — published ones, and drafts or
+ * published ones whose «Arreglar» was held because it touched the allergens —
+ * with the reason or note of her last «review» in the audit log, oldest
+ * first. Cocina's fix drops the mark.
  */
 export async function loadMesaFixes(db: Db = defaultDb): Promise<MesaFixView[]> {
   const marked = await db
@@ -193,7 +195,7 @@ export async function loadMesaFixes(db: Db = defaultDb): Promise<MesaFixView[]> 
     .from(recipes)
     .where(and(
       isNull(recipes.authorId),
-      eq(recipes.status, PUBLISHED),
+      inArray(recipes.status, [PUBLISHED, DRAFT]),
       sql`coalesce(${recipes.internalTags}, '{}'::text[]) @> ARRAY[${MESA_FIX_TAG}]::text[]`,
       sql`NOT (coalesce(${recipes.internalTags}, '{}'::text[]) @> ARRAY[${RETIRED_RECIPE_TAG}]::text[])`,
     ))

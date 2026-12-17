@@ -8,16 +8,28 @@
  *   POST  /mesa/recetas/:id/no             { motivo, nota? } → never goes out; her reason stays on it
  *   POST  /mesa/recetas/:id/deshacer       her «No» taken back
  *   PATCH /mesa/recetas/:id/etiquetas      { mealFit?, seasonFit?, frequency?, difficulty?, freezable? }
+ *   POST  /mesa/recetas/:id/arreglar       { texto } → the changes Mimo reads in what she says (nothing saved)
+ *   POST  /mesa/recetas/:id/arreglar/guardar { texto, cambios } → what she accepted, saved at once; allergen changes held for Miguel
  *
  * A draft that isn't in her queue (judged, an allergen doubt, an audit issue,
  * published, not a draft) is a 404 everywhere.
  */
 import { Router, type RequestHandler, type Response } from 'express'
 import { z } from 'zod'
-import { mesaNoSchema, mesaTagsPatchSchema, type MesaNoInput, type MesaQueue, type MesaTagsPatch } from '@ona/shared'
+import {
+  mesaArreglarSchema,
+  mesaGuardarArregloSchema,
+  mesaNoSchema,
+  mesaTagsPatchSchema,
+  type MesaGuardarArregloInput,
+  type MesaNoInput,
+  type MesaQueue,
+  type MesaTagsPatch,
+} from '@ona/shared'
 import { authMiddleware, requireReviewer, type AuthRequest } from '../middleware/auth.js'
 import type { DraftActionResult } from '../services/catalogReview.js'
 import { approveFromMesa, loadMesaQueue, patchMesaTags, rejectFromMesa, undoMesaNo, type MesaActionResult, type MesaTagsResult } from '../services/mesa.js'
+import { proposeMesaFix, saveMesaFix, type ProposeResult, type SaveFixResult } from '../services/mesaArreglar.js'
 
 export interface MesaDeps {
   auth: RequestHandler[]
@@ -26,6 +38,8 @@ export interface MesaDeps {
   reject: (id: string, input: MesaNoInput, userId: string) => Promise<MesaActionResult>
   undoNo: (id: string, userId: string) => Promise<MesaActionResult>
   patchTags: (id: string, patch: MesaTagsPatch, userId: string) => Promise<MesaTagsResult>
+  propose: (id: string, texto: string) => Promise<ProposeResult>
+  saveFix: (id: string, input: MesaGuardarArregloInput, userId: string) => Promise<SaveFixResult>
 }
 
 const uuid = z.string().uuid()
@@ -48,6 +62,8 @@ export function createMesaRouter(overrides: Partial<MesaDeps> = {}): Router {
     reject: (id, input, userId) => rejectFromMesa(id, input, userId),
     undoNo: (id, userId) => undoMesaNo(id, userId),
     patchTags: (id, patch, userId) => patchMesaTags(id, patch, userId),
+    propose: (id, texto) => proposeMesaFix(id, texto),
+    saveFix: (id, input, userId) => saveMesaFix(id, input, userId),
     ...overrides,
   }
   const router = Router()
@@ -105,6 +121,34 @@ export function createMesaRouter(overrides: Partial<MesaDeps> = {}): Router {
       res.status(404).json(NOT_FOUND)
     } catch (err) {
       fail(res, 'etiquetas', err)
+    }
+  })
+
+  router.post('/mesa/recetas/:id/arreglar', ...d.auth, async (req: AuthRequest, res) => {
+    if (!uuid.safeParse(req.params.id).success) return void res.status(404).json(NOT_FOUND)
+    const body = mesaArreglarSchema.safeParse(req.body ?? {})
+    if (!body.success) return void res.status(400).json({ error: firstIssue(body.error), code: 'INVALID_TEXT' })
+    try {
+      const r = await d.propose(String(req.params.id), body.data.texto)
+      if (r.ok) return void res.json(r.propuesta)
+      res.status(404).json(NOT_FOUND)
+    } catch (err) {
+      fail(res, 'arreglar', err)
+    }
+  })
+
+  router.post('/mesa/recetas/:id/arreglar/guardar', ...d.auth, async (req: AuthRequest, res) => {
+    if (!uuid.safeParse(req.params.id).success) return void res.status(404).json(NOT_FOUND)
+    const body = mesaGuardarArregloSchema.safeParse(req.body ?? {})
+    if (!body.success) return void res.status(400).json({ error: firstIssue(body.error), code: 'INVALID_FIX' })
+    try {
+      const r = await d.saveFix(String(req.params.id), body.data, req.userId!)
+      if (r.ok) return void res.json(r.arreglo)
+      if (r.code === 'NOT_FOUND') return void res.status(404).json(NOT_FOUND)
+      if (r.code === 'STALE') return void res.status(409).json({ error: 'La receta ha cambiado mientras tanto. Vuelve a decirme qué le cambiarías.', code: 'STALE' })
+      res.status(422).json({ error: `No se ha guardado: ${r.message}`, code: 'LINT' })
+    } catch (err) {
+      fail(res, 'arreglar/guardar', err)
     }
   })
 

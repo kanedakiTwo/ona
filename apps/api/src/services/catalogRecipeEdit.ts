@@ -23,10 +23,11 @@
  * the catalogue (no author), draft or published.
  */
 import { asc, eq, inArray } from 'drizzle-orm'
-import type { Difficulty, Meal, Season, SourceType, Unit } from '@ona/shared'
+import { MESA_FIX_TAG, type Difficulty, type Meal, type Season, type SourceType, type Unit } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { ingredients, recipeIngredients, recipeSteps, recipes } from '../db/schema.js'
 import { diff, record } from './auditLog.js'
+import { withTags } from './mesa.js'
 import { recheckMenusForRecipe } from './menuRecipeRecheck.js'
 import { allergenUnion } from './nutrition/allergens.js'
 import { persistRecipe, type RecipeIngredientWriteInput, type RecipeStepWriteInput, type RecipeWriteInput } from './recipePersistence.js'
@@ -266,6 +267,8 @@ export async function editCatalogRecipe(id: string, patch: CatalogRecipePatch, a
   const change = diff(snapshot(saved.input, saved.allergens, names), snapshot(next, after, names))
   const changed = Object.keys(change.after)
   if (changed.length === 0) return { ok: true, id, name: saved.name, changed, allergens: after, warnings: [] }
+  // D-1065: a recipe the Yaya sent back («Hay que mirarla») goes back to her mesa once fixed.
+  if (next.internalTags?.includes(MESA_FIX_TAG)) next.internalTags = withTags(next.internalTags, [], [MESA_FIX_TAG])
 
   const result = await persistRecipe(next, {
     authorId: null,

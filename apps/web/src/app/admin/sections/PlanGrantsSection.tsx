@@ -3,8 +3,8 @@
 /**
  * PlanGrantsSection — «Plazas regaladas» (11-dic, specs/billing.md).
  *
- * 15 seats of Esencial for 3 months, without Stripe, for whoever we care
- * about. The counter «N de 15 en uso», «Regalar plaza» (the owner's email and
+ * 45 seats of Esencial for 3 months, without Stripe, for whoever we care
+ * about. The counter «N de 45 en uso», «Regalar plaza» (the owner's email and
  * why; optional start date, by default when the household's trial ends) and
  * the live seats with «Quitar». A seat whose household hasn't used Mimoia for
  * 21 days is freed by itself every day and the admins get an email.
@@ -14,6 +14,7 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import { FieldLabel, RequiredNote } from "@/components/FieldLabel"
+import { PLAN_GRANT_SEATS } from "@ona/shared"
 
 interface Grant {
   id: string
@@ -79,7 +80,7 @@ export function PlanGrantsSection() {
     <section data-testid="plan-grants-section" className="space-y-6">
       <p className="text-[15px] text-ink" data-testid="plan-grants-count">
         <span className="font-serif-text text-[28px] font-[650] text-ink">{data ? data.inUse : "…"}</span>
-        <span className="text-ink-mid"> de {data?.seats ?? 15} en uso</span>
+        <span className="text-ink-mid"> de {data?.seats ?? PLAN_GRANT_SEATS} en uso</span>
       </p>
 
       <form

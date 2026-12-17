@@ -171,8 +171,9 @@ export default function RecipeDetailPage() {
 
   // Per-household ingredient overrides (struck-through / highlighted in the
   // section). The hook short-circuits when unauthed.
-  const { data: notes } = useRecipeNotes(user ? params.id : undefined)
-  const saveNotes = useSaveRecipeNotes(params.id)
+  // By the recipe's own id: the address may be the one with its name.
+  const { data: notes } = useRecipeNotes(user ? recipe?.id : undefined)
+  const saveNotes = useSaveRecipeNotes(recipe?.id)
   // "Siempre la cocino para al menos N": start the scaler there (until the
   // user moves it), since that's what they'll actually cook.
   const scalerTouchedRef = useRef(false)

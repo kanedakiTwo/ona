@@ -101,7 +101,8 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15-alpine
+        # La copia oficial de Amazon: Docker Hub corta a las máquinas de GitHub con 429 (16-dic).
+        image: public.ecr.aws/docker/library/postgres:15-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -134,6 +135,8 @@ jobs:
       # Un hogar de los nuestros (admin) en basketExtensionRoute.smoke.ts; el admin
       # con otras mayúsculas en authRoute.smoke.ts (PRO-1271).
       ADMIN_EMAILS: smoke-ext-admin@test.local,smoke-case-admin@test.local
+      # La revisora desde el registro (authRoute.smoke.ts, La mesa de la Yaya).
+      REVIEWER_EMAILS: smoke-yaya@test.local
       API_PORT: 8765
       API_URL: http://localhost:8765
 
@@ -254,7 +257,8 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15-alpine
+        # La copia oficial de Amazon: Docker Hub corta a las máquinas de GitHub con 429 (16-dic).
+        image: public.ecr.aws/docker/library/postgres:15-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -277,6 +281,8 @@ jobs:
       # this admin (always allowed) and creates the "e2e" campaign link every
       # spec signs up with; closed-beta.spec.ts checks the rejection.
       ADMIN_EMAILS: e2e-admin@test.local
+      # La revisora (mesa-yaya.spec.ts): su correo la hace revisora desde el registro.
+      REVIEWER_EMAILS: e2e-yaya@test.local
       # Every Playwright spec registers a fresh user from localhost; the API's
       # 10-registrations/hour/IP limiter would fail the suite from the 11th
       # test on. Ignored by a deployed API (NODE_ENV=production or Railway).

@@ -26,6 +26,7 @@ import { useRouter } from "next/navigation"
 import { useQuery, type QueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { reviewerHome } from "@/lib/mesa"
 import { useSlowLoad } from "@/components/profile/SubLoadError"
 
 interface OnboardingStatus {
@@ -59,9 +60,10 @@ export function useOnboardingGate(): "ok" | "checking" {
   const { slow } = useSlowLoad(Boolean(user) && !knownDone && !fresh && !status.isError)
   useEffect(() => {
     if (!fresh) return
-    if (fresh.onboardingRequired) router.replace("/onboarding")
+    // A revisora without a household sign-up (La mesa de la Yaya): her icon opens /menu, her app is /mesa.
+    if (fresh.onboardingRequired) router.replace(reviewerHome(user?.role) ?? "/onboarding")
     else if (fresh.onboardingDone) updateUser({ onboardingDone: true })
-  }, [fresh, router, updateUser])
+  }, [fresh, router, updateUser, user?.role])
 
   if (isLoading || !user) return "checking"
   if (knownDone || status.isError) return "ok"

@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { formatBaseAmount, type RecipeBaseInfo, type RecipeBaseUse } from "@ona/shared"
+import { formatBaseAmount, recipePath, type RecipeBaseInfo, type RecipeBaseUse } from "@ona/shared"
 import { useSetBaseChoice } from "@/hooks/useRecipes"
 
 /**
@@ -39,7 +39,7 @@ export function RecipeBasesBlock({ bases, signedIn }: { bases?: RecipeBaseUse[];
           return (
             <li key={b.id} data-testid="recipe-base" className="text-[15px] leading-snug text-[#1A1612]">
               <div>
-                <Link href={`/recipes/${b.id}`} className="font-medium underline decoration-[#C65D38] underline-offset-2 hover:text-[#C65D38]">
+                <Link href={recipePath(b)} className="font-medium underline decoration-[#C65D38] underline-offset-2 hover:text-[#C65D38]">
                   {b.name}
                 </Link>
                 {b.amount != null && b.amount > 0 && <span className="text-[#4A4239]"> · {formatBaseAmount(b.amount, b.unit ?? "g")}</span>}
@@ -115,7 +115,7 @@ export function BaseInfoBlock({ info, freezable }: { info?: RecipeBaseInfo; free
         <ul data-testid="recipe-base-used-by" className="flex flex-wrap gap-x-3 gap-y-1">
           {info.usedBy.map((d) => (
             <li key={d.id}>
-              <Link href={`/recipes/${d.id}`} className="underline decoration-[#C65D38] underline-offset-2 hover:text-[#C65D38]">
+              <Link href={recipePath(d)} className="underline decoration-[#C65D38] underline-offset-2 hover:text-[#C65D38]">
                 {d.name}
               </Link>
             </li>

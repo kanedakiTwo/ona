@@ -2,7 +2,7 @@
  * Perfil → Suscripción (specs/billing.md), against the real API. CI runs
  * without Stripe keys, so payments are off: the hub shows the beta (before
  * launch day) or a new household's trial (from launch day on, `LAUNCH_DATE`:
- * «Sin plan» on the hub, «Estás en tu prueba de 14 días…» on the page), and
+ * «Prueba gratis · te quedan N días» on the hub, «Estás en tu prueba de 14 días…» on the page), and
  * the page says paying will be possible soon and links to /precios. Mobile.
  */
 
@@ -20,7 +20,8 @@ test('profile → Suscripción: the beta on Plus or, from launch day, the trial;
 
   await page.goto('/profile/ajustes')
   const link = page.getByRole('link', { name: /Suscripción/ })
-  await expect(link).toContainText(beta() ? 'Beta: Plus gratis' : 'Sin plan', { timeout: 10_000 })
+  await expect(link).toContainText(beta() ? 'Beta: Plus gratis' : /Prueba gratis · te quedan \d+ días/, { timeout: 10_000 })
+  await expect(link).not.toContainText('Sin plan')
   // A tap that lands while the page is still hydrating can be lost (it failed
   // now and then on master, PRO-304): tap again until the route changes.
   await expect(async () => {

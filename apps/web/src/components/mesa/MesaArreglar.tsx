@@ -12,6 +12,7 @@ import { ArrowRight, Check } from "lucide-react"
 import type { MesaArreglo, MesaPropuesta, MesaRecipe } from "@ona/shared"
 import { useMesaFixProposal, useMesaFixSave } from "@/hooks/useMesa"
 import { ApiError } from "@/lib/api"
+import { MesaDictar, joinDictado } from "./MesaDictar"
 
 type Step = { at: "decir" } | { at: "elegir"; propuesta: MesaPropuesta; vale: boolean[] } | { at: "hecho"; arreglo: MesaArreglo }
 
@@ -63,17 +64,17 @@ export function MesaArreglar({ recipe, onClose }: { recipe: MesaRecipe; onClose:
               </button>
             </div>
             <p className="text-[17px] leading-snug text-ink-mid">
-              «{recipe.name}». Dilo como se lo dirías a alguien en la cocina: «menos sal», «son 40 minutos, no 20», «le falta un diente de ajo». Puedes dictarlo con el micrófono del teclado.
+              «{recipe.name}». Dilo como se lo dirías a alguien en la cocina: «menos sal», «son 40 minutos, no 20», «le falta un diente de ajo». Escríbelo o pulsa «Dictarlo» y díselo.
             </p>
             <textarea
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
               maxLength={1000}
               rows={4}
-              autoFocus
               aria-label="Lo que le cambiarías"
               className="rounded-2xl border-2 border-border bg-cream px-4 py-3 text-[20px] leading-snug text-ink focus:border-ink focus:outline-none"
             />
+            <MesaDictar onText={(said) => setTexto((t) => joinDictado(t, said).slice(0, 1000))} disabled={propose.isPending} />
             <button
               type="button"
               onClick={read}

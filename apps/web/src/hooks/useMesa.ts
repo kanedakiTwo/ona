@@ -17,6 +17,18 @@ export function useMesaQueue(enabled: boolean) {
   })
 }
 
+/** «Revisarla» from the catalogue (17-dic): that recipe as her card; 404 when it already has her answer. */
+export function useMesaCard(id: string | null) {
+  return useQuery({
+    queryKey: ["mesa", "receta", id],
+    queryFn: () => api.get<MesaRecipe>(`/mesa/recetas/${id}`),
+    enabled: !!id,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+}
+
 export function useMesaYes() {
   return useMutation({
     mutationFn: (id: string) => api.post<{ id: string; name: string; published: boolean; waitingPhoto: boolean }>(`/mesa/recetas/${id}/si`),

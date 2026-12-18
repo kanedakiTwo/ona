@@ -4,7 +4,8 @@
  * see it (its real page, in a frame) with the kitchen's labels beside it; a
  * label changed by touch stays; «No» with a reason takes it out of the queue
  * (still hidden from everyone); «Sí, vale» publishes the next one. An admin
- * account plays the revisora (same access). 1180×820.
+ * account plays the revisora (same access). 1180×820, and her iPad 9 in Safari
+ * (810×1010 upright, 1080×740 lying down) for the answer bar (17-dic).
  */
 import { test, expect, type Page } from '@playwright/test'
 import { E2E_ADMIN } from './global-setup'
@@ -121,15 +122,59 @@ test('D-1065: a published recipe she goes over says so, shows how far she is in 
   await expect(page.getByTestId('mesa-posicion')).toContainText('llevas 120 de 516 del catálogo')
   await expect(page.getByRole('button', { name: 'Está bien' })).toBeVisible()
 
+  // Its page in the frame, without Mimo's button over it (17-dic).
+  const ficha = page.frameLocator(`iframe[title="Así la verá la gente: ${recipe.name}"]`)
+  await expect(ficha.getByRole('heading', { level: 1, name: recipe.name })).toBeVisible({ timeout: 30_000 })
+  await expect(ficha.getByTestId('mimo-button')).toHaveCount(0)
+
+  // Several reasons at once (17-dic): each one stays marked until touched again.
   await page.getByRole('button', { name: 'Hay que mirarla' }).click()
   const sheet = page.getByRole('dialog', { name: '¿Qué le pasa?' })
   await expect(sheet.getByRole('button', { name: 'Quitarla del todo' })).toBeDisabled()
   await sheet.getByRole('button', { name: 'Es muy complicada' }).click()
+  await sheet.getByRole('button', { name: 'Ya hay otra igual' }).click()
+  await sheet.getByRole('button', { name: 'Le falta algo' }).click()
+  await sheet.getByRole('button', { name: 'Le falta algo' }).click()
+  await expect(sheet.getByRole('button', { name: 'Dictarlo' })).toBeVisible()
   await expect(sheet.getByText('Quien ya la tenga en su menú, la conserva.')).toBeVisible()
   await sheet.getByRole('button', { name: 'Quitarla del todo' }).click()
   await expect(sheet.getByRole('heading', { name: 'Quitada' })).toBeVisible()
-  expect(sent).toEqual({ motivo: 'complicada', retirar: true })
+  await expect(sheet.getByText('Tus motivos: es muy complicada y ya hay otra igual.')).toBeVisible()
+  expect(sent).toEqual({ motivos: ['complicada', 'repetida'], retirar: true })
 })
+
+for (const ipad of [
+  { name: 'upright', width: 810, height: 1010 },
+  { name: 'lying down', width: 1080, height: 740 },
+]) {
+  test(`17-dic, her iPad 9 ${ipad.name}: the three answers stay on screen, below the card, never over it`, async ({ page }) => {
+    test.setTimeout(60_000)
+    const list: Array<{ id: string; name: string }> = await (await page.request.get(`${API_URL}/recipes`)).json()
+    const recipe = list[0]
+    test.skip(!recipe, 'no published recipes on this API')
+    await page.setViewportSize({ width: ipad.width, height: ipad.height })
+    await loginAsAdmin(page)
+    const card = {
+      id: recipe.id, kind: 'publicada', name: recipe.name, imageUrl: null, mealFit: { lunch: 'perfect' }, seasonFit: {},
+      frequency: null, difficulty: 'easy', course: 'Principal', activeTime: 20, totalTime: 40, freezable: null, fridgeDays: null,
+      tags: [], allergens: [], kcal: 480, credit: null, batch: 'sin-tanda', catador: null,
+    }
+    await page.route('**/mesa/recetas', (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ json: { total: 1, repaso: { hechas: 3, total: 516 }, recetas: [card] } })
+        : route.fallback(),
+    )
+    await page.goto('/mesa')
+    await expect(page.getByRole('region', { name: 'Lo que usa la cocina' }).getByRole('heading', { name: recipe.name })).toBeVisible({ timeout: 20_000 })
+    const answers = page.getByRole('navigation', { name: 'Tu respuesta' })
+    for (const name of ['Hay que mirarla', 'Arreglar', 'Está bien']) await expect(answers.getByRole('button', { name })).toBeInViewport({ ratio: 1 })
+    const content = await page.getByTestId('mesa').locator('main').boundingBox()
+    const bar = await answers.boundingBox()
+    expect(content && bar && content.y + content.height <= bar.y + 1).toBeTruthy()
+    // What the kitchen uses, in her words: no internal batch name.
+    await expect(page.getByText('sin-tanda')).toHaveCount(0)
+  })
+}
 
 test('D-1065 «Arreglar»: she says what she would change, accepts it change by change, and it is saved at once; one held for Miguel moves her on', async ({ page }) => {
   test.setTimeout(90_000)
@@ -254,4 +299,22 @@ test('her email makes her a revisora from sign-up: she lands on the mesa, «Por 
   // The home-screen icon opens /menu (manifest start_url): it brings her back to her mesa.
   await page.goto('/menu')
   await expect(page).toHaveURL(/\/mesa$/, { timeout: 20_000 })
+
+  // 17-dic: from her review to the recipes, and back to one with «Revisarla».
+  await page.getByTestId('mesa-ver-recetas').click()
+  await expect(page).toHaveURL(/\/recipes$/, { timeout: 20_000 })
+  await expect(page.getByRole('link', { name: 'Revisión' }).filter({ visible: true })).toBeVisible()
+  const list: Array<{ id: string; name: string; authorId?: string | null }> = await (await page.request.get(`${API_URL}/recipes`)).json()
+  const recipe = list.find((r) => !r.authorId)
+  test.skip(!recipe, 'no catalogue recipe on this API')
+  const card = {
+    id: recipe!.id, kind: 'publicada', name: recipe!.name, imageUrl: null, mealFit: { lunch: 'perfect' }, seasonFit: {},
+    frequency: null, difficulty: 'easy', course: 'Principal', activeTime: 20, totalTime: 40, freezable: null, fridgeDays: null,
+    tags: [], allergens: [], kcal: null, credit: null, batch: 'catalogo', catador: null,
+  }
+  await page.route(`**/mesa/recetas/${recipe!.id}`, (route) => route.fulfill({ json: card }))
+  await page.goto(`/recipes/${recipe!.id}`)
+  await page.getByTestId('mesa-revisarla').click()
+  await expect(page).toHaveURL(new RegExp(`/mesa\\?receta=${recipe!.id}$`), { timeout: 20_000 })
+  await expect(page.getByRole('region', { name: 'Lo que usa la cocina' }).getByRole('heading', { name: recipe!.name })).toBeVisible({ timeout: 20_000 })
 })

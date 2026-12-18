@@ -81,6 +81,24 @@ describe('La mesa de la Yaya · rutas', () => {
     const ok = await post(`${url}/mesa/recetas/${ID}/no`, { motivo: 'no_casera', nota: 'lleva caramelo' })
     expect(ok.status).toBe(200)
     expect(reject).toHaveBeenCalledWith(ID, { motivo: 'no_casera', nota: 'lleva caramelo' }, YAYA)
+    // 17-dic: several at once.
+    const two = await post(`${url}/mesa/recetas/${ID}/no`, { motivos: ['complicada', 'repetida'] })
+    expect(two.status).toBe(200)
+    expect(reject).toHaveBeenLastCalledWith(ID, { motivos: ['complicada', 'repetida'] }, YAYA)
+    expect((await post(`${url}/mesa/recetas/${ID}/no`, { motivos: [] })).status).toBe(400)
+  })
+
+  it('«Revisarla» from the catalogue: the card if it still waits for her, else a 404 that says so', async () => {
+    const loadCard = vi.fn(async (id: string) => (id === ID ? ({ id, name: 'Escudella' } as any) : null))
+    const url = await serve({ loadCard })
+    const ok = await fetch(`${url}/mesa/recetas/${ID}`)
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toEqual({ id: ID, name: 'Escudella' })
+    const gone = await fetch(`${url}/mesa/recetas/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`)
+    expect(gone.status).toBe(404)
+    expect((await gone.json()).error).toBe('Esa receta ya tiene tu respuesta.')
+    expect((await fetch(`${url}/mesa/recetas/no-es-un-id`)).status).toBe(404)
+    expect((await fetch(`${(await serve({ loadCard }, 'user'))}/mesa/recetas/${ID}`)).status).toBe(403)
   })
 
   it('«Deshacer» a no: 404 when there is nothing to undo', async () => {

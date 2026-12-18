@@ -614,7 +614,10 @@ export default function MimoProvider({ children }: { children: ReactNode }) {
   // PRO-122: also out of the way while a sheet is open or the keyboard is up.
   const floatingHidden = useFloatingButtonsHidden()
   const keyboardUp = useKeyboardUp()
-  const showButton = !!userId && !isOpen && !mimoHiddenOn(pathname) && !floatingHidden
+  // Inside the mesa's «Así la verá la gente» frame (17-dic) the spoon covered the recipe's title: not there.
+  const [embedded, setEmbedded] = useState(false)
+  useEffect(() => setEmbedded(window.self !== window.top), [])
+  const showButton = !!userId && !isOpen && !mimoHiddenOn(pathname) && !floatingHidden && !embedded
   // PRO-1034: the folded panel, on every page while hands-free is on (and for its passing notice).
   const showBar = !!userId && !isOpen && !mimoHiddenOn(pathname) && !keyboardUp && (handsFree || !!notice)
 

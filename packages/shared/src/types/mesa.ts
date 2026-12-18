@@ -23,13 +23,29 @@ export const MESA_NO_REASON_LABEL: Record<MesaNoReason, string> = {
 
 export const mesaNoSchema = z
   .object({
-    motivo: z.enum(MESA_NO_REASONS),
+    /** One or more (17-dic: «muy complicada» and «ya hay otra igual» at once). */
+    motivos: z.array(z.enum(MESA_NO_REASONS)).min(1).max(MESA_NO_REASONS.length).optional(),
+    /** The single reason older screens send; `motivos` wins when both come. */
+    motivo: z.enum(MESA_NO_REASONS).optional(),
     nota: z.string().trim().max(500).optional(),
     /** Only for a published recipe (D-1065): true = take it out of the catalogue for good; else Cocina fixes it. */
     retirar: z.boolean().optional(),
   })
   .strict()
+  .refine((v) => !!v.motivo || !!v.motivos?.length, { message: 'motivos' })
 export type MesaNoInput = z.infer<typeof mesaNoSchema>
+
+/** Her reasons, in the order of the list, without repeats. */
+export function mesaNoMotivos(input: Pick<MesaNoInput, 'motivo' | 'motivos'>): MesaNoReason[] {
+  const said = new Set(input.motivos?.length ? input.motivos : input.motivo ? [input.motivo] : [])
+  return MESA_NO_REASONS.filter((r) => said.has(r))
+}
+
+/** «es muy complicada y ya hay otra igual», for what she reads after saying no. */
+export function mesaNoMotivosText(motivos: readonly string[]): string {
+  const labels = motivos.map((m) => (m in MESA_NO_REASON_LABEL ? MESA_NO_REASON_LABEL[m as MesaNoReason] : m).toLowerCase())
+  return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} y ${labels[labels.length - 1]}` : (labels[0] ?? '')
+}
 
 const fit = z.enum(['mid', 'perfect'])
 

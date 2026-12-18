@@ -116,14 +116,15 @@ export async function isOnFreePlan(
  * exempt. Generating and changing the week is never behind it.
  */
 export function requirePaidPlan(
-  opts: { gratis?: (userId: string, now: Date) => Promise<boolean>; now?: () => Date; message?: string } = {},
+  opts: { gratis?: (userId: string, now: Date) => Promise<boolean>; now?: () => Date; message?: string; also?: readonly string[] } = {},
 ) {
   const gratis = opts.gratis ?? ((id, now) => isOnFreePlan(id, now))
   const now = opts.now ?? (() => new Date())
   const message = opts.message ?? PLAN_GRATIS_MESSAGE
   return async function paidPlanGuard(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     const userId = req.userId
-    if (!userId || req.user?.role === 'admin') return next()
+    // `also`: roles that pass too (the revisora dictates in /mesa, 17-dic; she has no plan).
+    if (!userId || req.user?.role === 'admin' || (req.user?.role && opts.also?.includes(req.user.role))) return next()
     if (await gratis(userId, now())) {
       res.status(402).json({ error: message, code: 'PLAN_GRATIS' })
       return

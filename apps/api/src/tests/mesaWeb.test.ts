@@ -4,7 +4,7 @@
  * (bare: no tab bar, no sidebar, no Mimo; but only with an account).
  */
 import { describe, expect, it } from 'vitest'
-import { cycleMeal, mealChipLabel, mesaCopy, mesaPosition, mesaTags, reviewerHome, timeLine, toggleSeason } from '../../../web/src/lib/mesa'
+import { cycleMeal, joinDictado, landingAfterLogin, mealChipLabel, mesaCopy, mesaPosition, mesaTags, reviewerHome, revisionOnLaunch, showsRevisionTab, timeLine, toggleReason, toggleSeason } from '../../../web/src/lib/mesa'
 import { isBareRoute, needsAccount } from '../../../web/src/lib/routeAccess'
 
 describe('los botones de «¿Cuándo?»', () => {
@@ -62,6 +62,47 @@ describe('/mesa en la app', () => {
   it('full screen, but only with an account', () => {
     expect(isBareRoute('/mesa')).toBe(true)
     expect(needsAccount('/mesa')).toBe(true)
+    // 17-dic: /revision, the name she reads, is the same page.
+    expect(isBareRoute('/revision')).toBe(true)
+    expect(needsAccount('/revision')).toBe(true)
+  })
+})
+
+describe('tras su primera sesión en el iPad (17-dic)', () => {
+  it('the icon opens /menu and asks her to log in with next=/menu: she lands in her review; any other next is kept', () => {
+    expect(landingAfterLogin('/menu', 'reviewer')).toBe('/mesa')
+    expect(landingAfterLogin('/menu?semana=2', 'reviewer')).toBe('/mesa')
+    expect(landingAfterLogin(null, 'reviewer')).toBe('/mesa')
+    expect(landingAfterLogin('/recipes/abc', 'reviewer')).toBe('/recipes/abc')
+    expect(landingAfterLogin('/menu', 'user')).toBe('/menu')
+    expect(landingAfterLogin(null, 'user')).toBe('/menu')
+    expect(landingAfterLogin('/shopping', 'admin')).toBe('/shopping')
+  })
+
+  it('the first /menu of each launch goes to her review; after that, «Menú» stays on the menu', () => {
+    expect(revisionOnLaunch('reviewer', false)).toBe(true)
+    expect(revisionOnLaunch('reviewer', true)).toBe(false)
+    expect(revisionOnLaunch('user', false)).toBe(false)
+    expect(revisionOnLaunch('admin', false)).toBe(false)
+  })
+
+  it('«Revisión» in the menu only for the revisora', () => {
+    expect(showsRevisionTab('reviewer')).toBe(true)
+    expect(showsRevisionTab('admin')).toBe(false)
+    expect(showsRevisionTab('user')).toBe(false)
+    expect(showsRevisionTab(undefined)).toBe(false)
+  })
+
+  it('«¿Por qué no?» takes several reasons, kept in the order of the list', () => {
+    expect(toggleReason([], 'repetida')).toEqual(['repetida'])
+    expect(toggleReason(['repetida'], 'complicada')).toEqual(['complicada', 'repetida'])
+    expect(toggleReason(['complicada', 'repetida'], 'complicada')).toEqual(['repetida'])
+  })
+
+  it('what she dictates goes after what she wrote', () => {
+    expect(joinDictado('', '  menos sal ')).toBe('menos sal')
+    expect(joinDictado('Le falta ajo.', 'Y menos sal')).toBe('Le falta ajo. Y menos sal')
+    expect(joinDictado('algo', '   ')).toBe('algo')
   })
 })
 

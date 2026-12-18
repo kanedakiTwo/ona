@@ -211,7 +211,9 @@ export async function loadMesaFixes(db: Db = defaultDb): Promise<MesaFixView[]> 
     .map((r) => {
       const review = last.get(r.id)
       const payload = (review?.payload ?? {}) as Record<string, unknown>
-      return { id: r.id, name: r.name, reason: text(payload.reason), note: text(payload.note), at: review?.at ? new Date(review.at).toISOString() : null }
+      const reason = text(payload.reason)
+      const reasons = Array.isArray(payload.reasons) ? payload.reasons.filter((x): x is string => typeof x === 'string') : reason ? [reason] : []
+      return { id: r.id, name: r.name, reason, reasons, note: text(payload.note), at: review?.at ? new Date(review.at).toISOString() : null }
     })
     .sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))
 }

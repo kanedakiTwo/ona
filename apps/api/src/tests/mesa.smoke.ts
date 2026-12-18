@@ -20,7 +20,7 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { API_URL, reachable, TOKEN, USER_ID } from './smokeEnv.js'
 import { db } from '../db/connection.js'
 import { adminAuditLog, recipes, type CatalogSourceInfo } from '../db/schema.js'
-import { approveFromMesa, loadMesaQueue, patchMesaTags, rejectFromMesa, undoMesaNo } from '../services/mesa.js'
+import { approveFromMesa, loadMesaQueue, loadQueuedCard, patchMesaTags, rejectFromMesa, undoMesaNo } from '../services/mesa.js'
 import { loadMesaFixes } from '../services/catalogReview.js'
 import { MESA_FIX_TAG, MESA_OK_TAG, MESA_RETIRED_TAG, RETIRED_RECIPE_TAG } from '@ona/shared'
 
@@ -161,5 +161,26 @@ describe.skipIf(!reachable)('La mesa de la Yaya against Postgres', () => {
     expect(await undoMesaNo(deCocina, USER_ID)).toEqual({ ok: false, code: 'NOT_FOUND' })
     expect((await sourceOf(deCocina)).internalTags).toContain(RETIRED_RECIPE_TAG)
     expect((await auditFor(bien)).map((a) => a.action)).toContain('catalog_recipe.review')
+  })
+
+  it('17-dic: «No» with several reasons, and «Revisarla» only while it waits for her', async () => {
+    const draft = await insertDraft(`Borrador dos motivos ${tag}`)
+    const pub = await insertPublished(`Publicada revisarla ${tag}`)
+
+    // «Revisarla» from the catalogue: her card while it waits; gone once she answered.
+    expect(await loadQueuedCard(pub, db)).toMatchObject({ id: pub, kind: 'publicada' })
+    expect(await loadQueuedCard(draft, db)).toMatchObject({ id: draft, kind: 'nueva' })
+
+    expect(await rejectFromMesa(draft, { motivos: ['repetida', 'complicada'], nota: 'otra de garbanzos' }, USER_ID)).toMatchObject({ ok: true })
+    const src = (await sourceOf(draft)).catalogSource as CatalogSourceInfo
+    expect(src.rejection).toMatchObject({ reason: 'complicada', reasons: ['complicada', 'repetida'], note: 'otra de garbanzos', by: 'revisora' })
+    expect((await auditFor(draft)).map((a) => a.payload)).toContainEqual(expect.objectContaining({ reason: 'complicada', reasons: ['complicada', 'repetida'] }))
+    expect(await loadQueuedCard(draft, db)).toBeNull()
+
+    expect(await rejectFromMesa(pub, { motivos: ['complicada', 'no_gustaria'] }, USER_ID)).toMatchObject({ ok: true })
+    expect((await loadMesaFixes(db)).find((f) => f.id === pub)).toMatchObject({ reason: 'complicada', reasons: ['complicada', 'no_gustaria'] })
+    expect(await loadQueuedCard(pub, db)).toBeNull()
+    // Someone's own recipe is never hers to review.
+    expect(await loadQueuedCard('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', db)).toBeNull()
   })
 })

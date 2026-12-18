@@ -4,8 +4,9 @@
  * JWT + `requireReviewer`. Every change lands in `admin_audit_log`.
  *
  *   GET   /mesa/recetas                    the next drafts that wait for her yes (10) and how many in all
+ *   GET   /mesa/recetas/:id                one she opened from the catalogue («Revisarla»), if it still waits for her
  *   POST  /mesa/recetas/:id/si             her OK: out now, or once its photo is made
- *   POST  /mesa/recetas/:id/no             { motivo, nota? } → never goes out; her reason stays on it
+ *   POST  /mesa/recetas/:id/no             { motivos, nota? } → never goes out; her reasons stay on it
  *   POST  /mesa/recetas/:id/deshacer       her «No» taken back
  *   PATCH /mesa/recetas/:id/etiquetas      { mealFit?, seasonFit?, frequency?, difficulty?, freezable? }
  *   POST  /mesa/recetas/:id/arreglar       { texto } → the changes Mimo reads in what she says (nothing saved)
@@ -24,16 +25,18 @@ import {
   type MesaGuardarArregloInput,
   type MesaNoInput,
   type MesaQueue,
+  type MesaRecipe,
   type MesaTagsPatch,
 } from '@ona/shared'
 import { authMiddleware, requireReviewer, type AuthRequest } from '../middleware/auth.js'
 import type { DraftActionResult } from '../services/catalogReview.js'
-import { approveFromMesa, loadMesaQueue, patchMesaTags, rejectFromMesa, undoMesaNo, type MesaActionResult, type MesaTagsResult } from '../services/mesa.js'
+import { approveFromMesa, loadMesaQueue, loadQueuedCard, patchMesaTags, rejectFromMesa, undoMesaNo, type MesaActionResult, type MesaTagsResult } from '../services/mesa.js'
 import { proposeMesaFix, saveMesaFix, type ProposeResult, type SaveFixResult } from '../services/mesaArreglar.js'
 
 export interface MesaDeps {
   auth: RequestHandler[]
   loadQueue: () => Promise<MesaQueue>
+  loadCard: (id: string) => Promise<MesaRecipe | null>
   approve: (id: string, userId: string) => Promise<DraftActionResult>
   reject: (id: string, input: MesaNoInput, userId: string) => Promise<MesaActionResult>
   undoNo: (id: string, userId: string) => Promise<MesaActionResult>
@@ -58,6 +61,7 @@ export function createMesaRouter(overrides: Partial<MesaDeps> = {}): Router {
   const d: MesaDeps = {
     auth: [authMiddleware as RequestHandler, requireReviewer as RequestHandler],
     loadQueue: () => loadMesaQueue(),
+    loadCard: (id) => loadQueuedCard(id),
     approve: (id, userId) => approveFromMesa(id, userId),
     reject: (id, input, userId) => rejectFromMesa(id, input, userId),
     undoNo: (id, userId) => undoMesaNo(id, userId),
@@ -73,6 +77,18 @@ export function createMesaRouter(overrides: Partial<MesaDeps> = {}): Router {
       res.json(await d.loadQueue())
     } catch (err) {
       fail(res, 'queue', err)
+    }
+  })
+
+  // «Revisarla» from the catalogue (17-dic): that one recipe, if it still waits for her answer.
+  router.get('/mesa/recetas/:id', ...d.auth, async (req, res) => {
+    if (!uuid.safeParse(req.params.id).success) return void res.status(404).json(NOT_FOUND)
+    try {
+      const card = await d.loadCard(String(req.params.id))
+      if (card) return void res.json(card)
+      res.status(404).json({ error: 'Esa receta ya tiene tu respuesta.', code: 'NOT_FOUND' })
+    } catch (err) {
+      fail(res, 'card', err)
     }
   })
 

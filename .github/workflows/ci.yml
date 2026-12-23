@@ -93,7 +93,7 @@ jobs:
         run: node --test apps/web/e2e/shards.test.mjs apps/web/scripts/e2e-durations.test.mjs
 
   # ─── Route smoke tests against a real Postgres + booted API ───────
-  # Boots Postgres as a service container, applies the real migrations
+  # Boots Postgres (scripts/ci-postgres.sh), applies the real migrations
   # (same `db:migrate` production runs on deploy), seeds the catalog,
   # starts the API in the background, registers a throwaway user to
   # mint a token, then runs every `*.smoke.ts` file with that token and
@@ -105,22 +105,6 @@ jobs:
     name: Route smoke (Postgres + API)
     runs-on: ubuntu-latest
     timeout-minutes: 12
-
-    services:
-      postgres:
-        # La copia oficial de Amazon: Docker Hub corta a las máquinas de GitHub con 429 (16-dic).
-        image: public.ecr.aws/docker/library/postgres:15-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: onatest
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-        ports:
-          - 5432:5432
 
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/onatest
@@ -149,6 +133,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+      - name: Start Postgres
+        # Not a `services:` container: GitHub can't retry its pull, and a
+        # failed pull turned a whole CI red (scripts/ci-postgres.sh).
+        run: scripts/ci-postgres.sh start
       - uses: pnpm/action-setup@v4
         with:
           version: ${{ env.PNPM_VERSION }}
@@ -162,6 +150,9 @@ jobs:
 
       - name: Build shared package
         run: pnpm --filter @ona/shared build
+
+      - name: Wait for Postgres
+        run: scripts/ci-postgres.sh wait
 
       - name: Apply migrations to test DB
         # Production runs `db:migrate` (RAILPACK_START_CMD), not `drizzle-kit
@@ -267,22 +258,6 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
-    services:
-      postgres:
-        # La copia oficial de Amazon: Docker Hub corta a las máquinas de GitHub con 429 (16-dic).
-        image: public.ecr.aws/docker/library/postgres:15-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: onatest
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-        ports:
-          - 5432:5432
-
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/onatest
       JWT_SECRET: ci-e2e-only-not-used-anywhere-else
@@ -318,6 +293,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+      - name: Start Postgres
+        # Not a `services:` container: GitHub can't retry its pull, and a
+        # failed pull turned a whole CI red (scripts/ci-postgres.sh).
+        run: scripts/ci-postgres.sh start
       - uses: pnpm/action-setup@v4
         with:
           version: ${{ env.PNPM_VERSION }}
@@ -359,6 +338,9 @@ jobs:
             WARM_ROUTES_PARALLEL=4 bash apps/web/scripts/warm-routes.sh "$WEB_URL"
           ' > /tmp/warm.log 2>&1 &
           echo $! > /tmp/warm.pid
+
+      - name: Wait for Postgres
+        run: scripts/ci-postgres.sh wait
 
       - name: Apply migrations
         run: pnpm --filter @ona/api db:migrate

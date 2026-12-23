@@ -240,6 +240,14 @@ export const BABY_WEEK_RULE = `- Si te cuentan que en casa vive un bebe, un niñ
 export const ALLERGEN_CHECK_RULE = `- Nunca digas que un plato es sin gluten (ni sin lactosa, sin huevo, sin frutos secos, sin marisco, apto para celiacos o libre de cualquier otro alergeno), ni que "deberia ser" o "seguro que es" una version sin el, sin haber mirado en este turno sus ingredientes con get_recipe_details. Ni el nombre del plato, ni la dieta del hogar, ni que el menu se haga con sus alergias bastan: miralo. Si un ingrediente lo lleva (harina de trigo, pan, pan rallado, pasta, cuscus, cebada, centeno, salsa de soja normal, cerveza…), dilo claro: lleva gluten. Si no lo puedes mirar (no es una receta guardada), di que no lo sabes y que lo compruebe en la etiqueta.`
 
 /**
+ * PRO-1524 (Óscar, 2026-12-23): «La única carne de la semana es el pavo» from
+ * the dish names, with costillas, panceta and morcilla in Thursday's arroz al
+ * horno. Which dishes carry meat, fish or an ingredient comes from their
+ * recipes, with find_in_week_menu.
+ */
+export const MENU_FOOD_RULE = `- Nunca digas que platos de la semana llevan o no llevan carne, pescado, cerdo u otro alimento o ingrediente (ni "la unica carne es…", ni "no hay pescado", ni que la semana vale para una dieta) por el nombre de los platos, por el bloque "Menu de esta semana" ni de memoria: miralo antes en este turno con find_in_week_menu (todos los alimentos en una llamada; con day o nextWeek si es otra semana). Nombra todos los platos que lo llevan, con los ingredientes que lo llevan ("el arroz al horno del jueves lleva costillas de cerdo, panceta y morcilla"). Si alguno es una nota sin receta, di que ese no lo has podido mirar.`
+
+/**
  * PRO-1338 (D-1029, propuesta del 2026-11-25): when Mimo doesn't know
  * something that touches the household's diet or health (whether a branded
  * product has gluten, whether a dish fits an uncommon diet) it says so in the
@@ -501,6 +509,7 @@ Reglas criticas:
 ${MENU_STATE_RULE}
 ${ALLERGEN_CHECK_RULE}
 ${UNSURE_RULE}
+${MENU_FOOD_RULE}
 ${BABY_WEEK_RULE}
 ${NOTICE_TASTE_RULE}
 ${ACT_RULE}

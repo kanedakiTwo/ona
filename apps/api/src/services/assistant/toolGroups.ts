@@ -36,6 +36,8 @@ export const CORE_TOOLS = [
   'get_todays_menu',
   'get_weekly_menu',
   'get_recipe_details',
+  // PRO-1524: «¿qué lleva carne?» se mira en las recetas, en cualquier turno.
+  'find_in_week_menu',
   'search_recipes',
   'swap_meal',
   'get_shopping_list',

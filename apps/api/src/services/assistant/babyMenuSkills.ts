@@ -105,8 +105,8 @@ function re2word(kind: BabyFlagKind): string {
   return kind === 'sal' ? 'mucha sal' : `${BABY_FLAG_LABELS[kind]} (en el nombre o los pasos)`
 }
 
-const MEAL_LABEL: Record<string, string> = { breakfast: 'desayuno', lunch: 'comida', snack: 'merienda', dinner: 'cena' }
-const MEAL_ORDER = ['breakfast', 'lunch', 'snack', 'dinner']
+export const MEAL_LABEL: Record<string, string> = { breakfast: 'desayuno', lunch: 'comida', snack: 'merienda', dinner: 'cena' }
+export const MEAL_ORDER = ['breakfast', 'lunch', 'snack', 'dinner']
 
 export interface BabyWeekDish {
   /** «viernes 30 de octubre, cena». */
@@ -138,7 +138,7 @@ export function describeBabyWeek(weekStart: string, checked: BabyWeekDish[], not
 }
 
 /** The week a call means: `day` (any day of it), `nextWeek`, or this week. */
-function weekOf(params: { day?: unknown; nextWeek?: unknown }): string | { error: string } {
+export function weekOf(params: { day?: unknown; nextWeek?: unknown }): string | { error: string } {
   if (typeof params?.day === 'string' && params.day.trim()) {
     const t = resolveMenuDay({ day: params.day, nextWeek: params.nextWeek })
     return isMenuDayError(t) ? t : t.weekStart

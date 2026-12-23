@@ -63,6 +63,7 @@ import { schoolMenuSkills } from './schoolMenuSkills.js'
 import { freezerSkills } from './freezerSkills.js'
 import { batchDaySkills } from './batchDaySkills.js'
 import { babyMenuSkills } from './babyMenuSkills.js'
+import { menuFoodSkills } from './menuFoodSkills.js'
 import { recipeOfTheDaySkills } from './recipeOfTheDaySkills.js'
 import { visibleAuthorIds, visibleRecipeWhere } from '../recipeVisibility.js'
 import { householdNoteInline, householdNoteLines, loadHouseholdRecipeNotes, type HouseholdRecipeNote } from './householdRecipeNotes.js'
@@ -3734,6 +3735,8 @@ export const skills: SkillDefinition[] = [
   ...batchDaySkills,
   // PRO-1035: los platos de la semana, mirados para la ración del bebé.
   ...babyMenuSkills,
+  // PRO-1524: qué platos de la semana llevan carne, pescado o un ingrediente, mirado en sus recetas.
+  ...menuFoodSkills,
   // La receta del día (PRO-1099, specs/recipe-of-the-day.md):
   ...recipeOfTheDaySkills,
   // PRO-1301: la hora del menú del día y de la pregunta de la cena.

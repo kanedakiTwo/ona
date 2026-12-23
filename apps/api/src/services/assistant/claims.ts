@@ -38,6 +38,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'get_ficha', 'explain_ficha_fact', 'get_ficha_question',
   'list_taste_verdicts',
   'check_menu_for_baby',
+  'find_in_week_menu',
   // PRO-392: only loads tools for the next round.
   'more_tools',
 ])

@@ -67,7 +67,9 @@ user_id=$(printf '%s' "$reg" | node -e 'let s="";process.stdin.on("data",d=>s+=d
 ok "register"
 
 week=$(node -e 'const d=new Date();d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));process.stdout.write(d.toISOString().slice(0,10))')
-c=$(code -X POST "$API_URL/menu/generate" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+# Generating a menu takes 12-18 s on staging (more right after a deploy): 20 s
+# left no margin and failed two publications on 23-dic. Give it 60 s.
+c=$(code --max-time 60 -X POST "$API_URL/menu/generate" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
   -d "{\"userId\":\"$user_id\",\"weekStart\":\"$week\"}")
 [ "$c" = "200" ] || [ "$c" = "201" ] || fail "expected 200/201 from /menu/generate, got $c"
 ok "menu generated ($week)"

@@ -1201,7 +1201,7 @@ describe('get_pantry_stock', () => {
     }
     const db = makeDb([list])
     const r = await skill.handler({}, ctx(db))
-    expect(r.summary).toContain('Tienes en casa')
+    expect(r.summary).toContain('marcado como «Ya en casa» pero NO apuntado en la despensa')
     expect(r.summary).toContain('leche')
     expect(r.summary).toContain('mantequilla')
     expect(r.summary).not.toContain('huevos')

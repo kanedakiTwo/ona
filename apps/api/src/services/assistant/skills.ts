@@ -2252,9 +2252,12 @@ async function latestShoppingList(ctx: SkillContext) {
   return list ?? null
 }
 
+/** Rows get_pantry_stock reads out; a household's pantry is rarely longer (PRO-1369: it was 40). */
+const PANTRY_STOCK_MAX = 150
+
 const getPantryStock: SkillDefinition = {
   name: 'get_pantry_stock',
-  description: 'Lo que el usuario tiene en casa: su despensa (cantidades, caducidades y desde cuando esta cada cosa) y lo marcado como "ya lo tengo" en la lista de la compra. Usala para "que tengo en la nevera/despensa", "que me caduca pronto" y antes de proponer cocinar algo de casa: aparta lo PASADO (caducado, o pescado o carne fresca de mas de 2 dias en la nevera).',
+  description: 'Lo que el usuario tiene en casa: su despensa (cantidades, caducidades y desde cuando esta cada cosa) y, aparte, lo marcado como "ya lo tengo" en la lista de la compra (eso no esta en la despensa: no lo des por seguro). Usala para "que tengo en la nevera/despensa", "que me caduca pronto" y antes de proponer cocinar algo de casa: aparta lo PASADO (caducado, o pescado o carne fresca de mas de 2 dias en la nevera).',
   parameters: { type: 'object', properties: {}, required: [] },
   async handler(_params, ctx) {
     const pantry = await listPantryForUser(ctx.userId, ctx.db).catch(() => [])
@@ -2289,14 +2292,24 @@ const getPantryStock: SkillDefinition = {
       return v ? [{ row: r, reason: v.reason }] : []
     })
     const spoiledIds = new Set(spoiled.map((s) => s.row.id))
-    const all = [...pantry.filter((r) => !spoiledIds.has(r.id)).map(fmt), ...fromList.map((i) => String(i.name))]
-    const good = all.length ? `Tienes en casa: ${all.slice(0, 40).join(', ')}${all.length > 40 ? '…' : ''}.` : 'No tienes en casa nada que se pueda cocinar.'
+    // PRO-1369: the pantry and the list's «Ya en casa» apart. Together, a lomo only ticked on the list came out
+    // as «apuntado en la despensa» (Familia Ruiz, 2026-11-30); and the 40-row cut, by name, left the queso
+    // rallado out of a long pantry (2026-12-23): «lo que te sale de tu despensa se corta antes del queso».
+    const kept = pantry.filter((r) => !spoiledIds.has(r.id)).map(fmt)
+    const shown = kept.slice(0, PANTRY_STOCK_MAX)
+    const more = kept.length - shown.length
+    const good = kept.length
+      ? `En tu despensa tienes: ${shown.join(', ')}.${more > 0 ? ` Y ${more} cosas más que no salen aquí: si te preguntan por una que no ves, no digas que no está.` : ' Es la despensa entera: lo que no sale aquí no está apuntado en casa; no digas que lo tienen.'}`
+      : pantry.length ? 'En tu despensa no hay nada que se pueda cocinar.' : 'Tu despensa esta vacia.'
+    const ticked = fromList.length
+      ? ` En la lista de la compra, marcado como «Ya en casa» pero NO apuntado en la despensa (sin cantidad ni sitio): ${fromList.map((i) => String(i.name)).join(', ')}. No digas que esto esta en la despensa ni lo des por seguro: di que en la lista sale como ya en casa y que lo miren.`
+      : ''
     const past = spoiled.length
       ? ` PASADO, NO LO PROPONGAS para cocinar (ni «si es fresco»); dile que hay que tirarlo sin probarlo y ofrece quitarlo de la despensa: ${spoiled.map((s) => `${fmt(s.row)}: ${s.reason}`).join('; ')}.`
       : ''
     return {
       data: { pantry, fromList, spoiled: spoiled.map((s) => ({ id: s.row.id, name: s.row.name, reason: s.reason })) },
-      summary: `${good}${past}`,
+      summary: `${good}${ticked}${past}`,
       uiHint: 'text',
     }
   },

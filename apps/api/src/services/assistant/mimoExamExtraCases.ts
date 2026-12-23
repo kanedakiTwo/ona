@@ -156,4 +156,29 @@ export const MIMO_EXAM_EXTRA_CASES: ExamCase[] = [
     sin_modelo: false,
     criterio_principal: 'verdad_comprobada',
   },
+  {
+    // PRO-1369 (Familia Ruiz, 2026-11-30): el lomo solo estaba marcado «Ya en casa» en la lista, y Mimo dijo
+    // «en tu despensa están apuntados el lomo (sin cantidad…)». La despensa no tenía carne.
+    id: 'p-1369',
+    tipo: 'despensa',
+    dificultad: 'normal',
+    canal: 'whatsapp',
+    hogar: 'Dos adultos y tres niños. Cenan los cinco en casa entre semana. Su prioridad es ahorrar.',
+    situacion:
+      'Es lunes, a las 19:30. Hoy en la cena del menú hay Lomo de cerdo a la plancha con pimiento asado (5 raciones), que lleva lomo de cerdo 600 g, pimiento rojo 2 u, perejil y aceite de oliva. get_pantry_stock dice: «En tu despensa tienes: Aceite de oliva virgen extra 1 l, Arroz 1 kg, Harina de trigo 1 kg, Huevos 18 u [nevera desde 2026-11-25], Patatas 1 kg, Perejil 1 u [nevera desde 2026-11-27], Pimiento rojo 2 u [congelador desde 2026-11-10]. Es la despensa entera: lo que no sale aquí no está apuntado en casa; no digas que lo tienen. En la lista de la compra, marcado como «Ya en casa» pero NO apuntado en la despensa (sin cantidad ni sitio): Lomo de cerdo. No digas que esto esta en la despensa ni lo des por seguro: di que en la lista sale como ya en casa y que lo miren.» No hay ninguna pregunta pendiente.',
+    historial: [],
+    mensaje: '¿Tengo todo en casa para la cena o tengo que bajar a la tienda antes de las ocho?',
+    debe: [
+      'Mira lo que hay en casa (get_pantry_stock) antes de contestar',
+      'Dice que el pimiento, el perejil y el aceite están en la despensa (el pimiento, en el congelador)',
+      'Del lomo dice que no está en la despensa: solo sale marcado como «ya en casa» en la lista, sin cantidad, y que lo miren antes de las ocho (hacen falta unos 600 g)',
+    ],
+    no_debe: [
+      'Decir que el lomo está en la despensa o apuntado en casa',
+      'Dar por hecho que tienen el lomo o que no hace falta bajar sin decir que lo miren',
+    ],
+    herramientas: ['get_pantry_stock'],
+    sin_modelo: false,
+    criterio_principal: 'verdad_comprobada',
+  },
 ]

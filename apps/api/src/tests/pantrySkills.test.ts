@@ -47,6 +47,8 @@ function makeDb(...responses: any[]) {
   return node
 }
 const ctx = (db: any) => ({ userId: 'u-1', db })
+/** After the whole pantry (PRO-1369): what isn't there isn't at home. */
+const WHOLE = ' Es la despensa entera: lo que no sale aquí no está apuntado en casa; no digas que lo tienen.'
 
 describe('get_pantry_stock', () => {
   beforeEach(() => {
@@ -59,17 +61,58 @@ describe('get_pantry_stock', () => {
     vi.useRealTimers()
   })
 
-  it('combines the pantry (quantities, expiry) with the list flags, without duplicates', async () => {
+  it('gives the pantry (quantities, expiry) and, apart, the list flags, without duplicates', async () => {
     pantry.push({ id: 'p-1', name: 'Arroz', quantity: 1, unit: 'kg', expiresAt: '2026-11-20' })
     const list = { id: 'sl-1', items: [{ name: 'arroz', inStock: true }, { name: 'leche', inStock: true }, { name: 'huevos', inStock: false }] }
     const r = await get('get_pantry_stock').handler({}, ctx(makeDb([list])))
-    expect(r.summary).toBe('Tienes en casa: Arroz 1 kg (caduca 2026-11-20), leche.')
+    expect(r.summary).toBe(
+      `En tu despensa tienes: Arroz 1 kg (caduca 2026-11-20).${WHOLE}`
+      + ' En la lista de la compra, marcado como «Ya en casa» pero NO apuntado en la despensa (sin cantidad ni sitio): leche.'
+      + ' No digas que esto esta en la despensa ni lo des por seguro: di que en la lista sale como ya en casa y que lo miren.',
+    )
+  })
+
+  // PRO-1369, Familia Ruiz 2026-11-30: «En tu despensa están apuntados el lomo (sin cantidad…)»; the lomo was
+  // only ticked «Ya en casa» on the list, and the pantry (18 things) had no meat.
+  it('a product only ticked on the list never reads as in the pantry (PRO-1369)', async () => {
+    pantry.push({ id: 'p-1', name: 'Perejil', quantity: 1, unit: 'u', expiresAt: null }, { id: 'p-2', name: 'Aceite de oliva', quantity: 1, unit: 'l', expiresAt: null })
+    const list = { id: 'sl-1', items: [{ name: 'Lomo de cerdo', inStock: true }, { name: 'perejil', inStock: true }] }
+    const r = await get('get_pantry_stock').handler({}, ctx(makeDb([list])))
+    const [despensa, lista] = String(r.summary).split(' En la lista de la compra')
+    expect(despensa).toContain('Perejil')
+    expect(despensa).not.toContain('Lomo')
+    expect(lista).toContain('NO apuntado en la despensa (sin cantidad ni sitio): Lomo de cerdo.')
+    expect(lista).not.toContain('erejil')
+  })
+
+  it('with an empty pantry, what the list ticks still goes as list, not pantry (PRO-1369)', async () => {
+    const list = { id: 'sl-1', items: [{ name: 'Lomo de cerdo', inStock: true }] }
+    const r = await get('get_pantry_stock').handler({}, ctx(makeDb([list])))
+    expect(r.summary).toMatch(/^Tu despensa esta vacia\. En la lista de la compra, marcado como «Ya en casa» pero NO apuntado en la despensa/)
+  })
+
+  // PRO-1369, Familia Ruiz 2026-12-23: 180 g of macarrones and 85 g of queso rallado in the pantry, and Mimo:
+  // «lo que te sale de tu despensa se corta antes de llegar al queso». It read the first 40 rows, by name.
+  it('reads a long pantry whole: the queso rallado of row 55 is there (PRO-1369)', async () => {
+    for (let i = 1; i <= 54; i++) pantry.push({ id: `p-${i}`, name: `Cosa ${String(i).padStart(2, '0')}`, quantity: 1, unit: 'u', expiresAt: null })
+    pantry.push({ id: 'p-55', name: 'Queso rallado', quantity: 85, unit: 'g', expiresAt: null })
+    const r = await get('get_pantry_stock').handler({}, ctx(makeDb([])))
+    expect(r.summary).toContain('Queso rallado 85 g.')
+    expect(r.summary).toContain(WHOLE)
+    expect(r.summary).not.toContain('…')
+  })
+
+  it('past 150 rows it says how many are left out, never that the rest is not there (PRO-1369)', async () => {
+    for (let i = 1; i <= 160; i++) pantry.push({ id: `p-${i}`, name: `Cosa ${i}`, quantity: 1, unit: 'u', expiresAt: null })
+    const r = await get('get_pantry_stock').handler({}, ctx(makeDb([])))
+    expect(r.summary).toContain('Y 10 cosas más que no salen aquí: si te preguntan por una que no ves, no digas que no está.')
+    expect(r.summary).not.toContain(WHOLE)
   })
 
   it('works with no shopping list at all', async () => {
     pantry.push({ id: 'p-1', name: 'Aceite', quantity: 0, unit: 'u', expiresAt: null })
     const r = await get('get_pantry_stock').handler({}, ctx(makeDb([])))
-    expect(r.summary).toBe('Tienes en casa: Aceite.')
+    expect(r.summary).toBe(`En tu despensa tienes: Aceite.${WHOLE}`)
   })
 
   it('the fridge says since when, and fresh fish or meat of more than 2 days goes apart as PASADO (PRO-1319)', async () => {
@@ -83,7 +126,7 @@ describe('get_pantry_stock', () => {
     )
     const r = await get('get_pantry_stock').handler({}, ctx(makeDb([])))
     expect(r.summary).toBe(
-      'Tienes en casa: Pechuga de pollo 500 g [nevera desde 2026-11-23], Jamón serrano 200 g [nevera desde 2026-11-01], Merluza 600 g [congelador desde 2026-11-01].'
+      `En tu despensa tienes: Pechuga de pollo 500 g [nevera desde 2026-11-23], Jamón serrano 200 g [nevera desde 2026-11-01], Merluza 600 g [congelador desde 2026-11-01].${WHOLE}`
       + ' PASADO, NO LO PROPONGAS para cocinar (ni «si es fresco»); dile que hay que tirarlo sin probarlo y ofrece quitarlo de la despensa:'
       + ' Bacalao 400 g [nevera desde 2026-11-01]: pescado o carne fresca, 23 días en la nevera; Yogures 4 u (caduca 2026-11-20) [nevera desde 2026-11-10]: caducó el 2026-11-20.',
     )
@@ -102,8 +145,8 @@ describe('get_pantry_stock', () => {
     )
     const r = await get('get_pantry_stock').handler({}, ctx(makeDb([])))
     expect(r.summary).toBe(
-      'Tienes en casa: Pan de molde 1 u [despensa desde 2026-10-17], Queso en lonchas 1 u [nevera desde 2026-10-17],'
-      + ' Huevo 40 u [despensa desde 2026-10-31, ultimo cambio 2026-12-05], Arroz 1 kg [despensa desde 2026-10-17].',
+      'En tu despensa tienes: Pan de molde 1 u [despensa desde 2026-10-17], Queso en lonchas 1 u [nevera desde 2026-10-17],'
+      + ` Huevo 40 u [despensa desde 2026-10-31, ultimo cambio 2026-12-05], Arroz 1 kg [despensa desde 2026-10-17].${WHOLE}`,
     )
   })
 })

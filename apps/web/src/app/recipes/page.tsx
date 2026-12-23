@@ -33,6 +33,7 @@ import { CatalogueWaitlistCta } from "@/components/recipes/RecipeWaitlistCta"
 import { MonthMenuCard } from "@/components/recipes/MonthMenuCard"
 import { YourRecipesLinks } from "@/components/recipes/YourRecipesLinks"
 import { SeasonalProduceRow } from "@/components/recipes/SeasonalProduceRow"
+import { catalogSearchWith, catalogStateFromSearch, EMPTY_CATALOG_STATE } from "@/lib/catalogQuery"
 
 const SCOPE_KEY = "ona.recipes.scope"
 
@@ -66,12 +67,17 @@ export default function RecipesPage() {
   const { user } = useAuth()
   // RootShell only renders this page once the session has resolved.
   const signedOut = !user
-  const [searchQuery, setSearchQuery] = useState("")
-  const [selectedMeal, setSelectedMeal] = useState<Meal | "">("")
-  const [selectedSeason, setSelectedSeason] = useState<Season | "">("")
-  const [maxTime, setMaxTime] = useState<number | "">("")
+  // PRO-1504: search and filters start from the address (lib/catalogQuery.ts),
+  // so «atrás» from a recipe and a reload bring them back.
+  const [initial] = useState(() =>
+    typeof window === "undefined" ? EMPTY_CATALOG_STATE : catalogStateFromSearch(window.location.search),
+  )
+  const [searchQuery, setSearchQuery] = useState(initial.search)
+  const [selectedMeal, setSelectedMeal] = useState<Meal | "">(initial.meal)
+  const [selectedSeason, setSelectedSeason] = useState<Season | "">(initial.season)
+  const [maxTime, setMaxTime] = useState<number | "">(initial.maxTime)
   /** Intent chips (PRO-376): «Cenas rápidas», «Para picar», «Sin gluten». */
-  const [intents, setIntents] = useState<CatalogIntent[]>([])
+  const [intents, setIntents] = useState<CatalogIntent[]>(initial.intents)
   const [filtersOpen, setFiltersOpen] = useState(false)
   /**
    * Catalogue scope: 'all' (no chip), 'ona' ("Selección Mimoia", system
@@ -80,7 +86,7 @@ export default function RecipesPage() {
   const [savedScope, setScope] = useState<CatalogScope>("all")
   const scope: CatalogScope = signedOut ? "all" : savedScope
   /** Household custom tags (AND filter, server-side). */
-  const [selectedTags, setSelectedTags] = useState<string[]>([])
+  const [selectedTags, setSelectedTags] = useState<string[]>(initial.tags)
   /** «Con lo que tengo» (PRO-31): on/off + the 1–3 ingredients picked. */
   const [withWhatIHave, setWithWhatIHave] = useState(false)
   const [picked, setPicked] = useState<PickedIngredient[]>([])
@@ -88,13 +94,30 @@ export default function RecipesPage() {
   const [currentSeason] = useState<Season>(() => detectSeason(new Date()))
   /** «Este mes» (PRO-375): the browser's month and the product picked from the row. */
   const [currentMonth] = useState(() => new Date().getMonth() + 1)
-  const [produce, setProduce] = useState("")
+  const [produce, setProduce] = useState(initial.produce)
   const { data: seasonalProduce } = useSeasonalProduce(currentMonth)
 
   useEffect(() => {
     const saved = readScope()
     if (saved) setScope(saved)
   }, [])
+
+  // Every change rewrites the address in place (replaceState, like /menu's
+  // `?week=`): no history entry per keystroke, and the entry a recipe goes
+  // back to carries the filters.
+  useEffect(() => {
+    const { pathname, search, hash } = window.location
+    const next = catalogSearchWith(search, {
+      search: searchQuery,
+      meal: selectedMeal,
+      season: selectedSeason,
+      maxTime,
+      intents,
+      tags: selectedTags,
+      produce,
+    })
+    if (next !== search) window.history.replaceState(window.history.state, "", pathname + next + hash)
+  }, [searchQuery, selectedMeal, selectedSeason, maxTime, intents, selectedTags, produce])
 
   function setScopeAndPersist(next: CatalogScope) {
     setScope(next)

@@ -6,7 +6,7 @@
  * finishing it keeps Mimo's menu (no second one generated on top). 390×844.
  */
 import { test, expect } from '@playwright/test'
-import { e2eInvite, uniqueId } from './_helpers'
+import { e2eInvite, finishAlta, uniqueId } from './_helpers'
 import { madridWeekStart } from './_clock'
 
 const API = process.env.API_URL ?? 'http://localhost:8765'
@@ -41,6 +41,8 @@ test('menu made by Mimo → /menu shows it, the sign-up offered apart with 1 adu
     ([t, u]) => {
       localStorage.setItem('ona_token', t)
       localStorage.setItem('ona_user', u)
+      // Not what this spec is about either: «No tenemos tus alergias…», which goes first (one notice at a time).
+      localStorage.setItem('ona.health.notice.seen', '1')
     },
     [token, JSON.stringify(user)] as const,
   )
@@ -51,7 +53,7 @@ test('menu made by Mimo → /menu shows it, the sign-up offered apart with 1 adu
   await expect(card).toBeVisible({ timeout: 20_000 })
   await page.waitForTimeout(1_500)
   await expect(page).toHaveURL(/\/menu/)
-  await expect(page.getByText(/para cuántos cocinas/i)).toHaveCount(0)
+  await expect(page.getByText(/cuántos coméis en casa/i)).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
   // The sign-up opens with what is already known: 1 adult, 0 children.
@@ -61,24 +63,19 @@ test('menu made by Mimo → /menu shows it, the sign-up offered apart with 1 adu
   })
   await card.getByRole('link', { name: 'Terminar el alta' }).click()
   await expect(page).toHaveURL(/\/onboarding/)
-  const web = page.getByRole('button', { name: /prefiero la web/i })
-  const household = page.getByRole('heading', { name: /para cuántos cocinas/i })
-  await expect(web.or(household)).toBeVisible({ timeout: 15_000 })
-  if (await web.isVisible()) await web.click()
+  const household = page.getByRole('heading', { name: /cuántos coméis en casa/i })
+  await expect(household).toBeVisible({ timeout: 15_000 })
   await expect(household).toBeVisible()
   const counters = page.locator('[aria-live="polite"]')
   await expect(counters.nth(0)).toHaveText('1')
   await expect(counters.nth(1)).toHaveText('0')
 
   // Finishing it lands on Mimo's menu, not a new one, and the card is gone.
-  const next = page.getByRole('button', { name: /siguiente/i })
+  const next = page.getByRole('button', { name: /^siguiente$/i })
   await next.click()
-  await page.getByRole('button', { name: /^batch cooking/i }).click()
+  await page.getByTestId('onboarding-cooking-batch').getByRole('button', { name: 'Sí, cocino de una vez' }).click()
   await next.click()
-  await page.getByRole('button', { name: /^rápido/i }).click()
-  await next.click()
-  await page.getByRole('button', { name: /empezar/i }).click() // no restrictions
-  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+  await finishAlta(page) // no restrictions
   await expect(page.getByTestId('pending-sign-up')).toHaveCount(0)
   expect(generated).toEqual([])
   const after = await (await page.request.get(`${API}/menu/${user.id}/${weekStart}`, { headers })).json()

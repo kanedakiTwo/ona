@@ -72,7 +72,7 @@ test('signed out, /recipes is the public catalogue: no account-only bits, a card
   const card = page.getByTestId('recipe-card').first()
   await expect(card).toBeVisible({ timeout: 20_000 })
   await expectPublicChrome(page)
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Recetas')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Platos de casa')
 
   // Generic browsing filters stay.
   const chips = page.getByRole('group', { name: 'Filtros rápidos' })

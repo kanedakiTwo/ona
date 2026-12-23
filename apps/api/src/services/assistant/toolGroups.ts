@@ -55,20 +55,22 @@ const DAYS = 'lunes|martes|miercoles|jueves|viernes|sabado|domingo'
 
 export const TOOL_GROUPS: Record<ToolGroupId, ToolGroup> = {
   menu: {
-    label: 'cambiar el menu: generar la semana, añadir, quitar, mover, vaciar o fijar comidas, comensales, notas, vetos, comido o cocinado, quien cocina, historial, la semana tipo (lo de cada semana)',
+    label: 'cambiar el menu: generar la semana, añadir, quitar, mover, vaciar o fijar comidas, comensales, notas, vetos, comido o cocinado, quien cocina, historial, la semana tipo (lo de cada semana), revisar la semana para un bebe',
     tools: [
       'generate_weekly_menu', 'add_dish', 'remove_dish', 'clear_meal', 'set_day_skipped', 'set_meal_note',
       'set_meal_servings', 'lock_meal', 'move_meal', 'ban_recipe_this_week', 'mark_meal_eaten', 'log_cooked',
       'set_cook_today', 'suggest_recipes', 'get_menu_history', 'update_weekly_template', 'get_week_type', 'set_week_type_slot',
+      // PRO-1035: a week for a baby under 1, dish by dish.
+      'check_menu_for_baby',
     ],
     words: new RegExp(
       `\\b(menus?|semana|hoy|manana|ayer|finde|${DAYS}|comidas?|cenas?|cenamos|comemos|desayun\\w*|meriend\\w*|almuerz\\w*|platos?|cambia\\w*|quita\\w*|pon|ponme|ponlo|ponla|pongas|mete\\w*|anade\\w*|anadir|mueve|mover|pasa|intercambia\\w*|fuera|invitad\\w*|comensales|raciones|somos|seremos|vienen|genera\\w*|haz|hazme|hazlo|planifica\\w*|repit\\w*|veta\\w*|harto|bloquea\\w*|deja\\w*|cocinad[oa]|cocina|cocino|cocinas|hice|hizo|hecho|hecha|historial|ultima vez|semana pasada|sugier\\w*|sugerencias?|ideas?|propon\\w*|apunta\\w*|nota)\\b`,
     ),
   },
   sobras: {
-    label: 'platos que ya estan hechos, sobras, taper y congelador en el menu',
-    tools: ['add_freezer_dish', 'set_leftovers', 'set_taper', 'plan_freezer_items'],
-    words: /\b(sobr\w*|resto\w*|taper\w*|tupper\w*|tuper\w*|congel\w*|hech[oa]s?|aprovech\w*|metelo|metelos)\b/,
+    label: 'platos que ya estan hechos, sobras, taper, congelador y dia de lote (batch) en el menu',
+    tools: ['add_freezer_dish', 'set_leftovers', 'set_taper', 'plan_freezer_items', 'set_batch_day'],
+    words: /\b(sobr\w*|resto\w*|taper\w*|tupper\w*|tuper\w*|congel\w*|hech[oa]s?|aprovech\w*|metelo|metelos|lotes?|batch\w*)\b/,
   },
   fijas: {
     label: 'comidas fijas (siempre lo mismo) y el menu del comedor escolar',
@@ -91,12 +93,12 @@ export const TOOL_GROUPS: Record<ToolGroupId, ToolGroup> = {
   despensa: {
     label: 'la despensa: que hay en casa, lo que se acaba o caduca, que cocinar con lo que hay',
     tools: ['get_pantry_stock', 'mark_in_stock', 'update_pantry', 'cook_with_what_i_have'],
-    words: /\b(despensa|nevera|frigo\w*|congelador|tengo|tenemos|queda|quedan|acab\w*|caduc\w*|en casa|armario|stock|con lo que|que hago|que puedo hacer|que cocino)\b/,
+    words: /\b(despensa|nevera|frigo\w*|congelador|tengo|tenemos|queda|quedan|acab\w*|caduc\w*|en casa|armario|stock|con lo que|que hago|que puedo hacer|que cocino|de cuando (es|son)|desde cuando)\b/,
   },
   recetas: {
     label: 'recetas: crear, editar, importar de un enlace, mis recetas, recetarios, favoritos, notas y valoraciones, escalar, sustituciones, variaciones, foto, receta del dia, modo cocina',
     tools: [
-      'create_recipe', 'edit_recipe', 'add_recipe_to_mine', 'import_recipe_from_url', 'get_my_recipes', 'delete_recipe',
+      'create_recipe', 'edit_recipe', 'change_recipe_ingredients', 'add_recipe_to_mine', 'import_recipe_from_url', 'get_my_recipes', 'delete_recipe',
       'manage_cookbook', 'regenerate_recipe_image', 'update_recipe_notes', 'toggle_favorite', 'scale_recipe',
       'recipe_variation', 'suggest_substitution', 'get_recipe_of_the_day', 'start_cooking_mode',
     ],
@@ -113,12 +115,13 @@ export const TOOL_GROUPS: Record<ToolGroupId, ToolGroup> = {
     words: /\b(nutri\w*|sano|sana|saludable\w*|calorias?|proteinas?|macros?|equilibr\w*|variedad|verduras?|legumbres?|fritos?|procesad\w*|azucar\w*|sal|ventana|ayuno|salud|medico|diabet\w*|colesterol|tension|peso|adelgaz\w*|engord\w*|bueno para|malo para)\b/,
   },
   hogar: {
-    label: 'el hogar y el perfil: cuantos sois, restricciones, memoria (gustos, equipo, presupuesto), invitar, avisos y su hora, como cocinais, opiniones para el equipo y la encuesta de Mimoia',
+    label: 'el hogar y el perfil: cuantos sois, quien vive en casa sin cuenta (un bebe y sus meses, la abuela), restricciones, memoria (gustos, equipo, presupuesto), invitar, avisos y su hora, como cocinais, opiniones para el equipo y la encuesta de Mimoia',
     tools: [
       'update_household', 'update_profile', 'update_memory', 'invite_to_household', 'share_invite_link',
       'set_whatsapp_notifications', 'get_alerts', 'set_alerts', 'set_alert_time', 'set_cooking_style', 'leave_feedback', 'answer_sean_ellis',
+      'forget_allergy', 'withdraw_health_permission', 'save_household_person',
     ],
-    words: /\b(hogar|adult\w*|ninos?|ninas?|hij[oa]s?|bebes?|familia|invit\w*|compart\w*|pareja|perfil|restricci\w*|alergi\w*|alergic\w*|intoleran\w*|vegetarian\w*|vegan\w*|celiac\w*|gluten|lactosa|gusta|gustan|odio|odiamos|recuerda\w*|memoria|olvida\w*|avisos?|notificaci\w*|mensajes?|baja|alta|batch|tandas|opinion|sugerencia|queja|decepcionad\w*|falla\w*|error|funciona|presupuesto|horno|freidora|robot|thermomix|olla|microondas)\b|\bhora del? (?:aviso|menu|resumen|pregunta)|\bcambia\w* (?:la )?hora\b|\ba que hora (?:me |nos )?(?:mandas|escribes|avisas|preguntas|llega)/,
+    words: /\b(hogar|adult\w*|ninos?|ninas?|hij[oa]s?|bebes?|meses|abuel[oa]s?|familia|invit\w*|compart\w*|pareja|perfil|restricci\w*|permiso|datos de salud|alergi\w*|alergic\w*|intoleran\w*|vegetarian\w*|vegan\w*|celiac\w*|gluten|lactosa|gusta|gustan|odio|odiamos|recuerda\w*|memoria|olvida\w*|avisos?|notificaci\w*|mensajes?|baja|alta|batch|tandas|opinion|sugerencia|queja|decepcionad\w*|falla\w*|error|funciona|presupuesto|horno|freidora|robot|thermomix|olla|microondas)\b|\bhora del? (?:aviso|menu|resumen|pregunta)|\bcambia\w* (?:la )?hora\b|\ba que hora (?:me |nos )?(?:mandas|escribes|avisas|preguntas|llega)/,
   },
   ficha: {
     label: 'la ficha del hogar (lo que Mimoia sabe y aprende de la casa) y las valoraciones de «Afina tu menu»',
@@ -145,8 +148,8 @@ export const PAGE_GROUPS: Partial<Record<PageKind, ToolGroupId[]>> = {
 /** When nothing in the turn points anywhere: the menu, what most turns are about. */
 export const DEFAULT_GROUPS: ToolGroupId[] = ['menu']
 
-/** Questions about Mimoia itself: the «Sobre Mimoia» block (and prices) goes in. */
-const ABOUT_WORDS = /\b(mimoia|precios?|cuesta|cuestan|cuanto vale|planes|plan|gratis|esencial|plus|pagar|pago|pagos|tarjeta|suscrip\w*|cancela\w*|prueba|beta|cobr\w*|factura\w*|recibos?|privacidad|mis datos|datos personales|mi cuenta|la cuenta|contacto|telefono|email|correo|humano|persona|equipo|quien eres|que eres|que puedes|que sabes hacer|como funciona\w*|para que sirve|mision|vision|empresa|lanzamiento|telegram|instala\w*|app|aplicacion|web|iphone|android|stripe|link)\b/
+/** Questions about Mimoia itself: the «Sobre Mimoia» block (and prices) goes in; also «¿dónde está el botón…?» (PRO-1412). */
+const ABOUT_WORDS = /\b(mimoia|precios?|cuesta|cuestan|cuanto vale|planes|plan|gratis|esencial|plus|pagar|pago|pagos|tarjeta|suscrip\w*|cancela\w*|prueba|beta|cobr\w*|factura\w*|recibos?|privacidad|mis datos|datos personales|mi cuenta|la cuenta|contacto|telefono|email|correo|humano|persona|equipo|quien eres|que eres|que puedes|que sabes hacer|como funciona\w*|para que sirve|mision|vision|empresa|lanzamiento|telegram|instala\w*|app|aplicacion|web|iphone|android|stripe|link|boton|botones|pantalla|que toco|donde toco|pulso|pincho)\b/
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 

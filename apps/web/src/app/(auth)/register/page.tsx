@@ -10,12 +10,13 @@ import {
   useNextSuffix,
   waitlistTokenFromLocation,
 } from "@/lib/safeNext"
+import { reviewerHome } from "@/lib/mesa"
 import { ApiError, apiPublic } from "@/lib/api"
 import { ArrowRight } from "lucide-react"
 import { Accent, AUTH_PILL, AuthError, AuthField, AuthFooterLink, AuthHeading, AuthShell } from "@/components/auth/AuthShell"
 import { FieldMark, RequiredNote } from "@/components/FieldLabel"
 import { useAuth } from "@/lib/auth"
-import { NEWSLETTER_OPT_IN_HINT, NEWSLETTER_OPT_IN_LABEL } from "@ona/shared"
+import { NEWSLETTER_OPT_IN_HINT, NEWSLETTER_OPT_IN_LABEL, suggestEmailFix } from "@ona/shared"
 import { signupAttributionForRegister } from "@/lib/signupAttribution"
 
 const HERO_IMG = "https://images.unsplash.com/photo-1466637574441-749b8f19452f?w=1200&q=85&auto=format&fit=crop"
@@ -26,6 +27,8 @@ export default function RegisterPage() {
 
   const [username, setUsername] = useState("")
   const [email, setEmail] = useState("")
+  // «¿Querías decir …@gmail.com?» (Correo comprobado): a suggestion on leaving the field, never a block.
+  const [emailFix, setEmailFix] = useState<string | null>(null)
   const [password, setPassword] = useState("")
   const [ageConfirmed, setAgeConfirmed] = useState(false)
   const [newsletterOptIn, setNewsletterOptIn] = useState(false)
@@ -37,11 +40,13 @@ export default function RegisterPage() {
   useEffect(() => {
     if (isLoading || sessionChecked.current) return
     sessionChecked.current = true
-    if (user) router.replace(nextFromLocation() ?? "/menu")
+    if (user) router.replace(nextFromLocation() ?? reviewerHome(user.role) ?? "/menu")
   }, [isLoading, user, router])
   const [error, setError] = useState<string | null>(null)
   // Closed beta (PRO-27): no invitation → point to the waitlist.
   const [closedBeta, setClosedBeta] = useState(false)
+  // PRO-1351: the email already has an account (only said past the beta gate) → a way in.
+  const [emailTaken, setEmailTaken] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   // Waitlist invitation (PRO-97): /entrar/<token> → ?entrada=<token>. The
   // email is the one on the list, fixed; the token goes with the account.
@@ -79,10 +84,11 @@ export default function RegisterPage() {
     e.preventDefault()
     setError(null)
     setClosedBeta(false)
+    setEmailTaken(null)
     setIsSubmitting(true)
     try {
       const next = nextFromLocation()
-      await register(username, email, password, ageConfirmed, {
+      const account = await register(username, email, password, ageConfirmed, {
         inviteCode: campaignCodeFromLocation(),
         householdInviteToken: householdInviteTokenFromNext(next),
         waitlistToken: entry.state === "ok" ? entry.token : undefined,
@@ -90,10 +96,15 @@ export default function RegisterPage() {
         // Who invited them and where the visit came from (PRO-162).
         ...signupAttributionForRegister(),
       })
-      router.push(next ?? "/onboarding")
+      // The revisora skips the household sign-up: her app is the mesa.
+      router.push(next ?? reviewerHome(account.role) ?? "/onboarding")
     } catch (err) {
       if (err instanceof ApiError && err.code === "REGISTRATION_INVITE_REQUIRED") {
         setClosedBeta(true)
+        return
+      }
+      if (err instanceof ApiError && err.code === "EMAIL_TAKEN") {
+        setEmailTaken(err.message)
         return
       }
       setError(err instanceof Error ? err.message : "Error al registrarse")
@@ -159,6 +170,30 @@ export default function RegisterPage() {
             </Link>
           </div>
         )}
+        {emailTaken && (
+          <div
+            role="alert"
+            data-testid="email-taken"
+            className="rounded-[16px] border border-border-soft bg-cream px-4 py-4 text-[14px] text-ink"
+          >
+            <p className="font-semibold">Ya tienes cuenta con este email</p>
+            <p className="mt-1 leading-relaxed text-ink-mid">{emailTaken}</p>
+            <div className="mt-1 flex flex-wrap gap-x-5">
+              <Link
+                href={`/login${nextSuffix}`}
+                className="inline-flex min-h-[44px] items-center font-semibold text-terracotta-deep underline underline-offset-4"
+              >
+                Entrar
+              </Link>
+              <Link
+                href="/recuperar"
+                className="inline-flex min-h-[44px] items-center font-semibold text-terracotta-deep underline underline-offset-4"
+              >
+                ¿Has olvidado la contraseña?
+              </Link>
+            </div>
+          </div>
+        )}
         {entry.state === "ok" && (
           <div
             data-testid="waitlist-entry"
@@ -190,19 +225,40 @@ export default function RegisterPage() {
         {/* 23-nov: the email is what people type to log in, so it is the «username» the
             password manager saves with the password (with the nickname there, iPhone's
             Keychain never filled the login form). */}
-        <AuthField label="Nombre de usuario" value={username} onChange={setUsername} autoFocus autoComplete="nickname" />
+        <AuthField label="Tu nombre" value={username} onChange={setUsername} autoFocus autoComplete="nickname" />
 
         <AuthField
           label="Email"
           type="email"
           value={email}
           onChange={(v) => {
-            if (!emailFixed) setEmail(v)
+            if (emailFixed) return
+            setEmail(v)
+            setEmailFix(null)
+          }}
+          onBlur={() => {
+            if (!emailFixed) setEmailFix(suggestEmailFix(email))
           }}
           autoComplete="username"
           readOnly={emailFixed}
           hint={emailFixed ? "Es el correo de tu invitación: no se puede cambiar." : undefined}
         />
+        {emailFix && (
+          <p data-testid="email-typo" className="-mt-3 text-[13px] text-ink-mid">
+            ¿Querías decir{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setEmail(emailFix)
+                setEmailFix(null)
+              }}
+              className="min-h-[44px] font-semibold text-terracotta-deep underline underline-offset-4"
+            >
+              {emailFix}
+            </button>
+            ?
+          </p>
+        )}
 
         <AuthField
           label="Contraseña"

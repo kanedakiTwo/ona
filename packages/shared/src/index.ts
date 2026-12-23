@@ -6,7 +6,9 @@ export { PREP_METHODS, PREP_METHOD_HOURS_BEFORE, prepRequirementSchema } from '.
 export type {
   Recipe,
   RecipeShoppingIssue,
+  RecipeReviewNote,
   RecipeBaseUse,
+  RecipeBaseInfo,
   RecipeIngredient,
   RecipeIngredientInput,
   RecipeStep,
@@ -57,6 +59,7 @@ export type {
   TimeBudgetMode,
   DayTimeBudget,
   WeekdayCookingChoice,
+  CookMinutesChoice,
   RecipeTimes,
 } from './types/cookingTime.js'
 export {
@@ -67,13 +70,34 @@ export {
   dayTimeBudget,
   timeBudgetsByDay,
   formatDayTimeBudget,
+  sameDayTimeBudget,
+  scaleDayTimeBudget,
   WEEKDAY_COOKING_CHOICES,
+  WEEKDAY_COOKING_LABELS,
+  MINIMAL_ACTIVE_MINUTES,
   QUICK_TOTAL_MINUTES,
   LITTLE_WORK_ACTIVE_MINUTES,
   timeAvailableForChoice,
+  COOK_MINUTES_CHOICES,
+  COOK_MINUTES_LABELS,
+  LEAVE_COOKING_LABELS,
+  timeAvailableForAnswers,
+  weekTimeBudgets,
+  timeAvailableWithDay,
+  mergeTimeAvailable,
   recipeTotalMinutes,
   recipeActiveMinutes,
   fitsTimeBudget,
+  EVERYDAY_WORK_MINUTES,
+  fitsEverydayWork,
+  workTimeLabel,
+  WAIT_SLACK_MINUTES,
+  workTotalLabel,
+  dishTimeLabel,
+  prepCookShort,
+  weekWorkMinutes,
+  minutesText,
+  advancePrepLabel,
 } from './types/cookingTime.js'
 export type { CookingStyle } from './types/cookingStyle.js'
 export {
@@ -112,6 +136,7 @@ export {
   applyFreezeAnswer,
   freezeAnswerFromHabits,
   thawIsConditional,
+  habitTurnsOn,
 } from './types/freezeHabit.js'
 export type { ShoppingItem, ShoppingList, BuyableUnit } from './types/shopping.js'
 export { missingQuantity, activeShoppingItems } from './types/shopping.js'
@@ -179,6 +204,19 @@ export type {
   BasketUndoResult,
   StoredBasketResult,
 } from './types/basketExtension.js'
+export {
+  RED_KINDS,
+  RED_ORDER_STATUSES,
+  RED_HOUSEHOLD_CANCELLABLE,
+  DEFAULT_RED_SETTINGS,
+  isRedKind,
+  isPostalCode,
+  postalCodeSchema,
+  redChoiceSchema,
+  placeRedOrderSchema,
+  redMaxBody,
+} from './types/red.js'
+export type { RedKind, RedOrderStatus, RedSettings, RedOrderView, RedPrepareInfo, RedShopRef, RedStatus } from './types/red.js'
 export type { Macros, Vitamins, Minerals, AminoAcids, FatAcids, CarbTypes, NutrientBalance } from './types/nutrition.js'
 export type {
   Meal,
@@ -222,7 +260,7 @@ export {
 export { generateMenuSchema, lockMealSchema } from './types/menu.js'
 export { PANTRY_LOCATIONS, PANTRY_LOCATION_LABELS, isPantryLocation, groupPantryByLocation, freezerItemsDue, FREEZER_REVIEW_MIN_DAYS } from './types/pantry.js'
 export type { PantryLocation } from './types/pantry.js'
-export { weekPlanSchema, weekPlanIsEmpty, parseWeekPlanAnswer, splitFridgeAnswer, fridgeTerm, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE } from './types/weekPlan.js'
+export { weekPlanSchema, weekPlanAdjustSchema, weekPlanIsEmpty, parseWeekPlanAnswer, splitFridgeAnswer, fridgeTerm, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE } from './types/weekPlan.js'
 export type { WeekPlan, WeekPlanMealOut, WeekPlanGuests, FridgeItem, FridgeHealthAnswer, FridgeHealthQuestion } from './types/weekPlan.js'
 
 // Constants
@@ -278,7 +316,7 @@ export { summarizeWeekType, weekTypeCell, weekTypeDayLine, schoolWeekdays, dayLe
 export type { WeekTypeCell, WeekTypeCellKind, WeekTypeSummary } from './types/weekTypeSummary.js'
 export { TARGET_MACROS, MACRO_RANGES, ACTIVITY_FACTORS, MENU_GENERATION, EMA_WEIGHTS, MINERALS_RDA, VITAMINS_RDA } from './constants/nutrition.js'
 export { ONA_PRINCIPLES } from './constants/philosophy.js'
-export { AI_DISCLOSURE, AI_DISCLOSURE_FIRST_PERSON, AI_DISCLOSURE_SHORT, AI_SIGNATURE, AI_TEMPLATE_FOOTER } from './constants/aiDisclosure.js'
+export { AI_DISCLOSURE, AI_DISCLOSURE_FIRST_PERSON, AI_DISCLOSURE_RETURN, AI_DISCLOSURE_SHORT, AI_SIGNATURE, AI_TEMPLATE_FOOTER } from './constants/aiDisclosure.js'
 export { KITCHEN_APPLIANCES, BASIC_UTENSILS, foldEquipment, classifyEquipment, appliancesIn, unknownEquipmentCounts } from './constants/equipment.js'
 export type { EquipmentKind } from './constants/equipment.js'
 export {
@@ -294,9 +332,23 @@ export {
   isReligiousDiet,
   HALAL_HINT,
   RELIGION_CONSENT_NOTE,
+  HEALTH_CONSENT_SHORT_VERSION,
+  HEALTH_CONSENT_LINE,
+  HEALTH_CONSENT_MORE,
+  HEALTH_CONSENT_DECLINED,
+  RELIGION_CONSENT_VERSION,
+  RELIGION_CONSENT_LINE,
+  RELIGION_CONSENT_MORE,
+  RELIGION_CONSENT_DECLINED,
+  PHYSICAL_CONSENT_VERSION,
+  PHYSICAL_CONSENT_LINE,
+  PHYSICAL_CONSENT_MORE,
+  consentCoversPhysical,
 } from './constants/healthConsent.js'
 export type { HealthConsentState } from './constants/healthConsent.js'
-export { RESTRICTION_PRESETS, saysNone, unionRestrictions } from './constants/restrictions.js'
+export { silencesSafety, stripSilencing, SAFETY_FIRST_RULE } from './constants/safetyFirst.js'
+export { RESTRICTION_PRESETS, HOUSEHOLD_DIETS, ALLERGY_PRESETS, NO_CONSENT_DIETS, isNoConsentDiet, needsHealthConsent, dislikeKind, saysNone, unionRestrictions } from './constants/restrictions.js'
+export type { DislikeKind } from './constants/restrictions.js'
 export type { RestrictionPreset } from './constants/restrictions.js'
 
 // Utils
@@ -306,7 +358,9 @@ export { ingredientNutrients, sumNutrients, nutrientsToPercentages, updateNutrie
 export { firstMenuWeeks, pastDayIndexes, pastMealsOn, MEAL_CUTOFFS } from './utils/firstMenuWeeks.js'
 export type { FirstMenuWeeks } from './utils/firstMenuWeeks.js'
 export { FOLD_FROM, foldIngredientName, hasSameIngredientName } from './utils/ingredientSearch.js'
+export { RECIPE_SEARCH_STOPWORDS, recipeSearchWords, matchesRecipeSearch, recipeSearchRank } from './utils/recipeSearch.js'
 export { detectSeason, isInSeason } from './utils/seasons.js'
+export { canonicalEmail, mailboxDomains, suggestEmailFix } from './utils/email.js'
 export {
   SEASONAL_PRODUCE,
   SEASONAL_PRODUCE_MIN_RECIPES,
@@ -330,6 +384,8 @@ export {
   matchesCatalogIntent,
 } from './utils/catalog.js'
 export type { CatalogScope, CatalogRecipeLike, CatalogFilterState, CatalogIntent } from './utils/catalog.js'
+export { parseRecipeRef, pickRecipeByRef, recipeIdRange, recipePath, recipeSlug } from './utils/recipePath.js'
+export type { RecipeRef } from './utils/recipePath.js'
 export { madeWithMimoLine, menuShareText, recipeSharePayload, shortInviteLink, shoppingListShareText, shoppingListShareUrl, withOnaFooter } from './utils/sharePayloads.js'
 export { shoppingProgress, parseShoppingAmount } from './utils/shoppingProgress.js'
 export type { ShoppingProgress } from './utils/shoppingProgress.js'
@@ -339,7 +395,13 @@ export {
   householdToDiners,
   householdSizeToCounts,
   KID_PORTION_FRACTION,
+  MIN_SERVINGS_MAX,
+  minServingsFloor,
+  minServingsStart,
+  stepMinServings,
 } from './utils/household.js'
+export { FIRST_STEP_KEYS, firstStepKeysFor, isFirstStepKey } from './firstSteps.js'
+export type { FirstStepKey } from './firstSteps.js'
 export type { HouseholdSnapshot } from './utils/household.js'
 
 export { formatQty, prettyName, capitalize, ingredientDisplayName } from './utils/shopFormat.js'
@@ -350,15 +412,19 @@ export type { OrderQty, OrderQtyInput, ResolvedRule } from './buy/convert.js'
 export { CARREFOUR_SEARCH_URL, carrefourSearchUrl, carrefourLinks } from './buy/carrefour.js'
 export type { CarrefourLineInput } from './buy/carrefour.js'
 export { buyableUnitFor, unitAfterQuantity, quantityHintFor, RECIPE_UNIT_LABELS } from './buy/recipeUnits.js'
-export { shoppingGroupOf, isNotBought, catalogAisleFix } from './buy/listGroup.js'
+export { shoppingGroupOf, isNotBought, catalogAisleFix, sameListProduct, proteinAisleByName, listAisleFor, exactBuyRule, listPieceGrams, listBuyAs } from './buy/listGroup.js'
 export type { ShoppingGroup } from './buy/listGroup.js'
 export { basketBaseName, basketLineOrigin, basketMayBeInCart, basketSearch, basketSnapshot, extensionKey, isLiveBasketSend, orderMembers, buildExtensionBasket, sourceItemsForBasketKey } from './buy/extensionBasket.js'
 export type { OrderMember, OrderMemberInput } from './buy/extensionBasket.js'
 
-export { buildRecipePayload } from './recipeFormPayload.js'
+export { buildRecipePayload, moreTimePayload } from './recipeFormPayload.js'
 export type { IngredientRowState, RecipeFormState } from './recipeFormPayload.js'
 export { RATING_PROMPT_CHOICES, RATING_PROMPT_COOLDOWN_DAYS, shouldAskRating } from './ratingPrompt.js'
 export { FEATURED_RECIPES, RETIRED_RECIPE_TAG, BASE_RECIPE_TAG, isBaseRecipe, EVERYDAY_RECIPE_TAG, isEverydayRecipe } from './featuredRecipes.js'
+export { SIDE_RECIPE_TAG, SIDE_SKIP_CHOICE, isSideRecipe, sideSkipPrefKey, withSideTimes } from './recipeSides.js'
+export type { RecipeSideUse } from './recipeSides.js'
+export { BASE_CHOICES, BASE_CHOICE_SOURCES, BASE_SERVING_AMOUNT, isBaseChoice, baseChoicePrefKey, baseIdOfPrefKey, canBuyBase, baseChoiceProblem, effectiveBaseChoice, baseSlug, formatBaseAmount } from './recipeBases.js'
+export type { BaseChoice, BaseChoiceSource, BaseBuyability } from './recipeBases.js'
 
 // Units
 export { normalizeTerm } from './units/normalize.js'
@@ -474,6 +540,7 @@ export {
   planAllows,
   trialLastDayLabel,
   trialDaysLeftLabel,
+  trialHubLabel,
   FOUNDER_OFFER_FALLBACK_DAY,
   founderPriceIfSubscribing,
   founderOfferStands,
@@ -481,6 +548,23 @@ export {
   founderOfferText,
   founderPriceAmounts,
   euros,
+  PLAN_GRANT_SEATS,
+  GRANT_MONTHS,
+  PLAN_GRANT_IDLE_DAYS,
+  PLAN_GRANT_PLAN,
+  grantDefaultStart,
+  grantEndsAt,
+  isGrantActive,
+  grantLastDayLabel,
+  grantSummary,
+  MIMO_CREDITS_PER_EUR,
+  MIMO_PLAN_CAP_EUR,
+  MIMO_PLAN_CREDITS,
+  MIMO_UNCONFIRMED_CAP_EUR,
+  MIMO_UNCONFIRMED_CREDITS,
+  mimoCreditsFromEur,
+  mimoCreditsFromMicros,
+  formatMimoCredits,
 } from './types/plans.js'
 export type {
   PlanKey,
@@ -497,6 +581,7 @@ export type {
   CheckoutRequest,
   SubscriptionStatus,
   BillingState,
+  MimoCredits,
   SubscriptionSummary,
   AccessState,
   AccountAccess,
@@ -587,6 +672,38 @@ export type {
   TasteStatus,
   TasteVerdictRow,
 } from './types/taste.js'
+export {
+  REPERTOIRE_SOURCES,
+  REPERTOIRE_ANSWERS,
+  REPERTOIRE_FREQUENCIES,
+  isRepertoireFrequency,
+  REPERTOIRE_ANSWER_LABELS,
+  REPERTOIRE_ANSWER_VERDICT,
+  REPERTOIRE_CARD_ANSWERS,
+  REPERTOIRE_CARD_LABELS,
+  COOKING_FORMATS,
+  COOKING_FORMAT_LABELS,
+  REPERTOIRE_REASON_KIND,
+  repertoireDeckRequestSchema,
+  repertoireAnswerSchema,
+  repertoireFormatsSchema,
+  repertoireDismissSchema,
+  repertoireAnswerOf,
+} from './types/repertoire.js'
+export type {
+  RepertoireSource,
+  RepertoireAnswer,
+  CookingFormat,
+  RepertoireDeckRequest,
+  RepertoireCard,
+  RepertoireDeckResponse,
+  RepertoireAnswerInput,
+  RepertoireFormatsInput,
+  RepertoireStatus,
+  RepertoireVerdictReason,
+  RepertoireFrequency,
+  RepertoireMarkResponse,
+} from './types/repertoire.js'
 export type {
   ProfileFactOrigin,
   ProfileFactStatus,
@@ -613,6 +730,10 @@ export {
   PROFILE_CHANGE_ACTIONS,
   PERSON_AGE_BANDS,
   isMinorAgeBand,
+  MAX_AGE_MONTHS,
+  birthMonthFor,
+  ageMonthsOf,
+  mayBeUnderOneYear,
   NEW_PROFILE_FACT_TYPES,
   PROFILE_FACT_TYPES,
   NEW_PROFILE_FACT_VALUE_SCHEMAS,
@@ -716,6 +837,9 @@ export {
   type AlertRow,
   type AlertsOverview,
   type AutoplanNotice,
+  type AutoplanHighlight,
+  autoplanHighlightOf,
+  autoplanHighlightLine,
 } from './types/alerts.js'
 export type {
   FichaTopic,
@@ -760,6 +884,7 @@ export type {
   CatalogDraftView,
   CatalogDraftBatchView,
   CatalogDraftsView,
+  MesaFixView,
   CatalogImportJobStatus,
   CatalogImportOutcomeView,
   CatalogImportJobView,
@@ -785,8 +910,15 @@ export type {
 export { ISO_DAY_RE, isIsoDay, RECIPE_OF_THE_DAY_PHOTO_SIZES, RECIPE_OF_THE_DAY_PATH } from './types/recipeOfTheDay.js'
 export type { RecipeOfTheDayPhotoFormat, RecipeOfTheDayView } from './types/recipeOfTheDay.js'
 export { leftoverShares, slotServingsOverride, batchServingsOf } from './utils/leftoverBatch.js'
+export { BATCH_MAX_DAYS_BEFORE, addDaysIso, weekdayOfIso, weekdayNameOfIso, isValidBatchDate, isBatchCooked, batchCookingOn, batchForLabel, batchCookLine } from './utils/batchDay.js'
+export type { BatchCookItem } from './utils/batchDay.js'
 export { moveSlotInWeek, dishKey, slotKey, MENU_CHANGED_CODE, withLock, swapLocks } from './utils/menuSlots.js'
 export type { MenuSheetName, MenuSheetAction } from './constants/menuSheets.js'
 export { MENU_SHEETS, MENU_SHEET_ACTIONS, isMenuSheetAction } from './constants/menuSheets.js'
+<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
 // El código postal del hogar (PRO-1124, D-179, specs/household.md)
 export { POSTAL_CODE_QUESTION, POSTAL_CODE_WHY, POSTAL_CODE_INVALID, normalizePostalCode } from './utils/postalCode.js'
+=======
+export { MESA_NO_REASONS, MESA_NO_REASON_LABEL, MESA_OK_TAG, MESA_FIX_TAG, MESA_RETIRED_TAG, MESA_TIME_FIELDS, mesaNoSchema, mesaNoMotivos, mesaNoMotivosText, mesaTagsPatchSchema, mesaCambioSchema, mesaArreglarSchema, mesaGuardarArregloSchema } from './types/mesa.js'
+export type { MesaNoReason, MesaNoInput, MesaTagsPatch, MesaRecipe, MesaRecipeKind, MesaQueue, MesaTimeField, MesaCambio, MesaCambioVisto, MesaPropuesta, MesaArreglarInput, MesaGuardarArregloInput, MesaArreglo } from './types/mesa.js'
+>>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b

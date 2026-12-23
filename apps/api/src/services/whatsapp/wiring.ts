@@ -1,4 +1,6 @@
 import { env } from '../../config/env.js'
+import { answerConsentButton, finishChatTurn, repeatAskButtons } from '../chatAllergies.js'
+import { answerDeps, noteSaidByCode } from '../chatAllergySave.js'
 import { claimOptInReoffer, markOptInDeclined } from './optInOffer.js'
 import { db } from '../../db/connection.js'
 import { and, desc, eq, inArray } from 'drizzle-orm'
@@ -6,26 +8,28 @@ import { menus, recipes, users } from '../../db/schema.js'
 import { getPrimaryHouseholdId, resolveScope, scopeWhere } from '../scopeResolver.js'
 import { weekMenuCaption, weekMenuDigest, type WeekMenuInput, type WeekReplyOptions, type WeekView } from '../menuText.js'
 import { weekMenuImage } from '../weekImage/index.js'
+import { weekRecipeIds, withWorkTimes, type RecipeWorkTimes } from '../weekImage/model.js'
 import { madridParts } from '../madridTime.js'
 import { generatedWeeksOf } from '../menuWeek.js'
 import { SchoolMenuFileError, isHeicUpload, isSchoolMenuMimeType, readSchoolMenu, saveSchoolLunches } from '../schoolMenu.js'
 import { currentCostChannel, runWithCostUser } from '../costLedger.js'
-import { recordCapHit, type CapHitInput } from '../capHits.js'
+import { capHitThisMonth, recordCapHit } from '../capHits.js'
 import { madeWithMimoLine, type SchoolLunch } from '@ona/shared'
 import { ensureReferralCode } from '../accountReferrals.js'
 import { getMemoryForUser } from '../userMemoryStore.js'
 import { regionFromMemory } from '../menuHolidays.js'
 import { spendCapStatus } from '../spendCap.js'
 import { chat } from '../assistant/engine.js'
-import { menuCodeReply, recognizeCodeIntent } from '../assistant/codeReply.js'
+import { listCodeReply, menuCodeReply, recognizeCodeIntent } from '../assistant/codeReply.js'
 import { checkAdvisorBudget, recordAdvisorUsage } from '../advisorBudget.js'
 import { isSttConfigured, transcribeAudio } from '../stt.js'
 import { importRecipeFromImage, setRecipeSourceUrl } from '../recipeImport.js'
 import { isUserAllowed } from './config.js'
 import { isOnFreePlan } from '../accountAccess.js'
+import { loadHouseholdRepertoireSets } from '../tasteStore.js'
 import * as store from './store.js'
 import * as client from './client.js'
-import { languageForPhone, recordDinnerCheckinAnswer, saveOptOutReason, setAvisoKind, writeGuided } from './outbound.js'
+import { avisosWerePaused, languageForPhone, recordDinnerCheckinAnswer, saveOptOutReason, setAvisoKind } from './outbound.js'
 import type { InboundDeps } from './inbound.js'
 import { fillRecipeNames } from '../menuNames.js'
 import type { InboundMessage } from './webhookParser.js'
@@ -89,11 +93,34 @@ async function recipePhotoUrls(ids: string[]): Promise<Map<string, string | null
   return new Map(rows.map((r) => [r.id, r.imageUrl]))
 }
 
+/** recipe id → its minutes of work (`activeTime`, `prepTime`), for the week image. A failed read → no minutes. */
+async function recipeWorkTimes(ids: string[]): Promise<Map<string, RecipeWorkTimes>> {
+  if (ids.length === 0) return new Map()
+  try {
+    const rows = await db
+      .select({ id: recipes.id, activeTime: recipes.activeTime, prepTime: recipes.prepTime })
+      .from(recipes)
+      .where(inArray(recipes.id, ids))
+    return new Map(rows.map((r) => [r.id, { activeTime: r.activeTime, prepTime: r.prepTime }]))
+  } catch (err) {
+    console.warn('[week-image] recipe times unavailable, drawing without minutes:', (err as Error)?.message ?? err)
+    return new Map()
+  }
+}
+
 /** Real implementations behind `processInbound`'s deps. */
 export function buildInboundDeps(): InboundDeps {
   return {
     webUrl: env.WEB_PUBLIC_URL,
     supportEmail: env.SUPPORT_EMAIL || undefined,
+    // Reenfoque (2026-12-11): dishes already said on the web (sign-up dishes
+    // or «Lo que ya cocináis»: A menudo / A veces / En fin de semana) → the
+    // WhatsApp welcome doesn't ask for three.
+    hasSignupDishes: async (userId) => {
+      const [row] = await db.select({ dishes: users.favoriteDishes }).from(users).where(eq(users.id, userId)).limit(1)
+      if ((row?.dishes ?? []).length > 0) return true
+      return (await loadHouseholdRepertoireSets(userId)).all.size > 0
+    },
     optIn: {
       markDeclined: (userId) => markOptInDeclined(userId),
       claimReoffer: (userId, now) => claimOptInReoffer(userId, now),
@@ -105,28 +132,34 @@ export function buildInboundDeps(): InboundDeps {
     chat: (userId, message, history, opts) => chat(userId, message, history, db, opts),
     // The chat's own € budget AND the monthly cap on all paid AI work
     // (spendCap.ts), both before any paid step. Admins are exempt from the cap.
-    // PRO-1090: the first hit of the month leaves a cap_hits row (WhatsApp
-    // only: Telegram shares these deps and isn't one of its channels).
+    // PRO-1302: `told` = this month's notice already went (its cap_hits row,
+    // PRO-1090), written by `noteCap` when the notice goes out. WhatsApp only:
+    // Telegram shares these deps, isn't one of its channels and keeps its
+    // notice on every message (`told` absent).
     checkBudget: async (userId) => {
       const telegram = currentCostChannel() === 'telegram'
-      const note = async (hit: Omit<CapHitInput, 'userId' | 'channel'>) =>
-        telegram ? false : recordCapHit({ ...hit, userId, channel: 'whatsapp' })
+      const told = async () => (telegram ? undefined : capHitThisMonth(userId))
       const advisor = await checkAdvisorBudget(userId, db)
-      if (advisor.exceeded) {
-        await note({ cap: 'asistente', spentEur: advisor.spentMicros / 1_000_000, capEur: advisor.budgetMicros / 1_000_000 })
-        return advisor
-      }
+      if (advisor.exceeded) return { ...advisor, cap: 'asistente' as const, told: await told() }
       const [row] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1)
       if (row?.role === 'admin') return advisor
       const cap = await spendCapStatus(userId)
       if (!cap.exceeded) return advisor
-      await note({ cap: 'ia', spentEur: cap.spentEur, capEur: cap.capEur })
-      return { exceeded: true, budgetMicros: Math.round(cap.capEur * 1_000_000) }
+      return { exceeded: true, budgetMicros: Math.round(cap.capEur * 1_000_000), spentMicros: Math.round(cap.spentEur * 1_000_000), cap: 'ia' as const, told: await told() }
     },
+    noteCap: async (userId, hit) =>
+      currentCostChannel() === 'telegram'
+        ? false
+        : recordCapHit({ userId, cap: hit.cap, spentEur: hit.spentMicros / 1_000_000, capEur: hit.budgetMicros / 1_000_000, channel: 'whatsapp' }),
     recordUsage: (userId, usage, opts) => recordAdvisorUsage(userId, usage, db, undefined, opts),
-    // PRO-1292: the menu read by the code, with the same tools as Mimo.
+    // PRO-1292: the menu read by the code, with the same tools as Mimo;
+    // PRO-1302: and the shopping list.
     codeReply: async (userId, text) => {
       const intent = recognizeCodeIntent(text)
+      if (intent?.kind === 'ver_lista') {
+        const response = await listCodeReply({ userId, db, channel: 'whatsapp' })
+        return response ? { kind: intent.kind, response } : null
+      }
       if (intent?.kind !== 'ver_menu') return null
       const response = await menuCodeReply(intent, { userId, db, channel: 'whatsapp' })
       return response ? { kind: intent.kind, response } : null
@@ -134,7 +167,15 @@ export function buildInboundDeps(): InboundDeps {
     // 18-nov: a tapped «¿hiciste la cena?» button, recorded without the model.
     recordDinnerCheckin: (userId, answer, checkinAt) => recordDinnerCheckinAnswer(userId, answer, checkinAt),
     language: languageForPhone,
+    // PRO-1305: the allergies said in the chat (chatAllergies.ts).
+    chatAllergies: {
+      beforeTurn: (userId, text) => noteSaidByCode(userId, text),
+      answerButton: (userId, button, tap, send) => answerConsentButton(userId, button, { channel: 'whatsapp', ...tap }, answerDeps(userId, 'whatsapp', send)),
+      repeatButtons: (userId, lang) => repeatAskButtons(userId, lang),
+      finishTurn: (outbox, lang, send) => finishChatTurn(outbox, { lang, send }),
+    },
     setAvisoKind,
+    avisosWerePaused: (phone, wamid) => avisosWerePaused(phone, wamid),
     saveOptOutReason,
     isPaused: (userId) => isOnFreePlan(userId),
     // The week the turn generated or read (or the user's latest), read back
@@ -152,7 +193,9 @@ export function buildInboundDeps(): InboundDeps {
       const opts = await weekReplyOptions(userId, view)
       const t0 = Date.now()
       const madeWith = opts.inviteCode ? madeWithMimoLine(env.WEB_PUBLIC_URL, opts.inviteCode) : null
-      const jpeg = await weekMenuImage(menu, { today: opts.today, webUrl: env.WEB_PUBLIC_URL, madeWith, photoUrls: recipePhotoUrls })
+      // The dishes' minutes of work, as /menu hydrates them (the stored menu has none).
+      const timed = withWorkTimes(menu, await recipeWorkTimes(weekRecipeIds(menu)))
+      const jpeg = await weekMenuImage(timed, { today: opts.today, webUrl: env.WEB_PUBLIC_URL, madeWith, photoUrls: recipePhotoUrls })
       if (!jpeg) return null
       console.log(`[whatsapp] week image drawn in ${Date.now() - t0} ms (${Math.round(jpeg.length / 1024)} KB)`)
       return { jpeg, caption: weekMenuCaption(menu, opts) }
@@ -162,8 +205,6 @@ export function buildInboundDeps(): InboundDeps {
     setRecipeSource: setRecipeSourceUrl,
     // PRO-224: the school menu (photo or PDF), read and saved for the household.
     readSchoolMenu: env.ANTHROPIC_API_KEY ? readAndSaveSchoolMenu : undefined,
-    // PRO-156: the end of the sign-up written from its guide (fixed text as the safety net).
-    guided: (userId, phone, spec, fallback) => writeGuided({ userId, phone }, spec, fallback),
   }
 }
 

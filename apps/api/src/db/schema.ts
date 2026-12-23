@@ -49,6 +49,15 @@ export const users = pgTable('users', {
    */
   firstStepsPending: boolean('first_steps_pending').notNull().default(false),
   /**
+   * When the account proved its email (specs/auth.md → «Correo comprobado»):
+   * the welcome email's «Confirma tu correo» button, or linking WhatsApp.
+   * Only POST /register writes null; the column default is now(), so every
+   * account created before it existed (and any row inserted another way)
+   * counts as confirmed. While null: a small Mimo cap and no emails but the
+   * confirmation and the password reset.
+   */
+  emailConfirmedAt: timestamp('email_confirmed_at', { withTimezone: true }).defaultNow(),
+  /**
    * The one WhatsApp reminder card on /menu (PRO-107): stamped the first time
    * it is shown, so it never shows again (nor after «Ahora no»).
    */
@@ -117,6 +126,18 @@ export const users = pgTable('users', {
   healthConsentVersion: text('health_consent_version'),
   healthConsentWithdrawnAt: timestamp('health_consent_withdrawn_at', { withTimezone: true }),
   /**
+   * Legal 2026-12-11: «halal» has its own permission when the health one
+   * doesn't name it (v4, the sign-up's short line; or none), and the physical
+   * data theirs, given in Perfil. Same record as the health one: in force when
+   * `*_at` is later than `*_withdrawn_at`.
+   */
+  religionConsentAt: timestamp('religion_consent_at', { withTimezone: true }),
+  religionConsentVersion: text('religion_consent_version'),
+  religionConsentWithdrawnAt: timestamp('religion_consent_withdrawn_at', { withTimezone: true }),
+  physicalConsentAt: timestamp('physical_consent_at', { withTimezone: true }),
+  physicalConsentVersion: text('physical_consent_version'),
+  physicalConsentWithdrawnAt: timestamp('physical_consent_withdrawn_at', { withTimezone: true }),
+  /**
    * «No tengo ninguna» on «Tus alergias y tu dieta» (PRO-347): the person
    * said they have no allergy nor diet. Not health data, so it needs no
    * consent; cleared when restrictions are saved or the consent withdrawn.
@@ -178,7 +199,7 @@ export const users = pgTable('users', {
   onboardingDraft: jsonb('onboarding_draft'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 }, (table) => [
-  check('users_role_check', sql.raw("role IN ('user','admin')")),
+  check('users_role_check', sql.raw("role IN ('user','admin','reviewer')")),
   uniqueIndex('uq_users_referral_code').on(table.referralCode),
   index('idx_users_suspended').on(table.suspendedAt),
   // PRO-1271: one account per email whatever its capitals (an admin email with
@@ -260,8 +281,8 @@ export const ingredients = pgTable('ingredients', {
   fatAcids: jsonb('fat_acids').default({}),
   carbTypes: jsonb('carb_types').default({}),
   /**
-   * Prep-time requirements that need anticipating in advance. Populated by
-   * the LLM script `pnpm prep-requirements:populate` over the catalogue; the
+   * Prep-time requirements that need anticipating in advance. Populated once
+   * by an LLM script over the catalogue (removed in PRO-1316); the
    * notification scheduler (PR-D) reads it to enqueue "saca el pescado del
    * congelador" alerts. Shape:
    *   { method: 'thaw_24h' | 'thaw_48h' | 'soak_overnight' | ..., notes?: string }
@@ -323,6 +344,12 @@ export const recipes = pgTable('recipes', {
   substitutions: text('substitutions'),
   storage: text('storage'),
   /**
+   * D-1028: «Y si tienes más tiempo…» — how the quick version gets better
+   * with more time (the slow sofrito, the dried pulse soaked overnight…).
+   * Public, shown at the end of the ficha. Null = no section.
+   */
+  moreTime: text('more_time'),
+  /**
    * PRO-372: «Se puede congelar» / «No se congela» and «Aguanta N días en
    * nevera» seals on the ficha. Null = no data yet (no seal). Filled by
    * Cocina in the batch, by the rewriter, or by the boot backfill
@@ -336,6 +363,14 @@ export const recipes = pgTable('recipes', {
    * alerts come from these without the household's prep habits. Filled by
    * Cocina (COC-12). Empty = none.
    */
+  /**
+   * PRO-1116: what the reviewer (`recipeLint`) found on the last save of a
+   * home recipe and no longer stops it — the salt no step names, a quantity
+   * out of range, a step naming something unlisted. The ficha shows them to
+   * the author as «Revisa: …». Null on catalogue recipes and on rows saved
+   * before; empty = nothing to review.
+   */
+  reviewNotes: jsonb('review_notes').$type<Array<{ code: string; message: string; path?: string }>>(),
   advancePrep: jsonb('advance_prep').notNull().default([]).$type<Array<{ text: string; hoursBefore: number }>>(),
 
   /** Cached nutrition per serving — recomputed on every save. NULL until first compute. */
@@ -400,6 +435,14 @@ export const recipes = pgTable('recipes', {
    * null for every other recipe. Set by the batch import (`featuredOn`).
    */
   featuredOn: date('featured_on'),
+  /**
+   * PRO-1341 (D-1033): on a base, «Si no la haces» — the catalogue product to
+   * buy instead, what to look for on its label (never a brand) and whether a
+   * serving (100) is g or ml. Null = it isn't sold made: only «la hago».
+   */
+  baseBought: jsonb('base_bought').$type<{ ingredientId: string; label: string | null; unit: 'g' | 'ml' }>(),
+  /** PRO-1341: «solo casera» (the sofrito): never «la compro». */
+  baseHomeMadeOnly: boolean('base_home_made_only').notNull().default(false),
 
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
@@ -421,6 +464,12 @@ export interface CatalogSourceInfo {
    * through `catalogSourceCredit` — ever leaves the API; the rest stays inside.
    */
   credit?: string | null
+  /**
+   * PRO-1194: the `cr-<alias>` of the creator this recipe is from (one who
+   * collaborates, with her own link). Whoever signs up with that link gets
+   * her recipes in the first menu (services/creatorRecipes.ts).
+   */
+  creatorRef?: string | null
   batch: string
   auditIssues: string[]
   allergenDoubt: boolean
@@ -435,6 +484,10 @@ export interface CatalogSourceInfo {
    * publishes it as soon as the photo is saved (if the rule still allows it).
    */
   publishWhenPhoto?: boolean
+  /** The catador's opinion, when the batch brought it (La mesa de la Yaya shows it, D-1045). */
+  catador?: { verdict: string; why?: string | null } | null
+  /** Why the «revisora» said no (La mesa de la Yaya, D-1045): what Cocina and the catador learn from. */
+  rejection?: { reason: string; reasons?: string[]; note?: string | null; by: string; at: string } | null
 }
 
 // ─── 5. recipe_ingredients (M:N join) ───────────────────────
@@ -501,6 +554,13 @@ export const recipeBases = pgTable('recipe_bases', {
   recipeId: uuid('recipe_id').notNull().references(() => recipes.id, { onDelete: 'cascade' }),
   baseRecipeId: uuid('base_recipe_id').notNull().references(() => recipes.id, { onDelete: 'restrict' }),
   servingsUsed: real('servings_used').notNull(),
+  /**
+   * PRO-1341 (D-1033): how a household starts with the base in this dish —
+   * 'make' («la hago») or 'buy' («la compro»), set by Cocina dish by dish.
+   * Null = 'make'. The household's own choice (`household_buy_prefs`,
+   * `base:<id>`) wins.
+   */
+  startsWith: text('starts_with'),
 }, (table) => [
   primaryKey({ columns: [table.recipeId, table.baseRecipeId] }),
   index('idx_recipe_bases_base').on(table.baseRecipeId),
@@ -713,6 +773,7 @@ export const households = pgTable('households', {
    */
   dailyBriefTime: text('daily_brief_time'),
   dinnerCheckinTime: text('dinner_checkin_time'),
+<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
   /**
    * PRO-1124 (D-179): the household's Spanish postal code («28012»), asked once
    * in «Hazme la compra» and changed in Perfil → Tu casa. Only the code, never
@@ -721,6 +782,18 @@ export const households = pgTable('households', {
    */
   postalCode: text('postal_code'),
   postalCodeAskedAt: timestamp('postal_code_asked_at', { withTimezone: true }),
+=======
+  /** Red de tiendas: the household's postal code (one per household), asked on /compra only when needed. */
+  postalCode: text('postal_code'),
+  /** Red de tiendas: kinds the household keeps at its súper ({ fruteria: 'super' }), so it is asked once. */
+  redChoices: jsonb('red_choices').notNull().default({}),
+  /**
+   * PRO-1290: this household's own monthly Mimo cap in euros, set by an admin
+   * (`PUT /admin/households/:id/mimo-cap`, up to 3× its plan's). Null = the
+   * plan's. Applies to every member (services/householdMimoCap.ts).
+   */
+  mimoCapEur: real('mimo_cap_eur'),
+>>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
 }, (t) => [
   index('idx_households_owner').on(t.ownerId),
 ])
@@ -1155,6 +1228,13 @@ export const telegramLinks = pgTable('telegram_links', {
   lastInboundAt: timestamp('last_inbound_at', { withTimezone: true }),
   /** Highest `update_id` handled: a repeated or older update is dropped. */
   lastUpdateId: bigint('last_update_id', { mode: 'number' }),
+  /**
+   * «Avisos por Telegram» (piece 3): on → the avisos go here and not by
+   * WhatsApp (one alert, one channel). Set on linking to «on» unless the
+   * person already gets them by WhatsApp; the profile switch and BAJA / ALTA
+   * in the chat change it.
+   */
+  notify: boolean('notify').notNull().default(false),
   history: jsonb('history').notNull().default([]).$type<Array<{
     direction: 'in' | 'out'
     kind: string
@@ -1414,6 +1494,59 @@ export const mimoTurnosRemotos = pgTable('mimo_turnos_remotos', {
   check('mimo_turnos_remotos_estado_check', sql.raw("estado IN ('pendiente','cogido','respondido','caducado')")),
 ])
 
+// ─── Red de tiendas v2 (D-165) ───────────────────────────────────────
+
+/**
+ * Red de tiendas v2 (D-165; specs/red-tiendas.md):
+ * Mimoia's shops. A household gets a copy in `household_shops` (origin `red`)
+ * when Mimoia assigns one, and its own shop is linked (`red_shop_id`) when it
+ * joins the Red. No column ranks shops by what they leave: assigning never
+ * depends on it (constitución §7).
+ */
+export const redShops = pgTable('red_shops', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  /** fruteria | carniceria | pescaderia */
+  kind: text('kind').notNull(),
+  /** The shop's own postal code (5 digits). */
+  postalCode: text('postal_code').notNull(),
+  address: text('address'),
+  /** Digits with country code (34…). Orders go here; a household's own shop with this number is linked. */
+  whatsapp: text('whatsapp').notNull(),
+  /** Postal codes it delivers to; empty = pickup only. */
+  deliveryPostalCodes: text('delivery_postal_codes').array().notNull().default([]),
+  deliveryMinEur: real('delivery_min_eur'),
+  deliveryFeeEur: real('delivery_fee_eur'),
+  /** { [ingredientId]: { pricePerKg, at } }, common to all its households (written from tramo 1b). */
+  priceMemory: jsonb('price_memory').notNull().default({}),
+  notes: text('notes'),
+  /** activa | pausada | baja */
+  status: text('status').notNull().default('activa'),
+  /** Made by scripts/redTestShops.ts: never a real shop. */
+  isTest: boolean('is_test').notNull().default(false),
+  joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('idx_red_shops_kind_status').on(t.kind, t.status),
+  uniqueIndex('uq_red_shops_whatsapp').on(t.whatsapp),
+  check('red_shops_kind_check', sql.raw("kind IN ('fruteria','carniceria','pescaderia')")),
+  check('red_shops_status_check', sql.raw("status IN ('activa','pausada','baja')")),
+])
+
+/** The Red's numbers, one row (id = 1). Starting values in the migration; editable in Admin from tramo 2. */
+export const redSettings = pgTable('red_settings', {
+  id: smallint('id').primaryKey().default(1),
+  discountPct: real('discount_pct').notNull().default(5),
+  commissionPct: real('commission_pct').notNull().default(5),
+  commissionVatIncluded: boolean('commission_vat_included').notNull().default(true),
+  marginKnownPct: real('margin_known_pct').notNull().default(15),
+  marginReferencePct: real('margin_reference_pct').notNull().default(30),
+  marginWildFishExtraPct: real('margin_wild_fish_extra_pct').notNull().default(10),
+  termsVersion: text('terms_version').notNull().default('v2-prueba'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [check('red_settings_single_row', sql.raw('id = 1'))])
+
 // ─── "Compra en mis tiendas" (specs/shop-orders.md) ──────────────────
 //
 // The household's own shops (frutería, carnicería, pescadería, súper) and
@@ -1446,10 +1579,18 @@ export const householdShops = pgTable('household_shops', {
   deliveryMinEur: real('delivery_min_eur'),
   deliveryFeeEur: real('delivery_fee_eur'),
   position: integer('position').notNull().default(0),
+  /** Red de tiendas: the Red shop this row is (a copy) or joined (the household's own shop). */
+  redShopId: uuid('red_shop_id').references(() => redShops.id, { onDelete: 'set null' }),
+  /** propia | red — `red` = Mimoia assigned it from the Red. */
+  origin: text('origin').notNull().default('propia'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index('idx_household_shops_household').on(t.householdId),
+  index('idx_household_shops_red').on(t.redShopId),
+  // At most one Red copy per household and kind: two concurrent «Preparar» can't make two.
+  uniqueIndex('uq_household_shops_red_copy').on(t.householdId, t.kind).where(sql`origin = 'red'`),
+  check('household_shops_origin_check', sql.raw("origin IN ('propia','red')")),
 ])
 
 export const shopOrders = pgTable('shop_orders', {
@@ -1459,7 +1600,11 @@ export const shopOrders = pgTable('shop_orders', {
   shopId: uuid('shop_id').references(() => householdShops.id, { onDelete: 'set null' }),
   /** The shop as it was when the order was drafted (name, kind, channel, contact). */
   shopSnapshot: jsonb('shop_snapshot').notNull(),
-  /** draft | sent | quoted | approved | closed | cancelled */
+  /**
+   * draft | sent | quoted | approved | closed | cancelled; Red orders (red_shop_id set) also
+   * ordered | accepted | preparing | ready | payment_pending | charged | delivered | rejected | incident
+   * (SHOP_ORDER_STATUSES in @ona/shared).
+   */
   status: text('status').notNull().default('draft'),
   /** Unguessable id for the public short link /c/:token → wa.me. */
   token: text('token').notNull(),
@@ -1478,6 +1623,14 @@ export const shopOrders = pgTable('shop_orders', {
   finalTotalEur: real('final_total_eur'),
   /** Último envío a la extensión del navegador (StoredBasketResult); null si nunca. */
   extensionResult: jsonb('extension_result'),
+  /** Red de tiendas: the Red shop this order goes to; null = the household's own channel (wa.me…). */
+  redShopId: uuid('red_shop_id').references(() => redShops.id, { onDelete: 'set null' }),
+  /** RedSettings the order was drafted with (checked again at «Pedir»). */
+  redTerms: jsonb('red_terms'),
+  /** «Como mucho» the household raised (null = computed) and, once ordered, the one it accepted. */
+  maxEur: real('max_eur'),
+  orderedAt: timestamp('ordered_at', { withTimezone: true }),
+  orderedByUserId: uuid('ordered_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   sentAt: timestamp('sent_at', { withTimezone: true }),
@@ -1487,6 +1640,8 @@ export const shopOrders = pgTable('shop_orders', {
 }, (t) => [
   uniqueIndex('uq_shop_orders_token').on(t.token),
   index('idx_shop_orders_household_status').on(t.householdId, t.status),
+  index('idx_shop_orders_red_shop').on(t.redShopId),
+  index('idx_shop_orders_ordered_by').on(t.orderedByUserId),
 ])
 
 // «Enviar a <cadena>» (specs/shop-orders.md, D-154): el aviso que aceptó cada
@@ -1812,6 +1967,34 @@ export const subscriptions = pgTable('subscriptions', {
   check('subscriptions_period_check', sql.raw("period IN ('mensual','anual')")),
 ])
 
+// ─── Plazas regaladas (Miguel, 11-dic; specs/billing.md) ─────
+// Esencial given by Mimoia for 3 months, without Stripe: the household counts
+// as subscribed to Esencial while starts_at ≤ now < ends_at and it isn't
+// revoked. At most one live per household and 15 live (active or waiting)
+// in all, checked under a lock in services/planGrants.ts. The daily rotation
+// frees a seat after 21 days without real use (revoked_reason).
+export const planGrants = pgTable('plan_grants', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  householdId: uuid('household_id').notNull().references(() => households.id, { onDelete: 'cascade' }),
+  /** 'esencial' today. */
+  plan: text('plan').notNull().default('esencial'),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  /** Why: «creadora», «usa mucho»… (admin's words, never shown to the household). */
+  note: text('note').notNull(),
+  /** The admin who gave it; null once their account is deleted. */
+  grantedBy: uuid('granted_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  /** «sin uso 21 días» (the rotation) or the admin's «Quitar». */
+  revokedReason: text('revoked_reason'),
+  /** When the owner got «tu Esencial regalado acaba el …» (once, 7 days before the end). */
+  endNoticeAt: timestamp('end_notice_at', { withTimezone: true }),
+}, (t) => [
+  index('idx_plan_grants_household').on(t.householdId),
+  check('plan_grants_plan_check', sql.raw("plan IN ('esencial','plus')")),
+])
+
 // ─── Failed payments (PRO-386, specs/billing.md) ────────────
 // One row per Stripe invoice whose payment failed (`invoice.payment_failed`):
 // the claim that makes the notice go once per invoice, and what the growth
@@ -1947,6 +2130,8 @@ export const householdPersons = pgTable('household_persons', {
   alias: text('alias').notNull(),
   /** '0-2' | '3-5' | '6-12' | '13-17' | 'adulto'. */
   ageBand: text('age_band').notNull(),
+  /** PRO-1089: aged 0 to 2, the month they were born (AAAA-MM-01), from «10 meses». Null: not said. */
+  birthMonth: date('birth_month', { mode: 'string' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [

@@ -1,6 +1,6 @@
 /**
  * PRO-82: «Añadir comida → Del congelador» puts a táper from the freezer in a
- * (PRO-1177: «Añadir comida → Cena → Ya lo tengo hecho → Congelador»)
+ * (PRO-1177: «Añadir comida → Cena → Ya lo tengo en casa → Congelador»)
  * missing meal: it is linked to its recipe, shows «Del congelador» and the
  * shopping list doesn't change (whatever week the original was cooked in).
  * PRO-240: the same with «Táper de la nevera»; every táper shows its recipe's
@@ -20,7 +20,7 @@ async function session(page: Page) {
   return { headers: { Authorization: `Bearer ${token}` }, userId }
 }
 
-test('«Añadir comida → Cena → Ya lo tengo hecho → Congelador» adds the táper with its label and the shopping list stays the same', async ({ page }) => {
+test('«Añadir comida → Cena → Ya lo tengo en casa → Congelador» adds the táper with its label and the shopping list stays the same', async ({ page }) => {
   test.setTimeout(120_000)
   // The page's «today» is Madrid's at midday, the same day the spec reads (PRO-273).
   const day = await pinClock(page, madridTodayIdx())
@@ -48,12 +48,12 @@ test('«Añadir comida → Cena → Ya lo tengo hecho → Congelador» adds the 
 
   await page.goto('/menu')
   await expect(page.getByRole('button', { name: /^añadir comida$/i })).toBeVisible({ timeout: 20_000 })
-  // PRO-1177: «Añadir comida» → the meal → «Sin plato todavía» → «Ya lo tengo hecho» → «Congelador».
+  // PRO-1177: «Añadir comida» → the meal → «Sin plato todavía» → «Ya lo tengo en casa» → «Congelador».
   await page.getByRole('button', { name: /^añadir comida$/i }).click()
   await page.getByRole('dialog', { name: /^añadir comida al/i }).getByRole('button', { name: /^cena$/i }).click()
-  await page.getByRole('dialog', { name: 'Sin plato todavía' }).getByRole('button', { name: /^ya lo tengo hecho/i }).click()
+  await page.getByRole('dialog', { name: 'Sin plato todavía' }).getByRole('button', { name: /^ya lo tengo en casa/i }).click()
   const picker = page.getByTestId('recipe-picker')
-  await expect(picker.getByText('Ya lo tengo hecho')).toBeVisible({ timeout: 10_000 })
+  await expect(picker.getByText('Ya lo tengo en casa')).toBeVisible({ timeout: 10_000 })
   await picker.getByRole('button', { name: 'Congelador', exact: true }).click()
   await expect(picker.getByRole('button', { name: 'Congelador', exact: true })).toHaveAttribute('aria-pressed', 'true')
   // Any recipe will do — the list must not change, whichever it is — but not

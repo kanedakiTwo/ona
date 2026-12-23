@@ -1,14 +1,15 @@
 /**
- * «Semana tipo» fase 4 (D-182 §4): «¿Algo más? Cuéntanos tu caso» gives
- * examples of habits, the AI reads them into the household's week type and
- * «Así lo he entendido» shows them before the first menu, with «Está bien»
- * and «Corregir» (back to the text, the slots as they were). The AI is
- * simulated at the onboarding answer: the route writes the slot through the
- * real week-type route, as the analysis would, and answers what it wrote.
+ * «Semana tipo» in the sign-up: «¿Qué soléis cocinar en casa?» (since
+ * 2026-12-11 the only free box: dishes and the days that are different) is
+ * read into the household's week type, and the wait «Preparando tu menú»
+ * shows what was understood, with «Ver mi menú» and «Corregir algo» (back to
+ * the text, the slots as they were). The AI is simulated at the onboarding
+ * answer: the route writes the slot through the real week-type route, as the
+ * analysis would, and answers what it wrote. The cards are mocked (one).
  * At 390×844.
  */
 import { test, expect, type Page } from '@playwright/test'
-import { answerShopper, registerFreshUser } from './_helpers'
+import { registerFreshUser, walkAltaToRestrictions } from './_helpers'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
@@ -26,9 +27,22 @@ async function fridayDinner(page: Page): Promise<Record<string, unknown>> {
   return (await res.json()).days[4].dinner
 }
 
-test('«tu caso» → «Así lo he entendido» → Corregir → Está bien → menu', async ({ page }) => {
-  test.setTimeout(120_000)
-  await registerFreshUser(page)
+test('«¿Qué soléis cocinar en casa?» → the cards → what was understood → «Corregir algo» → «Ver mi menú»', async ({ page }) => {
+  test.setTimeout(150_000)
+  // The cards: one, mocked; the sign-up step is not stamped by anything else.
+  const ok = { status: 200, contentType: 'application/json', body: '{"ok":true}' }
+  await page.route(/\/taste\/offers$/, (route) => (route.request().postDataJSON()?.event === 'onboarding' ? route.fulfill(ok) : route.continue()))
+  const decks: string[] = []
+  await page.route(/\/taste\/repertoire\/deck$/, (route) => {
+    decks.push(route.request().postDataJSON()?.text)
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ cards: [{ recipeId: '3f1c0b8e-0000-4000-8000-000000000001', name: 'Pizza casera', imageUrl: null, meta: 'Horno · 40 min', mainIngredients: [], protein: null, named: true, saidAs: 'pizza' }], recognizedDishes: ['pizza'], fallback: false }),
+    })
+  })
+  await page.route(/\/taste\/repertoire\/answer$/, (route) => route.fulfill(ok))
+  await registerFreshUser(page, { keepTaste: true })
   const token = await page.evaluate(() => localStorage.getItem('ona_token'))
 
   // The simulated AI: three slots written through the real route, as the analysis would.
@@ -63,32 +77,24 @@ test('«tu caso» → «Así lo he entendido» → Corregir → Está bien → m
   })
 
   await page.goto('/onboarding')
-  const web = page.getByRole('button', { name: /prefiero la web/i })
-  const household = page.getByRole('heading', { name: /para cuántos cocinas/i })
-  await expect(web.or(household)).toBeVisible({ timeout: 15_000 })
-  if (await web.isVisible()) await web.click()
-
-  const next = page.getByRole('button', { name: /siguiente/i })
-  await next.click()
-  await answerShopper(page)
-  await page.getByRole('button', { name: /^cocino cada día/i }).click()
+  await walkAltaToRestrictions(page)
+  const next = page.getByRole('button', { name: /^siguiente$/i })
   await next.click()
 
-  // The help text: habits with a day and a meal, no preset options.
-  const note = page.getByLabel(/algo más\? cuéntanos tu caso/i)
-  await expect(note).toHaveAttribute('placeholder', /pasta los miércoles.*pescado una semana sí y otra no.*el domingo por la noche, sándwich mixto/)
-  await page.getByRole('button', { name: /^rápido/i }).click()
+  // The only free box: the dishes and the days that are different.
+  const note = page.getByRole('textbox', { name: /qué soléis cocinar en casa/i })
+  await expect(note).toHaveAttribute('placeholder', /Los martes llego tarde; los jueves cenamos dos/)
   await shot(page, '0-ayuda')
   await note.fill('los jueves por la noche, pizza')
   await shot(page, '1-texto')
   await next.click()
-  await page.getByRole('button', { name: /empezar/i }).click()
+  await page.getByRole('button', { name: 'Ya está: hacer mi menú' }).click({ timeout: 15_000 })
 
-  // «Así lo he entendido»: one row per slot.
+  // The wait: «Preparando tu menú» and what was understood, one row per slot.
+  const wait = page.getByTestId('onboarding-wait')
   const understood = page.getByTestId('onboarding-understood')
-  await expect(understood.getByRole('heading', { name: /así lo he entendido/i })).toBeVisible({ timeout: 20_000 })
   const rows = understood.getByTestId('understood-row')
-  await expect(rows).toHaveCount(3)
+  await expect(rows).toHaveCount(3, { timeout: 20_000 })
   await expect(rows.first()).toContainText('Pizza')
   await expect(rows.first()).toContainText('Viernes · cena · cada semana')
   // Stroke icons, as in Perfil → Tu semana tipo: no emoji.
@@ -97,24 +103,23 @@ test('«tu caso» → «Así lo he entendido» → Corregir → Está bien → m
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await shot(page, '2-entendido')
 
-  // «Corregir»: the slot goes back as it was and the text opens again.
+  // «Corregir algo»: the slot goes back as it was and the text opens again.
   const undo = page.waitForRequest((r) => r.method() === 'PUT' && /\/households\/me\/week-type\/4\/dinner$/.test(r.url()))
-  await understood.getByRole('button', { name: 'Corregir' }).click()
+  await wait.getByRole('button', { name: 'Corregir algo' }).click()
   expect(JSON.parse((await undo).postData() ?? 'null')).toEqual({})
   await expect(note).toBeVisible()
   await expect(note).toHaveValue('los jueves por la noche, pizza')
   await expect.poll(() => fridayDinner(page)).toEqual({})
 
+  // Sent again: no second round of cards, straight to the wait.
   await note.fill('los viernes por la noche, pizza')
   await next.click()
-  await page.getByRole('button', { name: /empezar/i }).click()
-  await expect(understood.getByRole('heading', { name: /así lo he entendido/i })).toBeVisible({ timeout: 20_000 })
+  await expect(rows).toHaveCount(3, { timeout: 20_000 })
   expect(notes).toEqual(['los jueves por la noche, pizza', 'los viernes por la noche, pizza'])
+  expect(decks).toEqual(['los jueves por la noche, pizza'])
 
-  // «Está bien»: the first menu, with the week type kept.
-  const generate = page.waitForRequest((r) => r.method() === 'POST' && /\/menu\/generate$/.test(r.url()))
-  await understood.getByRole('button', { name: 'Está bien' }).click()
-  await generate
+  // «Ver mi menú»: the first menu, with the week type kept.
+  await wait.getByRole('button', { name: 'Ver mi menú' }).click({ timeout: 60_000 })
   await expect(page).toHaveURL(/\/menu/, { timeout: 60_000 })
   expect((await fridayDinner(page)).options).toEqual(PIZZA.options)
   await shot(page, '3-menu')

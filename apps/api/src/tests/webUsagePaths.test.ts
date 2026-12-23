@@ -41,10 +41,10 @@ describe('web usage paths', () => {
     expect(recipeFromPath(null)).toBe('otro')
   })
 
-  it('numbers the sign-up steps like the API lists them (7 and 8: PRO-383)', () => {
-    const keys = [1, 2, 3, 4, 5, 6, 7, 8].map(onboardingStepKey)
-    expect(keys).toEqual(['hogar', 'frecuencia', 'cocina', 'tiempo', 'dieta', 'prioridad', 'quien_compra', 'invitar'])
+  it('numbers the sign-up steps like the API lists them (9 and 10: 2026-12-11)', () => {
+    const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(onboardingStepKey)
+    expect(keys).toEqual(['hogar', 'frecuencia', 'tiempo', 'cocina', 'dieta', 'prioridad', 'quien_compra', 'invitar', 'platos', 'afina'])
     for (const k of keys) expect(ONBOARDING_STEPS).toContain(k)
-    expect(onboardingStepKey(9)).toBeNull()
+    expect(onboardingStepKey(11)).toBeNull()
   })
 })

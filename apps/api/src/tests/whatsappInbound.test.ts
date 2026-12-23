@@ -14,13 +14,17 @@ import type { OutboundMessage } from '../services/whatsapp/render.js'
 import { BUDGET_WARNING_LINE, EMPTY_USAGE } from '../services/advisorBudget.js'
 import { appSkills } from '../services/assistant/appSkills.js'
 import type { AppApi } from '../services/assistant/appApi.js'
-import { AI_DISCLOSURE_FIRST_PERSON, BRAND_SUPPORT_EMAIL } from '@ona/shared'
+import { AI_DISCLOSURE_FIRST_PERSON, BRAND_SUPPORT_EMAIL, NotASchoolMenuError } from '@ona/shared'
 import Anthropic from '@anthropic-ai/sdk'
 import { API_SALDO_REPLY, setApiSaldoWriterForTests } from '../services/apiSaldo.js'
 import { captionWithoutInvite, signupCaption, signupWords } from '../services/whatsapp/signupReply.js'
 import { COALESCE_WINDOW_MS } from '../services/whatsapp/coalesce.js'
 import { checkinReplyIdOfEmoji } from '../services/whatsapp/checkinButtons.js'
-import { menuCodeReply, recognizeCodeIntent, type RunSkill } from '../services/assistant/codeReply.js'
+import { PAUSE_ASK_KIND, avisoPauseState, avisosPausedBefore, type ActivityRow } from '../services/whatsapp/fatigue.js'
+import { listCodeReply, menuCodeReply, recognizeCodeIntent, type RunSkill } from '../services/assistant/codeReply.js'
+import { capNoticeWhatsApp } from '../services/capNotice.js'
+import type { ToolTrace } from '../services/assistant/types.js'
+import { VOICE_NOTE_NOTE } from '../services/assistant/voiceNote.js'
 
 const NOW = new Date('2026-10-06T12:00:00Z')
 const PHONE = '34600111222'
@@ -60,7 +64,7 @@ function setup(overrides: {
   history?: HistoryRow[]
   recentLinkHint?: boolean
   allowed?: boolean
-  chatReply?: { message: string; uiHint?: string; data?: unknown; toolsUsed?: string[]; survey?: string }
+  chatReply?: { message: string; uiHint?: string; data?: unknown; toolsUsed?: string[]; survey?: string; toolTrace?: ToolTrace[] }
   menuDigest?: InboundDeps['menuDigest']
   menuImage?: InboundDeps['menuImage']
   /** Only picture messages fail (e.g. the media upload). */
@@ -71,7 +75,6 @@ function setup(overrides: {
   sendFails?: boolean
   outboundKinds?: Map<string, Date>
   supportEmail?: string
-  guided?: InboundDeps['guided']
   paused?: boolean
   /** Mimo's spend so far this month (checkBudget) and what the turn adds (recordUsage). */
   spentMicros?: number
@@ -137,7 +140,6 @@ function setup(overrides: {
     setRecipeSource: overrides.setRecipeSource,
     menuDigest: overrides.menuDigest,
     menuImage: overrides.menuImage,
-    guided: overrides.guided,
     recordDinnerCheckin: overrides.recordDinnerCheckin,
     ...(overrides.paused !== undefined ? { isPaused: async () => overrides.paused! } : {}),
     ...overrides.extra,
@@ -171,23 +173,43 @@ describe('processInbound — unlinked numbers', () => {
     expect(t.sent).toEqual([{ type: 'text', text: COPY.badCode }])
   })
 
-  it("the first message of the WhatsApp sign-up (Miguel's text, 2026-10-15): AI disclosure, voice notes, the four questions (19-nov)", () => {
+  it('the first message of the WhatsApp sign-up (reenfoque, 2026-12-11): short, AI disclosure, two questions, the dishes only if needed', () => {
     const m = COPY.linkedOnboarding('Ana')
+    expect(m.startsWith('¡Hola, Ana! Soy Mimo, de Mimoia. Te hago el menú de la semana y la lista de la compra con lo que ya coméis en casa. No hace falta saber cocinar.')).toBe(true)
     // AI Act art. 50: AI, can be wrong, not a health professional.
-    expect(m).toMatch(/asistente de inteligencia artificial \(IA\)/)
-    expect(m).toMatch(/puedo equivocarme y no sustituyo a un profesional sanitario/)
-    expect(m).toMatch(/Puedes escribirme o mandarme notas de voz/)
-    expect(m).toMatch(/solo necesito saber cuatro cosas/)
-    expect(m).toMatch(/\*1\.\* ¿Quiénes sois en casa\?/)
-    expect(m).toMatch(/\*2\.\* ¿Qué comidas cocináis en casa a la semana\? Por ejemplo: «6 cenas y 1 comida»/)
-    expect(m).toMatch(/\*3\.\* Tres platos que hacéis a menudo/)
-    expect(m).toMatch(/\*4\.\* ¿Hay algo que no entre en casa\?/)
-    // Health data never through WhatsApp (PRO-24): the fourth asks tastes, not allergies.
+    expect(m).toContain('Soy un asistente de inteligencia artificial (IA): puedo equivocarme y no sustituyo a un profesional sanitario.')
+    expect(m).toMatch(/Para tu primer menú me faltan tres cosas:/)
+    expect(m).toMatch(/\*1\.\* ¿Cuántos sois en casa\? \(adultos y niños de 2 a 10 años\)/)
+    expect(m).toMatch(/\*2\.\* ¿Qué cocináis a la semana\? Por ejemplo: «6 cenas y 1 comida»\./)
+    expect(m).toMatch(/\*3\.\* Dime tres platos que hagáis a menudo\./)
+    expect(m).toMatch(/Si hay algo que no os guste, dímelo y no lo pongo\. Puedes contestar con una nota de voz\.$/)
+    expect(m).not.toMatch(/entrar en calor/i)
+    expect(m).not.toMatch(/Tres platos que hacéis/)
+    // Health data never through WhatsApp (PRO-24): it asks tastes, not allergies.
     expect(m).not.toMatch(/alergi/)
   })
 
-  it('the opt-in question says it can be changed just by asking (Mimo has the tool)', () => {
-    expect(COPY.optInPrompt).toMatch(/simplemente pidiéndomelo/)
+  it('a household that already told its dishes on the web is not asked for them again', () => {
+    const m = COPY.linkedOnboarding('Ana', { askDishes: false })
+    expect(m).toMatch(/Para tu primer menú me faltan dos cosas:/)
+    expect(m).not.toMatch(/platos que hagáis/)
+    expect(m).not.toMatch(/\*3\.\*/)
+    expect(m).toMatch(/\*2\.\* ¿Qué cocináis a la semana\?/)
+  })
+
+  it('the welcome fits a phone screen: about 14 lines of 36 characters (one more with the dishes question)', () => {
+    // Characters / 36, bold marks left out. The legal AI sentence is a little
+    // longer than the draft's, hence the half line of margin.
+    const lines = (t: string) => t.replace(/\*/g, '').length / 36
+    expect(lines(COPY.linkedOnboarding('Ana', { askDishes: false }))).toBeLessThanOrEqual(14.5)
+    expect(lines(COPY.linkedOnboarding('Ana'))).toBeLessThanOrEqual(15.5)
+  })
+
+  it('the opt-in question says what Mimo writes and that it can be changed just by asking (Mimo has the tool)', () => {
+    expect(COPY.optInPrompt).toBe('¿Quieres que también te escriba yo? Poco y solo lo útil: si una cena necesita empezar pronto o dejar algo en remojo, te aviso, y por la noche te pregunto qué tal salió. Puedes cambiarlo cuando quieras, pídemelo.')
+    for (const text of [COPY.optInPrompt, COPY.optInReoffer]) {
+      expect(text).not.toMatch(/sábados|congelados/)
+    }
   })
 
   it('points an unknown number to the connect page (no token in the link)', async () => {
@@ -203,12 +225,13 @@ describe('processInbound — unlinked numbers', () => {
     const unknown = setup({ link: null })
     await processInbound(msg({ text: 'hola' }), unknown.deps)
     expect(unknown.sent[0].text).toContain(AI_DISCLOSURE_FIRST_PERSON)
-    expect(unknown.sent[0].text).toMatch(/^Hola, soy Mimo, el asistente de cocina de Mimoia\./)
+    expect(unknown.sent[0].text).toMatch(/^Hola, soy Mimo, el asistente de Mimoia: te pienso el menú de la semana y te hago la lista de la compra\./)
 
     const linking = setup({ link: null, consume: () => ({ userId: 'user-1' }) })
     await processInbound(msg({ text: 'Vincular Mimoia: 4F7K2A' }), linking.deps)
     expect(linking.sent[0].text).toContain(AI_DISCLOSURE_FIRST_PERSON)
     expect(linking.sent[0].text).toContain('conectado con Mimoia')
+    expect(linking.sent[0].text).toContain('Pregúntame qué toca hoy, pídeme la lista de la compra, dime «hoy no llego, algo rápido» o mándame un audio.')
   })
 
   it('every text the bot sends on its own says Mimo / Mimoia, never the old name', () => {
@@ -267,7 +290,7 @@ describe('processInbound — gates', () => {
   it('stops at the monthly budget without calling the model', async () => {
     const t = setup({ budgetExceeded: true })
     await processInbound(msg(), t.deps)
-    expect(t.sent).toEqual([{ type: 'text', text: COPY.budget('5') }])
+    expect(t.sent).toEqual([{ type: 'text', text: capNoticeWhatsApp(5000, WEB) }])
     expect(t.chat).not.toHaveBeenCalled()
   })
 
@@ -429,7 +452,8 @@ describe('processInbound — voice notes', () => {
     const t = setup({ transcribe })
     await processInbound(audio(), t.deps)
     expect(transcribe).toHaveBeenCalledWith(Buffer.from('bytes'), 'audio/ogg; codecs=opus')
-    expect(t.chat).toHaveBeenCalledWith('user-1', 'ponme lentejas el jueves', [], expect.objectContaining({ mode: 'whatsapp' }))
+    // PRO-1336: the model gets the words with the voice-note note above them.
+    expect(t.chat).toHaveBeenCalledWith('user-1', `${VOICE_NOTE_NOTE}\n\nponme lentejas el jueves`, [], expect.objectContaining({ mode: 'whatsapp' }))
     expect(t.inboundUpdates.at(-1)).toMatchObject({ status: 'processed', body: 'ponme lentejas el jueves' })
   })
 
@@ -437,6 +461,69 @@ describe('processInbound — voice notes', () => {
     const t = setup({ transcribe: async () => '   ' })
     await processInbound(audio(), t.deps)
     expect(t.sent).toEqual([{ type: 'text', text: COPY.audioFailed }])
+    expect(t.chat).not.toHaveBeenCalled()
+  })
+
+  // PRO-1336: three transcribed audios — clear, doubtful and empty.
+  it('claro: actúa y la respuesta empieza por lo entendido (si Mimo no lo dijo, lo pone el código)', async () => {
+    const t = setup({
+      transcribe: async () => 'Quita el pescado del jueves y pon tortilla',
+      chatReply: {
+        message: 'Hecho:\n- Jueves 15, cena: Tortilla de patatas',
+        toolsUsed: ['swap_meal'],
+        toolTrace: [{ name: 'swap_meal', input: '{}', summary: 'Jueves 15, cena: Tortilla de patatas (antes: Merluza al horno)' }],
+      },
+    })
+    await processInbound(audio(), t.deps)
+    expect(t.chat).toHaveBeenCalledOnce()
+    expect(t.sent).toHaveLength(1)
+    expect(t.sent[0].text).toBe('Entendido: «Quita el pescado del jueves y pon tortilla».\nHecho:\n- Jueves 15, cena: Tortilla de patatas')
+    expect(t.inboundUpdates.at(-1)).toMatchObject({ status: 'processed', body: 'Quita el pescado del jueves y pon tortilla' })
+  })
+
+  it('claro: si Mimo ya dice lo entendido, no se repite; si solo lee, no hay línea', async () => {
+    const said = setup({
+      transcribe: async () => 'quita el pescado del jueves',
+      chatReply: {
+        message: 'Entendido: quitar el pescado del jueves.\nHecho:\n- Jueves 15, cena: quitada',
+        toolsUsed: ['clear_meal'],
+        toolTrace: [{ name: 'clear_meal', input: '{}', summary: 'Jueves 15, cena: quitada' }],
+      },
+    })
+    await processInbound(audio(), said.deps)
+    expect(said.sent[0].text).toBe('Entendido: quitar el pescado del jueves.\nHecho:\n- Jueves 15, cena: quitada')
+
+    const read = setup({ transcribe: async () => 'qué cenamos el jueves', chatReply: { message: 'El jueves cenáis merluza al horno.' } })
+    await processInbound(audio(), read.deps)
+    expect(read.sent[0].text).toBe('El jueves cenáis merluza al horno.')
+  })
+
+  it('dudoso: no llama al modelo ni cambia nada; dice lo que oyó y pregunta', async () => {
+    const t = setup({ transcribe: async () => 'Eh… pescado.' })
+    await processInbound(audio(), t.deps)
+    expect(t.chat).not.toHaveBeenCalled()
+    expect(t.sent).toEqual([{ type: 'text', text: 'He oído «Eh… pescado», pero no sé bien qué quieres que haga. ¿Me lo repites o me lo escribes?' }])
+    expect(t.inboundUpdates.at(-1)).toMatchObject({ status: 'processed', body: 'Eh… pescado.', meta: { tools: [], voiceNote: 'doubtful' } })
+  })
+
+  it('una palabra que contesta a la pregunta de Mimo sí va al modelo', async () => {
+    const asked: HistoryRow = {
+      direction: 'out',
+      kind: 'reply',
+      status: 'sent',
+      body: '¿Qué quieres quitar del jueves?',
+      createdAt: new Date(NOW.getTime() - 60_000),
+    } as HistoryRow
+    const t = setup({ transcribe: async () => 'Pescado.', history: [asked] })
+    await processInbound(audio(), t.deps)
+    expect(t.chat).toHaveBeenCalledOnce()
+  })
+
+  it('vacío: pide repetirlo (también un fantasma del reconocimiento de voz)', async () => {
+    const t = setup({ transcribe: async () => 'Subtítulos realizados por la comunidad de Amara.org' })
+    await processInbound(audio(), t.deps)
+    expect(t.sent).toEqual([{ type: 'text', text: COPY.audioFailed }])
+    expect(COPY.audioFailed).toMatch(/¿Me lo repites/)
     expect(t.chat).not.toHaveBeenCalled()
   })
 
@@ -686,16 +773,16 @@ describe('processInbound — control words (BAJA / ALTA / HUMANO)', () => {
     expect(t.sent[0]).toEqual({ type: 'text', text: COPY.stopped })
   })
 
-  it('ALTA (or the "Sí, avísame" button) turns them on: «te enviaré» the first time (PRO-248)', async () => {
+  it('ALTA (or the "Sí, avísame" button) turns them on: «te escribiré lo justo» the first time (PRO-248)', async () => {
     const t = setup()
     await processInbound(msg({ kind: 'interactive', text: 'Sí, avísame', rawType: 'interactive' }), t.deps)
     expect(t.setNotify).toHaveBeenCalledWith('user-1', true)
     expect(t.sent[0]).toEqual({ type: 'text', text: COPY.startedFirst })
-    expect(COPY.startedFirst).toMatch(/te enviaré avisos/)
+    expect(COPY.startedFirst).toBe('Hecho: te escribiré lo justo. Escribe BAJA si quieres que pare.')
     expect(COPY.startedFirst).not.toMatch(/vuelvo/)
   })
 
-  it('ALTA after a BAJA (or a previous yes) turns them back on: «vuelvo a enviarte»', async () => {
+  it('ALTA after a BAJA (or a previous yes) turns them back on: «vuelvo a escribirte»', async () => {
     const t = setup({ outboundKinds: new Map([['optout', new Date(NOW.getTime() - 86_400_000)]]) })
     await processInbound(msg({ text: 'ALTA' }), t.deps)
     expect(t.sent[0]).toEqual({ type: 'text', text: COPY.started })
@@ -1035,13 +1122,33 @@ describe('processInbound — the generated week goes out as ONE picture with a s
 describe('processInbound — WhatsApp-first sign-up (2026-10-10)', () => {
   const NEW_LINK: LinkWithUser = { ...LINK, onboardingDone: false }
 
+  it('reenfoque (2026-12-11): a household that told its dishes on the web is not asked for them again', async () => {
+    const t = setup({
+      link: null,
+      consume: () => ({ userId: 'user-1', onboardingDone: false }),
+      extra: { hasSignupDishes: vi.fn(async () => true) },
+    })
+    await processInbound(msg({ text: 'Vincular Mimoia: 4F7K2A' }), t.deps)
+    expect(t.sent).toEqual([{ type: 'text', text: COPY.linkedOnboarding('Miguel', { askDishes: false }) }])
+    expect(t.sent[0].text).not.toMatch(/platos que hagáis|Tres platos|entrar en calor/)
+  })
+
+  it('reenfoque (2026-12-11): a household with no dishes yet (or a failing lookup) is asked for three', async () => {
+    for (const hasSignupDishes of [vi.fn(async () => false), vi.fn(async () => { throw new Error('db') })]) {
+      const t = setup({ link: null, consume: () => ({ userId: 'user-1', onboardingDone: false }), extra: { hasSignupDishes } })
+      await processInbound(msg({ text: 'Vincular Mimoia: 4F7K2A' }), t.deps)
+      expect(t.sent[0].text).toMatch(/\*3\.\* Dime tres platos que hagáis a menudo\./)
+      expect(hasSignupDishes).toHaveBeenCalledWith('user-1')
+    }
+  })
+
   it('a new account that links gets the first question in the chat; the opt-in waits', async () => {
     const t = setup({ link: null, consume: () => ({ userId: 'user-1', onboardingDone: false }) })
     await processInbound(msg({ text: 'Vincular Mimoia: 4F7K2A' }), t.deps)
     expect(t.sent).toEqual([{ type: 'text', text: COPY.linkedOnboarding('Miguel') }])
     // Miguel's wording (2026-10-15) keeps the disclosure's three parts (AI Act art. 50).
     expect(t.sent[0].text).toMatch(/asistente de inteligencia artificial \(IA\)[\s\S]*puedo equivocarme y no sustituyo a un profesional sanitario/)
-    expect(t.sent[0].text).toMatch(/¿Quiénes sois en casa\?/)
+    expect(t.sent[0].text).toMatch(/¿Cuántos sois en casa\?/)
     expect(t.outbound.map((o) => o.kind)).toEqual(['onboarding'])
     expect(t.chat).not.toHaveBeenCalled()
   })
@@ -1076,55 +1183,44 @@ describe('processInbound — WhatsApp-first sign-up (2026-10-10)', () => {
   })
 
   // PRO-07: the sign-up ends with three suggestions, once, after the opt-in answer.
+  // Reenfoque (2026-12-11): in ONE message with the answer's confirmation.
   describe('the three suggestions after the opt-in (PRO-07)', () => {
     const at = (msAgo: number) => new Date(NOW.getTime() - msAgo)
     const afterSignup = () =>
       new Map([['onboarding', at(600_000)], ['reply', at(180_000)], ['system', at(120_000)], ['optin_prompt', at(60_000)]])
 
-    it('"Sí, avísame" → avisos on, the confirmation (PRO-248: always, «te enviaré») and the suggestions', async () => {
+    it('"Sí, avísame" → avisos on, and ONE message: the confirmation (PRO-248: «te escribiré») with the suggestions under it', async () => {
       const t = setup({ outboundKinds: afterSignup() })
       await processInbound(msg({ kind: 'interactive', text: 'Sí, avísame', rawType: 'interactive' }), t.deps)
       expect(t.setNotify).toHaveBeenCalledWith('user-1', true)
-      expect(t.outbound.map((o) => o.kind)).toEqual(['optin', 'first_steps'])
-      expect(t.sent[0]).toEqual({ type: 'text', text: COPY.startedFirst })
-      expect(t.sent[1]).toEqual({ type: 'text', text: COPY.firstSteps(`${WEB}/menu`) })
-      expect(COPY.firstSteps('x')).toMatch(/foto o un enlace de una receta/)
-      expect(COPY.firstSteps('x')).toMatch(/¿Qué cenamos hoy\?/)
-      expect(COPY.firstSteps('x')).toMatch(/Hazme la lista de la compra/)
-      // 2026-10-15: the WhatsApp sign-up ends sending them back to the web.
-      expect(COPY.firstSteps(`${WEB}/menu`)).toMatch(new RegExp(`vuelve a Mimoia en la web[\\s\\S]*${WEB}/menu$`))
+      expect(t.outbound.map((o) => o.kind)).toEqual(['first_steps'])
+      expect(t.sent).toEqual([{ type: 'text', text: COPY.firstSteps(`${WEB}/menu`, COPY.startedFirst) }])
+      const text = (t.sent[0] as { text: string }).text
+      expect(text.startsWith('Hecho: te escribiré lo justo. Escribe BAJA si quieres que pare.\n\n')).toBe(true)
       expect(t.chat).not.toHaveBeenCalled()
     })
 
-    // PRO-156: written from its guide when the writer is there; the fixed text otherwise.
-    it('the suggestions come from their guide (PRO-156), with the fixed text as the safety net', async () => {
-      const written = `¡Ya está! Prueba a pedirme:\n📸 una foto de una receta\n🍽️ «¿Qué cenamos hoy?»\n🛒 «Hazme la lista de la compra»\n\nTu menú, en la web: ${WEB}/menu`
-      const guided = vi.fn(async (_u: string, _p: string, spec: any, fallback: string) => {
-        expect(spec).toMatchObject({ kind: 'first_steps', required: expect.arrayContaining([`${WEB}/menu`, '¿Qué cenamos hoy?']) })
-        expect(fallback).toBe(COPY.firstSteps(`${WEB}/menu`))
-        return { text: written, source: 'guide' as const }
-      })
-      const t = setup({ outboundKinds: afterSignup(), guided })
-      await processInbound(msg({ kind: 'interactive', text: 'Sí, avísame', rawType: 'interactive' }), t.deps)
-      expect(guided).toHaveBeenCalledWith('user-1', PHONE, expect.anything(), expect.any(String))
-      expect(t.sent[1]).toEqual({ type: 'text', text: written })
-      expect(t.outbound[1]).toMatchObject({ kind: 'first_steps', meta: { guided: 'guide' } })
-
-      const fixed = setup({ outboundKinds: afterSignup(), guided: async (_u, _p, _s, fallback) => ({ text: fallback, source: 'fallback', reason: 'over_budget' }) })
-      await processInbound(msg({ kind: 'interactive', text: 'Sí, avísame', rawType: 'interactive' }), fixed.deps)
-      expect(fixed.sent[1]).toEqual({ type: 'text', text: COPY.firstSteps(`${WEB}/menu`) })
-      expect(fixed.outbound[1]).toMatchObject({ meta: { guided: 'fallback', guidedReason: 'over_budget' } })
-    })
-
-    it('"No, gracias" → the confirmation (PRO-248: always), the «no» recorded, then the suggestions', async () => {
+    it('"No, gracias" → the «no» recorded, and ONE message: the confirmation (PRO-248: always) with the suggestions', async () => {
       const t = setup({ outboundKinds: afterSignup() })
       const markDeclined = vi.fn(async () => undefined)
       t.deps.optIn = { markDeclined, claimReoffer: vi.fn(async () => false) }
       await processInbound(msg({ kind: 'interactive', text: 'No, gracias', rawType: 'interactive' }), t.deps)
-      expect(t.outbound.map((o) => o.kind)).toEqual(['system', 'first_steps'])
-      expect(t.sent[0]).toEqual({ type: 'text', text: COPY.optInDeclined })
-      expect(t.sent[1]).toEqual({ type: 'text', text: COPY.firstSteps(`${WEB}/menu`) })
+      expect(t.outbound.map((o) => o.kind)).toEqual(['first_steps'])
+      expect(t.sent).toEqual([{ type: 'text', text: COPY.firstSteps(`${WEB}/menu`, COPY.optInDeclined) }])
+      expect((t.sent[0] as { text: string }).text.startsWith(`${COPY.optInDeclined}\n\n`)).toBe(true)
       expect(markDeclined).toHaveBeenCalledWith('user-1')
+    })
+
+    it('the suggestions: at most three one-line examples, «¿Qué cenamos hoy?» first, no recipe photo, and the web link last', () => {
+      const text = COPY.firstSteps(`${WEB}/menu`, COPY.startedFirst)
+      const examples = text.split('\n').filter((l) => /^\p{Extended_Pictographic}/u.test(l))
+      expect(examples.length).toBeGreaterThan(0)
+      expect(examples.length).toBeLessThanOrEqual(3)
+      expect(examples[0]).toContain('«¿Qué cenamos hoy?»')
+      for (const l of examples) expect(l.length).toBeLessThanOrEqual(60)
+      expect(text).not.toMatch(/foto|📸/)
+      // 2026-10-15: the WhatsApp sign-up ends sending them back to the web.
+      expect(text).toMatch(new RegExp(`vuelve a Mimoia en la web[\\s\\S]*${WEB}/menu$`))
     })
 
     it('only once: not again on a later ALTA', async () => {
@@ -1388,17 +1484,21 @@ describe('processInbound — the avisos of 19-nov', () => {
     expect((t.chat.mock.calls[0] as unknown[])[1]).toBe('Cámbiame la cena de hoy por algo rápido')
   })
 
-  it('«¿Te sigo avisando…?»: «No» leaves the kind off, «Sí» switches it on; no model', async () => {
+  it('«¿Te sigo avisando?» (PRO-1303, one for every aviso): «No» switches them off, «Sí» keeps them; no model', async () => {
     const setAvisoKind = vi.fn(async () => {})
     const no = setup({ budgetExceeded: true, extra: { setAvisoKind } })
-    await processInbound(tap('avisos:no:cooking_reminder', 'No'), no.deps)
-    expect(setAvisoKind).toHaveBeenLastCalledWith('user-1', 'cooking_reminder', false)
+    await processInbound(tap('avisos:no:todos', 'No'), no.deps)
+    expect(setAvisoKind).toHaveBeenLastCalledWith('user-1', 'todos', false)
     expect(no.chat).not.toHaveBeenCalled()
-    expect(no.sent[0].text).toContain('no te aviso más')
+    expect(no.sent[0].text).toContain('no te mando más esos avisos')
     const yes = setup({ extra: { setAvisoKind } })
-    await processInbound(tap('avisos:si:dinner_checkin', 'Sí'), yes.deps)
-    expect(setAvisoKind).toHaveBeenLastCalledWith('user-1', 'dinner_checkin', true)
+    await processInbound(tap('avisos:si:todos', 'Sí'), yes.deps)
+    expect(setAvisoKind).toHaveBeenLastCalledWith('user-1', 'todos', true)
     expect(yes.sent).toEqual([{ type: 'text', text: 'Hecho, te sigo avisando.' }])
+    // A question of one kind sent before PRO-1303 still gets its answer.
+    const old = setup({ extra: { setAvisoKind } })
+    await processInbound(tap('avisos:si:dinner_checkin', 'Sí'), old.deps)
+    expect(setAvisoKind).toHaveBeenLastCalledWith('user-1', 'dinner_checkin', true)
   })
 
   it('BAJA: the first time it also asks why, with three buttons; the answer is an opinion, no model', async () => {
@@ -1623,5 +1723,217 @@ describe('processInbound — PRO-1292: el menú lo lee el código, sin modelo', 
     await processInbound(msg({ text: '¿Qué hay hoy?' }), english.deps)
     expect(english.chat).toHaveBeenCalledOnce()
     expect(english.sent.every((m) => m.type !== 'text' || !m.text.startsWith('Hoy, '))).toBe(true)
+  })
+})
+
+describe('processInbound — PRO-1302: con el tope agotado, lo que no gasta sigue funcionando', () => {
+  const DAY = { lunch: { dishes: [{ kind: 'recipe', recipeId: 'r-1', recipeName: 'Lentejas' }] } }
+  const daySkill: RunSkill = async (name) =>
+    name === 'get_shopping_list'
+      ? { data: { listId: 'l-1', items: [{ name: 'Leche', aisle: 'lacteos', quantity: 1, unit: 'L', checked: false, inStock: false }] }, summary: 'Te faltan 1 cosas: Leche.', uiHint: 'shopping_list' }
+      : { data: { date: '2026-10-06', weekStart: '2026-10-05', menuId: 'm-1', day: DAY }, summary: 'Menu del martes', uiHint: 'menu' }
+  const codeReply: InboundDeps['codeReply'] = async (userId, text) => {
+    const intent = recognizeCodeIntent(text)
+    if (intent?.kind === 'ver_lista') {
+      const response = await listCodeReply({ userId, db: {}, channel: 'whatsapp' }, { runSkill: daySkill })
+      return response ? { kind: intent.kind, response } : null
+    }
+    if (intent?.kind !== 'ver_menu') return null
+    const response = await menuCodeReply(intent, { userId, db: {} }, { runSkill: daySkill, now: NOW })
+    return response ? { kind: intent.kind, response } : null
+  }
+  /** One household over the cap, with its `cap_hits` mark kept across messages (like the real table). */
+  function capped(extra: Partial<InboundDeps> = {}, history: HistoryRow[] = []) {
+    let told = false
+    const noteCap = vi.fn(async () => {
+      if (told) return false
+      told = true
+      return true
+    })
+    const checkBudget = vi.fn(async () => ({ exceeded: true, budgetMicros: 6_000_000, spentMicros: 6_100_000, cap: 'asistente' as const, told }))
+    const recordDinnerCheckin = vi.fn(async () => ({ name: 'Merluza en salsa' }))
+    const t = setup({
+      history,
+      outboundKinds: new Map([['dinner_checkin', new Date(NOW.getTime() - 3_600_000)]]),
+      recordDinnerCheckin,
+      extra: { checkBudget, noteCap, codeReply, ...extra },
+    })
+    return { ...t, noteCap, budget: checkBudget }
+  }
+  const notice = capNoticeWhatsApp(6000, WEB)
+
+  it('un botón y «¿qué hay hoy?» contestan; una petición al modelo recibe el aviso una sola vez', async () => {
+    const t = capped()
+    await processInbound(msg({ kind: 'interactive', text: 'Sí, hecho', replyId: 'checkin:yes', rawType: 'interactive' }), t.deps)
+    await processInbound(msg({ text: '¿Qué hay hoy?' }), t.deps)
+    await processInbound(msg({ text: 'la lista de la compra' }), t.deps)
+    expect(t.sent.map((m) => m.text)).toEqual([
+      'Apuntada la cena: *Merluza en salsa*.',
+      'Hoy, martes 6:\n- Comida: Lentejas',
+      expect.stringContaining('*Tu lista de la compra* · 1 cosa'),
+    ])
+    await processInbound(msg({ text: 'Cámbiame la cena del jueves' }), t.deps)
+    await processInbound(msg({ text: '¿Y algo con pescado?' }), t.deps)
+    expect(t.chat).not.toHaveBeenCalled()
+    expect(t.sent.slice(3)).toEqual([{ type: 'text', text: notice }])
+    expect(t.noteCap).toHaveBeenCalledOnce()
+    expect(t.inboundUpdates.slice(-2).map((u) => u.errorMessage)).toEqual(['over_cap', 'over_cap_told'])
+  })
+
+  it('el aviso dice qué sigue funcionando y dónde ver el menú y la lista', () => {
+    expect(notice).toContain('tus 6.000 créditos de Mimo')
+    expect(notice).toContain('los botones de mis avisos, «¿qué hay hoy?», «mándame el menú» y «la lista de la compra»')
+    expect(notice).toContain(`Menú: ${WEB}/menu`)
+    expect(notice).toContain(`Lista: ${WEB}/shopping`)
+    expect(capNoticeWhatsApp(6000, WEB, 'en')).toContain(`${WEB}/shopping`)
+  })
+
+  it('el turno que llega al tope se termina entero y lleva el aviso al final (no el del 80 %)', async () => {
+    const noteCap = vi.fn(async () => true)
+    const t = setup({ spentMicros: 4_900_000, addedMicros: 200_000, chatReply: { message: 'Hoy toca crema de calabaza.' }, extra: { noteCap } })
+    await processInbound(msg(), t.deps)
+    expect(t.chat).toHaveBeenCalledOnce()
+    expect(t.sent.at(-1)?.text).toBe(`Hoy toca crema de calabaza.\n\n${capNoticeWhatsApp(5000, WEB)}`)
+    expect(t.sent.map((m) => m.text).join('\n')).not.toContain(BUDGET_WARNING_LINE)
+    expect(noteCap).toHaveBeenCalledWith('user-1', { cap: 'asistente', spentMicros: 5_100_000, budgetMicros: 5_000_000 })
+  })
+
+  it('si ese turno pregunta algo, la respuesta lo termina (una vez) y entonces va el aviso', async () => {
+    const asking = setup({ spentMicros: 4_900_000, addedMicros: 200_000, chatReply: { message: '¿Te cambio el jueves por merluza?' }, extra: { noteCap: vi.fn(async () => true) } })
+    await processInbound(msg({ text: 'Cámbiame el jueves' }), asking.deps)
+    expect(asking.sent).toEqual([{ type: 'text', text: '¿Te cambio el jueves por merluza?' }])
+    expect(asking.deps.noteCap).not.toHaveBeenCalled()
+
+    const question: HistoryRow = { direction: 'out', kind: 'reply', body: '¿Te cambio el jueves por merluza?', status: 'sent', createdAt: new Date(NOW.getTime() - 60_000) }
+    const t = capped({ chat: vi.fn(async () => ({ message: 'Hecho: el jueves, merluza en salsa.', actionTaken: true, usage: EMPTY_USAGE })) }, [question])
+    await processInbound(msg({ text: 'sí' }), t.deps)
+    expect(t.sent).toEqual([{ type: 'text', text: `Hecho: el jueves, merluza en salsa.\n\n${notice}` }])
+    expect(t.noteCap).toHaveBeenCalledOnce()
+    // Only once: the next one (even answering another question) is the cap.
+    await processInbound(msg({ text: 'y el viernes también' }), t.deps)
+    expect(t.deps.chat).toHaveBeenCalledOnce()
+    expect(t.sent).toHaveLength(1)
+  })
+
+  it('sin la marca del mes (Telegram, o no se sabe), el aviso va como antes', async () => {
+    const t = setup({ budgetExceeded: true })
+    await processInbound(msg(), t.deps)
+    await processInbound(msg(), t.deps)
+    expect(t.sent).toEqual([{ type: 'text', text: capNoticeWhatsApp(5000, WEB) }, { type: 'text', text: capNoticeWhatsApp(5000, WEB) }])
+  })
+})
+
+describe('2026-11-26: a PDF that is not the school menu goes to Mimo (the nutritionist\'s diet)', () => {
+  const pdf = (text: string | null) => msg({ kind: 'document', text, mediaId: 'PDF1', mimeType: 'application/pdf', rawType: 'document' })
+  const PDF_BYTES = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Page >> endobj')
+  const withPdf = (t: ReturnType<typeof setup>) => {
+    t.deps.client.downloadMedia = async () => ({ buffer: PDF_BYTES, mimeType: 'application/pdf' })
+    return t
+  }
+
+  it('no caption and not a school menu: Mimo reads it as a document, with a default line; history keeps «[Adjunto]»', async () => {
+    const readSchoolMenu = vi.fn(async () => {
+      throw new NotASchoolMenuError()
+    })
+    const t = withPdf(setup({ extra: { readSchoolMenu } }))
+    t.chat.mockImplementationOnce(async () => ({ message: 'He apuntado lo que puedo de la dieta de tu nutricionista.', usage: EMPTY_USAGE }))
+    await processInbound(pdf(null), t.deps)
+    expect(readSchoolMenu).toHaveBeenCalledOnce()
+    expect(t.chat).toHaveBeenCalledOnce()
+    expect(t.chat.mock.calls[0][1]).toBe('Te mando este archivo.')
+    expect((t.chat.mock.calls[0][3] as any).images).toEqual([{ mediaType: 'application/pdf', data: PDF_BYTES.toString('base64') }])
+    expect(t.inboundUpdates.at(-1)).toMatchObject({ status: 'processed', body: '[Adjunto]' })
+    expect(t.sent.map((m) => m.text)).toEqual(['He apuntado lo que puedo de la dieta de tu nutricionista.'])
+    expect(t.sent.map((m) => m.text)).not.toContain(COPY.unsupported)
+  })
+
+  it('a caption about the diet: straight to Mimo, without reading it as the school menu', async () => {
+    const readSchoolMenu = vi.fn()
+    const t = withPdf(setup({ extra: { readSchoolMenu } }))
+    await processInbound(pdf('Esta es la dieta de mi nutricionista'), t.deps)
+    expect(readSchoolMenu).not.toHaveBeenCalled()
+    expect(t.chat.mock.calls[0][1]).toBe('Esta es la dieta de mi nutricionista')
+    expect((t.chat.mock.calls[0][3] as any).images[0].mediaType).toBe('application/pdf')
+    expect(t.inboundUpdates.at(-1)).toMatchObject({ body: '[Adjunto] Esta es la dieta de mi nutricionista' })
+  })
+
+  it('the school menu still wins when it is one (no caption needed), and Mimo is not called', async () => {
+    const readSchoolMenu = vi.fn(async () => [{ date: '2026-12-01', dish: 'Lentejas', group: 'legumbre' as const }])
+    const t = withPdf(setup({ extra: { readSchoolMenu } }))
+    await processInbound(pdf(null), t.deps)
+    expect(t.chat).not.toHaveBeenCalled()
+    expect(t.sent.at(-1)?.text).toMatch(/^He apuntado el menú del cole \(1 día\)/)
+  })
+
+  it('«menú del cole» that turns out not to be one: the school menu answer, as before, not Mimo', async () => {
+    const readSchoolMenu = vi.fn(async () => {
+      throw new NotASchoolMenuError()
+    })
+    const t = withPdf(setup({ extra: { readSchoolMenu } }))
+    await processInbound(pdf('el menú del cole de diciembre'), t.deps)
+    expect(t.chat).not.toHaveBeenCalled()
+    expect(t.sent.map((m) => m.text)).toContain(COPY.schoolMenuNotFound)
+  })
+
+  it('a PDF too big to read: said in Spanish, no Mimo', async () => {
+    const t = setup()
+    t.deps.client.downloadMedia = async () => ({ buffer: Buffer.from('%PDF-1.4\n' + '<< /Type /Page >>\n'.repeat(101)), mimeType: 'application/pdf' })
+    await processInbound(pdf('la dieta'), t.deps)
+    expect(t.chat).not.toHaveBeenCalled()
+    expect(t.sent.map((m) => m.text).join(' ')).toMatch(/demasiado grande/)
+  })
+
+  it('a photo «la dieta de mi nutricionista» is not imported as a recipe: Mimo looks at it', async () => {
+    const importRecipeFromImage = vi.fn()
+    const t = setup({ importRecipeFromImage })
+    await processInbound(msg({ kind: 'image', text: 'la dieta de mi nutricionista', mediaId: 'IMG9', mimeType: 'image/jpeg' }), t.deps)
+    expect(importRecipeFromImage).not.toHaveBeenCalled()
+    expect((t.chat.mock.calls[0][3] as any).images).toHaveLength(1)
+  })
+})
+
+describe('processInbound — PRO-1435: an aviso answered while paused by silence', () => {
+  const tap = (replyId: string, text: string) => msg({ kind: 'interactive', text, replyId, rawType: 'interactive' })
+  const ago = (h: number) => new Date(NOW.getTime() - h * 60 * 60 * 1000)
+  const sentAt = ago(1)
+  // 3 avisos unanswered, then «¿Te sigo avisando?» and a check-in: every aviso waits.
+  const pausedRows = (): Array<ActivityRow & { wamid?: string | null }> => [
+    { direction: 'out', kind: 'cooking_reminder', status: 'sent', createdAt: ago(96) },
+    { direction: 'out', kind: 'dinner_checkin', status: 'sent', createdAt: ago(72) },
+    { direction: 'out', kind: 'shopping_reminder', status: 'sent', createdAt: ago(48) },
+    { direction: 'out', kind: PAUSE_ASK_KIND, status: 'sent', createdAt: ago(24) },
+    { direction: 'out', kind: 'dinner_checkin', status: 'sent', createdAt: sentAt },
+  ]
+  // The webhook stores the inbound row before processing it (routes/whatsapp.ts).
+  const received = (rows: Array<ActivityRow & { wamid?: string | null }>) => [...rows, { wamid: 'wamid.in', direction: 'in', kind: 'interactive', status: 'received', createdAt: NOW }]
+
+  it('a dinner rating button lifts the pause and the reply says so in one line', async () => {
+    const rows = pausedRows()
+    expect(avisoPauseState(rows, null, NOW)).toBe('paused')
+    const activity = received(rows)
+    const recordDinnerCheckin = vi.fn(async () => ({ name: 'Merluza en salsa' }))
+    const t = setup({
+      outboundKinds: new Map([['dinner_checkin', sentAt]]),
+      recordDinnerCheckin,
+      extra: { avisosWerePaused: async (_phone, wamid) => avisosPausedBefore(activity, wamid) },
+    })
+    await processInbound(tap('checkin:yes:5', 'Sí, ¡a repetir!'), t.deps)
+    expect(recordDinnerCheckin).toHaveBeenCalledWith('user-1', { cooked: true, rating: 5 }, sentAt)
+    expect(t.chat).not.toHaveBeenCalled()
+    expect(avisoPauseState(activity, null, NOW)).toBe('send')
+    expect(t.sent).toEqual([
+      { type: 'text', text: 'Apuntada la cena: *Merluza en salsa*, y que es para repetir.\nComo me has contestado, vuelvo a mandarte mis avisos.' },
+    ])
+  })
+
+  it('«Lo hago» while paused says it too; without a pause, no line', async () => {
+    const paused = setup({ extra: { avisosWerePaused: async (_p, wamid) => avisosPausedBefore(received(pausedRows()), wamid) } })
+    await processInbound(tap('cooking:ok', 'Lo hago'), paused.deps)
+    expect(paused.sent).toEqual([{ type: 'text', text: '¡Genial! Que salga rica la cena.\nComo me has contestado, vuelvo a mandarte mis avisos.' }])
+
+    const answered = [...pausedRows(), { wamid: 'wamid.before', direction: 'in', kind: 'text', status: 'processed', createdAt: ago(12) }]
+    const active = setup({ extra: { avisosWerePaused: async (_p, wamid) => avisosPausedBefore(received(answered), wamid) } })
+    await processInbound(tap('cooking:ok', 'Lo hago'), active.deps)
+    expect(active.sent).toEqual([{ type: 'text', text: '¡Genial! Que salga rica la cena.' }])
   })
 })

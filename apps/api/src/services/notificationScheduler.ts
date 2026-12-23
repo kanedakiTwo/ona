@@ -37,6 +37,7 @@ import {
 } from '../db/schema.js'
 import {
   alertKindOn,
+  habitTurnsOn,
   isTaperVariant,
   PREP_METHOD_HOURS_BEFORE,
   THAW_CONDITIONAL_TEXT,
@@ -44,7 +45,8 @@ import {
   type PrepMethod,
   type Meal,
 } from '@ona/shared'
-import { deliverAlertOverWhatsApp, runProactiveTick, whatsAppAlertState } from './whatsapp/outbound.js'
+import { deliverAlertOverWhatsApp, prepAlertsMayGo, runProactiveTick, whatsAppAlertState } from './whatsapp/outbound.js'
+import { deliverAlertOverTelegram, telegramAvisoLink } from './telegram/avisos.js'
 import { runDailyReviewIfDue } from './whatsapp/reviewer.js'
 import { runProfileRefinerIfDue } from './profile/refiner.js'
 import { runWeeklyPlannerIfDue } from './menuPlannerWeekly.js'
@@ -60,6 +62,7 @@ import { cooksOfWeek } from './cookToday.js'
 import { sendTrialEndingEmailsIfDue } from './trialEmails.js'
 import { sendFounderOffersIfDue } from './founderOffer.js'
 import { sendChargeNoticesIfDue } from './chargeNotice.js'
+import { rotatePlanGrantsIfDue } from './planGrants.js'
 import { logEntriesFor, planMoment, type DeliveryResult } from './notifications/budget.js'
 import { budgetKeyFor, loadFullBudgetState, recordNotices } from './notifications/budgetStore.js'
 import { awakeFireAt, isAwakeInstant } from './notifications/hours.js'
@@ -89,9 +92,10 @@ const HABIT_KEYWORDS_BY_METHOD: Record<PrepMethod, RegExp> = {
 
 const isThaw = (method: PrepMethod) => method === 'thaw_24h' || method === 'thaw_48h'
 
-function habitMatches(method: PrepMethod, habits: readonly string[]): boolean {
+/** PRO-1303: a habit in the negative («no congelamos nada») turns nothing on. */
+export function habitMatches(method: PrepMethod, habits: readonly string[]): boolean {
   const re = HABIT_KEYWORDS_BY_METHOD[method]
-  return habits.some((h) => re.test(h))
+  return habits.some((h) => habitTurnsOn(h, re))
 }
 
 // ─── Cook-time resolver ─────────────────────────────────────────
@@ -357,6 +361,7 @@ export async function enqueuePrepAlertsForMenu(
   }
 
   const prepIngs = await loadPrepIngredientsForRecipes(recipeIds)
+  const recipeNames = await loadRecipeNames([...new Set(prepIngs.map((p) => p.recipeId))])
 
   // Build a recipeId → list of prep-bearing ingredients.
   const byRecipe = new Map<string, PrepIngredient[]>()
@@ -393,12 +398,16 @@ export async function enqueuePrepAlertsForMenu(
       }
 
       const dedupKey = `menu:${menuId}:day:${slot.dayIndex}:meal:${slot.meal}:ing:${ing.ingredientId}:method:${req.method}`
-      const title = `Acuérdate: ${ing.ingredientName}`
-      // PRO-221: a household that freezes only «a veces» gets the conditional text.
-      const body = isThaw(req.method) && thawIsConditional(habits)
-        ? THAW_CONDITIONAL_TEXT
-        : req.notes ??
-          `${describeMethod(req.method)} para la cena del día ${slot.dayIndex + 1}.`
+      const { title, body } = ingredientPrepCopy({
+        ingredientName: ing.ingredientName,
+        method: req.method,
+        notes: req.notes,
+        // PRO-221: a household that freezes only «a veces» gets the conditional text.
+        conditional: isThaw(req.method) && thawIsConditional(habits),
+        meal: slot.meal,
+        dayIndex: slot.dayIndex,
+        recipeName: recipeNames.get(slot.recipeId) ?? null,
+      })
 
       const ok = await insertAlert({
         userId: cooks.get(slot.dayIndex) ?? menu.userId,
@@ -415,12 +424,38 @@ export async function enqueuePrepAlertsForMenu(
   return { inserted, skipped }
 }
 
+async function loadRecipeNames(recipeIds: string[]): Promise<Map<string, string>> {
+  if (recipeIds.length === 0) return new Map()
+  const rows = await db.select({ id: recipes.id, name: recipes.name }).from(recipes).where(inArray(recipes.id, recipeIds))
+  return new Map(rows.map((r) => [r.id, r.name]))
+}
+
+/**
+ * Pure: the words of an ingredient's prep alert. PRO-1303: it said «… para
+ * la cena del día 4» for every meal (a Thursday lunch too) and «Sácalo del
+ * congelador 24 h antes» on the day it had to come out; now the meal, the
+ * weekday and the dish, like the recipe's own preparativos.
+ */
+export function ingredientPrepCopy(p: {
+  ingredientName: string
+  method: PrepMethod
+  notes?: string | null
+  conditional: boolean
+  meal: Meal
+  dayIndex: number
+  recipeName: string | null
+}): { title: string; body: string } {
+  const what = p.conditional ? THAW_CONDITIONAL_TEXT : p.notes?.trim() || `${describeMethod(p.method)}.`
+  const forWhat = `Para ${MEAL_ES[p.meal]} del ${DAY_ES[p.dayIndex] ?? 'día'}${p.recipeName ? `: ${p.recipeName}` : ''}.`
+  return { title: `Acuérdate: ${p.ingredientName}`, body: `${noDot(what)}. ${forWhat}` }
+}
+
 function describeMethod(method: PrepMethod): string {
   switch (method) {
     case 'thaw_24h':
-      return 'Sácalo del congelador 24 h antes'
+      return 'Sácalo hoy del congelador y déjalo en la nevera'
     case 'thaw_48h':
-      return 'Sácalo del congelador 48 h antes'
+      return 'Sácalo hoy del congelador y déjalo en la nevera: necesita dos días'
     case 'soak_overnight':
       return 'Déjalo en remojo toda la noche'
     case 'soak_30min':
@@ -578,19 +613,26 @@ async function deliverPrepMoment(userId: string, rows: Array<typeof notification
   // phone notification only as its fallback, or as the channel when there is
   // no WhatsApp. PRO-237: switched off in «Avisos» → not sent anywhere.
   let waState: WhatsAppAlertState = 'none'
+  let paused = false
+  // PRO-313 (piece 3): «Avisos por Telegram» on → Telegram instead of WhatsApp.
+  let telegram = false
   try {
-    waState = await whatsAppAlertState(userId, 'prep_alerts')
+    telegram = Boolean(await telegramAvisoLink(userId))
+    waState = telegram ? 'none' : await whatsAppAlertState(userId, 'prep_alerts')
     if (!alertKindOn('prep_alerts', await loadUserAlertPrefs(userId))) waState = 'kind_off'
+    // PRO-1303: 3 avisos of any kind unanswered on WhatsApp → all of them wait
+    // (prep alerts too, on every channel) until the person answers or writes.
+    else if (waState === 'ready') paused = !(await prepAlertsMayGo(userId, now))
   } catch (err) {
     console.warn('[notificationScheduler] whatsapp state failed (trying push):', err)
   }
-  const channels = channelsFor('prep_alerts', waState)
+  const channels = paused ? [] : channelsFor('prep_alerts', waState, telegram)
   if (channels.length === 0) {
     // Nothing goes out, so nothing is a candidate for the weekly budget.
     for (const row of rows) {
       await db
         .update(notificationSchedule)
-        .set({ status: 'cancelled', errorMessage: 'cancelado al enviar: aviso apagado' })
+        .set({ status: 'cancelled', errorMessage: paused ? 'cancelado al enviar: avisos en pausa' : 'cancelado al enviar: aviso apagado' })
         .where(eq(notificationSchedule.id, row.id))
     }
     return
@@ -606,7 +648,7 @@ async function deliverPrepMoment(userId: string, rows: Array<typeof notification
       .where(eq(notificationSchedule.id, c.row.id))
   }
   let delivery: DeliveryResult | null = null
-  let channel: 'push' | 'whatsapp' | null = null
+  let channel: 'push' | 'whatsapp' | 'telegram' | null = null
   if (plan.send.length > 0) {
     // PRO-215: the moment is one merged message; PRO-234: it tries WhatsApp,
     // then push only if WhatsApp failed. Either way it is ONE message and
@@ -614,6 +656,7 @@ async function deliverPrepMoment(userId: string, rows: Array<typeof notification
     const payload = mergeAlertPayloads(plan.send.map((c) => c.row.payload))
     const result = await deliverInOrder(channels, {
       whatsapp: () => deliverAlertOverWhatsApp(userId, payload, now),
+      telegram: () => deliverAlertOverTelegram(userId, payload, now),
       push: () => pushOutcome(userId, payload),
     })
     for (const c of plan.send) {
@@ -856,6 +899,14 @@ async function tickOnce(): Promise<true> {
     if (r && r.sent + r.failed + r.skipped > 0) console.log(`[charge-notice] ${r.sent} sent, ${r.failed} failed, ${r.skipped} skipped`)
   } catch (err) {
     console.error('[notificationScheduler] charge notices failed:', err)
+  }
+  // Plazas regaladas: free the seats 21 days without real use (admins hear
+  // it) and the owners' «se acaba» email, 7 days before (once a day, 09:00).
+  try {
+    const r = await rotatePlanGrantsIfDue(now)
+    if (r && r.freed + r.endNotices > 0) console.log(`[plan-grants] ${r.freed} freed, ${r.endNotices} end notices`)
+  } catch (err) {
+    console.error('[notificationScheduler] plan grant rotation failed:', err)
   }
   return true
 }

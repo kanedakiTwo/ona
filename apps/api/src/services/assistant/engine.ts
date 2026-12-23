@@ -8,7 +8,7 @@ import type { PageKind } from './pageContext.js'
 import type { AssistantResponse, ChatMessage, SkillContext, SkillDefinition, SkillResult, ToolTrace } from './types.js'
 import { recordSkillActivity } from '../activityEvents.js'
 import { recordSkillUsage } from '../usageEvents.js'
-import { admitsNotDone, claimsAction, toolMadeChange, unconfirmedCalls } from './claims.js'
+import { admitsNotDone, asksOnlyToKnow, claimsAction, lastUserText, partlyDoneNote, READ_ONLY_TOOLS, toolMadeChange, unconfirmedCalls, withoutUnbackedClaims } from './claims.js'
 import { ensureHealthDisclaimer, talksHealthEffects } from './healthGuard.js'
 import { withPromisedAppLink } from './promisedLink.js'
 import { maybeAppendInviteOffer, recordInviteOfferAnswer } from '../inviteOffer.js'
@@ -54,7 +54,11 @@ export interface ChatOptions {
    * asks them in the chat and finishes with `complete_onboarding`.
    */
   onboarding?: boolean
-  /** Photos sent with the message (WhatsApp): Mimo sees them and answers about them. */
+  /**
+   * Photos sent with the message (WhatsApp, the web chat's clip button): Mimo
+   * sees them and answers about them. An `application/pdf` entry goes as a
+   * `document` block (2026-11-26: the nutritionist's diet; chatAttachment.ts).
+   */
   images?: { mediaType: string; data: string }[]
   /**
    * PRO-313: the chat app the `whatsapp` mode really runs in. Telegram keeps
@@ -65,6 +69,15 @@ export interface ChatOptions {
   surface?: ChatSurface
   /** PRO-392: the page the web companion writes from. Since PRO-1291 every turn carries every tool, so it no longer picks any. */
   page?: PageKind
+  /** PRO-1298: when the person sent the message (`ctx.requestedAt`). */
+  requestedAt?: Date
+  /** PRO-1298: the message is a tapped button (`ctx.button`). */
+  button?: SkillContext['button']
+  /**
+   * PRO-1295: tools this turn may not use (an opinion on a proposal is no
+   * cooked meal: no `log_cooked`). Absent → all of the selection.
+   */
+  withoutTools?: readonly string[]
 }
 
 /**
@@ -89,7 +102,7 @@ export async function chat(
   // 2–4. System, tools and messages (see buildChatRequest). PRO-1291: every
   // tool and every rule on every turn, as before PRO-392: picking them per
   // turn changed the start of the request and the cache never held.
-  const { system, tools, messages } = buildChatRequest({
+  const { system, tools: allTools, messages } = buildChatRequest({
     userContext,
     history,
     message,
@@ -99,6 +112,9 @@ export async function chat(
     onboarding: opts.onboarding === true,
     surface: opts.surface,
   })
+  // PRO-1295: a turn that may not use some tools (an opinion: no `log_cooked`)
+  // sends the rest; only that turn misses the tools cache.
+  const tools = opts.withoutTools?.length ? withLastToolCached(allTools.filter((t) => !opts.withoutTools!.includes(t.name))) : allTools
 
   // PRO-164: a «no» right after Mimo's offer to invite another household turns it off for good.
   // PRO-313: none of the reply offers on Telegram (their texts and budgets are WhatsApp's).
@@ -121,8 +137,14 @@ export async function chat(
     system,
     tools,
     messages,
-    skills,
-    ctx: { userId, db, channel: mode, surface: opts.surface },
+    // PRO-1295: a tool left out can't run either, even if the model names it.
+    skills: opts.withoutTools?.length ? skills.filter((s) => !opts.withoutTools!.includes(s.name)) : skills,
+    ctx: {
+      userId, db, channel: mode, surface: opts.surface,
+      said: [...history.filter((h) => h.role === 'user').map((h) => h.content), message].join('\n'),
+      ...(opts.requestedAt ? { requestedAt: opts.requestedAt } : {}),
+      ...(opts.button ? { button: opts.button } : {}),
+    },
     onToolStart: opts.onToolStart,
   })
 
@@ -218,6 +240,15 @@ export const UNBACKED_CLAIM_NOTE =
   '[Nota del sistema, no la menciones] En este turno no has hecho ningun cambio: no ha corrido ninguna herramienta que cambie algo. Si el ultimo mensaje del usuario te pide un cambio, hazlo ahora con la herramienta; si no puedes hacerlo, o ya estaba asi de antes y lo has comprobado, dilo con claridad sin afirmar que acabas de hacerlo. Si su ultimo mensaje es una pregunta o no pide ningun cambio, contesta solo a esa pregunta: sin decir que no has cambiado nada y sin repetir lo hecho en turnos anteriores. No pidas perdon por esta nota ni hables de herramientas.'
 
 /**
+ * PRO-1427: the same extra round when the user only asked to know something
+ * («¿Qué cenamos hoy?», «hazme la compra de la frutería y de la pescadería»):
+ * the whole answer again, without the claim. The general note made Mimo answer
+ * Carmen «La receta y el menú siguen como estaban» instead of her two lists.
+ */
+export const QUESTION_CLAIM_NOTE =
+  '[Nota del sistema, no la menciones] El ultimo mensaje del usuario solo pide saber algo (una pregunta, una lista, una receta) y en este turno no has cambiado nada. Si su ultimo mensaje es una pregunta o no pide ningun cambio, contesta solo a esa pregunta: vuelve a darle tu respuesta entera, con lo que pide (el plato, la lista, las cantidades), pero sin decir que has cambiado, puesto, guardado o dejado nada, sin decir que no has cambiado nada y sin hablar del menu ni de la receta si no lo pregunta. No pidas perdon por esta nota ni hables de herramientas.'
+
+/**
  * PRO-349: the reply says it changed things, something did change, but a tool
  * that changes things failed or changed nothing (and wasn't fixed later in
  * the turn). Same extra round, naming what wasn't confirmed.
@@ -299,7 +330,7 @@ export function buildChatRequest(input: FixedBlockOptions & {
 /**
  * Messages for one turn: the history, with a cache breakpoint on its last
  * block, then the new user message: the clock first (`clockNote`), up to 4
- * photos, then the text. The next turn's history starts with exactly the same
+ * photos (a PDF among them goes as a `document` block), then the text. The next turn's history starts with exactly the same
  * messages, so it reads context + history from the cache written here (as
  * long as the 5-minute cache is alive and the menu/memory didn't change).
  * Breakpoints in a request: tools and instructions (1 hour), history end and
@@ -316,11 +347,14 @@ export function buildTurnMessages(
     role: 'user',
     content: [
       { type: 'text' as const, text: clockNote(now) },
-      ...images.slice(0, 4).map((img) => ({
-        type: 'image' as const,
-        source: { type: 'base64' as const, media_type: img.mediaType as 'image/jpeg', data: img.data },
-      })),
-      ...(message || images.length ? [{ type: 'text' as const, text: message || '(foto sin texto)' }] : []),
+      ...images.slice(0, 4).map((img) =>
+        img.mediaType === 'application/pdf'
+          ? { type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: img.data } }
+          : { type: 'image' as const, source: { type: 'base64' as const, media_type: img.mediaType as 'image/jpeg', data: img.data } },
+      ),
+      ...(message || images.length
+        ? [{ type: 'text' as const, text: message || (images.some((i) => i.mediaType === 'application/pdf') ? '(documento sin texto)' : '(foto sin texto)') }]
+        : []),
     ],
   })
   return messages
@@ -332,6 +366,52 @@ export function withLastToolCached<T extends object>(tools: readonly T[]): T[] {
     const { cache_control: _drop, ...rest } = t as T & { cache_control?: unknown }
     return (i === tools.length - 1 ? { ...rest, cache_control: { type: 'ephemeral' as const } } : rest) as T
   })
+}
+
+/**
+ * PRO-1472: the API rejects a request where a 1-hour breakpoint comes after a
+ * 5-minute one (order: tools, system, messages), and the turn went without a
+ * reply. A turn with fewer tools (`withoutTools`) or with `more_tools` puts a
+ * 5-minute breakpoint on the tools while the instructions keep their hour.
+ * Copy of the request where every 1-hour breakpoint after a 5-minute one goes
+ * down to 5 minutes; the rest is returned as it came.
+ */
+export function withCacheTtlsInOrder<S, T, M>(req: { system: S; tools: T; messages: M }): { system: S; tools: T; messages: M } {
+  let seenShort = false
+  const walk = (v: any): any => {
+    if (Array.isArray(v)) {
+      let changed = false
+      const out = v.map((x) => {
+        const y = walk(x)
+        if (y !== x) changed = true
+        return y
+      })
+      return changed ? out : v
+    }
+    if (!v || typeof v !== 'object') return v
+    let out = v
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'cache_control') continue
+      const y = walk(x)
+      if (y !== x) out = out === v ? { ...v, [k]: y } : Object.assign(out, { [k]: y })
+    }
+    const cc = v.cache_control
+    if (cc && typeof cc === 'object') {
+      if (cc.ttl === '1h') {
+        if (seenShort) {
+          const { ttl: _ttl, ...short } = cc
+          out = out === v ? { ...v, cache_control: short } : Object.assign(out, { cache_control: short })
+        }
+      } else {
+        seenShort = true
+      }
+    }
+    return out
+  }
+  const tools = walk(req.tools)
+  const system = walk(req.system)
+  const messages = walk(req.messages)
+  return { ...req, system, tools, messages }
 }
 
 /** Copy of `messages` with a cache breakpoint on the last block, so later rounds of the same turn reuse the prefix. */
@@ -387,17 +467,21 @@ export async function runToolLoop(params: {
   let retriedClaim = false
   const flags: string[] = []
   let tools = params.tools
+  // PRO-1427: «¿Qué cenamos hoy?», «hazme la compra de la frutería»: nothing to change.
+  const onlyToKnow = asksOnlyToKnow(lastUserText(params.messages))
 
   for (let round = 0; ; round += 1) {
+    // PRO-1472: never a 1-hour breakpoint behind a 5-minute one.
+    const cached = withCacheTtlsInOrder({ system: params.system, tools, messages: withLastMessageCached(messages) })
     const response = await params.client.messages.create(
       {
         model,
         max_tokens: ASSISTANT_MAX_TOKENS,
         output_config: { effort },
         fallbacks: 'default',
-        system: params.system,
-        messages: withLastMessageCached(messages),
-        tools,
+        system: cached.system,
+        messages: cached.messages,
+        tools: cached.tools,
         ...(round >= maxRounds ? { tool_choice: { type: 'none' } } : {}),
       },
       { headers: { 'anthropic-beta': FALLBACK_BETA } },
@@ -454,15 +538,30 @@ export async function runToolLoop(params: {
       const unconfirmed = unconfirmedCalls(executed.map((e) => ({ name: e.name, summary: e.result.summary, error: e.isError })))
       const halfTrue = changed && unconfirmed.length > 0 && !admitsNotDone(text)
       if ((!changed || halfTrue) && claimsAction(text)) {
+        // PRO-1427: the user only asked to know something and Mimo tried no
+        // change. The extra round asks for the whole answer again, and what
+        // comes back goes out as it is (the review still sees it,
+        // `claim_on_question`): the rewrite cut Ruiz's dinner and Carmen's
+        // lists out of the answer, with «Eso no lo he podido hacer».
+        const question = onlyToKnow && !executed.some((e) => !READ_ONLY_TOOLS.has(e.name))
         if (!retriedClaim && round < maxRounds) {
           retriedClaim = true
           flags.push('claim_retry')
           console.warn(changed ? '[assistant] claimed a change a tool did not confirm; one more round' : '[assistant] claimed a change without a changing tool; one more round')
           messages.push({ role: 'assistant', content: content as any })
-          messages.push({ role: 'user', content: changed ? partialClaimNote(unconfirmed.map((u) => String(u.summary ?? ''))) : UNBACKED_CLAIM_NOTE })
+          messages.push({ role: 'user', content: question ? QUESTION_CLAIM_NOTE : changed ? partialClaimNote(unconfirmed.map((u) => String(u.summary ?? ''))) : UNBACKED_CLAIM_NOTE })
           continue
         }
+        if (question) {
+          flags.push('claim_on_question')
+          return buildResponse(text, executed, usage, flags)
+        }
         flags.push(changed ? 'partial_claim' : 'unverified_claim')
+        // PRO-1320: the claim never goes out as it is. With nothing changed,
+        // its sentences go and Mimo says it isn't done; half true, it adds that
+        // a part didn't happen.
+        // PRO-1427: «no lo he podido hacer» only when a tool failed, saying what.
+        return buildResponse(changed ? `${text}\n\n${partlyDoneNote(unconfirmed)}` : withoutUnbackedClaims(text, unconfirmed), executed, usage, flags)
       }
       return buildResponse(text, executed, usage, flags)
     }
@@ -478,6 +577,7 @@ export async function runToolLoop(params: {
       const skill = params.skills.find((s) => s.name === toolUse.name)
       let result: SkillResult
       let isError = false
+      const started = Date.now()
       if (toolUse.name === MORE_TOOLS_NAME && params.moreTools) {
         const groups = validGroups((toolUse.input as { groups?: unknown })?.groups)
         const have = new Set((tools as { name?: string }[]).map((t) => t.name))
@@ -499,7 +599,7 @@ export async function runToolLoop(params: {
           isError = true
         }
       }
-      executed.push({ name: toolUse.name, input: toolUse.input, result, isError })
+      executed.push({ name: toolUse.name, input: toolUse.input, result, isError, ms: Date.now() - started, round: round + 1 })
       results.push({
         type: 'tool_result',
         tool_use_id: toolUse.id,
@@ -518,6 +618,10 @@ interface ExecutedTool {
   input: unknown
   result: SkillResult
   isError: boolean
+  /** PRO-1298: how long the tool took. */
+  ms?: number
+  /** PRO-1330: the model round (1, 2…) that asked for it; same round = asked together. */
+  round?: number
 }
 
 // claimsAction lives in claims.ts (no imports) so the conversation flags can use it without the engine.
@@ -531,6 +635,8 @@ export function traceOf(executed: ExecutedTool[]): ToolTrace[] {
     summary: String(e.result.summary ?? '').replace(/\s+/g, ' ').slice(0, 400),
     ...(e.isError ? { error: true } : {}),
     ...((e.result.data as { replaced?: unknown } | null | undefined)?.replaced === false ? { unchanged: true } : {}),
+    ...(typeof e.ms === 'number' ? { ms: e.ms } : {}),
+    ...(typeof e.round === 'number' ? { round: e.round } : {}),
   }))
 }
 

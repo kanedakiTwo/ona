@@ -14,7 +14,7 @@
 import { Suspense, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { CREATOR_TRIAL_DAYS, LAUNCH_DATE_LABEL, PLAN_CAPS_NOTE, TRIAL_DAYS, founderOfferText, trialLastDayLabel, planByKey, subscriptionSummary, type BillingPeriod, type PlanKey } from '@ona/shared'
+import { CREATOR_TRIAL_DAYS, LAUNCH_DATE_LABEL, PLAN_CAPS_NOTE, TRIAL_DAYS, formatMimoCredits, founderOfferText, trialLastDayLabel, planByKey, subscriptionSummary, type BillingPeriod, type MimoCredits, type PlanKey, grantSummary } from '@ona/shared'
 import { PlanCards } from '@/components/billing/PlanCards'
 import { chargeNoticeLine, isPaymentPending } from '@/components/billing/AccountAccessNotice'
 import { useBilling, useCheckout, usePortal } from '@/hooks/useBilling'
@@ -56,6 +56,9 @@ function Suscripcion() {
   const state = billing.data
   const sub = state?.subscription
   const summary = sub ? subscriptionSummary(sub) : null
+  // Plazas regaladas: Esencial given by Mimoia (a Stripe subscription wins over it).
+  const grant = !sub ? state?.grant ?? null : null
+  const gift = grant ? grantSummary(grant) : null
   // PRO-386: a failed payment («Pago pendiente»); the notice's link is `?tarjeta=1`.
   const paymentPending = isPaymentPending(state)
   const error = checkout.error ?? portal.error
@@ -173,11 +176,25 @@ function Suscripcion() {
         </section>
       )}
 
+      {state && grant && gift && (
+        <section className={`${SUB_CARD} p-5`} data-testid="subscription-grant">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className={SUB_EYEBROW}>Tu plan</div>
+            <span className="rounded-full bg-forest/10 px-3 py-1 text-[12px] font-semibold text-forest">{gift.badge}</span>
+          </div>
+          <p className="mt-2 font-display text-[28px] leading-tight text-ink">{gift.hub}</p>
+          <p className="mt-2 text-[14px] leading-relaxed text-ink-mid" data-testid="subscription-grant-line">
+            {gift.line}
+          </p>
+        </section>
+      )}
+      {state?.mimoCredits && <MimoCreditsBlock credits={state.mimoCredits} />}
+
       {state && !sub && justPaid && (
         <SubNotice>Estamos confirmando tu pago con Stripe… tarda unos segundos.</SubNotice>
       )}
 
-      {state && !sub && !justPaid && (
+      {state && !sub && !grant && !justPaid && (
         <>
           {!state.enabled ? (
             <SubNotice dashed>
@@ -210,9 +227,22 @@ function Suscripcion() {
                 </p>
               )}
               <PlanCards period={period} onPeriodChange={setPeriod} selected={plan} onSelect={setPlan} testIdPrefix="subscribe" />
+              {/* Pre-contract information (Legal, launch review E-153 §B1), right above the button. */}
+              <p className="mt-6 text-[13px] leading-relaxed text-ink-mid" data-testid="subscribe-legal">
+                Al suscribirte aceptas los{' '}
+                <Link href="/terminos" className="underline underline-offset-4">
+                  Términos
+                </Link>{' '}
+                y la{' '}
+                <Link href="/privacidad" className="underline underline-offset-4">
+                  Privacidad
+                </Link>
+                . No hay permanencia: cancelas cuando quieras en dos clics. Tienes 14 días para desistir sin dar razones
+                y, como no se cobra nada hasta el {fmt(state.firstChargeAt)}, cancelar antes no te cuesta nada.
+              </p>
               <button
                 type="button"
-                className={`${PILL_INK} mt-6 w-full sm:w-auto`}
+                className={`${PILL_INK} mt-4 w-full sm:w-auto`}
                 disabled={checkout.isPending}
                 onClick={() => checkout.mutate({ plan, period })}
                 data-testid="subscribe-cta"
@@ -231,5 +261,35 @@ function Suscripcion() {
         </>
       )}
     </SubPage>
+  )
+}
+
+/**
+ * «Créditos de Mimo» (Miguel, 2026-12-11): what the caller has used of this
+ * month's, never euros. Each person has their own.
+ */
+function MimoCreditsBlock({ credits }: { credits: MimoCredits }) {
+  const total = formatMimoCredits(credits.total)
+  const share = credits.total > 0 ? Math.min(1, credits.used / credits.total) : 1
+  return (
+    <section className={`${SUB_CARD} my-5 p-5`} data-testid="mimo-credits">
+      <div className={SUB_EYEBROW}>Créditos de Mimo</div>
+      <p className="mt-2 text-[15px] leading-relaxed text-ink" data-testid="mimo-credits-line">
+        {credits.spent
+          ? `Has gastado tus ${total} créditos de este mes. Se renuevan el día 1.`
+          : `Has usado ${formatMimoCredits(credits.used)} de ${total} este mes. Se renuevan el día 1.`}
+      </p>
+      <div
+        className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-cream-deep"
+        role="progressbar"
+        aria-label="Créditos de Mimo usados este mes"
+        aria-valuemin={0}
+        aria-valuemax={credits.total}
+        aria-valuenow={credits.used}
+      >
+        <div className={`h-full rounded-full ${credits.spent ? 'bg-terracotta' : 'bg-forest'}`} style={{ width: `${share * 100}%` }} />
+      </div>
+      <p className="mt-3 text-[13px] text-ink-muted">Cada persona de la casa tiene los suyos.</p>
+    </section>
   )
 }

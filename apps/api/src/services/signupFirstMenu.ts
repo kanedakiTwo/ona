@@ -13,6 +13,7 @@
  * Pure, so the rules are unit-tested (`signupFirstMenu.test.ts`).
  */
 import type { CookingFrequency, DayMenu, LockedSlots, Meal, RecipeDish, WeekTypeSlot } from '@ona/shared'
+import { asksWeekType } from './weekTypePlan.js'
 import { nameHasTerm } from './nutrition/allergens.js'
 import { normalizeText } from './dietaryRestrictions.js'
 import { dishWords } from './onboardingPreferences.js'
@@ -75,12 +76,62 @@ export interface DishCandidate {
 export function recipeForDish<R extends DishCandidate>(dish: string, recipes: readonly R[], userId?: string): R | null {
   const words = dishWords(dish).map(singular)
   if (words.length === 0) return null
-  const hits = recipes.filter((r) => {
+  let hits = recipes.filter((r) => {
     const name = normalizeText(r.name)
     return words.every((w) => nameHasTerm(name, w))
   })
+  // 2026-12-01: none as written → the same with simple typos forgiven («tortiya», «orno», «macarrons»).
+  if (hits.length === 0) {
+    const keys = words.map(soundKey)
+    hits = recipes.filter((r) => {
+      const nameKeys = normalizeText(r.name).split(/[^a-z0-9]+/).filter(Boolean).map(soundKey)
+      return keys.every((k) => nameKeys.some((w) => closeKeys(k, w)))
+    })
+  }
   if (hits.length === 0) return null
   return [...hits].sort((a, b) => Number(b.authorId === userId && !!userId) - Number(a.authorId === userId && !!userId) || a.name.length - b.name.length)[0]
+}
+
+/**
+ * Pure: a word as it sounds, for typos (simulación del alta 2026-12-01):
+ * «ll» and «y», «b» and «v», «c»/«z»/«s», «c»/«qu»/«k», a silent «h», and the
+ * plural («macarrons» = «macarrones»). Normalised input.
+ */
+export function soundKey(word: string): string {
+  return word
+    .replace(/qu/g, 'k')
+    .replace(/c([ei])/g, 's$1')
+    .replace(/c/g, 'k')
+    .replace(/z/g, 's')
+    .replace(/v/g, 'b')
+    .replace(/ll/g, 'y')
+    .replace(/h/g, '')
+    .replace(/s$/, '')
+    .replace(/e$/, '')
+}
+
+/** Pure: two sound keys equal, or one letter apart when both are long (7 letters or more). */
+function closeKeys(a: string, b: string): boolean {
+  if (a === b) return true
+  if (a.length < 7 || b.length < 7 || Math.abs(a.length - b.length) > 1) return false
+  let i = 0
+  let j = 0
+  let edits = 0
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++
+      j++
+      continue
+    }
+    if (++edits > 1) return false
+    if (a.length > b.length) i++
+    else if (b.length > a.length) j++
+    else {
+      i++
+      j++
+    }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1
 }
 
 export interface SignupDish {
@@ -105,13 +156,16 @@ const MAIN_SLOTS = ['dinner', 'lunch'] as const
  * Put each dish in the week: a recipe already drawn stays where it is;
  * otherwise it takes the main dish of a lunch or dinner (dinner first, one
  * dish per day, the earliest day first, a meal its recipe fits first). Locked
- * slots, leftovers and the week type's fixed dishes are never touched. The
+ * slots, leftovers and what the week type asks for (its recipe, a dish of
+ * its type; PRO-1296) are never touched. The
  * dishes that found no slot come back in `left` (next week takes them).
  */
 export function placeSignupDishes(
   days: DayMenu[],
   dishes: readonly SignupDish[],
   locked: LockedSlots = {},
+  /** PRO-1194: recipes never taken out for a dish (the creator's, in the first menu). */
+  keep?: ReadonlySet<string>,
 ): { days: DayMenu[]; placed: PlacedDish[]; left: SignupDish[] } {
   const next = days.map((d) => ({ ...d }))
   const placed: PlacedDish[] = []
@@ -125,7 +179,7 @@ export function placeSignupDishes(
     const slot = next[dayIndex]?.[meal]
     if (!slot || locked[String(dayIndex)]?.[meal]) return -1
     return (slot.dishes ?? []).findIndex(
-      (d) => d.kind === 'recipe' && (d.variant ?? 'planned') === 'planned' && !d.leftoverOf && !d.fixedDish && (d.course == null || d.course === 'main'),
+      (d) => d.kind === 'recipe' && (d.variant ?? 'planned') === 'planned' && !d.leftoverOf && !asksWeekType(d) && (d.course == null || d.course === 'main') && !keep?.has(d.recipeId),
     )
   }
   const freeSlot = (recipe: DishCandidate | null): { dayIndex: number; meal: 'lunch' | 'dinner'; at: number } | null => {
@@ -141,6 +195,12 @@ export function placeSignupDishes(
       }
     }
     return null
+  }
+  // The days of the dishes already drawn are taken before placing the others:
+  // else an earlier dish could take that very slot and drop the drawn one.
+  for (const d of dishes) {
+    const already = d.recipe ? where.get(d.recipe.id) : undefined
+    if (already) usedDays.add(already.dayIndex)
   }
   for (const d of dishes) {
     const already = d.recipe ? where.get(d.recipe.id) : undefined

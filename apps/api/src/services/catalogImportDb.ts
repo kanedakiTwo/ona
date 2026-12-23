@@ -12,6 +12,7 @@ import { tokenSetMatch } from './ingredientTokenMatch.js'
 import { persistRecipe } from './recipePersistence.js'
 import { detectSourceType } from './sources/sourceType.js'
 import { applyCatalogTimeTrim } from './recipeTimeTrim.js'
+import { splitDayBeforeWaits } from './recipeWaitTime.js'
 import { markWishesCovered } from './catalogWishes.js'
 import { DRAFT, PUBLISHED } from './recipeVisibility.js'
 import { baseNameKey, catalogSourceRecord, planBatchPublish, reviewDecision, type BatchRecipe, type CatalogImportDeps, type CatalogRewrite, type CatalogDraftInput, type RewriteOptions, type DraftIngredient, type MatchedIngredient, type PersistDraftInput } from './catalogImport.js'
@@ -93,6 +94,9 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
         freezable: input.freezable,
         fridgeDays: input.fridgeDays,
         featuredOn: input.featuredOn ?? null,
+        // PRO-1341: «Si no la haces» and «solo casera», on a base.
+        baseBought: input.baseBought ?? null,
+        baseHomeMadeOnly: !!input.baseHomeMadeOnly,
       })
       .returning({ id: recipes.id })
   } catch (err) {
@@ -100,14 +104,19 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
     if (input.featuredOn && isFeaturedOnConflict(err)) return { ok: false, errors: [featuredOnTaken(input.featuredOn, null)] }
     throw err
   }
+  // PRO-402: a soak or a marinade of the day before is not cooking time;
+  // it goes to the recipe's «preparativos con antelación».
+  const times = splitDayBeforeWaits(input, input.steps)
   try {
     const res = await persistRecipe(
       {
         name: input.name,
         servings: input.servings,
         servingsConfidence: 'explicit',
-        prepTime: input.prepTime,
-        cookTime: input.cookTime,
+        prepTime: times.prepTime,
+        cookTime: times.cookTime,
+        activeTime: input.activeTime ?? null,
+        ...(times.advancePrep.length ? { advancePrep: times.advancePrep } : {}),
         difficulty: input.difficulty,
         meals: input.meals,
         seasons: input.seasons,
@@ -116,6 +125,7 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
         tags: input.tags,
         internalTags: input.internalTags,
         tips: input.tips,
+        moreTime: input.moreTime ?? null,
         // PRO-1015: the original's address from the batch file, so the ficha links it.
         sourceUrl: input.catalogSource.url ?? null,
         sourceType: input.catalogSource.url ? detectSourceType(input.catalogSource.url) : null,
@@ -130,7 +140,7 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
     }
     // PRO-373: the bases it uses (already resolved by name).
     if (input.bases?.length) {
-      await db.insert(recipeBases).values(input.bases.map((b) => ({ recipeId: row.id, baseRecipeId: b.baseRecipeId, servingsUsed: b.servingsUsed })))
+      await db.insert(recipeBases).values(input.bases.map((b) => ({ recipeId: row.id, baseRecipeId: b.baseRecipeId, servingsUsed: b.servingsUsed, startsWith: b.startsWith ?? null })))
     }
     // PRO-284: the same total rule as the boot fix (prep done while the
     // oven or the pot go by themselves); the rewriter's prep is already

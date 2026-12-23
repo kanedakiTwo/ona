@@ -7,16 +7,21 @@
  * order per shop (frutería, carnicería, pescadería, súper). The user sends
  * each one from their own WhatsApp / email, pastes the shop's reply, Mimoia
  * checks it against the estimate and the cap, the user approves, and pays
- * the shop directly. Mimoia never messages a shop nor handles money.
+ * the shop directly. Households in RED_TIENDAS_EMAILS also get «Pedir» for
+ * the Red's shops (specs/red-tiendas.md); everything else stays the same.
  */
-import { Suspense, useState } from "react"
+import { Suspense, useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { useBack } from "@/hooks/useBack"
 import { useSearchParams } from "next/navigation"
 import { ChevronLeft, RefreshCw, Store } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { usePatchShopOrder, usePrepareShopOrders, useShopOrders, useShops, type PrepareResult } from "@/hooks/useShopOrders"
 import type { ShopOrder } from "@ona/shared"
+import { useRedStatus } from "@/hooks/useRed"
 import { OrderCard } from "@/components/compra/OrderCard"
+import { RedOrderCard } from "@/components/compra/RedOrderCard"
+import { RedPrepareNotes } from "@/components/compra/RedPrepareNotes"
 import { ClosedOrder } from "@/components/compra/ClosedOrder"
 import { PostalCodeQuestion } from "@/components/household/PostalCode"
 import { haptic } from "@/lib/pwa/haptics"
@@ -61,12 +66,36 @@ function ExpiredLinkBanner() {
 
 export default function CompraPage() {
   const { user, isLoading: authLoading } = useAuth()
+  // «‹» back to where it was opened (the list, the menu…), or the list (hooks/useBack.ts).
+  const back = useBack({ href: "/shopping", label: "Lista" })
   const { data: shops } = useShops()
   const { data: orders, isLoading } = useShopOrders(true)
   const prepare = usePrepareShopOrders()
   const [result, setResult] = useState<PrepareResult | null>(null)
+<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
   // PRO-1124: once per household; kept after «Rehacer los pedidos» until answered or skipped.
   const [askPostalCode, setAskPostalCode] = useState(false)
+=======
+  const { data: redStatus } = useRedStatus()
+  const redOn = !!redStatus?.enabled
+  const redPct = redStatus?.discountPct
+  // ?pedido=<id> (the chat's «míralo y pídelo» link): highlight and scroll to that card.
+  const [highlight, setHighlight] = useState<string | null>(null)
+  useEffect(() => {
+    setHighlight(new URLSearchParams(window.location.search).get("pedido"))
+  }, [])
+  // Once: `orders` changes after every edit, and the page mustn't jump back to the card each time.
+  // `user` and `redOn` because the card renders only after login and, with no shops of its own, once the Red is on.
+  const scrolled = useRef(false)
+  useEffect(() => {
+    if (scrolled.current || !highlight || !orders?.some((o) => o.id === highlight)) return
+    const card = document.getElementById(`pedido-${highlight}`)
+    if (!card) return
+    scrolled.current = true
+    card.scrollIntoView({ block: "start" })
+  }, [highlight, orders, user, redOn])
+  const rePrepare = () => prepare.mutate({}, { onSuccess: setResult })
+>>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
 
   if (authLoading) return <div className="flex min-h-screen items-center justify-center bg-[#FAF6EE] text-eyebrow">Cargando...</div>
   if (!user) return null
@@ -74,14 +103,14 @@ export default function CompraPage() {
   const open = (orders ?? []).filter((o) => o.status !== "closed").sort((a, b) => KIND_ORDER.indexOf(a.shop.kind) - KIND_ORDER.indexOf(b.shop.kind))
   const closed = (orders ?? []).filter((o) => o.status === "closed")
   const hasDrafts = open.some((o) => o.status === "draft")
-  const noShops = shops !== undefined && shops.length === 0
+  const noShops = shops !== undefined && shops.length === 0 && !redOn
 
   return (
     <div className="bg-[#FAF6EE] min-h-screen pb-24 lg:mx-auto lg:max-w-[900px]">
       <header className="px-5 pt-8 pb-5">
         <div className="flex items-baseline justify-between">
-          <Link href="/shopping" className="inline-flex items-center gap-1 text-eyebrow text-[#7A7066] hover:text-[#C65D38]">
-            <ChevronLeft size={14} /> Lista
+          <Link href={back.href} onClick={back.onClick} className="inline-flex items-center gap-1 text-eyebrow text-[#7A7066] hover:text-[#C65D38]">
+            <ChevronLeft size={14} /> {back.label}
           </Link>
           <Link href="/compra/tiendas" className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] text-[#7A7066] hover:text-[#1A1612]">
             <Store size={12} /> Tus tiendas{shops?.length ? ` (${shops.length})` : ""}
@@ -94,6 +123,11 @@ export default function CompraPage() {
           Mimoia prepara un pedido por tienda con lo que te falta para los próximos 7 días. Tú lo envías desde tu WhatsApp,
           la tienda te dice qué hay y cuánto cuesta, lo apruebas y pagas en la tienda.
         </p>
+        {redOn && (
+          <p className="mt-2 max-w-md text-[12px] text-[#2D6A4F]" data-testid="red-intro">
+            Con las tiendas de la Red lo pides aquí, {redPct != null ? `con un ${redPct} % menos ya descontado` : "con descuento"}.
+          </p>
+        )}
       </header>
 
       <Suspense>
@@ -116,15 +150,19 @@ export default function CompraPage() {
         <section className="px-5 space-y-4">
           <button
             type="button"
-            disabled={prepare.isPending || !shops}
+            disabled={prepare.isPending || (!shops && !redOn)}
             onClick={() => {
               haptic.light()
+<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
               prepare.mutate({}, {
                 onSuccess: (r) => {
                   setResult(r)
                   if (r.askPostalCode) setAskPostalCode(true)
                 },
               })
+=======
+              rePrepare()
+>>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
             }}
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1A1612] py-4 text-[13px] uppercase tracking-[0.14em] text-[#FAF6EE] disabled:opacity-50"
           >
@@ -132,6 +170,7 @@ export default function CompraPage() {
             {prepare.isPending ? "Preparando…" : hasDrafts ? "Rehacer los pedidos" : "Preparar los pedidos"}
           </button>
           {prepare.error && <p role="alert" className="text-[12px] text-[#C65D38]">{prepare.error.message}</p>}
+          {result?.red && <RedPrepareNotes info={result.red} onChanged={rePrepare} />}
 
           {askPostalCode && <PostalCodeQuestion />}
 
@@ -143,7 +182,10 @@ export default function CompraPage() {
               )}
               {result.pantry?.length > 0 && <PantryCheck names={result.pantry} superOrder={open.find((o) => o.shop.kind === "supermercado" && o.status === "draft") ?? null} />}
               {result.unassigned.length > 0 && (
-                <p className="text-[#C65D38]">Sin tienda donde pedirlo: {result.unassigned.map((u) => u.name).join(", ")}. Añade un súper en tus tiendas.</p>
+                <p className="text-[#C65D38]">
+                  Sin tienda donde pedirlo: {result.unassigned.map((u) => u.name).join(", ")}.{" "}
+                  {redOn ? "Añade tus tiendas o espera a que haya una de la Red en tu código postal." : "Añade un súper en tus tiendas."}
+                </p>
               )}
             </div>
           )}
@@ -151,7 +193,13 @@ export default function CompraPage() {
           {isLoading ? (
             <div className="py-10 text-center font-italic italic text-[#7A7066]">Cargando…</div>
           ) : (
-            open.map((o) => <OrderCard key={o.id} order={o} shops={shops ?? []} />)
+            open.map((o) =>
+              o.red ? (
+                <RedOrderCard key={o.id} order={o} shops={shops ?? []} highlight={o.id === highlight} />
+              ) : (
+                <OrderCard key={o.id} order={o} shops={shops ?? []} />
+              ),
+            )
           )}
 
           {closed.length > 0 && (

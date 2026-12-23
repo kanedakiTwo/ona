@@ -52,6 +52,8 @@ done
 echo "── 3/5 Apply migrations + seed ─────────────────────────────────"
 export DATABASE_URL="postgresql://postgres:postgres@localhost:${DB_PORT}/onatest"
 export JWT_SECRET="smoke-only-do-not-use-anywhere-else"
+# D-1040: the month's pace rule off, so a spend cap is a cap (capHits.smoke).
+export API_MONTHLY_BUDGET_EUR="0"
 # Smoke files register throwaway users from localhost; ignored by the API
 # when NODE_ENV=production.
 export RATE_LIMIT_DISABLED="true"
@@ -59,7 +61,9 @@ export REGISTRATION_MODE="open"  # closed beta off for the smoke suite (PRO-27)
 # Lets waitlistRoute.smoke.ts read GET /admin/waitlist + /admin/metrics.
 export METRICS_READ_TOKEN="smoke-metrics-token"
 export BASKET_EXTENSION_EMAILS="@test.local"   # basketExtensionRoute.smoke.ts
+export RED_TIENDAS_EMAILS="@red.test.local"   # redOrders.smoke.ts
 export ADMIN_EMAILS="smoke-ext-admin@test.local,smoke-case-admin@test.local"   # un hogar de los nuestros en basketExtensionRoute.smoke.ts; el admin con otras mayúsculas en authRoute.smoke.ts (PRO-1271)
+export REVIEWER_EMAILS="smoke-yaya@test.local"   # la revisora desde el registro (authRoute.smoke.ts, La mesa de la Yaya)
 export API_PORT
 # Same path production takes on deploy (not `drizzle-kit push`).
 pnpm --filter @ona/api db:migrate >/dev/null

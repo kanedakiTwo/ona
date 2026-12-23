@@ -295,6 +295,16 @@ export async function loadWeekTypeForUser(userId: string, db: Db = defaultDb): P
   return { householdId, days: await loadWeekType(householdId, db) }
 }
 
+/**
+ * PRO-1296: does the household cook this meal that day? False when its week
+ * type says «no hay» there (Mimo's «cámbiame la comida del martes» never
+ * creates a meal the household doesn't cook).
+ */
+export async function weekTypeHasMeal(userId: string, dayIndex: number, meal: Meal, db: Db = defaultDb): Promise<boolean> {
+  const { days } = await loadWeekTypeForUser(userId, db)
+  return !weekTypeSlotAt(days, dayIndex, meal).off
+}
+
 export interface SlotChange {
   day: number
   meal: Meal
@@ -422,6 +432,17 @@ export function poolOfDishType<R extends { dishTypes?: string[] | null }>(pool: 
   if (!type) return pool
   const typed = pool.filter((r) => r.dishTypes?.includes(type))
   return typed.length ? typed : pool
+}
+
+/**
+ * Pure: the pool a dish is changed from — its type's recipes (all of them with
+ * no type or none of it), never the recipe it has now. Until 2026-12-03 the
+ * draw of «Que elija Mimoia», «Cambiar» and Mimo's swap could give back the
+ * very dish (only the type chips left it out, `poolOfChipType`).
+ */
+export function poolForSwap<R extends { id: string; dishTypes?: string[] | null }>(pool: R[], type: string | null, current: Iterable<string | null | undefined>): R[] {
+  const now = new Set(current)
+  return poolOfDishType(pool, type).filter((r) => !now.has(r.id))
 }
 
 // ─── A habit said in words → a slot (Mimo's tools and the sign-up) ─────────

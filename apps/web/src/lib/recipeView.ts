@@ -4,7 +4,7 @@
  * (scaling, lint, nutrition) lives in the API layer.
  */
 
-import { householdToDiners } from "@ona/shared"
+import { householdToDiners, workTimeLabel } from "@ona/shared"
 import type { RecipeIngredient, Unit, HouseholdSize, Meal, Difficulty } from "@ona/shared"
 import { DIFFICULTY_LABELS, MEAL_LABELS } from "./labels"
 
@@ -40,22 +40,6 @@ export function publicTagsOf(recipe: {
     if (internal.has(lower)) return false
     return true
   })
-}
-
-// ─── Times → "Prep 25' · Cocción 35' · Total 60'" ──────────────────
-
-export function timelineString(opts: {
-  prepTime?: number | null
-  cookTime?: number | null
-  activeTime?: number | null
-  totalTime?: number | null
-}): string {
-  const parts: string[] = []
-  if (opts.prepTime != null && opts.prepTime > 0) parts.push(`Prep ${opts.prepTime}'`)
-  if (opts.cookTime != null && opts.cookTime > 0) parts.push(`Cocción ${opts.cookTime}'`)
-  if (opts.activeTime != null && opts.activeTime > 0) parts.push(`Activo ${opts.activeTime}'`)
-  if (opts.totalTime != null && opts.totalTime > 0) parts.push(`Total ${opts.totalTime}'`)
-  return parts.join(" · ")
 }
 
 // ─── Recipe detail header ("Comida o cena · Verduras · 41 min · Fácil") ──
@@ -99,6 +83,7 @@ export function recipeEyebrow(
     totalTime?: number | null
     prepTime?: number | null
     cookTime?: number | null
+    activeTime?: number | null
     difficulty?: string | null
   },
   opts: { withTimeAndDifficulty: boolean },
@@ -109,7 +94,8 @@ export function recipeEyebrow(
     category ? category.charAt(0).toUpperCase() + category.slice(1) : "",
   ]
   if (opts.withTimeAndDifficulty) {
-    parts.push(minutesLabel(recipeTotalMinutes(r)))
+    // «Preparación 25 min · Cocción 40 min» (2026-12-03; D-1028 put the cook's time first).
+    parts.push(workTimeLabel(r))
     parts.push(r.difficulty ? DIFFICULTY_LABELS[r.difficulty as Difficulty] ?? "" : "")
   }
   return parts.filter(Boolean).join(" · ")

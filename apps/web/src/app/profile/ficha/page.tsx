@@ -68,6 +68,7 @@ import {
 import {
   addDraftFor,
   ageBandLabel,
+  personAgePill,
   byTopic,
   dayLabel,
   factsOf,
@@ -751,7 +752,7 @@ function PersonPart({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h2 className="font-serif-text text-[20px] font-[650] leading-tight text-ink [overflow-wrap:anywhere]">{person.label}</h2>
           <p className="text-[14px] text-ink-mid">
-            {[ageBandLabel(person.ageBand), "sin cuenta en Mimoia"].filter(Boolean).join(" · ")}
+            {[person.ageBand === "0-2" && person.ageMonths != null ? personAgePill(person.ageBand, person.ageMonths) : ageBandLabel(person.ageBand), "sin cuenta en Mimoia"].filter(Boolean).join(" · ")}
           </p>
         </div>
         {person.canEdit && (

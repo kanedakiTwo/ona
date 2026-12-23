@@ -13,11 +13,12 @@
  * Only the draw's slots: never a locked one, a «sin cocinar» day, the week
  * type's preset or táper slots (`keep`), nor a slot with a note. A leftover
  * day whose dishes the week type asked for (a type) stays as drawn. A dish
- * that wouldn't keep until its last day (`fridgeDays`) is swapped for one
+ * that wouldn't keep until its last day (`fridgeDays`, or eggs that don't reheat,
+ * PRO-1371, the caller's `keeps`) is swapped for one
  * that does (`replace`); with none, that pair is cooked each day as drawn.
  * Pure: returns copies.
  */
-import { addDaysIso, isTaperVariant, type DayMenu, type LockedSlots, type MealSlot, type RecipeDish } from '@ona/shared'
+import { addDaysIso, isTaperVariant, reheatsBadly, type DayMenu, type LockedSlots, type MealSlot, type RecipeDish } from '@ona/shared'
 
 /** Monday + Tuesday and Wednesday + Thursday: the first day cooked in the batch, the second its leftovers. */
 export const BATCH_PAIRS: ReadonlyArray<readonly [number, number]> = [
@@ -44,6 +45,18 @@ export interface BatchWeekOptions {
    * whose first day is before it isn't batched.
    */
   notBefore?: string
+}
+
+/**
+ * The recipe can be cooked `days` days ahead: it keeps that long in the
+ * fridge (`fridgeDays`, unknown = it keeps) and it holds reheated — never
+ * fried or set eggs (`reheatsBadly`, PRO-1371: «huevos con cordero ×4» in
+ * Sunday's batch, «quedan gomosos»). The generator's `keeps`.
+ */
+export function keepsInBatch(recipe: { name?: string | null; fridgeDays?: number | null } | null | undefined, days: number): boolean {
+  if (reheatsBadly(recipe?.name)) return false
+  const fridgeDays = recipe?.fridgeDays
+  return fridgeDays == null || fridgeDays >= days
 }
 
 /** Whole days from `from` to `to` (ISO dates). */

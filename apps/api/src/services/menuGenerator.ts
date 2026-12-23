@@ -49,7 +49,7 @@ import { loadSchoolDinnerAvoidGroups, withoutFoodGroup } from './schoolMenu.js'
 import { everydayPolicy, everydayTries, isDiscovery, loadIsStarting, type EverydayPolicy } from './everydayMenu.js'
 import { countsFor, isLightDish, withinLimits, type WeeklyLimit } from './menuRules.js'
 import { applySlotRules, pickForSlot, withinWorkday, WORKDAY_MAX_MINUTES } from './menuSlotPick.js'
-import { applyBatchWeek, dropOrphanLeftovers } from './menuBatchWeek.js'
+import { applyBatchWeek, dropOrphanLeftovers, keepsInBatch } from './menuBatchWeek.js'
 import { avoidWeekBorderRepeats, ensureFavoriteShare, fitsWeekVariety, replaceWeakOutsiders, hasRepertoire, loadFavoriteShare, loadLastWeekRecipes, NEW_IDEAS_PER_WEEK, REPERTOIRE_SHARE, repertoireMainIds, repertoireRestsToday, reserveNewIdea } from './menuFavoriteShare.js'
 import { loadHouseholdRepertoire, loadHouseholdRepertoireSets } from './tasteStore.js'
 import { hasAllergenDoubt } from './repertoire.js'
@@ -961,10 +961,7 @@ export async function generateMenu(
     !withRepertoire && !onlyFavoriteIds && signupPool.length
       ? ensureFavoriteShare(days, { share: 1, chosen: signupIds, locked: lockedSlots, skippedDays, keep: notDrawn, pick: pickFrom(signupPool, undefined, false, { variety: 'prefer' }) }).days
       : days
-  const keepsFor = (recipeId: string, days: number) => {
-    const fridgeDays = byId.get(recipeId)?.fridgeDays
-    return fridgeDays == null || fridgeDays >= days
-  }
+  const keepsFor = (recipeId: string, days: number) => keepsInBatch(byId.get(recipeId), days)
   const withBatch = (days: DayMenu[]) =>
     !batchCooking || onlyFavoriteIds
       ? days

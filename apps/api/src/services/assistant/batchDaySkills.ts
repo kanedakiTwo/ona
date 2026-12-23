@@ -1,4 +1,4 @@
-import { isBatchCooked, isTaperVariant, isValidBatchDate, BATCH_MAX_DAYS_BEFORE } from '@ona/shared'
+import { isBatchCooked, isTaperVariant, isValidBatchDate, reheatsBadly, BATCH_MAX_DAYS_BEFORE } from '@ona/shared'
 import { appApiFor, AppApiError, type AppApi } from './appApi.js'
 import { DAY_PROP, isMenuDayError, resolveMenuDay, type MenuDay } from './menuDay.js'
 import type { SkillContext, SkillDefinition, SkillResult } from './types.js'
@@ -11,6 +11,11 @@ import type { SkillContext, SkillDefinition, SkillResult } from './types.js'
  * batch (`PATCH …/dish/:position { batchDate }`, the same route as the
  * app's «Lo cocino en el lote»): the batch day shows «Cocinas hoy: … ×N
  * (para lunes a jueves)» and those meals are tápers. The list doesn't change.
+ *
+ * PRO-1371: a dish that doesn't keep reheated (fried or set eggs,
+ * `reheatsBadly`) isn't put in the batch unless the household asks for that
+ * very dish (`evenIfReheatsBadly`): Mimo had put «huevos con cordero ×4» in
+ * Sunday's batch and then said that reheated they «quedan gomosos».
  */
 const api = (ctx: SkillContext): AppApi =>
   ctx.api ?? appApiFor(ctx.userId, { channel: ctx.channel === 'whatsapp' ? 'whatsapp' : 'web' })
@@ -32,7 +37,7 @@ async function loadMenu(ctx: SkillContext, weekStart: string): Promise<MenuDoc |
 export const setBatchDay: SkillDefinition = {
   name: 'set_batch_day',
   description:
-    'Dia de lote (batch cooking): el hogar cocina un dia platos de los dias siguientes ("el domingo hacemos batch del chili de lunes a jueves", "el arroz del viernes lo hago en el lote del domingo y lo congelo"). Marca cada plato del menu (dishes: su dia y comida; si hay sobras planificadas, solo el primer dia, las sobras van con el) como cocinado en el lote de batchDay: ese dia el menu enseña «Cocinas hoy: … ×N (para lunes a jueves)» y esas comidas salen como taper. La lista de la compra no cambia (se compra igual). El lote va de 1 a 6 dias antes de cada comida (la semana de antes cuenta). remove=true lo quita: vuelven a cocinarse su dia. No escribas notas para esto.',
+    'Dia de lote (batch cooking): el hogar cocina un dia platos de los dias siguientes ("el domingo hacemos batch del chili de lunes a jueves", "el arroz del viernes lo hago en el lote del domingo y lo congelo"). Marca cada plato del menu (dishes: su dia y comida; si hay sobras planificadas, solo el primer dia, las sobras van con el) como cocinado en el lote de batchDay: ese dia el menu enseña «Cocinas hoy: … ×N (para lunes a jueves)» y esas comidas salen como taper. La lista de la compra no cambia (se compra igual). El lote va de 1 a 6 dias antes de cada comida (la semana de antes cuenta). remove=true lo quita: vuelven a cocinarse su dia. No escribas notas para esto. No metas en el lote platos que no aguantan recalentados (huevo frito, cuajado, escalfado o revuelto, tortilla francesa, shakshuka): se cocinan su dia; solo si el hogar pide ese plato en concreto, evenIfReheatsBadly=true.',
   parameters: {
     type: 'object',
     properties: {
@@ -52,10 +57,11 @@ export const setBatchDay: SkillDefinition = {
         },
       },
       remove: { type: 'boolean', description: 'true para que esos platos ya no salgan del lote' },
+      evenIfReheatsBadly: { type: 'boolean', description: 'true solo si el hogar pide meter en el lote un plato que no aguanta recalentado (huevos fritos o cuajados)' },
     },
     required: ['dishes'],
   },
-  async handler(p: { batchDay?: string; dishes?: Array<{ day?: string; meal?: string }>; remove?: boolean }, ctx: SkillContext): Promise<SkillResult> {
+  async handler(p: { batchDay?: string; dishes?: Array<{ day?: string; meal?: string }>; remove?: boolean; evenIfReheatsBadly?: boolean }, ctx: SkillContext): Promise<SkillResult> {
     const remove = p.remove === true
     let batch: MenuDay | null = null
     if (!remove) {
@@ -97,6 +103,10 @@ export const setBatchDay: SkillDefinition = {
         continue
       }
       const name = dishes[position].recipeName ?? 'el plato'
+      if (!remove && p.evenIfReheatsBadly !== true && reheatsBadly(dishes[position].recipeName)) {
+        skipped.push(`${where}: «${name}» no aguanta recalentado (el huevo queda gomoso), mejor cocinarlo su día`)
+        continue
+      }
       try {
         await api(ctx)('PATCH', `/menu/${menu.id}/day/${t.dayIndex}/meal/${meal}/dish/${position}`, { batchDate: batch ? batch.isoDate : null })
         done.push(`«${name}» (${where})`)

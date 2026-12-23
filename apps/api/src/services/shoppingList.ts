@@ -16,7 +16,7 @@ import type {
   Unit,
 } from '@ona/shared'
 import { BASE_SERVING_AMOUNT, baseChoicePrefKey, effectiveBaseChoice, type BaseChoice } from '@ona/shared'
-import { exactBuyRule, isNotBought, isSideRecipe, isTaperDish, leftoverShares, listAisleFor, listPieceGrams, recipeDishesOf, resolveBuyRule, shoppingGroupOf, slotServingsOverride } from '@ona/shared'
+import { exactBuyRule, isBatchCooked, isNotBought, isSideRecipe, isTaperDish, leftoverShares, listAisleFor, listPieceGrams, recipeDishesOf, resolveBuyRule, shoppingGroupOf, slotServingsOverride } from '@ona/shared'
 import { skippedSideDishes, withoutSkippedSides } from './recipeSides.js'
 
 /**
@@ -375,6 +375,39 @@ export function withLeftoverBatches(weekDays: DayMenu[], householdDiners: number
     }
     return changed ? next : day
   })
+}
+
+/**
+ * PRO-1371 — a dish of a batch day that already went by (`batchDate` before
+ * `cookedBefore`) was bought and cooked then: in this list it is a táper, so
+ * it adds nothing and neither do its leftovers (the PRO-240 rule in
+ * `withLeftoverBatches`). Dani y Sara cooked the curry ×8 on Sunday 29 and
+ * the list from Monday 30 asked again for its chickpeas, spinach and garlic.
+ * A batch day still to come (that day included) keeps buying, as before.
+ *
+ * Takes ONE menu's 7 days; call it before `withLeftoverBatches`. Pure; never
+ * mutates its input.
+ */
+export function withoutPastBatches(weekDays: DayMenu[], cookedBefore: string): DayMenu[] {
+  let changed = false
+  const out = weekDays.map((day) => {
+    if (!day) return day
+    let dayChanged = false
+    const next: DayMenu = { ...day }
+    for (const meal of Object.keys(day) as (keyof DayMenu)[]) {
+      const slot = day[meal]
+      if (!slot?.dishes?.some((d) => isBatchCooked(d) && d.batchDate < cookedBefore)) continue
+      dayChanged = true
+      next[meal] = {
+        ...slot,
+        dishes: slot.dishes.map((d) => (isBatchCooked(d) && d.batchDate < cookedBefore ? { ...d, variant: 'cooked' as const } : d)),
+      }
+    }
+    if (!dayChanged) return day
+    changed = true
+    return next
+  })
+  return changed ? out : weekDays
 }
 
 /**

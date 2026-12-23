@@ -9,6 +9,7 @@ import {
   computeListTotal,
   generateShoppingList,
   withLeftoverBatches,
+  withoutPastBatches,
   mergeStaplesIntoItems,
   convert as convertUnits,
 } from '../services/shoppingList.js'
@@ -291,6 +292,7 @@ router.get('/shopping-list', async (req: AuthRequest, res) => {
     // Walk every date in [from, to] and pull the right slot from the
     // covering menu. Today's already-passed meals are dropped.
     const span = daysBetween(from, to) + 1
+    const batchCutoff = from < todayMadrid ? from : todayMadrid
     const aggregatedDays: DayMenu[] = []
     const batchedWeeks = new Map<string, DayMenu[]>()
     for (let i = 0; i < span; i++) {
@@ -304,7 +306,9 @@ router.get('/shopping-list', async (req: AuthRequest, res) => {
       const dowIndex = daysBetween(wk, date) // 0..6
       // Leftovers resolve against their own week before re-indexing (PRO-75).
       let weekDays = batchedWeeks.get(wk)
-      if (!weekDays) batchedWeeks.set(wk, (weekDays = withLeftoverBatches(menu.days as DayMenu[], multiplier)))
+      // PRO-1371: a batch day before the list (or before today) was already
+      // bought and cooked: its dishes and their leftovers add nothing.
+      if (!weekDays) batchedWeeks.set(wk, (weekDays = withLeftoverBatches(withoutPastBatches(menu.days as DayMenu[], batchCutoff), multiplier)))
       const day = weekDays[dowIndex] ?? {}
       aggregatedDays.push(date === todayMadrid ? filterPastTodayMeals(day, hourMadrid) : day)
     }

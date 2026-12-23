@@ -10,7 +10,8 @@ import { batchServingsOf, slotServingsOverride } from './leftoverBatch.js'
  * in a batch on an earlier day (`RecipeDish.batchDate`, 1 to 6 days before its
  * meal, the week before included): that day shows «Cocinas hoy: bowl ×8 (para
  * lunes a jueves)» and the meal, like its leftovers, is a táper. It stays a
- * planned dish for the shopping list (it is cooked and bought, just earlier).
+ * planned dish for the shopping list (it is cooked and bought, just earlier)
+ * until its batch day has gone by (PRO-1371, `withoutPastBatches` in the API).
  */
 
 export const BATCH_MAX_DAYS_BEFORE = 6
@@ -81,7 +82,8 @@ const mealRank = (m: string) => {
 /**
  * What is cooked in the batch of `date`: every dish of `weeks` (the week of
  * that day and the next one, a Sunday batch feeds the next week) whose
- * `batchDate` is that date, with its rations and the days it feeds. Pure.
+ * `batchDate` is that date, with its rations and the days it feeds. The same
+ * recipe in several meals is one line, its rations added up (PRO-1371). Pure.
  */
 export function batchCookingOn(date: string, weeks: ReadonlyArray<Week>, household: number): BatchCookItem[] {
   const out: BatchCookItem[] = []
@@ -115,6 +117,13 @@ export function batchCookingOn(date: string, weeks: ReadonlyArray<Week>, househo
             }
           })
           const forDates = [...new Set([addDaysIso(week.weekStart, day), ...leftoverDates])].sort()
+          // PRO-1371: the same recipe in several meals is one pot (Dani y Sara's rice, four «×2 · Cocinar» → one «×8»).
+          const same = out.find((o) => o.recipeId === dish.recipeId)
+          if (same) {
+            same.servings += servings
+            same.forDates = [...new Set([...same.forDates, ...forDates])].sort()
+            return
+          }
           out.push({
             recipeId: dish.recipeId,
             recipeName: dish.recipeName ?? 'Receta',
@@ -150,4 +159,29 @@ export function batchForLabel(dates: ReadonlyArray<string>): string {
 /** «Bowl de pollo ×8 (para lunes a jueves)». Pure. */
 export function batchCookLine(item: Pick<BatchCookItem, 'recipeName' | 'servings' | 'forDates'>): string {
   return `${item.recipeName} ×${item.servings} (${batchForLabel(item.forDates)})`
+}
+
+/**
+ * PRO-1371 · what doesn't keep reheated: egg cooked to be eaten at once —
+ * fried, poached, scrambled, set on top of the dish («Huevos con cordero»,
+ * «Ternera a la plancha con pimientos y huevo frito», a revuelto, a
+ * shakshuka, a tortilla francesa). Mimo put the eggs with lamb ×4 in the
+ * Sunday batch and then said that reheated «quedan gomosos» (Dani y Sara,
+ * 2026-11-30). A boiled egg, a tortilla de patatas or a dough with egg keep.
+ * The batch never cooks these ahead. Pure, by the recipe's name.
+ */
+/** The end of a word, accents included (`\b` only knows ASCII). */
+const END = '(?![a-zñáéíóúü])'
+const REHEATS_BADLY = [
+  `^huevos?${END}(?!\\s+(duros?|cocidos?|rellenos?)${END})`,
+  `\\bhuevos?\\s+(fritos?|poch[eé]s?|escalfados?|rotos|estrellados|al plato|a la plancha|a la flamenca|cuajados?|revueltos?|rancheros|benedict)${END}`,
+  `\\b(con|y)\\s+(un\\s+)?huevos?\\s*$`,
+  `\\brevueltos?${END}`,
+  `\\btortilla francesa${END}`,
+  `\\bshaksh?(ou|o|u)ka${END}`,
+].map((re) => new RegExp(re))
+
+export function reheatsBadly(recipeName: string | null | undefined): boolean {
+  const name = (recipeName ?? '').toLowerCase().trim()
+  return name.length > 0 && REHEATS_BADLY.some((re) => re.test(name))
 }

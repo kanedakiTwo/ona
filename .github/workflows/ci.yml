@@ -314,8 +314,9 @@ jobs:
         run: pnpm --filter @ona/shared build
 
       # `next dev`'s webpack cache (D-1070): node_modules and whatever didn't
-      # change compile from it. Only shard 1 saves it, after the warm-up.
+      # change compile from it. Only shard 1 saves it, at the end.
       - name: Restore Next.js dev cache
+        id: next-dev-cache
         uses: actions/cache/restore@v4
         with:
           path: apps/web/.next/cache/webpack
@@ -388,14 +389,6 @@ jobs:
             tail -80 /tmp/web.log; exit 1
           fi
 
-      - name: Save Next.js dev cache
-        if: matrix.shard == 1
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: apps/web/.next/cache/webpack
-          key: ${{ runner.os }}-next-dev-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'packages/shared/src/**') }}
-
       - name: Run Playwright (shard ${{ matrix.shard }}/10)
         run: pnpm --filter @ona/web exec playwright test
 
@@ -423,6 +416,20 @@ jobs:
           for f in /tmp/api.pid /tmp/web.pid; do
             [ -f "$f" ] && kill "$(cat $f)" 2>/dev/null || true
           done
+          # pnpm doesn't always pass the signal on: the dev server itself, so
+          # it stops writing its cache before it is saved.
+          pkill -f 'next dev --port 3001' || true
+          sleep 2
+
+      # With the dev server stopped: while it runs it keeps writing the cache
+      # and tar fails («Cache save failed», 2026-12-23).
+      - name: Save Next.js dev cache
+        if: always() && matrix.shard == 1 && steps.next-dev-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: apps/web/.next/cache/webpack
+          key: ${{ runner.os }}-next-dev-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**', 'packages/shared/src/**') }}
 
   # One check named like before, green only when every shard passed. It also
   # prints the minutes of each shard (job summary and an `E2E shards` notice).

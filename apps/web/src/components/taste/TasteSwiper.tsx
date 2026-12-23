@@ -156,12 +156,30 @@ interface RepertoireProps {
   deck: RepertoireCard[]
   /** One answer (the caller saves it). */
   onAnswer: (card: RepertoireCard, answer: RepertoireAnswer) => void
-  /** After the last card or «Ya está», with how many were answered. */
-  onDone: (answered: number) => void
-  /** The sign-up: «Ya está: hacer mi menú» as the pill at the bottom, instead of «Ya está» on top. */
+  /** After the last card or «Ya está», with how many were answered and the cards not reached (the sign-up shows them during the wait). */
+  onDone: (answered: number, rest: RepertoireCard[]) => void
+  /**
+   * The sign-up: «Ya está: hacer mi menú» as the pill at the bottom, instead
+   * of «Ya está» on top. Before `REPERTOIRE_MIN_ANSWERED` answers the pill is
+   * «Otra» (the next card) and this one a discreet «Terminar ya» (PRO-1507).
+   */
   doneLabel?: string
   /** The sign-up: «Primeros pasos · 5 de 5» above the question. */
   eyebrow?: string
+  /** The sign-up's wait (PRO-1507): the cards left, under «Preparando tu menú…», without any way out (the deck just ends). */
+  during?: boolean
+}
+
+/**
+ * PRO-1507 (Miguel, 2026-12-18): «Ya está: hacer mi menú» is the main button
+ * only from five cards answered; before, a menu with one answer had almost
+ * nothing of the household's taste.
+ */
+export const REPERTOIRE_MIN_ANSWERED = 5
+
+/** Pure: the sign-up's main button: «done» from `REPERTOIRE_MIN_ANSWERED` answers or on the last card (nothing else to show), else «Otra». */
+export function repertoirePrimary(answered: number, isLastCard: boolean): "done" | "another" {
+  return answered >= REPERTOIRE_MIN_ANSWERED || isLastCard ? "done" : "another"
 }
 
 /**
@@ -195,29 +213,51 @@ export function repertoireOrder<T extends { named: boolean }>(deck: T[]): T[] {
   return [...deck.filter((c) => c.named), ...deck.filter((c) => !c.named)]
 }
 
-function RepertoireSwiper({ deck, onAnswer, onDone, doneLabel, eyebrow }: RepertoireProps) {
+function RepertoireSwiper({ deck, onAnswer, onDone, doneLabel, eyebrow, during = false }: RepertoireProps) {
   const [cards] = useState(() => repertoireOrder(deck))
   const [idx, setIdx] = useState(0)
+  // The cards answered (once each: «Deshacer» and a new answer don't count twice).
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set())
   const card = cards[idx]
   const next = cards[idx + 1]
   const total = cards.length
   const position = Math.min(total, idx + 1)
+  const isLast = idx + 1 >= total
+
+  /** Ends here: the cards not answered from this one on go back with it. */
+  const done = (count: number, from: number, seen: ReadonlySet<string> = answered) =>
+    onDone(count, cards.slice(from).filter((c) => !seen.has(c.recipeId)))
 
   const answer = (a: RepertoireAnswer) => {
     if (!card) return
     onAnswer(card, a)
-    if (idx + 1 >= total) onDone(idx + 1)
+    const now = new Set(answered).add(card.recipeId)
+    setAnswered(now)
+    if (isLast) done(now.size, total, now)
     else setIdx(idx + 1)
   }
 
+  /** «Otra»: the next card, this one unanswered. */
+  const another = () => {
+    if (isLast) done(answered.size, total)
+    else setIdx(idx + 1)
+  }
+
+  const primary = repertoirePrimary(answered.size, isLast)
+
   if (!card) return null
   return (
-    <div className="flex flex-1 flex-col gap-4 px-5 pt-5 pb-[calc(var(--safe-bottom)+20px)]" data-testid="repertoire-cards">
+    <div
+      className={during ? "flex flex-col gap-3" : "flex flex-1 flex-col gap-4 px-5 pt-5 pb-[calc(var(--safe-bottom)+20px)]"}
+      data-testid={during ? "repertoire-cards-during" : "repertoire-cards"}
+    >
       <div className="flex items-center justify-between gap-3">
-        {doneLabel ? (
+        {during ? (
+          <span />
+        ) : doneLabel ? (
           <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-muted">{eyebrow}</span>
         ) : (
-          <button type="button" onClick={() => onDone(idx)} className="min-h-[44px] p-0 text-[14px] font-medium text-ink-mid">
+          <button type="button" onClick={() => done(answered.size, idx)} className="min-h-[44px] p-0 text-[14px] font-medium text-ink-mid">
             Ya está
           </button>
         )}
@@ -236,11 +276,17 @@ function RepertoireSwiper({ deck, onAnswer, onDone, doneLabel, eyebrow }: Repert
       <div className="h-1 overflow-hidden rounded-full bg-bone" role="progressbar" aria-label="Platos contestados" aria-valuemin={0} aria-valuemax={total} aria-valuenow={position}>
         <div className="h-1 rounded-full bg-terracotta" style={{ width: `${total ? (position / total) * 100 : 0}%` }} />
       </div>
-      <h2 className="m-0 font-display text-[26px] font-normal leading-[1.1] tracking-[-0.02em] text-ink">
-        ¿Cocináis algo <span className="font-italic italic text-terracotta">parecido</span> a esto?
-      </h2>
+      {during ? (
+        <h2 className="m-0 font-display text-[20px] font-normal leading-[1.15] tracking-[-0.02em] text-ink">
+          Mientras, ¿cocináis algo <span className="font-italic italic text-terracotta">parecido</span> a esto?
+        </h2>
+      ) : (
+        <h2 className="m-0 font-display text-[26px] font-normal leading-[1.1] tracking-[-0.02em] text-ink">
+          ¿Cocináis algo <span className="font-italic italic text-terracotta">parecido</span> a esto?
+        </h2>
+      )}
 
-      <div className="relative min-h-[280px] flex-1">
+      <div className={during ? "relative h-[240px]" : "relative min-h-[280px] flex-1"}>
         {next && (
           <div aria-hidden="true" className="absolute inset-x-[10px] top-[14px] bottom-0 scale-95 overflow-hidden rounded-[18px] border border-border-soft bg-paper">
             {next.imageUrl && (
@@ -276,14 +322,22 @@ function RepertoireSwiper({ deck, onAnswer, onDone, doneLabel, eyebrow }: Repert
           </button>
         ))}
       </div>
-      {doneLabel && (
-        <button
-          type="button"
-          onClick={() => onDone(idx)}
-          className="flex h-[52px] w-full items-center justify-center rounded-full bg-ink px-6 text-[16px] font-semibold text-cream transition-colors hover:bg-ink-mid active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-        >
-          {doneLabel}
-        </button>
+      {doneLabel && !during && (
+        <div className="flex flex-col items-center">
+          <button
+            type="button"
+            onClick={primary === "done" ? () => done(answered.size, idx) : another}
+            data-testid="repertoire-primary"
+            className="flex h-[52px] w-full items-center justify-center rounded-full bg-ink px-6 text-[16px] font-semibold text-cream transition-colors hover:bg-ink-mid active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          >
+            {primary === "done" ? doneLabel : "Otra"}
+          </button>
+          {primary === "another" && (
+            <button type="button" onClick={() => done(answered.size, idx)} className="mt-1 min-h-[44px] px-3 text-[14px] text-ink-muted underline underline-offset-[3px] hover:text-ink">
+              Terminar ya
+            </button>
+          )}
+        </div>
       )}
     </div>
   )

@@ -76,7 +76,8 @@ export function RepertoireIntake({
   alta,
 }: {
   source: RepertoireSource
-  onDone: (end: RepertoireIntakeEnd) => void
+  /** `rest`: the cards not reached («Terminar ya»), which the sign-up keeps showing during its wait (PRO-1507). */
+  onDone: (end: RepertoireIntakeEnd, rest?: RepertoireCard[]) => void
   /**
    * The sign-up (prueba de cero, 2026-12-11): «¿Qué soléis cocinar en
    * casa?» is question 4 and the cards question 5, with the flow's progress
@@ -166,7 +167,7 @@ export function RepertoireIntake({
   }
 
   // ─── Flow ────────────────────────────
-  function finish(end: RepertoireIntakeEnd) {
+  function finish(end: RepertoireIntakeEnd, rest: RepertoireCard[] = []) {
     recorder.cancel()
     qc.setQueryData<RepertoireStatus>(REPERTOIRE_STATUS_KEY, (old) =>
       old ? { ...old, more: false, ...(end === "hecho" ? { done: true } : more ? {} : { dismissed: true }) } : old,
@@ -175,7 +176,7 @@ export function RepertoireIntake({
     qc.invalidateQueries({ queryKey: ["menu"] })
     qc.invalidateQueries({ queryKey: ["taste", "status"] })
     qc.invalidateQueries({ queryKey: ["memory"] })
-    onDone(end)
+    onDone(end, rest)
   }
 
   function skip() {
@@ -221,7 +222,7 @@ export function RepertoireIntake({
           postRepertoireAnswer(card.recipeId, answer, source).catch(() => {})
           alta?.onAnswer(card, answer)
         }}
-        onDone={() => finish("hecho")}
+        onDone={(_, rest) => finish("hecho", rest)}
         doneLabel={alta ? "Ya está: hacer mi menú" : undefined}
         eyebrow={alta ? alta.eyebrow("cards") : undefined}
       />

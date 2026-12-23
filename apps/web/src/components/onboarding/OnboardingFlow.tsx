@@ -16,11 +16,14 @@
  * 4. «¿Qué soléis cocinar en casa?»: the one free box (dishes and the
  *    different days), with the microphone.
  * 5. The cards «¿Cocináis algo parecido a esto?» with four answers and «Ya
- *    está: hacer mi menú». The repertoire step is stamped as done only when
- *    it ends (not when it shows), and each step is in the draft: a reload
- *    goes back to where they were (the prueba de cero's failure).
+ *    está: hacer mi menú» (the main button from five answers; before, «Otra»
+ *    and a discreet «Terminar ya», PRO-1507). The repertoire step is stamped
+ *    as done only when it ends (not when it shows), and each step is in the
+ *    draft: a reload goes back to where they were (the prueba de cero's failure).
  * Then the wait: «Preparando tu menú» and «Así lo he entendido» on one
- * screen, and the first menu, made after the cards.
+ * screen, with the cards not reached still there to answer (PRO-1507: they
+ * go to the household's tastes even when the menu is already made), and the
+ * first menu, made after the cards.
  *
  * Gone on 2026-12-11: «¿Quién hace la compra?» and its invitation (the first
  * shopping list and Perfil → Mi casa invite), the ways of cooking and «¿Algo
@@ -59,7 +62,9 @@ import { Accent, OnboardingHeader, OnboardingShell } from "./OnboardingShell"
 import { NoComemosPicker, pendingDislike, restrictionsToSave, type NoComemosConsent, type NoComemosValue } from "./NoComemosPicker"
 import { isOtherDiet } from "@/lib/noComemos"
 import { postTasteOffer, useTasteStatus } from "@/hooks/useTaste"
-import { RepertoireIntake } from "@/components/taste/RepertoireIntake"
+import { RepertoireIntake, type RepertoireIntakeEnd } from "@/components/taste/RepertoireIntake"
+import { TasteSwiper } from "@/components/taste/TasteSwiper"
+import { postRepertoireAnswer } from "@/hooks/useRepertoire"
 import { onboardingStepKey, trackUsage } from "@/lib/usageEvents"
 import {
   CARDS_STEP,
@@ -288,6 +293,15 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
   const [finished, setFinished] = useState<{ result: any; url: string } | null>(null)
   const [correcting, setCorrecting] = useState(false)
   const [cardsDone, setCardsDone] = useState(false)
+  /** PRO-1507: the cards left after «Terminar ya» (or «Ya está…»), to answer during the wait. */
+  const [moreCards, setMoreCards] = useState<RepertoireCard[]>([])
+
+  /** A card answered during the wait: saved like the others (the menu already being made doesn't matter). */
+  function answerDuring(card: RepertoireCard, answer: RepertoireAnswer) {
+    postRepertoireAnswer(card.recipeId, answer, "alta").catch(() => {})
+    onCardAnswer(card, answer)
+    setMoreCards((all) => all.filter((c) => c.recipeId !== card.recipeId))
+  }
 
   const order = onboardingOrder({ cards: cards !== false })
   const position = (s: number) => order.indexOf(s) + 1
@@ -374,9 +388,10 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
   }
 
   /** The cards ended (or «Ya está: hacer mi menú»): only now the step counts as done. */
-  function onCardsDone() {
+  function onCardsDone(_end: RepertoireIntakeEnd, rest: RepertoireCard[] = []) {
     stepDone(CARDS_STEP)
     setCardsDone(true)
+    setMoreCards(rest)
     postTasteOffer("onboarding").catch(() => {})
     void complete()
   }
@@ -422,8 +437,8 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
   }
 
   const lines = understoodLines({ noComemos, consent, often })
-  const nothingToRead = !understood && lines.length === 0
-  // Nothing to read: straight to the menu when it is ready, no extra tap.
+  const nothingToRead = !understood && lines.length === 0 && moreCards.length === 0
+  // Nothing to read (nor cards to answer): straight to the menu when it is ready, no extra tap.
   useEffect(() => {
     if (waiting && menuReady && nothingToRead) viewMenu()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -477,6 +492,11 @@ export default function OnboardingFlow({ draft = null, known = {} }: { draft?: O
               <div className="mt-4 h-1 overflow-hidden rounded-full bg-border" role="progressbar" aria-label="Preparando tu menú" aria-busy={!menuReady}>
                 <div className={cn("h-1 rounded-full bg-ink transition-all duration-[2500ms]", menuReady ? "w-full" : "w-2/3 animate-pulse")} />
               </div>
+              {moreCards.length > 0 && (
+                <div className="mt-6">
+                  <TasteSwiper mode="repertoire" deck={moreCards} during onAnswer={answerDuring} onDone={() => setMoreCards([])} />
+                </div>
+              )}
               {(understood || lines.length > 0) && (
                 <>
                   <Lead>{menuReady ? "Esto es lo que he entendido:" : "Mientras, esto es lo que he entendido:"}</Lead>

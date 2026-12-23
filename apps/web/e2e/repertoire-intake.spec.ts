@@ -7,6 +7,9 @@
  *    don't eat, «¿Qué soléis cocinar en casa?» and then the cards «¿Cocináis
  *    algo parecido a esto?» with the named dish first, four answers,
  *    «Deshacer» and «Ya está: hacer mi menú»; the first menu after them;
+ *  - PRO-1507: before five answers the main button is «Otra» and «Terminar
+ *    ya» a link; from five, «Ya está: hacer mi menú»; the cards left are
+ *    still there during «Preparando tu menú…», and their answers are sent;
  *  - a reload on the cards comes back to the cards (the sign-up step is only
  *    stamped as shown when they end);
  *  - «No sé, de todo un poco» goes on to the cards with nothing written;
@@ -26,7 +29,7 @@ const JSON_OK = { status: 200, contentType: 'application/json', body: '{"ok":tru
 function card(n: number, named: boolean) {
   return {
     recipeId: `3f1c0b8e-0000-4000-8000-00000000000${n}`,
-    name: ['Lentejas estofadas', 'Pollo al horno con patatas', 'Merluza a la plancha'][n - 1],
+    name: ['Lentejas estofadas', 'Pollo al horno con patatas', 'Merluza a la plancha', 'Tortilla de patatas', 'Crema de calabacín', 'Arroz a la cubana', 'Garbanzos con espinacas', 'Pisto manchego', 'Macarrones con tomate'][n - 1],
     imageUrl: null,
     meta: 'Cuchara · 45 min',
     mainIngredients: [],
@@ -132,7 +135,10 @@ test('sign-up: what they cook, the cards (named first, four answers), «Deshacer
   await expect(page.getByRole('button', { name: 'Deshacer' })).toHaveCount(0)
   const answers = page.getByTestId('repertoire-answers').getByRole('button')
   await expect(answers).toHaveText(['A menudo', 'A veces', 'Me apetece probarlo', 'No es para nosotros'])
-  await expect(page.getByRole('button', { name: 'Ya está: hacer mi menú' })).toBeVisible()
+  // PRO-1507: with nothing answered, the main button is «Otra»; «Terminar ya» is a link.
+  await expect(page.getByTestId('repertoire-primary')).toHaveText('Otra')
+  await expect(page.getByRole('button', { name: 'Terminar ya' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ya está: hacer mi menú' })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.getByRole('button', { name: 'A menudo', exact: true }).click()
 
@@ -146,6 +152,8 @@ test('sign-up: what they cook, the cards (named first, four answers), «Deshacer
   await expect(counter).toHaveText('2 de 3')
   await page.getByRole('button', { name: 'A veces', exact: true }).click()
   await expect(counter).toHaveText('3 de 3')
+  // The last card: nothing else to show, so the main button is the menu.
+  await expect(page.getByTestId('repertoire-primary')).toHaveText('Ya está: hacer mi menú')
   expect(stamps.n).toBe(0)
   const onboarding = page.waitForRequest((r) => r.method() === 'POST' && /\/user\/[^/]+\/onboarding$/.test(r.url()))
   await page.getByRole('button', { name: 'Me apetece probarlo', exact: true }).click()
@@ -201,15 +209,81 @@ test('sign-up: a reload on the cards comes back to the cards, with what was writ
   ])
   expect(stamps.n).toBe(0)
 
-  // «Ya está: hacer mi menú» before the end: the menu is made and the step stamped.
+  // «Terminar ya» with one answered (PRO-1507: not the main button): the menu is made and the step stamped.
   await page.getByRole('button', { name: 'A menudo', exact: true }).click()
-  await page.getByRole('button', { name: 'Ya está: hacer mi menú' }).click()
-  await page.getByTestId('onboarding-wait').getByRole('button', { name: 'Ver mi menú' }).click({ timeout: 60_000 })
+  await expect(page.getByTestId('repertoire-primary')).toHaveText('Otra')
+  await page.getByRole('button', { name: 'Terminar ya' }).click()
+  const wait = page.getByTestId('onboarding-wait')
+  // The cards left are still there during the wait.
+  await expect(wait.getByTestId('repertoire-card').getByRole('heading')).toHaveText('Pollo al horno con patatas')
+  await wait.getByRole('button', { name: 'Ver mi menú' }).click({ timeout: 60_000 })
   await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
   expect(stamps.n).toBe(1)
   // And it doesn't come back.
   await page.goto('/onboarding')
   await expect(page).toHaveURL(/\/menu/, { timeout: 20_000 })
+})
+
+test('sign-up (PRO-1507): «Otra» and «Terminar ya» until five answers, then «Ya está: hacer mi menú»; the cards left go on during «Preparando tu menú…»', async ({ page }) => {
+  test.setTimeout(120_000)
+  await keepSignUpStep(page)
+  const calls = await mockRepertoire(page, { cards: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => card(n, n === 1)) })
+  await registerFreshUser(page, { keepTaste: true })
+  // The first menu takes a while (as on a slow day): the cards are answered while it is made.
+  let releaseMenu: () => void = () => {}
+  const menuHeld = new Promise<void>((r) => (releaseMenu = r))
+  await page.route(/\/menu\/generate$/, async (route) => {
+    await menuHeld
+    await route.continue()
+  })
+  await reachIntake(page)
+  await page.getByRole('button', { name: 'No sé, de todo un poco' }).click()
+
+  const counter = page.getByTestId('repertoire-counter')
+  const primary = page.getByTestId('repertoire-primary')
+  await expect(counter).toHaveText('1 de 9', { timeout: 15_000 })
+  await page.getByRole('button', { name: 'A menudo', exact: true }).click()
+  // One answered: «Otra» is the main button and moves on without answering.
+  await expect(counter).toHaveText('2 de 9')
+  await expect(primary).toHaveText('Otra')
+  await expect(page.getByRole('button', { name: 'Terminar ya' })).toBeVisible()
+  await primary.click()
+  await expect(counter).toHaveText('3 de 9')
+  await expect.poll(() => calls.answers.length).toBe(1)
+  for (const n of [3, 4, 5]) {
+    await page.getByRole('button', { name: 'A veces', exact: true }).click()
+    await expect(counter).toHaveText(`${n + 1} de 9`)
+  }
+  // Four: still «Otra».
+  await expect(primary).toHaveText('Otra')
+  await page.getByRole('button', { name: 'Me apetece probarlo', exact: true }).click()
+  // Five (card 7 of 9, not the last): the menu is the main button and «Terminar ya» goes.
+  await expect(counter).toHaveText('7 de 9')
+  await expect(primary).toHaveText('Ya está: hacer mi menú')
+  await expect(page.getByRole('button', { name: 'Terminar ya' })).toHaveCount(0)
+  await primary.click()
+
+  // «Preparando tu menú…» with the three cards left: one answered is sent like the others.
+  const wait = page.getByTestId('onboarding-wait')
+  await expect(wait.getByRole('heading', { name: /preparando tu menú/i })).toBeVisible()
+  const during = wait.getByTestId('repertoire-cards-during')
+  await expect(during.getByText(/Mientras, ¿cocináis algo parecido a esto\?/)).toBeVisible()
+  await expect(during.getByTestId('repertoire-counter')).toHaveText('1 de 3')
+  await expect(during.getByTestId('repertoire-card').getByRole('heading')).toHaveText('Garbanzos con espinacas')
+  await during.getByRole('button', { name: 'A menudo', exact: true }).click()
+  await expect(during.getByTestId('repertoire-counter')).toHaveText('2 de 3')
+  await expect.poll(() => calls.answers.at(-1)).toEqual({ recipeId: card(7, false).recipeId, answer: 'often', source: 'alta' })
+  await expect(wait.getByTestId('understood-line')).toContainText(['Lentejas estofadas y Garbanzos con espinacas, a menudo'])
+
+  // The menu is made; the cards stay and «Ver mi menú» takes them there.
+  releaseMenu()
+  await expect(wait.getByRole('button', { name: 'Ver mi menú' })).toBeEnabled({ timeout: 60_000 })
+  await during.getByRole('button', { name: 'No es para nosotros', exact: true }).click()
+  await expect.poll(() => calls.answers.at(-1)).toEqual({ recipeId: card(8, false).recipeId, answer: 'notForUs', source: 'alta' })
+  await expect(page).toHaveURL(/\/onboarding/)
+  await wait.getByRole('button', { name: 'Ver mi menú' }).click()
+  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+  expect(calls.answers.map((a) => a.recipeId)).not.toContain(card(2, false).recipeId)
 })
 
 test('sign-up: «No sé, de todo un poco» goes on to the cards with nothing written', async ({ page }) => {

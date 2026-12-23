@@ -92,8 +92,8 @@ test.describe('desktop', () => {
 
     const noLunch = page.locator(`[data-week-cell="${other}-lunch"] [data-absent-meal="lunch"]`)
     await expect(noLunch).toHaveText('no hay')
-    // «La semana» in the middle of the screen: the hero row is above, off screen.
-    await page.getByTestId('week-columns').evaluate((el) => el.scrollIntoView({ block: 'end' }))
+    // The page scrolled down to «La semana» (on top since PRO-1508): the header is off screen.
+    await page.getByTestId('week-columns').evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await page.waitForTimeout(300)
     const heading = await page.getByRole('heading', { level: 1 }).textContent()
     const before = await scrolled(page)

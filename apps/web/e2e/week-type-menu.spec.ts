@@ -57,7 +57,7 @@ async function freeSaturdayDinner(page: Page) {
 }
 
 async function saveLegumes(page: Page, { legumes, dinnerNow }: Awaited<ReturnType<typeof freeSaturdayDinner>>) {
-  await page.getByRole('button', { name: /^Más opciones de cena/ }).first().click()
+  await page.getByRole('button', { name: /^Más opciones de cena(?! del )/ }).first().click()
   // A two-dish meal: «Más opciones» → «Guardar en mi semana tipo».
   await page.getByRole('dialog').getByTestId('meal-sheet-first').getByRole('button', { name: /^Más opciones/ }).click()
   await page.getByRole('dialog').getByRole('button', { name: /^Guardar en mi semana tipo/ }).click()

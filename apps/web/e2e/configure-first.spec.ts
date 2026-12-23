@@ -77,7 +77,7 @@ async function blankWeekAndAddDish(page: Page) {
   await expect(fill).toHaveCount(0, { timeout: 60_000 })
 
   // ── «Añadir plato»: elegir primero, «Que elija Mimoia» al final.
-  await page.getByRole('button', { name: /^Más opciones de / }).first().click({ timeout: 20_000 })
+  await page.getByRole('button', { name: /^Más opciones de (?!.* del )/ }).first().click({ timeout: 20_000 })
   // A one-dish meal: «Añadir otro plato» in its one menu (no «Más» since 2026-12-12).
   await page.getByRole('dialog').getByRole('button', { name: /^Añadir otro plato/ }).click()
   const options = page.locator('[data-testid^="add-dish-"]')

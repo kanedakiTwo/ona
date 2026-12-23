@@ -53,7 +53,7 @@ test('Tuesday lunch as táper of Monday dinner, and back', async ({ page }) => {
 })
 
 async function openDoneSheet(page: Page) {
-  await page.getByRole('button', { name: /^Más opciones de comida/ }).first().click()
+  await page.getByRole('button', { name: /^Más opciones de comida(?! del )/ }).first().click()
   // A day to come (2026-12-11): «Ya lo tengo en casa» is right in the meal's sheet.
   await page.getByRole('dialog').getByRole('button', { name: /^Ya lo tengo en casa/ }).click()
 }

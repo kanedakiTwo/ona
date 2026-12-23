@@ -53,7 +53,7 @@ test.describe('móvil', () => {
     await strip.getByRole('button').nth(2).click()
     await expect(strip.getByRole('button').nth(2)).toHaveAttribute('aria-pressed', 'true')
 
-    await page.getByRole('button', { name: /^Más opciones de comida/ }).first().click()
+    await page.getByRole('button', { name: /^Más opciones de comida(?! del )/ }).first().click()
     const sent = sheetEvent(page)
     await page.getByRole('dialog').getByRole('button', { name: /^Añadir otro plato/ }).click()
     await expectCounted(await sent)
@@ -73,7 +73,7 @@ test.describe('escritorio', () => {
     await page.locator('[data-day-column="2"]').getByRole('button', { name: /ver el miércoles/i }).first().click()
     await expect(page.getByRole('heading', { level: 1 })).toContainText(/miércoles/i)
 
-    await page.getByRole('button', { name: /^Más opciones de comida/ }).first().click()
+    await page.getByRole('button', { name: /^Más opciones de comida(?! del )/ }).first().click()
     const sent = sheetEvent(page)
     await page.getByRole('dialog').getByRole('button', { name: /^Añadir otro plato/ }).click()
     await expectCounted(await sent)

@@ -40,7 +40,7 @@ test('the dish sheet shows the why only when the dish carries one', async ({ pag
 
   const openFirstDishSheet = async () => {
     await expect(page.getByRole('navigation', { name: 'Días de la semana' })).toBeVisible({ timeout: 20_000 })
-    await page.getByRole('button', { name: /^Más opciones de (la )?(comida|cena)/i }).first().click()
+    await page.getByRole('button', { name: /^Más opciones de (la )?(comida|cena)(?! del )/i }).first().click()
     await expect(page.getByRole('dialog')).toBeVisible()
   }
 

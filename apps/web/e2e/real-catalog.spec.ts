@@ -38,7 +38,7 @@ async function openSaturday(page: Page, desktop: boolean) {
 }
 
 async function openPicker(page: Page) {
-  await page.getByRole('button', { name: /^Más opciones de cena/ }).first().click()
+  await page.getByRole('button', { name: /^Más opciones de cena(?! del )/ }).first().click()
   // A day to come: «Elegir otro» on top of the sheet (2026-12-11; «Elegir yo» until then).
   await page.getByRole('dialog').getByTestId('meal-sheet-first').getByRole('button', { name: 'Elegir otro', exact: true }).click()
   const picker = page.getByTestId('recipe-picker')

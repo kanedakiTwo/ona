@@ -57,7 +57,8 @@ async function futureDinner(page: Page) {
   return { legumes, dinnerNow, otherName: other!.name }
 }
 
-const openSheet = (page: Page) => page.getByRole('button', { name: /^Más opciones de cena/ }).first().click()
+// The day's own dinner, not a cell of «La semana» («… de cena del lunes»; above the day on a computer since PRO-1508).
+const openSheet = (page: Page) => page.getByRole('button', { name: /^Más opciones de cena(?! del )/ }).first().click()
 
 async function checkSheet(page: Page, { legumes, dinnerNow, otherName }: Awaited<ReturnType<typeof futureDinner>>) {
   // ── Lo que sale un día que viene.

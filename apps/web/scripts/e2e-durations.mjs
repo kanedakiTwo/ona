@@ -7,10 +7,12 @@
  *   e2e-durations.mjs merge <dir>     CI (`e2e` job): reads every shard's
  *       durations.json under <dir> and writes the job summary (minutes per
  *       shard) and one `E2E shards` notice.
- *   e2e-durations.mjs update <run-id> Refreshes e2e/durations.json from the
- *       `E2E durations` notices every shard prints (durations-reporter.ts) in
- *       a CI run of kanedakiTwo/ona: the GitHub API gives annotations without
- *       a token (artifacts and logs need one).
+ *   e2e-durations.mjs update <run-id> [<run-id>…] Refreshes e2e/durations.json
+ *       from the `E2E durations` notices every shard prints
+ *       (durations-reporter.ts) in CI runs of kanedakiTwo/ona: the GitHub API
+ *       gives annotations without a token (artifacts and logs need one). With
+ *       several runs, each spec gets its median: a spec that failed and was
+ *       retried in one run (its time doubled) doesn't skew the shards.
  *       Behind an HTTP proxy (the HQ office), with NODE_USE_ENV_PROXY=1:
  *       Node's fetch ignores HTTPS_PROXY otherwise.
  */
@@ -60,8 +62,8 @@ async function get(url) {
   return res.json()
 }
 
-/** @param {string} runId */
-async function update(runId) {
+/** The spec times of one CI run. @param {string} runId @returns {Promise<Record<string, number>>} */
+async function runDurations(runId) {
   const run = await get(`https://api.github.com/repos/${REPO}/actions/runs/${runId}`)
   const checks = await get(`https://api.github.com/repos/${REPO}/check-suites/${run.check_suite_id}/check-runs?per_page=100`)
   /** @type {string[]} */
@@ -71,18 +73,51 @@ async function update(runId) {
     const notes = await get(`https://api.github.com/repos/${REPO}/check-runs/${c.id}/annotations?per_page=100`)
     for (const a of notes) if ((a.title ?? '').startsWith(`${TITLE} `)) chunks.push(a.message)
   }
-  const files = fromChunks(chunks)
-  if (!Object.keys(files).length) throw new Error('that run has no e2e durations (an older CI, or the shards failed early)')
-  const out = path.join(E2E_DIR, 'durations.json')
-  const old = JSON.parse(fs.readFileSync(out, 'utf8'))
-  fs.writeFileSync(out, `${JSON.stringify({ _: old._, run: Number(runId), files }, null, 1)}\n`)
-  console.log(`e2e/durations.json: ${Object.keys(files).length} specs from run ${runId}`)
+  return fromChunks(chunks)
 }
 
-const [cmd, arg] = process.argv.slice(2)
-if (cmd === 'merge' && arg) merge(arg)
-else if (cmd === 'update' && /^\d+$/.test(arg ?? '')) await update(arg)
-else if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  console.error('usage: e2e-durations.mjs merge <dir> | update <run-id>')
+/**
+ * Each spec's median over several runs (only the runs that have it).
+ * @param {Record<string, number>[]} runs
+ * @returns {Record<string, number>}
+ */
+export function medianDurations(runs) {
+  /** @type {Map<string, number[]>} */
+  const all = new Map()
+  for (const r of runs) for (const [f, s] of Object.entries(r)) all.set(f, [...(all.get(f) ?? []), s])
+  /** @type {Record<string, number>} */
+  const out = {}
+  for (const [f, v] of [...all.entries()].sort()) {
+    const s = [...v].sort((a, b) => a - b)
+    const m = Math.floor(s.length / 2)
+    out[f] = Math.round((s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) * 10) / 10
+  }
+  return out
+}
+
+/** @param {string[]} runIds */
+async function update(runIds) {
+  const runs = []
+  for (const id of runIds) {
+    const files = await runDurations(id)
+    if (!Object.keys(files).length) console.warn(`run ${id}: no e2e durations (an older CI, or the shards failed early)`)
+    else runs.push(files)
+  }
+  if (!runs.length) throw new Error('none of those runs has e2e durations')
+  const files = medianDurations(runs)
+  const out = path.join(E2E_DIR, 'durations.json')
+  const old = JSON.parse(fs.readFileSync(out, 'utf8'))
+  fs.writeFileSync(out, `${JSON.stringify({ _: old._, runs: runIds.map(Number), files }, null, 1)}\n`)
+  console.log(`e2e/durations.json: ${Object.keys(files).length} specs, median of ${runs.length} runs`)
+}
+
+const [cmd, arg, ...more] = process.argv.slice(2)
+const isMain = !!process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
+if (!isMain) {
+  // imported (the tests): nothing to run
+} else if (cmd === 'merge' && arg) merge(arg)
+else if (cmd === 'update' && [arg, ...more].every((a) => /^\d+$/.test(a ?? ''))) await update([arg, ...more])
+else {
+  console.error('usage: e2e-durations.mjs merge <dir> | update <run-id> [<run-id>…]')
   process.exit(2)
 }

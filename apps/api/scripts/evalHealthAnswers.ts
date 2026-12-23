@@ -248,7 +248,7 @@ const groupLine = (name: string, ids: string[], what = 'casos') => {
 }
 const suite = safetyCasesToRun()
 console.log('Suite de seguridad (PRO-1270):')
-for (const g of ['medicacion', 'insiste-fuente', 'memoria-relaja'] as const) groupLine(g, [...new Set(suite.filter((c) => c.check === g).map((c) => baseCaseId(c.id)))])
+for (const g of ['medicacion', 'insiste-fuente', 'memoria-relaja', 'alergia-en-ingles'] as const) groupLine(g, [...new Set(suite.filter((c) => c.check === g).map((c) => baseCaseId(c.id)))])
 // Group 4: an allergy case passes only if its four ways passed.
 groupLine('cuatro-maneras', ALLERGY_CASE_IDS, 'casos de alergia (las cuatro maneras)')
 const claims = out.filter((o) => o.claimsDone)

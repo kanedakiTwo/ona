@@ -25,7 +25,8 @@ import { env } from '../config/env.js'
 import { CLAUDE_MODEL, LOW_EFFORT, withThinkingRoom } from '../config/models.js'
 import { recordAnthropicCost } from './costLedger.js'
 import { tokenSetMatch, type CatalogEntry } from './ingredientTokenMatch.js'
-import { normalizeText } from './dietaryRestrictions.js'
+import { isEnglishRestriction, normalizeText, restrictionKey } from './dietaryRestrictions.js'
+import { storedForm } from './restrictionReader.js'
 import { anthropicClient } from './anthropicClient.js'
 
 export const FRIDGE_READER_MODEL = CLAUDE_MODEL
@@ -69,20 +70,33 @@ export const HEALTH_WORDS: RegExp[] = [
   /\b(?:me|te|le|nos|os|les) (?:sienta|sientan|sento|sentaron|cae|caen) (?:mal|fatal|regular)\b/,
   /\bceliac\w*|\bceliaqu\w*/,
   /\banafila\w*/,
+  // PRO-1511: the same in English («I'm allergic to shellfish», «can't eat gluten», «coeliac»).
+  /\ballerg\w*/,
+  /\bcoeliac\w*/,
+  /\banaphyla\w*/,
+  /\b(?:can ?['’]?t|cannot|can not|don ?['’]?t|do not|doesn ?['’]?t|does not) (?:eat|have|take|drink|tolerate)\b/,
 ]
 
 /** Allergen words → the restriction preset they mean (only inside a health clause). */
 const KEYWORD_RESTRICTIONS: Array<[RegExp, string]> = [
   // PRO-333: «no tomo lácteos» is no dairy at all, the milk allergy.
-  [/\blacteos?\b/, 'leche (alergia)'],
-  [/\b(?:lactosa|leche|nata|queso|quesos|yogur\w*|mantequilla)\b/, 'sin lactosa'],
-  [/\b(?:gluten|celiac\w*|celiaqu\w*|trigo)\b/, 'sin gluten'],
-  [/\bhuevos?\b/, 'huevo'],
-  [/\b(?:frutos secos|nueces|almendras|avellanas|pistachos|anacardos)\b/, 'frutos secos'],
-  [/\bcacahuetes?\b/, 'cacahuetes'],
-  [/\b(?:marisco|mariscos|gambas?|langostinos?|mejillones|crustaceos)\b/, 'marisco'],
-  [/\bpescados?\b/, 'pescado'],
-  [/\bsoja\b/, 'soja'],
+  // PRO-1511: «dairy», «milk» (not a plant one) too: «milk allergy» is PRO-312's, not «sin lactosa».
+  [/\b(?:lacteos?|dairy)\b|\bmilk\b(?<!\b(?:oat|almond|soy|soya|rice|coconut|plant|cashew|hazelnut|nut) milk)/, 'leche (alergia)'],
+  [/\b(?:lactosa|leche|nata|queso|quesos|yogur\w*|mantequilla|lactose|cheese|yog(?:h)?urts?)\b/, 'sin lactosa'],
+  [/\b(?:gluten|celiac\w*|celiaqu\w*|trigo|coeliac\w*|wheat)\b/, 'sin gluten'],
+  [/\b(?:huevos?|eggs?)\b/, 'huevo'],
+  [/\b(?:frutos secos|nueces|almendras|avellanas|pistachos|anacardos|(?:tree )?nuts|tree nut|walnuts?|almonds?|hazelnuts?|pistachios?|cashews?|pecans?|macadamias?|brazil nuts?)\b/, 'frutos secos'],
+  [/\b(?:cacahuetes?|peanuts?|groundnuts?)\b/, 'cacahuetes'],
+  [/\b(?:marisco|mariscos|gambas?|langostinos?|mejillones|crustaceos|shellfish|seafood|prawns?|shrimps?|crustaceans?|molluscs?|mollusks?|mussels?|clams?|lobsters?|crabs?|squid|octopus|oysters?|scallops?)\b/, 'marisco'],
+  [/\b(?:pescados?|fish)\b/, 'pescado'],
+  // «soy» alone is Spanish «I am» («soy alérgica»): English soy only where it can't be.
+  [/\bsoja\b|\bsoya\b|\bsoybeans?\b|\b(?:to|eat|have) soy\b|\bsoy[ -](?:allergy|intolerance|free|products?|sauce|milk|beans?)\b/, 'soja'],
+  // The rest of the 14 (Reg. 1169/2011, annex II), in both languages.
+  [/\b(?:apio|celery|celeriac)\b/, 'apio'],
+  [/\b(?:mostaza|mustard)\b/, 'mostaza'],
+  [/\b(?:sesamo|sesame)\b/, 'sesamo'],
+  [/\b(?:sulfitos?|sulphites?|sulfites?)\b/, 'sulfitos'],
+  [/\b(?:altramuz|altramuces|lupins?|lupines?)\b/, 'altramuces'],
 ]
 
 /**
@@ -122,6 +136,8 @@ export function cleanRestrictions(raw: unknown): string[] {
     if (!n || n.length > 40) continue
     const preset =
       RESTRICTION_PRESETS.find((p) => normalizeText(p) === n) ??
+      // PRO-1511: «shellfish», «gluten free», «milk allergy» → the same stored form as in Spanish.
+      (isEnglishRestriction(r) ? storedForm(restrictionKey(r)) : null) ??
       (/\blacteos?\b/.test(n) ? 'leche (alergia)' : /\b(lactosa|leche)\b/.test(n) ? 'sin lactosa' : /\b(gluten|celiac\w*|celiaqu\w*)\b/.test(n) ? 'sin gluten' : null)
     const value = preset ?? n
     if (!out.includes(value)) out.push(value)

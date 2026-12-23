@@ -4,7 +4,7 @@
  * and sent with the waitlist answers or the account. Pure, so the web and
  * the tests decide the same way; the web keeps it in localStorage.
  *
- * D-1067: a campaign link (`?ref=pinterest`, `utm_*`) often lands on a recipe
+ * D-1067: a campaign link (a pin's ref, `utm_*`) often lands on a recipe
  * or an article, and the way in from there is one of our own buttons
  * (`?ref=receta`, `recetas`, `blog`…). The campaign's ref wins over ours.
  */

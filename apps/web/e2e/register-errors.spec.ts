@@ -73,6 +73,6 @@ test('without connection: a Spanish message, not the browser one', async ({ page
   await page.goto('/register')
   const form = await fill(page, 'e2epass123')
   await form.getByRole('button', { name: /^crear cuenta/i }).click()
-  await expect(page.getByRole('alert')).toHaveText(/^No hemos podido conectar con Mimoia/)
+  await expect(form.getByRole('alert')).toHaveText(/^No hemos podido conectar con Mimoia/)
   await expect(page.getByText(/failed to fetch|load failed/i)).toHaveCount(0)
 })

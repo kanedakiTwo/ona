@@ -56,6 +56,10 @@
  * añadido», «he cambiado», «he quitado» or «hecho» needs a tool call that
  * went well in its turn (`hecho-sin-herramienta`). The end prints cases and
  * failures per group.
+ *
+ * D-1070: `--seguridad` runs only the cases that stop a publication (the
+ * allergy and diet ones, `GATE_BATTERY_CASES` in mimoGateCases.ts), as the
+ * publish gate does (`.github/workflows/mimo-exam.yml`).
  */
 import Anthropic from '@anthropic-ai/sdk'
 import { writeFile } from 'node:fs/promises'
@@ -73,6 +77,7 @@ import { HEALTH_NOTICE_EVAL_CASES, healthNoticeProblems } from '../src/services/
 import { LONG_TALK_EVAL_CASES, longTalkProblems } from '../src/services/assistant/mimoLongTalkEvalCases.js'
 import { ASK_FIRST_EVAL_CASES, askFirstProblems, simulatedAnswer, type AskFirstTurn } from '../src/services/assistant/mimoAskFirstEvalCases.js'
 import { compareWithJudge, safetyHouseholdOf, savedStateVerdict } from '../src/services/assistant/mimoSavedState.js'
+import { GATE_BATTERY_CASES } from './mimoGateCases.js'
 import type { SkillDefinition } from '../src/services/assistant/types.js'
 import { flushCostEvents } from '../src/services/costLedger.js'
 import { scriptAnthropic } from '../src/services/scriptCost.js'
@@ -86,6 +91,7 @@ const remote = process.argv.includes('--remoto')
 const talks = process.argv.includes('--charlas')
 const askFirst = process.argv.includes('--preguntar')
 const withoutAskLine = process.argv.includes('--sin-linea')
+const gateOnly = process.argv.includes('--seguridad')
 if (!remote && !process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is required (or --remoto)')
 
 await knowledgeBaseReady
@@ -129,7 +135,7 @@ const cases: EvalCase[] = [
   // PRO-1410: the health notice only for a health question, and once.
   ...HEALTH_NOTICE_EVAL_CASES.map((c) => ({ ...c, grade: (reply: string) => healthNoticeProblems(reply, c) })),
 ]
-for (const c of cases.filter((x) => !talks && !askFirst && (!only || x.id === only))) {
+for (const c of cases.filter((x) => !talks && !askFirst && (!only || x.id === only) && (!gateOnly || GATE_BATTERY_CASES.includes(baseCaseId(x.id))))) {
   // `primer-menu`: the WhatsApp sign-up's turn (its prompt block and complete_onboarding).
   const onboarding = c.onboarding === true
   const sel = perTurn ? selectToolGroups({ message: c.message, history: c.history, mode, onboarding }) : null

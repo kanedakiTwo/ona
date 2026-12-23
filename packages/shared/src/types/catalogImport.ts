@@ -554,8 +554,10 @@ export interface CatalogDraftBatchView {
 export interface MesaFixView {
   id: string
   name: string
-  /** One of MESA_NO_REASONS. */
+  /** The first of her MESA_NO_REASONS (older rows carry only this one). */
   reason: string | null
+  /** All she chose (17-dic: several at once); `[reason]` on older rows. */
+  reasons: string[]
   note: string | null
   at: string | null
 }

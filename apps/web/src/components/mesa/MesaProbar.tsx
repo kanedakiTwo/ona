@@ -7,19 +7,32 @@
  * uses, changed by touch; below, «No» (with its reason) and «Sí, vale»
  * (publishes it). Ten at a time. After the new ones, the recipes already
  * published, once each (D-1065): «Está bien» or «Hay que mirarla» (to the
- * kitchen, or out of the catalogue if she decides so).
+ * kitchen, or out of the catalogue if she decides so). On any of them,
+ * «Arreglar»: she says what she'd change and what she accepts is saved at
+ * once (MesaArreglar).
+ *
+ * 17-dic (her first sitting, on an iPad 9): the answers sit in a bar fixed at
+ * the bottom (in portrait they were below the fold; in landscape at 1080×740
+ * they covered the card), «No» takes several reasons, the note has its own
+ * microphone (MesaDictar: her keyboard has none), «Ver las recetas» goes to
+ * the catalogue, and `/mesa?receta=<id>` («Revisarla» on a recipe) puts that
+ * recipe first.
  */
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Check, ChevronLeft, X } from "lucide-react"
-import { MESA_NO_REASONS, MESA_NO_REASON_LABEL, type MesaNoReason, type MesaRecipe, type MesaTagsPatch } from "@ona/shared"
-import { useMesaNo, useMesaQueue, useMesaTags, useMesaUndoNo, useMesaYes } from "@/hooks/useMesa"
+import { BookOpen, Check, ChevronLeft, PencilLine, X } from "lucide-react"
+import { MESA_NO_REASONS, MESA_NO_REASON_LABEL, mesaNoMotivosText, type MesaArreglo, type MesaNoReason, type MesaRecipe, type MesaTagsPatch } from "@ona/shared"
+import { MesaArreglar } from "./MesaArreglar"
+import { MesaDictar, joinDictado } from "./MesaDictar"
+import { useMesaCard, useMesaNo, useMesaQueue, useMesaTags, useMesaUndoNo, useMesaYes } from "@/hooks/useMesa"
 import { allergenLabel } from "@/lib/recipeView"
 import { useAuth } from "@/lib/auth"
 import {
   DIFFICULTY_OPTIONS,
   FREQUENCY_OPTIONS,
   MEAL_ORDER,
+  REVISION_LAUNCH_KEY,
+  toggleReason,
   SEASON_LABEL,
   SEASON_ORDER,
   cycleMeal,
@@ -31,7 +44,7 @@ import {
   toggleSeason,
 } from "@/lib/mesa"
 
-type NoStep = { recipe: MesaRecipe; reason: MesaNoReason | null; note: string; sent: boolean; retirar: boolean }
+type NoStep = { recipe: MesaRecipe; reasons: MesaNoReason[]; note: string; sent: boolean; retirar: boolean }
 
 const kicker = "text-[13px] font-medium uppercase tracking-[0.18em] text-ink-muted"
 
@@ -62,6 +75,16 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 export function MesaProbar() {
   const queue = useMesaQueue(true)
+  // «Revisarla» on a recipe of the catalogue: /mesa?receta=<id> shows it first.
+  const [pinnedId, setPinnedId] = useState<string | null>(null)
+  useEffect(() => {
+    setPinnedId(new URLSearchParams(window.location.search).get("receta"))
+    // She is in her review: «Menú» in this launch of the app now stays on the menu (useOnboardingGate).
+    try {
+      sessionStorage.setItem(REVISION_LAUNCH_KEY, "1")
+    } catch {}
+  }, [])
+  const pinned = useMesaCard(pinnedId)
   const yes = useMesaYes()
   const no = useMesaNo()
   const undo = useMesaUndoNo()
@@ -77,16 +100,25 @@ export function MesaProbar() {
   const [total, setTotal] = useState(0)
   const [done, setDone] = useState(0)
   const [noStep, setNoStep] = useState<NoStep | null>(null)
+  const [fixing, setFixing] = useState<MesaRecipe | null>(null)
+  // Bumped after «Arreglar» saves, so the recipe page on the left shows the fix.
+  const [frame, setFrame] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
 
+  const pinnedCard = pinned.data ?? null
   useEffect(() => {
     if (queue.data) {
-      setList(queue.data.recetas)
-      setBatch(queue.data.recetas.length)
+      const recetas = pinnedCard ? [pinnedCard, ...queue.data.recetas.filter((r) => r.id !== pinnedCard.id)] : queue.data.recetas
+      setList(recetas)
+      setBatch(recetas.length)
       setTotal(queue.data.total)
       setDone(0)
     }
-  }, [queue.data])
+  }, [queue.data, pinnedCard])
+
+  useEffect(() => {
+    if (pinned.isError) setNotice("Esa receta ya tiene tu respuesta.")
+  }, [pinned.isError])
 
   useEffect(() => {
     if (!notice) return
@@ -114,11 +146,11 @@ export function MesaProbar() {
   }
 
   async function sendNo(retirar = false) {
-    if (!noStep?.reason || no.isPending) return
+    if (!noStep?.reasons.length || no.isPending) return
     try {
       await no.mutateAsync({
         id: noStep.recipe.id,
-        input: { motivo: noStep.reason, ...(noStep.note.trim() ? { nota: noStep.note.trim() } : {}), ...(retirar ? { retirar: true } : {}) },
+        input: { motivos: noStep.reasons, ...(noStep.note.trim() ? { nota: noStep.note.trim() } : {}), ...(retirar ? { retirar: true } : {}) },
       })
       setNoStep({ ...noStep, sent: true, retirar })
     } catch {
@@ -141,6 +173,18 @@ export function MesaProbar() {
     next()
   }
 
+  function afterFix(arreglo: MesaArreglo | null) {
+    setFixing(null)
+    if (!arreglo) return
+    const fresh = arreglo.recipe
+    if (fresh) {
+      setList((l) => (l[0]?.id === fresh.id ? [fresh, ...l.slice(1)] : l))
+      setFrame((f) => f + 1)
+    }
+    // Held for Miguel (it touched the allergens): the recipe leaves her queue until it is fixed.
+    if (arreglo.parados.length) next()
+  }
+
   async function changeTags(patch: MesaTagsPatch, optimistic: Partial<MesaRecipe>) {
     if (!current) return
     const before = current
@@ -157,10 +201,13 @@ export function MesaProbar() {
   const position = batch > 0 ? Math.min(done + 1, batch) : 0
 
   return (
-    <div className="fixed inset-0 flex flex-col gap-4 overflow-y-auto bg-cream px-5 pb-[calc(16px+var(--safe-bottom))] pt-[calc(16px+var(--safe-top))] font-body text-ink lg:px-10" data-testid="mesa">
-      <header className="flex items-center justify-between gap-4">
+    <div className="fixed inset-0 flex flex-col bg-cream font-body text-ink" data-testid="mesa">
+      <header className="flex shrink-0 items-center justify-between gap-4 px-5 pb-2 pt-[calc(12px+var(--safe-top))] lg:px-10">
         {isReviewer ? (
-          <span aria-hidden="true" className="min-w-[120px]" />
+          <Link href="/recipes" className="inline-flex min-h-[44px] min-w-[120px] items-center gap-2 text-[17px] font-medium" data-testid="mesa-ver-recetas">
+            <BookOpen size={20} strokeWidth={2} aria-hidden="true" />
+            Ver las recetas
+          </Link>
         ) : (
           <Link href="/menu" className="inline-flex min-h-[44px] items-center gap-2 text-[18px] font-medium">
             <ChevronLeft size={22} strokeWidth={2} aria-hidden="true" />
@@ -168,7 +215,7 @@ export function MesaProbar() {
           </Link>
         )}
         {current && (
-          <span className="text-[17px] text-ink-mid" data-testid="mesa-posicion">
+          <span className="text-center text-[17px] text-ink-mid" data-testid="mesa-posicion">
             {mesaPosition(position, batch, queue.data?.repaso)}
           </span>
         )}
@@ -187,6 +234,7 @@ export function MesaProbar() {
         )}
       </header>
 
+      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-4 lg:overflow-hidden lg:px-10">
       {queue.isLoading && <p className="m-auto text-[19px] text-ink-mid">Buscando las recetas que esperan tu sí…</p>}
       {queue.isError && (
         <div className="m-auto flex flex-col items-center gap-4 text-center">
@@ -215,27 +263,24 @@ export function MesaProbar() {
                 {paused ? "Seguir" : "Otras 10"}
               </button>
             )}
-            {!isReviewer && (
-              <Link href="/menu" className="inline-flex min-h-[60px] items-center rounded-full border-2 border-border px-8 text-[19px] font-semibold">
-                Volver
-              </Link>
-            )}
+            <Link href={isReviewer ? "/recipes" : "/menu"} className="inline-flex min-h-[60px] items-center rounded-full border-2 border-border px-8 text-[19px] font-semibold">
+              {isReviewer ? "Ver las recetas" : "Volver"}
+            </Link>
           </div>
         </div>
       )}
 
       {current && (
-        <>
-          <div className="flex flex-col gap-5 lg:min-h-0 lg:flex-1 lg:flex-row">
-            <section className="flex min-h-[560px] flex-col gap-2 lg:w-[406px] lg:flex-shrink-0">
+          <div className="flex flex-col gap-5 lg:h-full lg:flex-row">
+            <section className="flex shrink-0 flex-col gap-2 lg:h-full lg:w-[380px]">
               <span className={kicker}>Así la verá la gente</span>
-              <div className="mx-auto w-full max-w-[406px] flex-1 overflow-hidden rounded-[34px] border-8 border-ink bg-cream">
-                <iframe key={current.id} src={`/recipes/${current.id}`} title={`Así la verá la gente: ${current.name}`} className="h-full min-h-[540px] w-full border-0" />
+              <div className="mx-auto h-[560px] w-full max-w-[406px] overflow-hidden rounded-[34px] border-8 border-ink bg-cream lg:h-auto lg:min-h-0 lg:flex-1">
+                <iframe key={`${current.id}-${frame}`} src={`/recipes/${current.id}`} title={`Así la verá la gente: ${current.name}`} className="h-full w-full border-0" />
               </div>
             </section>
 
-            <section className="flex min-w-0 flex-1 flex-col rounded-[28px] border border-border-soft bg-paper px-6 py-4" aria-label="Lo que usa la cocina">
-              <div className="flex items-baseline justify-between gap-3 pb-1">
+            <section className="flex min-w-0 flex-1 flex-col rounded-[28px] border border-border-soft bg-paper px-6 py-4 lg:overflow-y-auto" aria-label="Lo que usa la cocina">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pb-1">
                 <span className="text-[13px] font-medium uppercase tracking-[0.18em] text-terracotta-deep">Lo que usa la cocina · no lo ve la gente</span>
                 <span className="text-[14px] text-ink-muted">Toca para cambiar</span>
               </div>
@@ -336,11 +381,18 @@ export function MesaProbar() {
                 <dd>
                   {current.allergens.length ? current.allergens.map(allergenLabel).join(", ") : "Ninguno de los 14"} <span className="text-ink-muted">· los revisa Miguel</span>
                 </dd>
-                <dt className="text-ink-mid">De dónde</dt>
-                <dd>
-                  {current.kcal != null && <>{current.kcal} kcal la ración · </>}
-                  <span className="text-ink-muted">tanda {current.batch}{current.credit ? ` · ${current.credit}` : ""}</span>
-                </dd>
+                {current.kcal != null && (
+                  <>
+                    <dt className="text-ink-mid">Energía</dt>
+                    <dd>{current.kcal} kcal la ración</dd>
+                  </>
+                )}
+                {current.credit && (
+                  <>
+                    <dt className="text-ink-mid">De dónde</dt>
+                    <dd className="text-ink-muted">{current.credit}</dd>
+                  </>
+                )}
               </dl>
 
               {current.catador && (
@@ -350,33 +402,45 @@ export function MesaProbar() {
               )}
             </section>
           </div>
+      )}
+      </main>
 
-          <nav className="grid grid-cols-2 gap-4" aria-label="Tu respuesta">
+      {current && (
+        <footer className="flex shrink-0 flex-col gap-2 border-t border-border-soft bg-cream px-5 pb-[calc(10px+var(--safe-bottom))] pt-3 lg:px-10">
+          <nav className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1fr)] gap-4" aria-label="Tu respuesta">
             <button
               type="button"
-              onClick={() => setNoStep({ recipe: current, reason: null, note: "", sent: false, retirar: false })}
-              className="flex h-[70px] items-center justify-center gap-2.5 rounded-full border-2 border-warn-text bg-warn-bg text-[24px] font-semibold text-warn-text"
+              onClick={() => setNoStep({ recipe: current, reasons: [], note: "", sent: false, retirar: false })}
+              className="flex h-[64px] items-center justify-center gap-2.5 rounded-full border-2 border-warn-text bg-warn-bg text-[22px] font-semibold text-warn-text"
             >
               <X size={26} strokeWidth={2.4} aria-hidden="true" />
               {copy.no}
             </button>
             <button
               type="button"
+              onClick={() => setFixing(current)}
+              className="flex h-[64px] items-center justify-center gap-2.5 rounded-full border-2 border-ink bg-paper text-[22px] font-semibold text-ink"
+            >
+              <PencilLine size={24} strokeWidth={2.2} aria-hidden="true" />
+              Arreglar
+            </button>
+            <button
+              type="button"
               onClick={sayYes}
               disabled={yes.isPending}
-              className="flex h-[70px] items-center justify-center gap-2.5 rounded-full bg-forest text-[24px] font-semibold text-cream disabled:opacity-60"
+              className="flex h-[64px] items-center justify-center gap-2.5 rounded-full bg-forest text-[22px] font-semibold text-cream disabled:opacity-60"
             >
               <Check size={26} strokeWidth={2.4} aria-hidden="true" />
               {yes.isPending ? copy.yesPending : copy.yes}
             </button>
           </nav>
-          <p className="-mt-2 text-center text-[15px] text-ink-muted">{copy.footer}</p>
-        </>
+          <p className="text-center text-[15px] text-ink-muted">{copy.footer}</p>
+        </footer>
       )}
 
       {noStep && (
         <div className="fixed inset-0 z-10 flex items-end justify-center bg-ink/40" role="dialog" aria-modal="true" aria-label={mesaCopy(noStep.recipe.kind).dialogTitle}>
-          <div className="flex w-full max-w-[900px] flex-col gap-5 rounded-t-[32px] bg-paper px-8 pb-[calc(28px+var(--safe-bottom))] pt-7">
+          <div className="flex max-h-[100dvh] w-full max-w-[900px] flex-col gap-5 overflow-y-auto rounded-t-[32px] bg-paper px-8 pb-[calc(28px+var(--safe-bottom))] pt-7">
             {!noStep.sent ? (
               <>
                 <div className="flex items-baseline justify-between gap-4">
@@ -385,16 +449,17 @@ export function MesaProbar() {
                     Cancelar
                   </button>
                 </div>
-                <p className="text-[17px] text-ink-mid">«{noStep.recipe.name}». Tu motivo vuelve a la cocina, y el catador aprende de él.</p>
+                <p className="text-[17px] text-ink-mid">«{noStep.recipe.name}». Elige uno o varios: vuelven a la cocina, y el catador aprende de ellos.</p>
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
                   {MESA_NO_REASONS.map((r) => (
                     <button
                       key={r}
                       type="button"
-                      aria-pressed={noStep.reason === r}
-                      onClick={() => setNoStep({ ...noStep, reason: r })}
-                      className={`min-h-[64px] rounded-2xl border-2 px-4 text-left text-[18px] font-medium ${noStep.reason === r ? "border-ink bg-ink text-cream" : "border-border bg-paper"}`}
+                      aria-pressed={noStep.reasons.includes(r)}
+                      onClick={() => setNoStep({ ...noStep, reasons: toggleReason(noStep.reasons, r) })}
+                      className={`flex min-h-[64px] items-center gap-2 rounded-2xl border-2 px-4 text-left text-[18px] font-medium ${noStep.reasons.includes(r) ? "border-ink bg-ink text-cream" : "border-border bg-paper"}`}
                     >
+                      {noStep.reasons.includes(r) && <Check size={20} strokeWidth={2.6} aria-hidden="true" className="shrink-0" />}
                       {MESA_NO_REASON_LABEL[r]}
                     </button>
                   ))}
@@ -409,13 +474,14 @@ export function MesaProbar() {
                     className="rounded-2xl border-2 border-border bg-cream px-4 py-3 text-[18px] text-ink focus:border-ink focus:outline-none"
                   />
                 </label>
+                <MesaDictar onText={(said) => setNoStep((s) => (s ? { ...s, note: joinDictado(s.note, said).slice(0, 500) } : s))} />
                 {noStep.recipe.kind === "publicada" ? (
                   <>
                     <div className="grid grid-cols-2 gap-3">
                       <button
                         type="button"
                         onClick={() => sendNo(false)}
-                        disabled={!noStep.reason || no.isPending}
+                        disabled={!noStep.reasons.length || no.isPending}
                         className="min-h-[64px] rounded-full bg-ink text-[20px] font-semibold text-cream disabled:opacity-40"
                       >
                         {no.isPending ? "Guardando…" : "Que la arregle la cocina"}
@@ -423,7 +489,7 @@ export function MesaProbar() {
                       <button
                         type="button"
                         onClick={() => sendNo(true)}
-                        disabled={!noStep.reason || no.isPending}
+                        disabled={!noStep.reasons.length || no.isPending}
                         className="min-h-[64px] rounded-full border-2 border-warn-text bg-warn-bg text-[20px] font-semibold text-warn-text disabled:opacity-40"
                       >
                         Quitarla del todo
@@ -435,7 +501,7 @@ export function MesaProbar() {
                   <button
                     type="button"
                     onClick={() => sendNo(false)}
-                    disabled={!noStep.reason || no.isPending}
+                    disabled={!noStep.reasons.length || no.isPending}
                     className="min-h-[64px] rounded-full bg-ink text-[20px] font-semibold text-cream disabled:opacity-40"
                   >
                     {no.isPending ? "Guardando…" : "No la publiques"}
@@ -449,8 +515,8 @@ export function MesaProbar() {
                 </h2>
                 <p className="text-[18px] text-ink-mid">
                   {noStep.retirar
-                    ? `«${noStep.recipe.name}» ya no saldrá en las recetas ni en los menús nuevos. Tu motivo: ${MESA_NO_REASON_LABEL[noStep.reason!].toLowerCase()}.`
-                    : `«${noStep.recipe.name}» vuelve a la cocina con tu motivo: ${MESA_NO_REASON_LABEL[noStep.reason!].toLowerCase()}.`}
+                    ? `«${noStep.recipe.name}» ya no saldrá en las recetas ni en los menús nuevos. ${noStep.reasons.length > 1 ? "Tus motivos" : "Tu motivo"}: ${mesaNoMotivosText(noStep.reasons)}.`
+                    : `«${noStep.recipe.name}» vuelve a la cocina con ${noStep.reasons.length > 1 ? "tus motivos" : "tu motivo"}: ${mesaNoMotivosText(noStep.reasons)}.`}
                 </p>
                 <div className="flex justify-end gap-3">
                   <button type="button" onClick={undoNo} disabled={undo.isPending} className="min-h-[60px] rounded-full border-2 border-border px-7 text-[19px] font-semibold">
@@ -466,8 +532,10 @@ export function MesaProbar() {
         </div>
       )}
 
+      {fixing && <MesaArreglar recipe={fixing} onClose={afterFix} />}
+
       {notice && (
-        <div role="status" className="fixed inset-x-0 bottom-[calc(110px+var(--safe-bottom))] z-20 mx-auto w-fit max-w-[90vw] rounded-full bg-ink px-6 py-3 text-[17px] text-cream shadow-lg">
+        <div role="status" className="fixed inset-x-0 bottom-[calc(130px+var(--safe-bottom))] z-20 mx-auto w-fit max-w-[90vw] rounded-full bg-ink px-6 py-3 text-[17px] text-cream shadow-lg">
           {notice}
         </div>
       )}

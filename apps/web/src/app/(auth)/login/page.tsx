@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { campaignCodeFromLocation, householdInviteTokenFromNext, nextFromLocation, useNextSuffix } from "@/lib/safeNext"
-import { reviewerHome } from "@/lib/mesa"
+import { landingAfterLogin, reviewerHome } from "@/lib/mesa"
 import { ArrowRight } from "lucide-react"
 import { Accent, AUTH_PILL, AuthError, AuthField, AuthFooterLink, AuthHeading, AuthShell } from "@/components/auth/AuthShell"
 import { RequiredNote } from "@/components/FieldLabel"
@@ -30,7 +30,7 @@ export default function LoginPage() {
     setIsSubmitting(true)
     try {
       const role = (await login(username, password))?.role
-      router.push(nextFromLocation() ?? reviewerHome(role) ?? "/menu")
+      router.push(landingAfterLogin(nextFromLocation(), role))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al iniciar sesión")
     } finally {
@@ -72,7 +72,11 @@ export default function LoginPage() {
           }
         }}
         onDone={({ created, role }) =>
-          router.push(nextFromLocation() ?? reviewerHome(role) ?? (created ? "/onboarding" : "/menu"))
+          router.push(
+            created
+              ? (nextFromLocation() ?? reviewerHome(role) ?? "/onboarding")
+              : landingAfterLogin(nextFromLocation(), role),
+          )
         }
       />
 

@@ -72,10 +72,8 @@ export default function CompraPage() {
   const { data: orders, isLoading } = useShopOrders(true)
   const prepare = usePrepareShopOrders()
   const [result, setResult] = useState<PrepareResult | null>(null)
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
   // PRO-1124: once per household; kept after «Rehacer los pedidos» until answered or skipped.
   const [askPostalCode, setAskPostalCode] = useState(false)
-=======
   const { data: redStatus } = useRedStatus()
   const redOn = !!redStatus?.enabled
   const redPct = redStatus?.discountPct
@@ -94,8 +92,13 @@ export default function CompraPage() {
     scrolled.current = true
     card.scrollIntoView({ block: "start" })
   }, [highlight, orders, user, redOn])
-  const rePrepare = () => prepare.mutate({}, { onSuccess: setResult })
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
+  const rePrepare = () =>
+    prepare.mutate({}, {
+      onSuccess: (r) => {
+        setResult(r)
+        if (r.askPostalCode) setAskPostalCode(true)
+      },
+    })
 
   if (authLoading) return <div className="flex min-h-screen items-center justify-center bg-[#FAF6EE] text-eyebrow">Cargando...</div>
   if (!user) return null
@@ -153,16 +156,7 @@ export default function CompraPage() {
             disabled={prepare.isPending || (!shops && !redOn)}
             onClick={() => {
               haptic.light()
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-              prepare.mutate({}, {
-                onSuccess: (r) => {
-                  setResult(r)
-                  if (r.askPostalCode) setAskPostalCode(true)
-                },
-              })
-=======
               rePrepare()
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
             }}
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1A1612] py-4 text-[13px] uppercase tracking-[0.14em] text-[#FAF6EE] disabled:opacity-50"
           >
@@ -172,7 +166,8 @@ export default function CompraPage() {
           {prepare.error && <p role="alert" className="text-[12px] text-[#C65D38]">{prepare.error.message}</p>}
           {result?.red && <RedPrepareNotes info={result.red} onChanged={rePrepare} />}
 
-          {askPostalCode && <PostalCodeQuestion />}
+          {/* The Red asks for the postal code in its own words when it needs it: not twice. */}
+          {askPostalCode && !result?.red?.needsPostalCode && <PostalCodeQuestion />}
 
           {result && (result.skipped.length > 0 || result.unassigned.length > 0 || result.orders.length === 0) && (
             <div className="rounded-xl bg-[#F7F2E7] px-3 py-2 text-[12px] text-[#7A7066]">

@@ -1,10 +1,5 @@
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-import type { Shop, ShopOrder, ShopOrderLine } from '@ona/shared'
-import { POSTAL_CODE_QUESTION, POSTAL_CODE_WHY, SHOP_KIND_LABELS, normalizePhone, resolveBuyRule } from '@ona/shared'
-=======
 import type { RedPrepareInfo, Shop, ShopOrder, ShopOrderLine, ShopOrderStatus } from '@ona/shared'
-import { SHOP_KIND_LABELS, normalizePhone, resolveBuyRule } from '@ona/shared'
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
+import { POSTAL_CODE_QUESTION, POSTAL_CODE_WHY, SHOP_KIND_LABELS, normalizePhone, resolveBuyRule } from '@ona/shared'
 import type { SkillContext, SkillDefinition, SkillResult } from './types.js'
 import { appApiFor, AppApiError, type AppApi } from './appApi.js'
 import { bestMatch, toBuyable } from './appSkills.js'
@@ -212,11 +207,7 @@ const prepareShopOrders: SkillDefinition = {
     'Prepara (o rehace) los pedidos de la compra para las tiendas del usuario a partir de su lista actual. Llámala SIEMPRE que pida la compra, los pedidos o los enlaces de las tiendas, aunque ya los preparases antes en la conversación: la lista cambia y los enlaces anteriores no valen (en el historial salen como "[enlace de un pedido anterior]"; nunca los reutilices). No la llames después de editar: para cambiar un pedido preparado usa edit_shop_order. Reparte cada producto a su frutería, carnicería, pescadería o súper y devuelve un enlace por tienda que abre SU WhatsApp con el pedido escrito. Usala cuando pida "hazme la compra", "haz el pedido", "pídeselo a la frutería". Mimoia no envía nada: lo envía el usuario.',
   parameters: { type: 'object', properties: {}, required: [] },
   async handler(_p, ctx) {
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-    const r = await api(ctx)<{ orders: ShopOrder[]; unassigned: Array<{ name: string }>; skipped: Array<{ name: string }>; pantry?: string[]; hasShops: boolean; askPostalCode?: boolean }>(
-=======
-    const r = await api(ctx)<{ orders: ShopOrder[]; unassigned: Array<{ name: string }>; skipped: Array<{ name: string }>; pantry?: string[]; hasShops: boolean; red?: RedPrepareInfo }>(
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
+    const r = await api(ctx)<{ orders: ShopOrder[]; unassigned: Array<{ name: string }>; skipped: Array<{ name: string }>; pantry?: string[]; hasShops: boolean; red?: RedPrepareInfo; askPostalCode?: boolean }>(
       'POST',
       '/shop-orders/prepare',
       {},
@@ -227,29 +218,20 @@ const prepareShopOrders: SkillDefinition = {
     if (red?.needsPostalCode && !r.orders.length) {
       return toCompra(`Para pedirte la fruta, la carne o el pescado a tiendas de la Red de tu barrio (con un ${red.discountPct} % menos) necesito tu código postal: ponlo en la app, en Compra.`)
     }
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-    // PRO-1124 (D-179): once per household, Legal's question (LEG-506) at the end of the reply.
-    const postal = r.askPostalCode
+    // The Red found nothing for this postal code either: same as without the Red.
+    if (!r.hasShops) return noShops
+    // PRO-1124 (D-179): once per household, Legal's question (LEG-506) at the end of the reply
+    // (not when the Red already asks for the postal code in its own words).
+    const postal = r.askPostalCode && !red?.needsPostalCode
       ? `Al final de tu respuesta, pregunta una sola vez, con estas palabras: «${POSTAL_CODE_QUESTION} ${POSTAL_CODE_WHY}». Si lo da, guárdalo con set_postal_code; si no quiere o no contesta, no insistas. Solo el código postal, nunca la calle.`
       : null
     if (!r.orders.length) return toCompra(['No hay nada pendiente en la lista para pedir (o ya está todo en pedidos abiertos).', postal].filter(Boolean).join('\n'))
-=======
-    // The Red found nothing for this postal code either: same as without the Red.
-    if (!r.hasShops) return noShops
-    if (!r.orders.length) return toCompra('No hay nada pendiente en la lista para pedir (o ya está todo en pedidos abiertos).')
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
     const parts = ['Pedidos preparados. Copia los enlaces TAL CUAL en tu respuesta:', ...r.orders.map(sendLine)]
     if (r.unassigned.length) parts.push(`Sin tienda (no tiene ni súper guardado): ${r.unassigned.map((u) => u.name).join(', ')}.`)
     const pantry = r.pantry ?? []
     const already = r.skipped.filter((s) => !pantry.includes(s.name))
     if (already.length) parts.push(`Ya está en un pedido abierto: ${already.map((s) => s.name).join(', ')}.`)
     if (pantry.length) parts.push(`Doy por hecho que en casa tienes: ${pantry.join(', ')}. Si te falta algo, que lo diga y lo añado.`)
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-    parts.push(
-      'Responde con UNA línea por tienda: las que están listas con su enlace copiado TAL CUAL; las que tienen "antes de enviarlo falta", con esa pregunta (corta) — luego se aplica con edit_shop_order, sin volver a preparar. Termina preguntando si quiere añadir algo más (por ejemplo fruta para la semana): se añade con edit_shop_order y el enlace sigue siendo el mismo. Cuando la tienda conteste, que te reenvíe o pegue su respuesta y la reviso.',
-    )
-    if (postal) parts.push(postal)
-=======
     if (red?.needsPostalCode) parts.push('Para lo que no tiene tienda: que ponga su código postal en la app (Compra) y le busco tiendas de la Red.')
     const kindOf = (k: keyof typeof SHOP_KIND_LABELS) => SHOP_KIND_LABELS[k].toLowerCase()
     for (const q of red?.questions ?? []) parts.push(`Dile que puede elegir en la app (Compra) si lo de ${kindOf(q.kind)} lo pide a ${q.redShop.name} (de la Red, −${red!.discountPct} %) o lo sigue pidiendo en ${q.superName}.`)
@@ -272,7 +254,7 @@ const prepareShopOrders: SkillDefinition = {
     closing.push('Termina preguntando si quiere añadir algo más (por ejemplo fruta para la semana): se añade con edit_shop_order y el enlace sigue siendo el mismo.')
     if (hasOwn) closing.push('Cuando la tienda conteste, que te reenvíe o pegue su respuesta y la reviso.')
     parts.push(closing.join(' '))
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
+    if (postal) parts.push(postal)
     return toCompra(parts.join('\n'), { orderIds: r.orders.map((o) => o.id) })
   },
 }

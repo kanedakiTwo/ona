@@ -18,6 +18,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm'
 import { normalizePostalCode, POSTAL_CODE_INVALID } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { householdMembers, households, users } from '../db/schema.js'
+import { setHouseholdPostalCode } from './red/store.js'
 
 type Db = typeof defaultDb
 
@@ -76,7 +77,9 @@ export async function setPostalCode(userId: string, raw: unknown, db: Db = defau
   const clear = raw == null || (typeof raw === 'string' && raw.trim() === '')
   const postalCode = clear ? null : normalizePostalCode(raw)
   if (!clear && !postalCode) throw new PostalCodeError(POSTAL_CODE_INVALID, 400)
-  await db.update(households).set({ postalCode, postalCodeAskedAt: sql`COALESCE(${households.postalCodeAskedAt}, now())` }).where(eq(households.id, m.householdId))
+  // A code goes through the Red's setter, which also checks the household's Red shops against it.
+  if (postalCode) await setHouseholdPostalCode(m.householdId, postalCode, db)
+  else await db.update(households).set({ postalCode, postalCodeAskedAt: sql`COALESCE(${households.postalCodeAskedAt}, now())` }).where(eq(households.id, m.householdId))
   return { postalCode, asked: true }
 }
 

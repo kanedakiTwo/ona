@@ -782,10 +782,6 @@
     {
       "idx": 116,
       "version": "7",
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-      "when": 1795523544583,
-      "tag": "0116_household_postal_code",
-=======
       "when": 1795536865041,
       "tag": "0116_red_tiendas",
       "breakpoints": true
@@ -865,7 +861,13 @@
       "version": "7",
       "when": 1797093746703,
       "tag": "0127_time_lo_minimo",
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
+      "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1797093806703,
+      "tag": "0128_household_postal_code",
       "breakpoints": true
     }
   ]

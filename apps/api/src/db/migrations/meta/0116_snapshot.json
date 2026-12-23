@@ -1,9 +1,5 @@
 {
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-  "id": "65b89a6e-cdca-455c-bd3c-e91a8a62c911",
-=======
   "id": "7f196662-3858-4415-9441-53bcca8c9c2e",
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
   "prevId": "5782c3c6-0b11-43c3-b3bc-7c7e3b162af0",
   "version": "7",
   "dialect": "postgresql",
@@ -2996,8 +2992,6 @@
           "notNull": true,
           "default": 0
         },
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-=======
         "red_shop_id": {
           "name": "red_shop_id",
           "type": "uuid",
@@ -3011,7 +3005,6 @@
           "notNull": true,
           "default": "'propia'"
         },
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3042,8 +3035,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-=======
         },
         "idx_household_shops_red": {
           "name": "idx_household_shops_red",
@@ -3081,7 +3072,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
         }
       },
       "foreignKeys": {
@@ -3097,8 +3087,6 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-=======
         },
         "household_shops_red_shop_id_red_shops_id_fk": {
           "name": "household_shops_red_shop_id_red_shops_id_fk",
@@ -3112,22 +3100,17 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-      "checkConstraints": {},
-=======
       "checkConstraints": {
         "household_shops_origin_check": {
           "name": "household_shops_origin_check",
           "value": "origin IN ('propia','red')"
         }
       },
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
       "isRLSEnabled": false
     },
     "public.household_staples": {
@@ -3356,20 +3339,12 @@
           "primaryKey": false,
           "notNull": false
         },
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-        "postal_code_asked_at": {
-          "name": "postal_code_asked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-=======
         "red_choices": {
           "name": "red_choices",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
         }
       },
       "indexes": {
@@ -8159,8 +8134,6 @@
       },
       "isRLSEnabled": false
     },
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-=======
     "public.red_settings": {
       "name": "red_settings",
       "schema": "",
@@ -8405,7 +8378,6 @@
       },
       "isRLSEnabled": false
     },
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
     "public.referral_rewards": {
       "name": "referral_rewards",
       "schema": "",
@@ -8744,8 +8716,6 @@
           "primaryKey": false,
           "notNull": false
         },
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-=======
         "red_shop_id": {
           "name": "red_shop_id",
           "type": "uuid",
@@ -8776,7 +8746,6 @@
           "primaryKey": false,
           "notNull": false
         },
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -8852,8 +8821,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-=======
         },
         "idx_shop_orders_red_shop": {
           "name": "idx_shop_orders_red_shop",
@@ -8884,7 +8851,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
         }
       },
       "foreignKeys": {
@@ -8926,8 +8892,6 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-=======
         },
         "shop_orders_red_shop_id_red_shops_id_fk": {
           "name": "shop_orders_red_shop_id_red_shops_id_fk",
@@ -8954,7 +8918,6 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
         }
       },
       "compositePrimaryKeys": {},

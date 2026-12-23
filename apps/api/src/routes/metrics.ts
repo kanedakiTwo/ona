@@ -6,13 +6,10 @@ import { loadMenuWaitReport } from '../services/menuWaitReport.js'
 import { loadMimoCacheWeekly } from '../services/mimoTurnCost.js'
 import { loadCapHits } from '../services/capHits.js'
 import { loadApiSaldo } from '../services/apiSaldo.js'
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-import { loadPostalDemand } from '../services/postalCode.js'
-=======
 import { loadApiPace } from '../services/spendPace.js'
 import { loadDraftRecipes } from '../services/draftRecipes.js'
 import { loadPlanGrantsSummary } from '../services/planGrants.js'
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
+import { loadPostalDemand } from '../services/postalCode.js'
 import { loadFeatureUsageReport } from '../services/featureUsageReport.js'
 import { loadRecipeUsageReport } from '../services/recipeUsageReport.js'
 import { loadAssistantFlags } from '../services/assistantFlags.js'
@@ -26,15 +23,12 @@ import { flagsForAgents } from '../services/agentView.js'
  *     and cost per active household (specs/metrics.md), plus `capHits`: who
  *     reached a spend cap this Madrid month (PRO-1090, services/capHits.ts),
  *     `apiSaldo`: since when Anthropic has no credit (PRO-1101, services/apiSaldo.ts),
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
- *     and `postalDemand`: households per postal code × shop kind they lack, no
- *     group under 3 (PRO-1124, services/postalCode.ts);
-=======
  *     `apiPace`: the month's API spend against its pace line (D-1040, services/spendPace.ts),
  *     `recipes`: drafts waiting for Miguel, by batch (PRO-1119, services/draftRecipes.ts),
- *     and `planGrants`: the gifted Esencial seats — total, in use, free and a
- *     short list by household id prefix (services/planGrants.ts; null if the read fails);
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
+ *     `planGrants`: the gifted Esencial seats — total, in use, free and a
+ *     short list by household id prefix (services/planGrants.ts; null if the read fails),
+ *     and `postalDemand`: households per postal code × shop kind they lack, no
+ *     group under 3 (PRO-1124, services/postalCode.ts);
  *   - GET /admin/usage?days=28[&includeInternal=1] — product analytics from
  *     `usage_events`: counts per day and event, active households, activation
  *     funnel (specs/metrics.md "Usage events"), and `mimoCache`: Mimo's cache
@@ -73,26 +67,17 @@ const flag = (raw: unknown) => raw === '1' || raw === 'true'
 router.get('/admin/metrics', metricsAuth, async (req, res) => {
   try {
     const weeks = intParam(req.query.weeks, 8, 1, 52)
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
     const includeInternal = flag(req.query.includeInternal)
-    const [metrics, capHits, apiSaldo, postalDemand] = await Promise.all([
+    const [metrics, capHits, apiSaldo, apiPace, recipes, planGrants, postalDemand] = await Promise.all([
       loadBusinessMetrics({ weeks, includeInternal }),
-      loadCapHits(),
-      loadApiSaldo(),
-      loadPostalDemand({ includeInternal }),
-    ])
-    res.json({ ...metrics, capHits, apiSaldo, postalDemand })
-=======
-    const [metrics, capHits, apiSaldo, apiPace, recipes, planGrants] = await Promise.all([
-      loadBusinessMetrics({ weeks, includeInternal: flag(req.query.includeInternal) }),
       loadCapHits(),
       loadApiSaldo(),
       loadApiPace(),
       loadDraftRecipes(),
       loadPlanGrantsSummary(),
+      loadPostalDemand({ includeInternal }),
     ])
-    res.json({ ...metrics, capHits, apiSaldo, apiPace, recipes, planGrants })
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
+    res.json({ ...metrics, capHits, apiSaldo, apiPace, recipes, planGrants, postalDemand })
   } catch (err: any) {
     console.error('[metrics] failed:', err?.message ?? err)
     res.status(500).json({ error: 'Internal server error' })

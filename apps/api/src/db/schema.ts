@@ -773,18 +773,16 @@ export const households = pgTable('households', {
    */
   dailyBriefTime: text('daily_brief_time'),
   dinnerCheckinTime: text('dinner_checkin_time'),
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
   /**
-   * PRO-1124 (D-179): the household's Spanish postal code («28012»), asked once
-   * in «Hazme la compra» and changed in Perfil → Tu casa. Only the code, never
-   * the street. `postalCodeAskedAt`: when the question was offered (answered,
-   * skipped or ignored), so it never comes back by itself.
+   * The household's Spanish postal code («28012»), one per household. Red de
+   * tiendas asks it on /compra when needed; PRO-1124 (D-179) asks every
+   * household once in «Hazme la compra» and lets it be changed in Perfil → Tu
+   * casa. Only the code, never the street. `postalCodeAskedAt`: when the
+   * PRO-1124 question was offered (answered, skipped or ignored), so it never
+   * comes back by itself.
    */
   postalCode: text('postal_code'),
   postalCodeAskedAt: timestamp('postal_code_asked_at', { withTimezone: true }),
-=======
-  /** Red de tiendas: the household's postal code (one per household), asked on /compra only when needed. */
-  postalCode: text('postal_code'),
   /** Red de tiendas: kinds the household keeps at its súper ({ fruteria: 'super' }), so it is asked once. */
   redChoices: jsonb('red_choices').notNull().default({}),
   /**
@@ -793,7 +791,6 @@ export const households = pgTable('households', {
    * plan's. Applies to every member (services/householdMimoCap.ts).
    */
   mimoCapEur: real('mimo_cap_eur'),
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
 }, (t) => [
   index('idx_households_owner').on(t.ownerId),
 ])

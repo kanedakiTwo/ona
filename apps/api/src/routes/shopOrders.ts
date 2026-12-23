@@ -187,7 +187,8 @@ router.post('/shop-orders/prepare', paidPlanForOrders, async (req: AuthRequest, 
     }
     const result = await prepareOrders(req.userId!, { listId })
     // PRO-1124 (D-179): the postal code question, once per household (web and Mimo).
-    const askPostalCode = result.hasShops ? await claimPostalCodeQuestion(req.userId!).catch(() => false) : false
+    // Not while the Red asks for it in its own words (red.needsPostalCode): that would spend the once.
+    const askPostalCode = result.hasShops && !result.red?.needsPostalCode ? await claimPostalCodeQuestion(req.userId!).catch(() => false) : false
     res.json({ ...result, askPostalCode })
   } catch (err) {
     fail(res, err, 'POST /shop-orders/prepare')

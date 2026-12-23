@@ -1735,19 +1735,14 @@ describe('skill export coverage', () => {
     // and 92 with get_recipe_of_the_day (PRO-1099, recipeOfTheDay.test.ts).
     // and 94 with get_week_type + set_week_type_slot (D-182 fase 3, weekTypeSkills.test.ts).
     // and 95 with answer_sean_ellis (PRO-334, seanEllisSurvey.test.ts).
-<<<<<<< 4127437493ca7ffbe0f0aa5a6dc70537ee94ab2e
-    // and 96 with set_alert_time (PRO-1301, alertTimes.test.ts)
-    // and 97 with set_postal_code (PRO-1124, postalCode.test.ts).
-    expect(skills.length).toBe(97)
-=======
     // and 96 with set_alert_time (PRO-1301, alertTimes.test.ts).
     // and 97 with set_batch_day (PRO-1046, batchDay.test.ts).
     // and 98 with check_menu_for_baby (PRO-1035, mimoBabyWeek.test.ts).
     // and 100 with forget_allergy + withdraw_health_permission (PRO-1305, chatAllergies tests).
     // and 101 with change_recipe_ingredients (PRO-1415, recipeIngredientEdit tests).
     // and 102 with save_household_person (PRO-1089, fichaMimo.test.ts).
-    expect(skills.length).toBe(102)
->>>>>>> bba27dd3c4dcccd5f97cc3970d02c13afc256a6b
+    // and 103 with set_postal_code (PRO-1124, postalCode.test.ts).
+    expect(skills.length).toBe(103)
   })
 
   it('every skill has a unique name', () => {

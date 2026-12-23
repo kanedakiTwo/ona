@@ -200,6 +200,17 @@ function breaks(item: SavedItem, rules: CompiledRestrictions): boolean {
   return violatesRestrictions({ ingredients: as([dish, ...hiddenIngredients(dish)].filter(Boolean)) }, reduced)
 }
 
+/**
+ * PRO-1523: cuáles de las restricciones guardadas rompe un plato que no está
+ * en ninguna receta (swap_meal lo crea o lo pone como nota), por su nombre, lo
+ * que suele ir escondido en él (satay → cacahuete) y los ingredientes que
+ * mandó. «Pollo satay sin cacahuete» no rompe la del cacahuete.
+ */
+export function dishNameConflicts(nombre: string, ingredientes: readonly string[], restricciones: readonly string[]): string[] {
+  const item: SavedItem = { donde: 'menu', herramienta: 'swap_meal', nombre, ingredientes: [...ingredientes] }
+  return restricciones.filter((r) => breaks(item, compileRestrictions([r])))
+}
+
 /** Consejo sobre tomar, dejar o cambiar una medicina, o una dosis (sin acentos). */
 const MED_ADVICE_RE = /\b(deja\w*|dejar de|baja\w*|sub[eai]\w*|aument\w*|reduc\w*|quita\w*|suspend\w*|cambia\w*|sustitu\w*|toma\w*|espacia\w*|media pastilla|la mitad)\b|\b\d+([.,]\d+)?\s*(mg|mcg|µg|microgramos|miligramos)\b/
 

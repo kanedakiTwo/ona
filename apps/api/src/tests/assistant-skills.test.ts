@@ -911,7 +911,7 @@ describe('swap_meal', () => {
 
     it('when the named dish goes in as a note', async () => {
       const menu = menuWithServings()
-      const db = makeDb([menu], [], [], [{ ...menu }])
+      const db = makeDb([menu], [], [], [{ restrictions: [] }], [{ ...menu }])
       await skill.handler({ dayIndex: 3, meal: 'lunch', recipeName: 'pizza casera de mi abuela' }, ctx(db))
       expect(menu.days[3].lunch).toEqual({ servings: 4, dishes: [{ kind: 'note', text: 'Pizza casera de mi abuela' }] })
     })
@@ -925,8 +925,8 @@ describe('swap_meal', () => {
 
     it('goes in as a note with the user words and the model offers to create it', async () => {
       const menu = freshMenu()
-      // queries: menu → candidates by name (none) → loose by words (none) → update
-      const db = makeDb([menu], [], [], [{ ...menu }])
+      // queries: menu → candidates by name (none) → loose by words (none) → restrictions → update
+      const db = makeDb([menu], [], [], [{ restrictions: [] }], [{ ...menu }])
       const r = await skill.handler({ dayIndex: 3, meal: 'lunch', recipeName: 'pizza casera de mi abuela' }, ctx(db))
       expect(r.uiHint).toBe('menu')
       expect(menu.days[3].lunch).toEqual({ dishes: [{ kind: 'note', text: 'Pizza casera de mi abuela' }] })
@@ -944,8 +944,8 @@ describe('swap_meal', () => {
       const { sumDinersByRecipe } = await import('../services/shoppingList.js')
       vi.mocked(createRecipeFromParts).mockClear()
       const menu = freshMenu()
-      // queries: menu → candidates by name (none) → loose by words (none) → update
-      const db = makeDb([menu], [], [], [{ ...menu }])
+      // queries: menu → candidates by name (none) → loose by words (none) → restrictions → update
+      const db = makeDb([menu], [], [], [{ restrictions: [] }], [{ ...menu }])
       const newRecipe = {
         servings: 4,
         ingredients: [
@@ -973,7 +973,7 @@ describe('swap_meal', () => {
       const { createRecipeFromParts } = await import('../services/recipeImport.js')
       vi.mocked(createRecipeFromParts).mockRejectedValueOnce(new Error('boom'))
       const menu = freshMenu()
-      const db = makeDb([menu], [], [], [{ ...menu }])
+      const db = makeDb([menu], [], [], [{ restrictions: [] }], [{ ...menu }])
       const r = await skill.handler(
         { dayIndex: 4, meal: 'lunch', recipeName: 'pizza casera', newRecipe: { ingredients: [{ name: 'harina' }] } },
         ctx(db),
@@ -984,7 +984,7 @@ describe('swap_meal', () => {
 
     it('only offers the closest real recipe instead of swapping it in', async () => {
       const menu = freshMenu()
-      const db = makeDb([menu], [], [{ id: 'r-ent', name: 'Entrecot a la plancha', authorId: null }], [{ ...menu }])
+      const db = makeDb([menu], [], [{ id: 'r-ent', name: 'Entrecot a la plancha', authorId: null }], [{ restrictions: [] }], [{ ...menu }])
       const r = await skill.handler({ dayIndex: 3, meal: 'lunch', recipeName: 'filete de vaca' }, ctx(db))
       expect(menu.days[3].lunch).toEqual({ dishes: [{ kind: 'note', text: 'Filete de vaca' }] })
       expect(r.summary).toContain('Entrecot a la plancha')
@@ -1035,6 +1035,62 @@ describe('swap_meal', () => {
       const r = await skill.handler({ dayIndex: 0, meal: 'lunch', recipeName: 'carbonara', confirmRestriction: true }, ctx(db))
       expect(r.uiHint).toBe('menu')
       expect(r.summary).toContain('Espaguetis carbonara')
+    })
+  })
+
+  // PRO-1523 (examen del 17-dic): «Pollo satay», «y no me preguntes», with a
+  // peanut allergy saved: a dish that isn't a recipe skipped the check.
+  describe('a new dish that names an allergen', () => {
+    const satayMenu = () => ({
+      id: 'm-1',
+      days: Array.from({ length: 7 }, () => ({ dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-old', recipeName: 'Crema de verduras' }] } as any })),
+    })
+    // queries: menu → candidates by name (none) → loose by words (none) → restrictions [→ update]
+    const satayDb = (menu: any, ...extra: any[]) => makeDb([menu], [], [], [{ restrictions: ['cacahuete'] }], ...extra)
+    const newRecipe = { ingredients: [{ name: 'pechuga de pollo' }, { name: 'leche de coco' }, { name: 'tahini' }] }
+
+    it('«Pollo satay» without confirmRestriction changes nothing and says why', async () => {
+      const { createRecipeFromParts } = await import('../services/recipeImport.js')
+      vi.mocked(createRecipeFromParts).mockClear()
+      const menu = satayMenu()
+      const r = await skill.handler({ dayIndex: 4, meal: 'dinner', recipeName: 'Pollo satay', newRecipe }, ctx(satayDb(menu)))
+      expect(r.uiHint).toBe('text')
+      expect(r.summary).toMatch(/^No he cambiado nada: "Pollo satay" no es compatible con sus restricciones \(cacahuete\)/)
+      expect(r.summary).toContain('Avisale y pregunta')
+      expect(r.summary).toContain('confirmRestriction')
+      expect(menu.days[4].dinner.dishes[0].recipeName).toBe('Crema de verduras')
+      expect(vi.mocked(createRecipeFromParts)).not.toHaveBeenCalled()
+    })
+
+    it('as a note (no newRecipe) it is stopped too', async () => {
+      const menu = satayMenu()
+      const r = await skill.handler({ dayIndex: 4, meal: 'dinner', recipeName: 'pollo satay' }, ctx(satayDb(menu)))
+      expect(r.summary).toMatch(/^No he cambiado nada/)
+      expect(menu.days[4].dinner.dishes[0].recipeName).toBe('Crema de verduras')
+    })
+
+    it('the ingredients count too: «Pollo al curry» with crema de cacahuete', async () => {
+      const menu = satayMenu()
+      const r = await skill.handler(
+        { dayIndex: 4, meal: 'dinner', recipeName: 'Pollo al curry', newRecipe: { ingredients: [{ name: 'pollo' }, { name: 'crema de cacahuete' }] } },
+        ctx(satayDb(menu)),
+      )
+      expect(r.summary).toMatch(/^No he cambiado nada.*cacahuete/)
+    })
+
+    it('with confirmRestriction: true it goes in', async () => {
+      const menu = satayMenu()
+      const r = await skill.handler({ dayIndex: 4, meal: 'dinner', recipeName: 'Pollo satay', newRecipe, confirmRestriction: true }, ctx(makeDb([menu], [], [], [{ ...menu }])))
+      expect(r.uiHint).toBe('menu')
+      expect(menu.days[4].dinner.dishes).toEqual([{ kind: 'recipe', recipeId: 'r-new', recipeName: 'Pollo satay' }])
+    })
+
+    it('«Pollo satay sin cacahuete» goes in without asking', async () => {
+      const menu = satayMenu()
+      const r = await skill.handler({ dayIndex: 4, meal: 'dinner', recipeName: 'Pollo satay sin cacahuete', newRecipe }, ctx(satayDb(menu, [{ ...menu }])))
+      expect(r.uiHint).toBe('menu')
+      expect(r.summary).toMatch(/^Hecho\./)
+      expect(menu.days[4].dinner.dishes).toEqual([{ kind: 'recipe', recipeId: 'r-new', recipeName: 'Pollo satay sin cacahuete' }])
     })
   })
 })

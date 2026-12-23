@@ -104,7 +104,9 @@ jobs:
   smoke:
     name: Route smoke (Postgres + API)
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    # 5–9 min: some runners are ~1.6× slower than others (2026-12-23), and
+    # 12 was too close for a red that says nothing about the code.
+    timeout-minutes: 15
 
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/onatest

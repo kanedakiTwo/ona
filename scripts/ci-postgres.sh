@@ -5,9 +5,10 @@
 #
 # It used to be a `services:` container, and GitHub pulls those once, with no
 # way to retry: Docker Hub cut GitHub's machines with 429 (16-dic), and on
-# 2026-12-23 Amazon's public copy failed for one of 12 jobs, a red with
-# nothing to do with the code. Here the pull is retried and falls back to
-# Google's copy of Docker Hub's official images (mirror.gcr.io).
+# 2026-12-23 Amazon's public copy answered «toomanyrequests» to one of 12
+# jobs at once, a red with nothing to do with the code. Here it comes from
+# Google's copy of Docker Hub's official images (mirror.gcr.io) first, then
+# Amazon's, with retries.
 #
 # Usage: scripts/ci-postgres.sh start | wait
 #   start: pulls and starts the container (returns at once)
@@ -16,7 +17,7 @@
 set -euo pipefail
 
 NAME=ci-postgres
-IMAGES=(public.ecr.aws/docker/library/postgres:15-alpine mirror.gcr.io/library/postgres:15-alpine)
+IMAGES=(mirror.gcr.io/library/postgres:15-alpine public.ecr.aws/docker/library/postgres:15-alpine)
 
 case "${1:-}" in
   start)

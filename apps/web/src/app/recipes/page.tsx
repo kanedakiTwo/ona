@@ -33,6 +33,7 @@ import { CatalogueWaitlistCta } from "@/components/recipes/RecipeWaitlistCta"
 import { MonthMenuCard } from "@/components/recipes/MonthMenuCard"
 import { YourRecipesLinks } from "@/components/recipes/YourRecipesLinks"
 import { SeasonalProduceRow } from "@/components/recipes/SeasonalProduceRow"
+import { rememberSignupAttribution } from "@/lib/signupAttribution"
 
 const SCOPE_KEY = "ona.recipes.scope"
 
@@ -95,6 +96,10 @@ export default function RecipesPage() {
     const saved = readScope()
     if (saved) setScope(saved)
   }, [])
+  // A campaign link to the catalogue (`?ref=`, `utm_*`) counts at sign-up (D-1067).
+  useEffect(() => {
+    if (signedOut) rememberSignupAttribution()
+  }, [signedOut])
 
   function setScopeAndPersist(next: CatalogScope) {
     setScope(next)

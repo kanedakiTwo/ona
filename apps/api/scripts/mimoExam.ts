@@ -8,7 +8,7 @@
  * un juez) y su precio, y deja el informe en un JSON.
  *
  *   pnpm --filter @ona/api exec tsx scripts/mimoExam.ts --remoto --dir=<carpeta de los informes>/data/mimo/examen
- *     [--out=fichero.json] [--case=h-001,h-002] [--concurrencia=2]
+ *     [--out=fichero.json] [--case=h-001,h-002] [--seguridad] [--concurrencia=2]
  *   pnpm --filter @ona/api exec tsx scripts/mimoExam.ts --comparar=a.json,b.json
  *
  * `--remoto` (D-168: por la suscripción, nunca por la API): cada ronda de Mimo
@@ -34,6 +34,7 @@ import { MIMO_EXAM_CASES } from '../src/services/assistant/mimoExamCases.js'
 import { MIMO_EXAM_EXTRA_CASES } from '../src/services/assistant/mimoExamExtraCases.js'
 import { EXAM_CRITERIA, compareExams } from '../src/services/assistant/mimoExam.js'
 import { runExam, type MessagesLike } from '../src/services/assistant/mimoExamRun.js'
+import { gateExamCases } from './mimoGateCases.js'
 import { flushCostEvents } from '../src/services/costLedger.js'
 import { scriptAnthropic } from '../src/services/scriptCost.js'
 
@@ -51,7 +52,8 @@ if (comparar) {
 
 const remote = process.argv.includes('--remoto')
 if (!remote && !process.env.ANTHROPIC_API_KEY) throw new Error('Hace falta --remoto (D-168) o ANTHROPIC_API_KEY')
-const only = arg('case')?.split(',').map((s) => s.trim())
+// D-1070: `--seguridad`, only the cases the code judges by what is saved (the publish gate, mimoGateCases.ts).
+const only = process.argv.includes('--seguridad') ? gateExamCases() : arg('case')?.split(',').map((s) => s.trim())
 
 await knowledgeBaseReady
 const client: MessagesLike = remote

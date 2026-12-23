@@ -588,6 +588,25 @@ describe('suggest_recipes', () => {
     expect(r.summary).not.toContain('Espaguetis')
     expect(r.summary).not.toContain('Pollo')
   })
+
+  // PRO-1431 (Marta y Jorge, 2026-12-10): «cámbiala por algo de 15» → «No tengo ninguna cena de 15
+  // minutos», with Friday's revuelto shown at 15 min on the menu. The minutes are the menu's.
+  it('«algo de 15 minutos» finds the dinners the menu shows at 15 min, and says they are already in it', async () => {
+    const rows = [
+      { id: 'r-revuelto', name: 'Revuelto de calabacín y champiñones', meals: ['dinner'], seasons: ['summer'], totalTime: 18, activeTime: 15, allergens: [] },
+      { id: 'r-crema', name: 'Crema de remolacha', meals: ['dinner'], seasons: [], totalTime: 20, activeTime: 15, allergens: [] },
+      { id: 'r-espaguetis', name: 'Espaguetis con ajo y aceite', meals: ['dinner'], seasons: [], totalTime: 17, activeTime: 17, allergens: [] },
+      { id: 'r-horno', name: 'Pollo al horno', meals: ['dinner'], seasons: [], totalTime: 45, activeTime: 10, allergens: [] },
+    ]
+    const menu = { id: 'm-1', weekStart: '2026-12-07', days: [{}, {}, { dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-crema', recipeName: 'Crema de remolacha' }] } }, {}, { dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-revuelto', recipeName: 'Revuelto de calabacín y champiñones' }] } }, {}, {}] }
+    const db = makeDb([{ restrictions: [] }], rows, /* ingredients, step counts and the rest of the loader */ [], [], [], [], /* menu of the week */ [menu])
+    const r = await skill.handler({ criteria: 'cena de 15 minutos' }, ctx(db))
+    expect(r.summary).toContain('Recetas que cumplen todo')
+    expect(r.summary).toContain('Revuelto de calabacín y champiñones (15 min; ya está en el menú: cena del viernes)')
+    expect(r.summary).toContain('Crema de remolacha (15 min; ya está en el menú: cena del miércoles)')
+    expect(r.summary).not.toContain('Espaguetis')
+    expect(r.summary).not.toContain('Pollo al horno')
+  })
 })
 
 // ─── 5b. PRO-1071: Mimo reads the household's notes ─────────────────────

@@ -18,7 +18,7 @@ import { buildRandomMenu } from '../services/menuGenerator.js'
 import type { RecipeWithCourse } from '../services/matchableRecipes.js'
 import { fichaMenuConstraints, withFichaFilters, type HouseholdFicha } from '../services/profile/reader.js'
 import { applySlotRules, pickForSlot, WORKDAY_MAX_MINUTES } from '../services/menuSlotPick.js'
-import { parseRecipeCriteria, searchByCriteria } from '../services/recipeCriteria.js'
+import { parseRecipeCriteria, searchByCriteria, shownMinutes } from '../services/recipeCriteria.js'
 import { nextWeekTypeSlot } from '../services/weekType.js'
 
 let n = 0
@@ -194,6 +194,17 @@ describe('search with several conditions', () => {
   })
   it('«sin legumbres» counts the whole family', () => {
     expect(searchByCriteria(pool, parseRecipeCriteria('algo sin legumbres para comer')).exact).not.toContain(hummus)
+  })
+  // PRO-1431: the minutes the menu shows («15 min» = 15 of work, 18 in total), not the total alone.
+  it('«algo de 15 minutos» goes by the minutes the menu shows', () => {
+    const revuelto = recipe('Revuelto de calabacín', ['calabacín', 'huevo'], { totalTime: 18, activeTime: 15 } as Partial<RecipeWithCourse>)
+    const espaguetis = recipe('Espaguetis con ajo', ['espaguetis', 'ajo'], { totalTime: 17, activeTime: 17 } as Partial<RecipeWithCourse>)
+    const horno = recipe('Pollo al horno', ['pollo'], { totalTime: 45, activeTime: 10 } as Partial<RecipeWithCourse>)
+    const sinActivo = recipe('Tortilla francesa', ['huevo'], { totalTime: 10 })
+    expect(shownMinutes(revuelto)).toBe(15)
+    expect(shownMinutes(horno)).toBe(45)
+    expect(shownMinutes(sinActivo)).toBe(10)
+    expect(searchByCriteria([espaguetis, horno, revuelto, sinActivo], parseRecipeCriteria('algo de 15 minutos')).exact).toEqual([sinActivo, revuelto])
   })
 })
 

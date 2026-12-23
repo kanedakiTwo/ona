@@ -22,6 +22,7 @@ import {
   MESA_OK_TAG,
   MESA_RETIRED_TAG,
   RETIRED_RECIPE_TAG,
+  mesaNoMotivos,
   type Course,
   type MesaNoInput,
   type MesaQueue,
@@ -45,10 +46,12 @@ const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ?
 
 /**
  * Pure: does this catalogue draft wait for her yes? Not judged yet, no
- * allergen doubt, no audit issue.
+ * allergen doubt, no audit issue, and no fix of hers held for Miguel
+ * (`MESA_FIX_TAG`, «Arreglar»: back once the recipe is fixed).
  */
-export function inMesaQueue(source: Partial<CatalogSourceInfo> | null | undefined): boolean {
+export function inMesaQueue(source: Partial<CatalogSourceInfo> | null | undefined, internalTags?: readonly string[] | null): boolean {
   const s = source ?? {}
+  if ((internalTags ?? []).includes(MESA_FIX_TAG)) return false
   if (typeof s.reviewOk === 'boolean') return false
   if (s.allergenDoubt) return false
   return !(Array.isArray(s.auditIssues) && s.auditIssues.length > 0)
@@ -89,6 +92,7 @@ function queueWhere() {
     sql`NOT (coalesce(${recipes.catalogSource}, '{}'::jsonb) ? 'reviewOk')`,
     sql`coalesce((${recipes.catalogSource}->>'allergenDoubt')::boolean, false) = false`,
     sql`jsonb_array_length(coalesce(${recipes.catalogSource}->'auditIssues', '[]'::jsonb)) = 0`,
+    sql`NOT (${tagsOf} @> ARRAY[${MESA_FIX_TAG}]::text[])`,
   )
 }
 
@@ -175,6 +179,30 @@ const COLUMNS = {
 }
 
 /**
+ * «Revisarla» from the catalogue (17-dic): one recipe she opened herself, as
+ * her card, if it still waits for her answer (a catalogue draft in her queue,
+ * or a published one she hasn't answered); else null.
+ */
+export async function loadQueuedCard(id: string, db: Db = defaultDb): Promise<MesaRecipe | null> {
+  const [row] = await db
+    .select({ ...COLUMNS, internalTags: recipes.internalTags })
+    .from(recipes)
+    .where(and(eq(recipes.id, id), isNull(recipes.authorId)))
+  if (!row) return null
+  const queued =
+    row.status === DRAFT
+      ? inMesaQueue(row.catalogSource as Partial<CatalogSourceInfo> | null, row.internalTags)
+      : row.status === PUBLISHED && inPublishedReview(row.internalTags)
+  return queued ? mesaRecipeView(row as MesaRow) : null
+}
+
+/** One recipe as her card shows it, as it is now (after «Arreglar»), or null. */
+export async function loadMesaCard(id: string, db: Db = defaultDb): Promise<MesaRecipe | null> {
+  const [row] = await db.select(COLUMNS).from(recipes).where(eq(recipes.id, id))
+  return row ? mesaRecipeView(row as MesaRow) : null
+}
+
+/**
  * Pure (D-1065): which published recipes fill the rest of her sitting — the
  * most used first (times in a menu plus times cooked), then the oldest.
  */
@@ -257,7 +285,7 @@ async function lockQueued(tx: Tx, id: string) {
     .where(and(eq(recipes.id, id), isNull(recipes.authorId)))
     .for('update')
   if (!row) return null
-  const queued = row.status === DRAFT ? inMesaQueue(row.catalogSource) : row.status === PUBLISHED && inPublishedReview(row.internalTags)
+  const queued = row.status === DRAFT ? inMesaQueue(row.catalogSource, row.internalTags) : row.status === PUBLISHED && inPublishedReview(row.internalTags)
   if (!queued) return null
   return { ...row, kind: row.status === DRAFT ? ('nueva' as const) : ('publicada' as const), source: (row.catalogSource ?? {}) as Partial<CatalogSourceInfo> }
 }
@@ -268,7 +296,7 @@ async function reviewPublished(
   row: { id: string; name: string; internalTags: string[] | null },
   verdict: 'bien' | 'mirar' | 'retirar',
   reviewerId: string,
-  reason?: { motivo: string; nota: string | null },
+  reason?: { motivos: string[]; nota: string | null },
 ) {
   const add = verdict === 'bien' ? [MESA_OK_TAG] : verdict === 'mirar' ? [MESA_FIX_TAG] : [RETIRED_RECIPE_TAG, MESA_RETIRED_TAG]
   await tx.update(recipes).set({ internalTags: withTags(row.internalTags, add) }).where(eq(recipes.id, row.id))
@@ -277,7 +305,7 @@ async function reviewPublished(
     action: 'catalog_recipe.review',
     targetType: 'recipe',
     targetId: row.id,
-    payload: { name: row.name, by: 'mesa', verdict, ...(reason ? { reason: reason.motivo, note: reason.nota } : {}) },
+    payload: { name: row.name, by: 'mesa', verdict, ...(reason ? { reason: reason.motivos[0], reasons: reason.motivos, note: reason.nota } : {}) },
   }, tx)
 }
 
@@ -290,15 +318,16 @@ export async function rejectFromMesa(id: string, input: MesaNoInput, reviewerId:
   return db.transaction(async (tx) => {
     const row = await lockQueued(tx, id)
     if (!row) return { ok: false, code: 'NOT_FOUND' } as const
+    const motivos = mesaNoMotivos(input)
     if (row.kind === 'publicada') {
-      await reviewPublished(tx, row, input.retirar ? 'retirar' : 'mirar', reviewerId, { motivo: input.motivo, nota: text(input.nota) })
+      await reviewPublished(tx, row, input.retirar ? 'retirar' : 'mirar', reviewerId, { motivos, nota: text(input.nota) })
       return { ok: true, id, name: row.name } as const
     }
     const at = new Date().toISOString()
-    const rejection = { reason: input.motivo, note: text(input.nota), by: 'revisora', at }
+    const rejection = { reason: motivos[0], reasons: motivos, note: text(input.nota), by: 'revisora', at }
     const catalogSource = { ...row.source, reviewOk: false, reviewedAt: at, rejection } as CatalogSourceInfo
     await tx.update(recipes).set({ catalogSource }).where(eq(recipes.id, id))
-    await record({ adminId: reviewerId, action: 'catalog_draft.discard', targetType: 'recipe', targetId: id, payload: { name: row.name, batch: row.importBatch, by: 'mesa', reason: input.motivo, note: rejection.note } }, tx)
+    await record({ adminId: reviewerId, action: 'catalog_draft.discard', targetType: 'recipe', targetId: id, payload: { name: row.name, batch: row.importBatch, by: 'mesa', reason: motivos[0], reasons: motivos, note: rejection.note } }, tx)
     return { ok: true, id, name: row.name } as const
   })
 }
@@ -390,6 +419,6 @@ export async function approveFromMesa(
       return { ok: true, id, name: locked.name, batch: locked.importBatch ?? 'catalogo', waitingPhoto: false } as const
     })
   }
-  if (!row || row.status !== DRAFT || !inMesaQueue(row.catalogSource)) return { ok: false, code: 'NOT_FOUND' }
+  if (!row || row.status !== DRAFT || !inMesaQueue(row.catalogSource, row.internalTags)) return { ok: false, code: 'NOT_FOUND' }
   return publish(id, reviewerId)
 }

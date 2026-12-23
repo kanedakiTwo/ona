@@ -167,7 +167,7 @@ export type CatalogRecipeEditResult =
   | { ok: false; code: 'LINT'; errors: LintIssue[]; warnings: LintIssue[] }
 
 /** The catalogue recipe as a full write input, plus its saved allergens. */
-async function loadCatalogRecipe(id: string, db: Db): Promise<{ input: RecipeWriteInput; name: string; allergens: string[] } | null> {
+export async function loadCatalogRecipe(id: string, db: Db): Promise<{ input: RecipeWriteInput; name: string; allergens: string[] } | null> {
   const [row] = await db.select().from(recipes).where(eq(recipes.id, id)).limit(1)
   if (!row || row.authorId !== null) return null
   const ings = await db.select().from(recipeIngredients).where(eq(recipeIngredients.recipeId, id)).orderBy(asc(recipeIngredients.displayOrder))

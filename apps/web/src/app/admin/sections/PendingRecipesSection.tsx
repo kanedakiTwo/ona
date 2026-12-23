@@ -17,7 +17,7 @@
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { ApiError } from "@/lib/api"
-import { MESA_NO_REASON_LABEL, type CatalogDraftBatchView, type CatalogDraftView, type MesaFixView, type MesaNoReason } from "@ona/shared"
+import { mesaNoMotivosText, type CatalogDraftBatchView, type CatalogDraftView, type MesaFixView } from "@ona/shared"
 import { DISPLAY_UI } from "@/components/recipes/RecipeCard"
 import { RecipeCover } from "@/components/menu/RecipeCover"
 import { useCatalogDrafts, useDraftAction, usePublishBatch } from "@/hooks/useCatalogReview"
@@ -62,7 +62,7 @@ function MesaFixes({ fixes }: { fixes: MesaFixView[] }) {
         {fixes.map((f) => (
           <li key={f.id} className="text-[14px] text-ink">
             <Link href={`/recipes/${f.id}`} className="font-medium underline-offset-2 hover:underline">{f.name}</Link>
-            <span className="text-ink-mid"> · {f.reason && f.reason in MESA_NO_REASON_LABEL ? MESA_NO_REASON_LABEL[f.reason as MesaNoReason] : "sin motivo"}</span>
+            <span className="text-ink-mid"> · {f.reasons.length ? mesaNoMotivosText(f.reasons) : "sin motivo"}</span>
             {f.note && <span className="text-ink-mid"> · «{f.note}»</span>}
           </li>
         ))}

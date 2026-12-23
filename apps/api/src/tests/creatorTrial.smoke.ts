@@ -59,7 +59,11 @@ async function expectTrial(token: string, trialDays: number, betaFirstChargeAt: 
   const t = await trial(token)
   expect(t.trialDays).toBe(trialDays)
   if (inBeta) {
-    expect(t.firstChargeAt).toBe(betaFirstChargeAt)
+    // At least 15 days from today to the first charge (the legal notice): from
+    // 14 December at 12:00 the 29th is too close, so the 30th (PRO-1334).
+    const tooClose = Date.now() + MIN_DAYS_CARD_TO_CHARGE * DAY_MS > Date.parse(betaFirstChargeAt)
+    const expected = tooClose ? new Date(Date.parse(betaFirstChargeAt) + DAY_MS).toISOString() : betaFirstChargeAt
+    expect(t.firstChargeAt).toBe(expected)
     return
   }
   // Noon (Madrid) of the day the trial ends, never before the card's 15 days.

@@ -10,7 +10,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { NextFunction, Response } from 'express'
-import { MESA_FIX_TAG, MESA_OK_TAG, MESA_RETIRED_TAG, RETIRED_RECIPE_TAG, mesaNoSchema, mesaTagsPatchSchema } from '@ona/shared'
+import { MESA_FIX_TAG, MESA_OK_TAG, MESA_RETIRED_TAG, RETIRED_RECIPE_TAG, mesaNoMotivos, mesaNoMotivosText, mesaNoSchema, mesaTagsPatchSchema } from '@ona/shared'
 import { inMesaQueue, inPublishedReview, mesaRecipeView, pickPublished, tagColumns, withTags, type MesaRow } from '../services/mesa.js'
 import { roleForEmail } from '../services/adminEmails.js'
 import { canOpenDrafts, isHiddenDraft } from '../services/recipeVisibility.js'
@@ -34,6 +34,11 @@ describe('inMesaQueue · qué borradores esperan su sí', () => {
   it('never one already judged, yes or no', () => {
     expect(inMesaQueue({ ...base, reviewOk: true })).toBe(false)
     expect(inMesaQueue({ ...base, reviewOk: false })).toBe(false)
+  })
+
+  it('never one whose «Arreglar» was held for Miguel (back once the recipe is fixed)', () => {
+    expect(inMesaQueue(base, ['mesa_mirar'])).toBe(false)
+    expect(inMesaQueue(base, ['otra'])).toBe(true)
   })
 })
 
@@ -111,6 +116,18 @@ describe('los cuerpos que aceptan las rutas', () => {
     expect(mesaNoSchema.safeParse({ motivo: 'no_casera', nota: 'lleva nata' }).success).toBe(true)
     expect(mesaNoSchema.safeParse({}).success).toBe(false)
     expect(mesaNoSchema.safeParse({ motivo: 'otra cosa' }).success).toBe(false)
+  })
+
+  it('«No» with several reasons (17-dic), in the order of the list and without repeats', () => {
+    expect(mesaNoSchema.safeParse({ motivos: ['repetida', 'complicada'] }).success).toBe(true)
+    expect(mesaNoSchema.safeParse({ motivos: [] }).success).toBe(false)
+    expect(mesaNoSchema.safeParse({ motivos: ['otra cosa'] }).success).toBe(false)
+    expect(mesaNoMotivos({ motivos: ['repetida', 'complicada', 'repetida'] })).toEqual(['complicada', 'repetida'])
+    expect(mesaNoMotivos({ motivo: 'no_casera' })).toEqual(['no_casera'])
+    expect(mesaNoMotivos({ motivo: 'no_casera', motivos: ['repetida'] })).toEqual(['repetida'])
+    expect(mesaNoMotivosText(['complicada', 'repetida'])).toBe('es muy complicada y ya hay otra igual')
+    expect(mesaNoMotivosText(['complicada', 'no_casera', 'repetida'])).toBe('es muy complicada, no es casera y ya hay otra igual')
+    expect(mesaNoMotivosText(['le_falta'])).toBe('le falta algo')
   })
 
   it('a label change needs at least one label, and no meal left at all is refused', () => {

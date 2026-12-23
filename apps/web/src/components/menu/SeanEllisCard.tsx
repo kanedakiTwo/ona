@@ -48,7 +48,7 @@ export function SeanEllisCard() {
       <section
         data-testid="sean-ellis"
         role="status"
-        className="mx-5 mt-3 flex items-center justify-between gap-3 rounded-[18px] border border-border-soft bg-paper p-[18px] lg:mx-0"
+        className="mx-5 mt-3 flex items-center justify-between gap-3 rounded-[18px] border border-border-soft bg-paper p-[18px] md:mx-0"
       >
         <p className="m-0 text-[15px] leading-[1.5] text-ink">¡Gracias! Nos ayuda a decidir qué mejorar.</p>
         <button type="button" onClick={close} className="min-h-[44px] shrink-0 rounded-full border border-border px-[18px] text-[14px] text-ink">
@@ -62,7 +62,7 @@ export function SeanEllisCard() {
     <section
       data-testid="sean-ellis"
       aria-labelledby="sean-ellis-title"
-      className="mx-5 mt-3 flex flex-col gap-3 rounded-[18px] border border-border-soft bg-paper p-[18px] lg:mx-0"
+      className="mx-5 mt-3 flex flex-col gap-3 rounded-[18px] border border-border-soft bg-paper p-[18px] md:mx-0"
     >
       <p className="m-0 text-[11.2px] font-medium uppercase tracking-[0.18em] text-terracotta-deep">Una pregunta rápida</p>
       <h2 id="sean-ellis-title" className="m-0 font-display text-[20px] font-[650] leading-[1.15] text-ink">

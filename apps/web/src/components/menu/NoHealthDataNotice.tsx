@@ -59,7 +59,7 @@ export function NoHealthDataNotice() {
     <div
       role="status"
       data-testid="no-health-data-notice"
-      className="mx-5 mt-3 flex items-start gap-3 rounded-2xl border border-[#E8C9BB] bg-[#FDF3EE] px-4 py-3 text-[13px] text-[#1A1612] lg:mx-0"
+      className="mx-5 mt-3 flex items-start gap-3 rounded-2xl border border-[#E8C9BB] bg-[#FDF3EE] px-4 py-3 text-[13px] text-[#1A1612] md:mx-0"
     >
       <p className="flex-1">
         {NO_HEALTH_DATA_NOTICE}.{" "}

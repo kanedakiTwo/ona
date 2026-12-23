@@ -61,7 +61,7 @@ export function EmailConfirmNotice() {
     <section
       data-testid="email-confirm-notice"
       aria-label="Confirma tu correo"
-      className="mx-5 mt-3 rounded-2xl border border-border-soft bg-paper px-4 py-4 lg:mx-0"
+      className="mx-5 mt-3 rounded-2xl border border-border-soft bg-paper px-4 py-4 md:mx-0"
     >
       <p className="font-serif-text text-[18px] font-[650] leading-snug text-ink">Confirma tu correo</p>
       <p className="mt-1 text-[14px] leading-relaxed text-ink-muted">

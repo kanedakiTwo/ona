@@ -71,10 +71,12 @@ const weekDish = (page: Page, d: number, meal: string) =>
 
 /**
  * Mouse drag past dnd-kit's 8 px activation. `inWeek` centres «La semana»
- * first, clear of dnd-kit's edge auto-scroll.
+ * first, clear of dnd-kit's edge auto-scroll; otherwise, the source.
  */
 async function dragTo(page: Page, source: Locator, target: Locator, { inWeek = true } = {}) {
   if (inWeek) await page.getByTestId('week-columns').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  // The hero row sits under «La semana» since PRO-1508: bring it on screen.
+  else await source.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const s = (await source.boundingBox())!
   const t = (await target.boundingBox())!
   await page.mouse.move(s.x + s.width / 2, s.y + Math.min(40, s.height / 2))

@@ -35,7 +35,7 @@ export function AfinaNoticeCard() {
     <section
       data-testid="afina-notice"
       aria-labelledby="afina-notice-title"
-      className="mx-5 mt-3 flex flex-col gap-3 rounded-[18px] border border-border-soft bg-paper p-[18px] lg:mx-0"
+      className="mx-5 mt-3 flex flex-col gap-3 rounded-[18px] border border-border-soft bg-paper p-[18px] md:mx-0"
     >
       <p className="m-0 text-[11.2px] font-medium uppercase tracking-[0.18em] text-terracotta-deep">Aviso</p>
       <h2 id="afina-notice-title" className="m-0 font-display text-[20px] font-[650] leading-[1.15] text-ink">

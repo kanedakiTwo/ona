@@ -23,7 +23,7 @@ export function PendingSignUpCard() {
     <section
       data-testid="pending-sign-up"
       aria-label="Termina tu alta"
-      className="mx-5 mt-3 rounded-2xl border border-border-soft bg-paper px-4 py-4 lg:mx-0"
+      className="mx-5 mt-3 rounded-2xl border border-border-soft bg-paper px-4 py-4 md:mx-0"
     >
       <p className="font-serif-text text-[18px] font-[650] leading-snug text-ink">Te quedan unas preguntas del alta</p>
       <p className="mt-1 text-[14px] leading-relaxed text-ink-muted">

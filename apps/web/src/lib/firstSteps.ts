@@ -20,8 +20,8 @@ const MENU_STEP_REST =
 export const FIRST_STEPS: readonly FirstStep[] = [
   {
     key: "menu",
-    // The dish on screen, with its «Empezar a cocinar».
-    targets: ['[data-first-steps="dish"]', '[data-first-steps="cook"]'],
+    // From 768 px (iPad, computer) the whole week (PRO-1508); on the phone, the dish on screen, with its «Empezar a cocinar».
+    targets: ['[data-first-steps="week"]', '[data-first-steps="dish"]', '[data-first-steps="cook"]'],
     title: "Este es tu menú de la semana",
     text: `El primer plato es el de hoy: ${MENU_STEP_REST}`,
   },

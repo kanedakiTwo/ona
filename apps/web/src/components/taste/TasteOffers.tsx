@@ -76,7 +76,7 @@ export function TasteMenuCard() {
     <section
       data-testid="taste-card-offer"
       aria-labelledby="taste-card-title"
-      className="mx-5 mt-3 flex flex-col gap-3.5 rounded-[18px] border border-border-soft bg-paper p-[18px] lg:mx-0"
+      className="mx-5 mt-3 flex flex-col gap-3.5 rounded-[18px] border border-border-soft bg-paper p-[18px] md:mx-0"
     >
       {photos.length > 0 && (
         <div className="flex items-center" aria-hidden="true">

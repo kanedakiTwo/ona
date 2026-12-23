@@ -86,7 +86,7 @@ export function AccountAccessNotice({ variant = "page" }: { variant?: "page" | "
   const kind = accessNoticeKind(state, variant)
   const turn = useMenuNoticeTurn(kind === "payment" ? "payment" : "billing", kind != null)
   if (!state || !access || !turn) return null
-  const edge = variant === "page" ? "mx-5 mt-3 lg:mx-0" : ""
+  const edge = variant === "page" ? "mx-5 mt-3 md:mx-0" : ""
 
   // PRO-386: a failed payment. During the 7 days only on the page; after
   // them (Gratis) also in Mimo's panel, in place of the Gratis card.

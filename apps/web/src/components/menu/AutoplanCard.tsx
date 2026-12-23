@@ -60,7 +60,7 @@ export function AutoplanCard({ weekStart, onOpenWeek }: { weekStart: string; onO
     <section
       data-testid="autoplan-card"
       aria-label="La semana, hecha por Mimo"
-      className="mx-5 mt-3 rounded-2xl border border-border-soft bg-paper px-4 py-4 lg:mx-0"
+      className="mx-5 mt-3 rounded-2xl border border-border-soft bg-paper px-4 py-4 md:mx-0"
     >
       <p className="flex items-start gap-2 font-serif-text text-[18px] font-[650] leading-snug text-ink">
         <Sparkles size={18} aria-hidden="true" className="mt-1 shrink-0 text-terracotta-deep" />

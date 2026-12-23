@@ -13,6 +13,8 @@
  * is the same state as an account that already skipped it (see
  * apps/api/src/tests/firstStepsPending.test.ts for the rule).
  * Mobile (390×844) and a laptop (1280×800), the browser clock pinned to a weekday.
+ * From 768 px step 1 lights up the whole week instead of the dish (PRO-1508,
+ * e2e/menu-ipad-week.spec.ts for the iPad).
  */
 import { test, expect, type Page } from '@playwright/test'
 import { completeOnboarding, menuWithRecipesOn, registerFreshUser } from './_helpers'
@@ -179,12 +181,13 @@ test('«Saltar» on step 3 says where it was left (recetas)', async ({ page }) =
 test.describe('on a computer (1280×800)', () => {
   test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false })
 
-  test('Compra, Recetas and Perfil light up in the left menu, with the card beside them', async ({ page }) => {
+  test('step 1 lights up the week; Compra, Recetas and Perfil light up in the left menu, with the card beside them', async ({ page }) => {
     test.setTimeout(120_000)
     await newAccountWithDishToday(page)
     const dialog = page.getByTestId('first-steps').getByRole('dialog')
     await expect(dialog).toContainText('1 de 5', { timeout: 20_000 })
-    await expectSpotlightOn(page, '[data-first-steps="dish"]')
+    // From 768 px step 1 lights the whole week up, on top of the menu (PRO-1508).
+    await expectSpotlightOn(page, '[data-first-steps="week"]')
     const sidebar = page.getByRole('complementary', { name: 'Navegación principal' })
     for (const s of STEPS.slice(1, 4)) {
       await dialog.getByRole('button', { name: 'Siguiente' }).click()

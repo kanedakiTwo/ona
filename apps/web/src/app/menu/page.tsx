@@ -147,15 +147,20 @@ function weekLabel(weekStart: string): string {
   return `Hace ${-d} semanas`
 }
 
-/** lg+ (≥1024 px) — the desktop layout replaces the day/week views. */
+/**
+ * md+ (≥768 px) — the desktop layout (the week on top, the day under it)
+ * replaces the day/week views. PRO-1508: an iPad (810 px upright) got the
+ * phone's day view and never saw the week; from 768 px it gets this one.
+ */
+const DESKTOP_QUERY = "(min-width: 768px)"
 function useIsDesktop(): boolean {
   return useSyncExternalStore(
     (cb) => {
-      const mq = window.matchMedia("(min-width: 1024px)")
+      const mq = window.matchMedia(DESKTOP_QUERY)
       mq.addEventListener("change", cb)
       return () => mq.removeEventListener("change", cb)
     },
-    () => window.matchMedia("(min-width: 1024px)").matches,
+    () => window.matchMedia(DESKTOP_QUERY).matches,
     () => false,
   )
 }
@@ -360,7 +365,7 @@ export default function MenuPage() {
     <p
       role="status"
       data-testid="favorites-short"
-      className="mx-4 mt-3 rounded-[16px] border border-border bg-paper px-4 py-3 text-[14px] text-ink-mid lg:mx-0"
+      className="mx-4 mt-3 rounded-[16px] border border-border bg-paper px-4 py-3 text-[14px] text-ink-mid md:mx-0"
     >
       Tenías pocas favoritas: {favoritesShort === 1 ? "1 plato es nuevo" : `${favoritesShort} platos son nuevos`}.
     </p>
@@ -770,7 +775,7 @@ export default function MenuPage() {
   /* ── States without a usable menu ─────────────────────────── */
   const loadFailed = (menuFailed && !menu) || menuLoad.failed
   // PRO-1186: while a week is generated, its semana tipo in place of «La semana».
-  const skeleton = generating ? <WeekTypeSkeleton weekStart={weekStart} className="mx-4 mt-5 lg:mx-0" /> : null
+  const skeleton = generating ? <WeekTypeSkeleton weekStart={weekStart} className="mx-4 mt-5 md:mx-0" /> : null
   // While a week loads (first visit or week navigation) the header, strip
   // and week sheet stay mounted; only the content area waits.
   const statusCard = loadFailed ? (
@@ -889,7 +894,7 @@ export default function MenuPage() {
     <WeekAdjustCard
       key={weekStart}
       hidden={generating}
-      className="mx-4 mt-4 lg:mx-0 lg:mt-0"
+      className="mx-4 mt-4 md:mx-0 md:mt-0"
       meals={mealsByDay(menu.days as Array<Record<string, unknown>>)}
       defaultDiners={defaultDiners}
       plan={weekPlan}
@@ -904,12 +909,12 @@ export default function MenuPage() {
 
   const extras = (
     <>
-      {menu && !isPastWeek && <MenuFitLine fit={menu.fit} className="mx-5 lg:mx-0" />}
+      {menu && !isPastWeek && <MenuFitLine fit={menu.fit} className="mx-5 md:mx-0" />}
       {/* D-1028: the cook's minutes of the week on screen. */}
-      {menu && <WeekCookingLine menu={menu} className="mx-5 lg:mx-0" />}
+      {menu && <WeekCookingLine menu={menu} className="mx-5 md:mx-0" />}
       {banned.length > 0 && menu && (
         <BannedRecipesPanel
-          className="mx-4 lg:mx-0"
+          className="mx-4 md:mx-0"
           bannedRecipeIds={banned}
           onUnban={(recipeId) => {
             haptic.light()
@@ -920,7 +925,7 @@ export default function MenuPage() {
     </>
   )
 
-  /* ── Desktop (lg+) ─────────────────────────── */
+  /* ── Desktop and tablet (md+) ─────────────────────────── */
   if (isDesktop) {
     const header = (
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -1003,7 +1008,7 @@ export default function MenuPage() {
             footer={extras}
           />
         ) : (
-          <div className="mx-auto flex max-w-[var(--page-max)] flex-col gap-4 px-12 pt-8 pb-10">
+          <div className="mx-auto flex max-w-[var(--page-max)] flex-col gap-4 px-6 pt-6 pb-10 lg:px-12 lg:pt-8">
             {header}
             {autoplanCard}
             <AccountAccessNotice />

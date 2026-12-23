@@ -1,8 +1,11 @@
 "use client"
 
 /**
- * /menu at lg+ ("D · Luz y foto", desktop):
- *   1. hero row (1.75fr / 1fr): the selected day's featured meal as a 420 px
+ * /menu at md+ ("D · Luz y foto", desktop; an iPad too since PRO-1508):
+ *   0. "La semana" on top (PRO-1508, Miguel 2026-12-17: on his mother's iPad
+ *      the week sat under the day, off the screen): the 7 days without
+ *      scrolling, under 1024 px with smaller tiles. Described in 2 below;
+ *   1. under it, the hero row (1.75fr / 1fr): the selected day's featured meal as a 420 px
  *      photo card with the caption card inside; on the right the day's other
  *      meals (the first as a photo card), the meals it lacks («El viernes no
  *      hay comida») and "Añadir comida" / "Saltar día". Every dish of a meal
@@ -21,8 +24,8 @@
  *      to put there («Comida · viernes — Sin plato todavía»), without moving
  *      the page (2026-11-10); a skipped day shows «Sin cocinar» + «Reactivar»
  *      once, in its first row. The selected day is tinted down its whole
- *      column. Clicking a dish or a day label shows that day above (scrolling
- *      back up to it); the recipe opens from there.
+ *      column. Clicking a dish or a day label shows that day below (scrolling
+ *      down to it when it is off screen); the recipe opens from there.
  *
  * Drag and drop spans both (one DndContext): every dish, empty slot and
  * «no hay» cell — in the week and the hero row — is
@@ -171,11 +174,12 @@ export function MenuDesktop(p: Props) {
     p.onMoveSlot({ fromDay: from.day, fromMeal: from.meal, toDay: to.day, toMeal: to.meal })
   }
 
-  /** «La semana» → that day in the hero row, scrolling back up when the row is off screen. */
+  /** «La semana» → that day in the hero row, scrolling to it when its top is off screen (or nearly). */
   function showDay(d: number) {
     p.onSelectDay(d)
-    if ((heroRef.current?.getBoundingClientRect().top ?? 0) < 0) {
-      rootRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" })
+    const top = heroRef.current?.getBoundingClientRect().top ?? 0
+    if (top < 0 || top > window.innerHeight - 160) {
+      heroRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" })
     }
   }
 
@@ -198,7 +202,7 @@ export function MenuDesktop(p: Props) {
     })
 
   return (
-    <div ref={rootRef} className="mx-auto flex max-w-[var(--page-max)] scroll-mt-4 flex-col gap-7 px-12 pt-8 pb-10">
+    <div ref={rootRef} className="mx-auto flex max-w-[var(--page-max)] scroll-mt-4 flex-col gap-6 px-6 pt-6 pb-10 lg:gap-7 lg:px-12 lg:pt-8">
       {p.header}
 
       <DndContext
@@ -208,8 +212,10 @@ export function MenuDesktop(p: Props) {
         onDragEnd={onDragEnd}
         onDragCancel={endDrag}
       >
+        <WeekColumns {...p} onSelectDay={showDay} />
+
         {/* Hero row */}
-        <div ref={heroRef}>
+        <div ref={heroRef} className="scroll-mt-4">
           {p.dayTop && <div className="mb-4">{p.dayTop}</div>}
           {!isSkipped && <WeekTypeDayLine weekStart={p.weekStart} day={p.selectedDay} className="-mt-3 mb-2" />}
           {isSkipped ? (
@@ -264,8 +270,6 @@ export function MenuDesktop(p: Props) {
             </div>
           )}
         </div>
-
-        <WeekColumns {...p} onSelectDay={showDay} />
 
         <DragOverlay>
           {dragging ? (
@@ -469,7 +473,8 @@ function SideMeal({
 /* ─────────────────────────── La semana ─────────────────────────── */
 
 /** Height of every photo, «no hay» and empty cell of «La semana»: lunch and dinner the same size. */
-const CELL_H = "h-[104px]"
+/** The week's tiles: smaller on an iPad (md), so the 7 days fit on its first screen (PRO-1508). */
+const CELL_H = "h-[72px] lg:h-[104px]"
 
 /**
  * One row per meal the week uses (`weekMealRows`) and one column per day
@@ -482,15 +487,16 @@ const CELL_H = "h-[104px]"
 function WeekColumns(p: Props) {
   const meals = weekMealRows(p.days, p.skippedDays)
   return (
-    <section aria-labelledby="la-semana" className="flex flex-col gap-3.5">
-      <div className="flex items-baseline justify-between">
-        <h2 id="la-semana" className="font-serif-text text-[26px] font-medium italic text-ink">
+    // «Primeros pasos» lights the whole week up at md+ (PRO-1508); the phone, the dish.
+    <section aria-labelledby="la-semana" className="flex flex-col gap-2.5 lg:gap-3.5" data-first-steps="week">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 id="la-semana" className="font-serif-text text-[22px] font-medium italic text-ink lg:text-[26px]">
           La semana
         </h2>
-        {!p.readOnly && <span className="text-[13px] text-ink-muted">Arrastra un plato para cambiarlo de día o de comida</span>}
+        {!p.readOnly && <span className="text-right text-[12px] text-ink-muted lg:text-[13px]">Arrastra un plato para cambiarlo de día o de comida</span>}
       </div>
       <div
-        className="grid grid-cols-[64px_repeat(7,minmax(0,1fr))] gap-x-2.5"
+        className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] gap-x-1.5 lg:grid-cols-[64px_repeat(7,minmax(0,1fr))] lg:gap-x-2.5"
         style={{ gridTemplateRows: `repeat(${meals.length + 1}, auto)` }}
         data-testid="week-columns"
       >
@@ -501,7 +507,7 @@ function WeekColumns(p: Props) {
             <span
               key={m}
               data-meal-row={m}
-              className="pt-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
+              className="pt-2.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-muted lg:text-[11px] lg:tracking-[0.14em]"
             >
               {mealLabel(m)}
             </span>
@@ -525,12 +531,12 @@ function DayColumn({ d, day, meals, ...p }: Props & { d: number; day: DayMenu; m
 
   return (
     <div
-      className={`row-span-full grid min-w-0 grid-rows-subgrid rounded-2xl px-2 transition-colors ${
+      className={`row-span-full grid min-w-0 grid-rows-subgrid rounded-2xl px-1 transition-colors lg:px-2 ${
         isSelected ? "bg-cream-deep" : "hover:bg-cream-deep/50"
       }`}
       data-day-column={d}
     >
-      <div className="pt-2.5 pb-3">
+      <div className="pt-2 pb-2 lg:pt-2.5 lg:pb-3">
         <button
           type="button"
           onClick={show}
@@ -573,7 +579,7 @@ function DayColumn({ d, day, meals, ...p }: Props & { d: number; day: DayMenu; m
           cell = <AbsentCell d={d} meal={m} {...p} />
         }
         return (
-          <div key={m} data-week-cell={`${d}-${m}`} className={`min-w-0 ${i === meals.length - 1 ? "pb-3" : "pb-3.5"}`}>
+          <div key={m} data-week-cell={`${d}-${m}`} className={`min-w-0 ${i === meals.length - 1 ? "pb-2 lg:pb-3" : "pb-2.5 lg:pb-3.5"}`}>
             {cell}
           </div>
         )
@@ -706,7 +712,7 @@ function SlotTile({ d, s, slotProps, readOnly, onShow }: SlotCellProps) {
           className="flex w-full cursor-pointer flex-col gap-1.5 text-left text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         >
           <RecipeCover src={first?.imageUrl} name={title} meal={s.meal} className={`${CELL_H} w-full rounded-[12px]`} />
-          <span className={`font-serif-text text-[14px] font-[650] leading-[1.2] [text-wrap:pretty] ${first ? "" : "italic"}`}>
+          <span className={`font-serif-text text-[13px] font-[650] leading-[1.2] [text-wrap:pretty] [overflow-wrap:anywhere] lg:text-[14px] ${first ? "" : "italic"}`}>
             {title}
           </span>
           {/* PRO-1186: the week type's chip, short (the hero row has the whole line). */}

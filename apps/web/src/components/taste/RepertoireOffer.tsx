@@ -84,7 +84,7 @@ export function RepertoireMenuCard({ weekStart }: { weekStart?: string } = {}) {
     <section
       data-testid={offer.kind === "more" ? "repertoire-more" : "repertoire-offer"}
       aria-labelledby="repertoire-offer-title"
-      className="mx-5 mt-3 flex flex-col gap-3.5 rounded-[18px] border border-border-soft bg-paper p-[18px] lg:mx-0"
+      className="mx-5 mt-3 flex flex-col gap-3.5 rounded-[18px] border border-border-soft bg-paper p-[18px] md:mx-0"
     >
       <div className="flex flex-col gap-1.5">
         <h2 id="repertoire-offer-title" className="m-0 font-display text-[20px] font-[650] leading-[1.15] text-ink">

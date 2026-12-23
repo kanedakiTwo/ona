@@ -9,6 +9,8 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('../services/recipeImport.js', () => ({
   createRecipeFromParts: vi.fn(async (parts: { name: string }) => ({ recipeId: 'r-created', name: parts.name, warnings: [] })),
 }))
+// PRO-1476: the allergy check reads the DB (tested in assistant-skills.test.ts); none by default.
+vi.mock('../services/assistant/restrictionConflicts.js', () => ({ restrictionConflicts: vi.fn(async () => []) }))
 import { appSkills, bestMatch, shoppingListSummary, toBuyable, applyTemplateChange, normalize, findSameProduct, namesSameDish } from '../services/assistant/appSkills.js'
 import { sumDinersByRecipe, withLeftoverBatches } from '../services/shoppingList.js'
 import { MIMO_EVAL_CASES, mimoReplyProblems } from '../services/assistant/mimoEvalCases.js'
@@ -166,6 +168,35 @@ describe('menu skills', () => {
       { method: 'POST', path: '/menu/m1/day/4/meal/dinner/dish', body: { kind: 'recipe', recipeId: 'r-pizza' } },
     ])
     expect(r.summary).toContain('receta del hogar')
+  })
+
+  // PRO-1476: as swap_meal, a recipe that breaks an allergy is not added without confirmation.
+  it('add_dish never adds a recipe that breaks an allergy until the user confirms, created by Mimo or not', async () => {
+    const { restrictionConflicts } = await import('../services/assistant/restrictionConflicts.js')
+    vi.mocked(restrictionConflicts).mockResolvedValueOnce(['sin gluten'])
+    const f = fakeApi({ 'GET /recipes': [{ id: 'r-katsu', name: 'Pollo katsu' }] })
+    const r = await get('add_dish').handler({ dayIndex: 3, meal: 'dinner', recipeName: 'pollo katsu' }, ctx(f.api))
+    expect(writes(f.calls)).toEqual([])
+    expect(r.uiHint).toBe('text')
+    expect(r.summary).toMatch(/No he añadido nada.*sin gluten.*confirmRestriction/)
+    expect(restrictionConflicts).toHaveBeenLastCalledWith(expect.anything(), 'r-katsu')
+
+    vi.mocked(restrictionConflicts).mockClear()
+    const ok = fakeApi({ 'GET /recipes': [{ id: 'r-katsu', name: 'Pollo katsu' }] })
+    await get('add_dish').handler({ dayIndex: 3, meal: 'dinner', recipeId: 'r-katsu', confirmRestriction: true }, ctx(ok.api))
+    expect(writes(ok.calls)).toEqual([{ method: 'POST', path: '/menu/m1/day/3/meal/dinner/dish', body: { kind: 'recipe', recipeId: 'r-katsu' } }])
+    expect(restrictionConflicts).not.toHaveBeenCalled()
+
+    const { createRecipeFromParts } = await import('../services/recipeImport.js')
+    vi.mocked(createRecipeFromParts).mockResolvedValueOnce({ recipeId: 'r-new-katsu', name: 'Pollo katsu', warnings: [] })
+    vi.mocked(restrictionConflicts).mockResolvedValueOnce(['sin gluten'])
+    const g = fakeApi({ 'GET /recipes': [] })
+    const created = await get('add_dish').handler(
+      { dayIndex: 3, meal: 'dinner', recipeName: 'pollo katsu', newRecipe: { ingredients: [{ name: 'panko', quantity: 100, unit: 'g' }] } },
+      ctx(g.api),
+    )
+    expect(writes(g.calls)).toEqual([])
+    expect(created.summary).toMatch(/receta del hogar.*sin gluten.*r-new-katsu/)
   })
 
   it('add_dish finds the closest catalogue recipe; random when unnamed', async () => {

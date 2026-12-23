@@ -14,11 +14,11 @@
  */
 import { describe, expect, it } from 'vitest'
 import { and, eq } from 'drizzle-orm'
+import { MIN_DAYS_CARD_TO_CHARGE } from '@ona/shared'
 import { API_URL, reachable } from './smokeEnv.js'
 import { db } from '../db/connection.js'
 import { householdMembers, households, users, waitlistEntries } from '../db/schema.js'
 import { hashInviteToken, waitlistInviteToken } from '../services/waitlistInvites.js'
-import { MIN_DAYS_CARD_TO_CHARGE } from '@ona/shared'
 
 const tag = `crt${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 const inBeta = Date.now() < Date.parse('2026-12-15T00:00:00+01:00')

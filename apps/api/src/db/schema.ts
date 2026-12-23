@@ -487,7 +487,7 @@ export interface CatalogSourceInfo {
   /** The catador's opinion, when the batch brought it (La mesa de la Yaya shows it, D-1045). */
   catador?: { verdict: string; why?: string | null } | null
   /** Why the «revisora» said no (La mesa de la Yaya, D-1045): what Cocina and the catador learn from. */
-  rejection?: { reason: string; note?: string | null; by: string; at: string } | null
+  rejection?: { reason: string; reasons?: string[]; note?: string | null; by: string; at: string } | null
 }
 
 // ─── 5. recipe_ingredients (M:N join) ───────────────────────

@@ -4,7 +4,8 @@ import { usePathname } from "next/navigation"
 import { useAuth } from "@/lib/auth"
 import { haptic } from "@/lib/pwa/haptics"
 import { TransitionLink } from "@/components/pwa/TransitionLink"
-import { CalendarDays, ShoppingCart, BookOpen, User } from "lucide-react"
+import { CalendarDays, ShoppingCart, BookOpen, User, ClipboardCheck } from "lucide-react"
+import { showsRevisionTab } from "@/lib/mesa"
 
 // Four tabs (2026-12-11): «Cocinar» left the bar; /cocinar is reached from the
 // menu («¿Otra cosa? Cocinar ahora» under today's dish) and counts as Menú.
@@ -24,6 +25,7 @@ const HIDDEN_ON: RegExp[] = [
   /^\/recipes\/(?!new\/?$)[^/]+\/?$/, // recipe detail has its own sticky action bar
   /^\/afinar(\/|$)/, // «Afina tu menú» is full screen
   /^\/repertorio(\/|$)/, // «Lo que ya cocináis» (D-1037) is full screen
+  /^\/(mesa|revision)(\/|$)/, // the revisora's «Revisión de recetas» is full screen
 ]
 
 /**
@@ -41,6 +43,8 @@ export default function Navbar() {
 
   if (!user) return null
   if (HIDDEN_ON.some((re) => re.test(pathname ?? ""))) return null
+  // The revisora (17-dic) gets «Revisión» first: from the menu or the recipes, back to her review.
+  const items = showsRevisionTab(user.role) ? [{ href: "/mesa", label: "Revisión", icon: ClipboardCheck, also: ["/revision"] }, ...NAV_ITEMS] : NAV_ITEMS
 
   return (
     <nav
@@ -48,8 +52,8 @@ export default function Navbar() {
       aria-label="Navegación principal"
       className="fixed inset-x-0 bottom-0 z-50 border-t border-border-soft bg-paper pb-[var(--safe-bottom)] md:hidden"
     >
-      <ul className="mx-auto grid h-[60px] max-w-[560px] grid-cols-4">
-        {NAV_ITEMS.map((item) => {
+      <ul className={`mx-auto grid h-[60px] max-w-[560px] ${items.length === 5 ? "grid-cols-5" : "grid-cols-4"}`}>
+        {items.map((item) => {
           const Icon = item.icon
           const isActive = [item.href, ...(item.also ?? [])].some((p) => pathname?.startsWith(p))
           return (

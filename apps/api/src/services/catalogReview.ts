@@ -183,9 +183,11 @@ export async function loadCatalogDrafts(db: Db = defaultDb): Promise<CatalogDraf
 }
 
 /**
- * D-1065: the published catalogue recipes the Yaya sent to the kitchen
- * («Hay que mirarla»: `MESA_FIX_TAG`, not retired), with the reason of her
- * last «review» in the audit log, oldest first. Cocina's fix drops the mark.
+ * D-1065: the catalogue recipes the Yaya sent to the kitchen («Hay que
+ * mirarla»: `MESA_FIX_TAG`, not retired) — published ones, and drafts or
+ * published ones whose «Arreglar» was held because it touched the allergens —
+ * with the reason or note of her last «review» in the audit log, oldest
+ * first. Cocina's fix drops the mark.
  */
 export async function loadMesaFixes(db: Db = defaultDb): Promise<MesaFixView[]> {
   const marked = await db
@@ -193,7 +195,7 @@ export async function loadMesaFixes(db: Db = defaultDb): Promise<MesaFixView[]> 
     .from(recipes)
     .where(and(
       isNull(recipes.authorId),
-      eq(recipes.status, PUBLISHED),
+      inArray(recipes.status, [PUBLISHED, DRAFT]),
       sql`coalesce(${recipes.internalTags}, '{}'::text[]) @> ARRAY[${MESA_FIX_TAG}]::text[]`,
       sql`NOT (coalesce(${recipes.internalTags}, '{}'::text[]) @> ARRAY[${RETIRED_RECIPE_TAG}]::text[])`,
     ))
@@ -209,7 +211,9 @@ export async function loadMesaFixes(db: Db = defaultDb): Promise<MesaFixView[]> 
     .map((r) => {
       const review = last.get(r.id)
       const payload = (review?.payload ?? {}) as Record<string, unknown>
-      return { id: r.id, name: r.name, reason: text(payload.reason), note: text(payload.note), at: review?.at ? new Date(review.at).toISOString() : null }
+      const reason = text(payload.reason)
+      const reasons = Array.isArray(payload.reasons) ? payload.reasons.filter((x): x is string => typeof x === 'string') : reason ? [reason] : []
+      return { id: r.id, name: r.name, reason, reasons, note: text(payload.note), at: review?.at ? new Date(review.at).toISOString() : null }
     })
     .sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))
 }

@@ -48,6 +48,7 @@ import newsletterRoutes from './routes/newsletter.js'
 import emailSinkRoutes from './routes/emailSink.js'
 import usageRoutes from './routes/usage.js'
 import inviteCampaignRoutes from './routes/inviteCampaigns.js'
+import planGrantRoutes from './routes/planGrants.js'
 import billingRoutes, { billingWebhookRouter } from './routes/billing.js'
 import priceSurveyRoutes from './routes/priceSurvey.js'
 import seanEllisRoutes from './routes/seanEllis.js'
@@ -59,10 +60,13 @@ import noticesRoutes from './routes/notices.js'
 import { startAfinaNotice } from './services/afinaNotice.js'
 import catalogWishesRoutes from './routes/catalogWishes.js'
 import catalogReviewRoutes from './routes/catalogReview.js'
+import mesaRoutes from './routes/mesa.js'
 import adminHouseholdsRoutes from './routes/adminHouseholds.js'
 import catalogCollectionsRoutes from './routes/catalogCollections.js'
 import { interruptStaleCatalogImports } from './services/catalogImportJobs.js'
 import { startCatalogPhotos } from './services/catalogPhotos.js'
+import { startRecipeImageFiles } from './services/recipeImageFiles.js'
+import { createRecipeImagesRouter } from './routes/recipeImages.js'
 import { startMenuRecipeRecheck } from './services/menuRecipeRecheck.js'
 import householdHabitsRoutes from './routes/householdHabits.js'
 import householdProfileRoutes from './routes/householdProfile.js'
@@ -124,19 +128,8 @@ app.use(trackUsageRoutes)
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 app.use('/public', express.static(path.join(__dirname, '..', 'public')))
 
-// Serve generated recipe images from the volume mount in prod (or the
-// `apps/web/public/images/recipes` dir in dev). Filenames include the
-// recipe id, so the bytes for a given URL are stable until regeneration —
-// long-cache + Cache-Control: immutable. The frontend bumps a `?v=<updatedAt>`
-// query when the recipe changes to bust the cache without affecting headers.
-app.use(
-  '/images/recipes',
-  express.static(env.IMAGE_STORAGE_DIR, {
-    fallthrough: false,
-    immutable: true,
-    maxAge: '365d',
-  }),
-)
+// Generated recipe images from the volume; a missing file is a 404 (PRO-1318).
+app.use(createRecipeImagesRouter(env.IMAGE_STORAGE_DIR))
 
 // Liveness probe — used by smoke tests and orchestration scripts to detect
 // when the server is ready. Public, no auth, no DB read.
@@ -218,6 +211,8 @@ app.use(adminWaitlistRouter)
 // «Mimo remoto» (PRO-1102): own Bearer token, 404 unless MIMO_REMOTO=1 (staging).
 app.use(mimoRemotoRoutes)
 app.use(inviteCampaignRoutes)
+// «Plazas regaladas»: per-route admin auth.
+app.use(planGrantRoutes)
 app.use(userRoutes)
 app.use(menuRoutes)
 app.use(shoppingRoutes)
@@ -235,6 +230,8 @@ app.use(staplesRoutes)
 app.use(recipeNotesRoutes)
 app.use(pantryRoutes)
 app.use(cookbooksRoutes)
+// La mesa de la Yaya (D-1045, specs/mesa-yaya.md). Per-route auth.
+app.use(mesaRoutes)
 app.use(recipePhotosRoutes)
 app.use(shopOrdersRoutes)
 app.use(redRoutes)
@@ -258,6 +255,8 @@ app.listen(env.PORT, () => {
   void interruptStaleCatalogImports()
   // Catalogue photos are made before a recipe goes out (and for any published without one).
   startCatalogPhotos()
+  // PRO-1318: recipes whose photo file is gone from the volume get it again.
+  startRecipeImageFiles()
   // PRO-345: saved menus whose recipe changed (catalogue fixes on deploy, scripts) or was deleted.
   startMenuRecipeRecheck()
 })

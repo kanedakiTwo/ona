@@ -7,7 +7,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test'
-import { answerShopper, registerFreshUser } from './_helpers'
+import { finishAlta, registerFreshUser, walkAltaToRestrictions } from './_helpers'
 
 const API_URL = process.env.API_URL ?? 'http://localhost:8765'
 
@@ -20,19 +20,11 @@ async function session(page: Page) {
 /** Onboarding with the health-data box ticked and "sin gluten" picked. */
 async function onboardWithGlutenFree(page: Page) {
   await page.goto('/onboarding')
-  const next = page.getByRole('button', { name: /siguiente/i })
-  await next.click()
-  await answerShopper(page) // PRO-383: two adults (the default)
-  // PRO-217: «¿Cómo cocináis en casa?»
-  await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
-  // PRO-138: «Entre semana, ¿cómo te gusta cocinar?»
-  await page.getByRole('button', { name: /sin prisa/i }).click()
-  await next.click()
-  await page.getByRole('checkbox', { name: /datos de salud/i }).check()
-  await page.getByRole('button', { name: /sin gluten/i }).click()
-  await page.getByRole('button', { name: /empezar/i }).click()
-  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+  await walkAltaToRestrictions(page)
+  await page.getByRole('button', { name: 'Gluten', exact: true }).click()
+  await page.getByTestId('health-consent-line').getByRole('button', { name: 'Sí, doy mi permiso' }).click()
+  await expect(page.getByTestId('health-consent-line')).toHaveCount(0)
+  await finishAlta(page)
 }
 
 test.beforeEach(async ({ page }) => {
@@ -84,33 +76,26 @@ test('PRO-144: «sin alcohol» is a chip in onboarding and in the profile, and i
   test.setTimeout(90_000)
   await registerFreshUser(page)
 
-  // Onboarding offers it next to the allergies (enabled once the health box is ticked).
+  // The sign-up offers it in «En casa somos…», with no permission (Legal, 2026-12-11).
   await page.goto('/onboarding')
-  const next = page.getByRole('button', { name: /siguiente/i })
-  await next.click()
-  await answerShopper(page) // PRO-383: two adults (the default)
-  // PRO-217: «¿Cómo cocináis en casa?»
-  await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  await next.click()
-  // PRO-138: «Entre semana, ¿cómo te gusta cocinar?»
-  await page.getByRole('button', { name: /sin prisa/i }).click()
-  await next.click()
-  await page.getByRole('checkbox', { name: /datos de salud/i }).check()
-  await expect(page.getByRole('button', { name: /^sin alcohol$/i })).toBeEnabled()
-  await expect(page.getByRole('button', { name: /^halal$/i })).toBeEnabled()
-  await page.getByRole('button', { name: /sin gluten/i }).click()
-  await page.getByRole('button', { name: /empezar/i }).click()
-  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
-
-  // In the profile: pick it and save.
-  await openMyAllergies(page)
-  await page.getByRole('button', { name: 'sin alcohol', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Quitar sin alcohol' })).toBeVisible()
-  await saveAndBack(page)
+  await walkAltaToRestrictions(page)
+  await page.getByRole('button', { name: 'Sin alcohol', exact: true }).click()
+  await expect(page.getByTestId('health-consent-line')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Gluten', exact: true }).click()
+  await page.getByTestId('health-consent-line').getByRole('button', { name: 'Sí, doy mi permiso' }).click()
+  await expect(page.getByTestId('health-consent-line')).toHaveCount(0)
+  await finishAlta(page)
 
   const s = await session(page)
-  const account = await (await page.request.get(`${API_URL}/user/${s.userId}`, { headers: s.auth })).json()
-  expect(account.restrictions).toEqual(['sin gluten', 'sin alcohol'])
+  let account = await (await page.request.get(`${API_URL}/user/${s.userId}`, { headers: s.auth })).json()
+  expect(account.restrictions).toEqual(['sin alcohol', 'sin gluten'])
+
+  // In the profile: as a chip, and saved again as it is.
+  await openMyAllergies(page)
+  await expect(page.getByRole('button', { name: 'Quitar sin alcohol' })).toBeVisible({ timeout: 15_000 })
+  await saveAndBack(page)
+  account = await (await page.request.get(`${API_URL}/user/${s.userId}`, { headers: s.auth })).json()
+  expect(account.restrictions).toEqual(['sin alcohol', 'sin gluten'])
   await expect(page.getByTestId('person-restrictions')).toContainText('sin alcohol', { timeout: 15_000 })
 })
 
@@ -126,6 +111,8 @@ test('halal (2026-10-25) is a chip in onboarding and in the profile, and it is s
   await expect(page.getByRole('button', { name: 'Quitar halal' })).toBeVisible()
   // Legal (E-19): Mimoia leaves pork and alcohol out; it doesn't certify anything.
   await expect(page.getByTestId('religion-consent')).toContainText('Sin cerdo ni alcohol. La carne y los productos, búscalos con sello halal.')
+  // The sign-up's short permission doesn't cover a religious diet: the profile asks for the text that does.
+  await page.getByTestId('religion-consent').getByRole('checkbox').check()
   await saveAndBack(page)
 
   const s = await session(page)

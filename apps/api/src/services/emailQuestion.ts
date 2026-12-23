@@ -26,6 +26,7 @@ import { sql } from 'drizzle-orm'
 import { env } from '../config/env.js'
 import { db as defaultDb } from '../db/connection.js'
 import { isEmailConfigured, sendEmail, type EmailMessage, type EmailResult } from './email.js'
+import { mayEmailAccount } from './emailConfirmation.js'
 import { BODY, brandAssets, emailDocument, esc, footerBand, paragraphs, row, type BrandAssets } from './emailBrand.js'
 import { cleanFirstName, nameFromUsername } from './newsletterLetter.js'
 import { passiveEventsSql } from './usageEvents.js'
@@ -47,7 +48,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 export const QUESTION_SUBJECT = '¿Qué te faltó en Mimoia?'
 export const QUESTION_FROM_NAME = 'Miguel de Mimoia'
-export const QUESTION_FOOTER = 'Te escribo porque tienes cuenta en la beta de Mimoia.'
+/** True before and after the launch (reenfoque, 2026-12-11: it said «en la beta»). */
+export const QUESTION_FOOTER = 'Te escribo porque tienes cuenta en Mimoia.'
 /** The body the admin pastes (the approved text, from «Soy Miguel…» to the signature). */
 export const BODY_MIN_CHARS = 80
 export const BODY_MAX_CHARS = 4000
@@ -104,6 +106,8 @@ export interface EmailCandidateMember {
   joinedAt: Date
   /** Asked BAJA or answered «No, gracias» on WhatsApp. */
   saidNo: boolean
+  /** Correo comprobado (specs/auth.md): false = hasn't confirmed the email, so never the one who gets it. */
+  emailConfirmed?: boolean
 }
 
 export interface EmailCandidateHousehold {
@@ -114,7 +118,7 @@ export interface EmailCandidateHousehold {
   members: EmailCandidateMember[]
 }
 
-export type EmailExclusionReason = 'activo' | 'interna' | 'prueba' | 'suspendida' | 'baja' | 'ya_enviada'
+export type EmailExclusionReason = 'activo' | 'interna' | 'prueba' | 'suspendida' | 'baja' | 'sin_confirmar' | 'ya_enviada'
 
 export interface EmailQuestionRecipient {
   householdId: string
@@ -150,7 +154,7 @@ export function leftTheBeta(h: Pick<EmailCandidateHousehold, 'createdAt' | 'last
  * counted under the first reason that applies, in this order.
  */
 export function planEmailQuestion(households: readonly EmailCandidateHousehold[], ctx: EmailPlanContext): EmailQuestionPlan {
-  const excluded: Record<EmailExclusionReason, number> = { activo: 0, interna: 0, prueba: 0, suspendida: 0, baja: 0, ya_enviada: 0 }
+  const excluded: Record<EmailExclusionReason, number> = { activo: 0, interna: 0, prueba: 0, suspendida: 0, baja: 0, sin_confirmar: 0, ya_enviada: 0 }
   const recipients: EmailQuestionRecipient[] = []
   for (const h of households) {
     if (h.members.length === 0) continue
@@ -160,12 +164,13 @@ export function planEmailQuestion(households: readonly EmailCandidateHousehold[]
     else if (h.members.some((m) => isTestEmail(m.email, ctx.testDomains))) reason = 'prueba'
     else if (h.members.some((m) => m.suspended)) reason = 'suspendida'
     else if (h.members.some((m) => m.saidNo)) reason = 'baja'
+    else if (!h.members.some((m) => mayEmailAccount(m))) reason = 'sin_confirmar'
     else if (ctx.alreadySent.has(h.householdId)) reason = 'ya_enviada'
     if (reason) {
       excluded[reason]++
       continue
     }
-    const to = [...h.members].sort((a, b) => Number(b.isOwner) - Number(a.isOwner) || a.joinedAt.getTime() - b.joinedAt.getTime())[0]
+    const to = h.members.filter((m) => mayEmailAccount(m)).sort((a, b) => Number(b.isOwner) - Number(a.isOwner) || a.joinedAt.getTime() - b.joinedAt.getTime())[0]
     recipients.push({
       householdId: h.householdId,
       userId: to.userId,
@@ -203,7 +208,8 @@ export function createDbEmailQuestionStore(db: Db = defaultDb): EmailQuestionSto
                u.id::text AS user_id, u.email, u.username, u.role, (u.suspended_at IS NOT NULL) AS suspended,
                (h.owner_id = u.id) AS is_owner, hm.joined_at,
                (SELECT w.first_name FROM waitlist_entries w WHERE w.email = lower(trim(u.email)) LIMIT 1) AS waitlist_name,
-               (wl.id IS NOT NULL AND NOT wl.notify AND ${optInDeclinedSql()}) AS said_no
+               (wl.id IS NOT NULL AND NOT wl.notify AND ${optInDeclinedSql()}) AS said_no,
+               (u.email_confirmed_at IS NOT NULL) AS email_confirmed
           FROM households h
           JOIN household_members hm ON hm.household_id = h.id
           JOIN users u ON u.id = hm.user_id
@@ -231,6 +237,7 @@ export function createDbEmailQuestionStore(db: Db = defaultDb): EmailQuestionSto
           isOwner: Boolean(r.is_owner),
           joinedAt: new Date(r.joined_at),
           saidNo: Boolean(r.said_no),
+          emailConfirmed: r.email_confirmed !== false,
         })
       }
       return [...byId.values()]

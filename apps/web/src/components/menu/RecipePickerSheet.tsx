@@ -6,7 +6,7 @@ import { Search, X, Plus, Shuffle } from "lucide-react"
 import { useRecipes } from "@/hooks/useRecipes"
 import { ApiError } from "@/lib/api"
 import { NO_RECIPE_OF_TYPE } from "@/lib/mealSheet"
-import { DISH_TYPES, type Recipe } from "@ona/shared"
+import { DISH_TYPES, matchesRecipeSearch, type Recipe } from "@ona/shared"
 
 interface RecipePickerSheetProps {
   open: boolean
@@ -15,6 +15,8 @@ interface RecipePickerSheetProps {
   title: string
   /** Optional helper line under the title (e.g. "para el lunes · cena"). */
   subtitle?: string
+  /** A line above the list, e.g. «No encuentro otro que encaje. Elige tú:» when «Cámbialo por otro» found nothing. */
+  notice?: string | null
   /** Called with the chosen recipe (and, with `taperChips`, where it is). The sheet closes after the parent confirms. */
   onPick: (recipe: { id: string; name: string; imageUrl?: string | null }, taper?: TaperPlace) => void
   /**
@@ -30,7 +32,7 @@ interface RecipePickerSheetProps {
    */
   onPickAuto?: (dishType: string | null) => Promise<unknown>
   /**
-   * PRO-1177: «Ya lo tengo hecho» — the type chips become «Nevera» /
+   * PRO-1177: «Ya lo tengo en casa» — the type chips become «Nevera» /
    * «Congelador» (one always on, «Nevera» first) and `onPick` gets which.
    */
   taperChips?: boolean
@@ -69,6 +71,7 @@ export function RecipePickerSheet({
   onClose,
   title,
   subtitle,
+  notice,
   onPick,
   onUseText,
   onPickAuto,
@@ -106,9 +109,8 @@ export function RecipePickerSheet({
 
   // Narrows the previous results at once while the server's answer arrives.
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (q.length === 0) return recipes
-    return recipes.filter((r) => r.name.toLowerCase().includes(q))
+    if (query.trim().length === 0) return recipes
+    return recipes.filter((r) => matchesRecipeSearch(r.name, query))
   }, [recipes, query])
 
   if (!open) return null
@@ -140,7 +142,7 @@ export function RecipePickerSheet({
       >
         <div className="flex shrink-0 items-start justify-between gap-3 px-5 pt-5">
           <div className="min-w-0">
-            <div className="text-eyebrow text-[#7A7066]">{taperChips ? "Ya lo tengo hecho" : "Cambiar plato"}</div>
+            <div className="text-eyebrow text-[#7A7066]">{taperChips ? "Ya lo tengo en casa" : "Cambiar plato"}</div>
             <h2 className="mt-1 font-display text-[1.5rem] leading-tight text-[#1A1612]">
               {title}
             </h2>
@@ -150,6 +152,11 @@ export function RecipePickerSheet({
             <p className="mt-1 text-[11px] text-[#7A7066]" data-testid="picker-restrictions-note">
               Solo salen las recetas que encajan con tus alergias y tu dieta.
             </p>
+            {notice && (
+              <p role="status" data-testid="picker-notice" className="mt-2 text-[14px] font-medium text-[#1A1612]">
+                {notice}
+              </p>
+            )}
           </div>
           <button
             type="button"

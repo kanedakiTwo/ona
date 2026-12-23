@@ -3,18 +3,37 @@
  */
 
 import { expect, type Locator, type Page } from '@playwright/test'
-import { listSafeDay, pinnedDay } from './_clock'
+import { listSafeDay, madridMondayIn, pinnedDay } from './_clock'
 
 /**
- * PRO-383: with 2 adults or more (2 is the default) the web sign-up asks
- * «¿Quién hace la compra?» right after the household. Answer it («Yo» skips
- * the invitation) and go on.
+ * The web sign-up (2026-12-11) up to «¿Hay algo que no coméis?»: household
+ * and «¿Cómo cocináis entre semana?» as they come (the simplest marked).
+ * With `registerFreshUser` the cards count as shown, so «¿Hay algo que no
+ * coméis?» is the last screen and its button says «Empezar». Call it on
+ * /onboarding.
  */
-export async function answerShopper(page: Page, label: 'Yo' | 'Otra persona de casa' | 'Nos turnamos' = 'Yo'): Promise<void> {
-  const step = page.getByTestId('onboarding-shopper')
-  await expect(step.getByRole('heading', { name: /quién hace la compra/i })).toBeVisible()
-  await step.getByRole('button', { name: label, exact: true }).click()
-  await page.getByRole('button', { name: /siguiente/i }).click()
+export async function walkAltaToRestrictions(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: /cuántos coméis en casa/i })).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: /^siguiente$/i }).click()
+  await expect(page.getByTestId('onboarding-cooking')).toBeVisible()
+  await page.getByRole('button', { name: /^siguiente$/i }).click()
+  await expect(page.getByTestId('onboarding-restrictions')).toBeVisible()
+}
+
+/**
+ * «Empezar» on the last screen of the sign-up, then the wait: with nothing
+ * to read it goes to /menu by itself; with what it understood (a diet, an
+ * allergy, a dislike) it waits for «Ver mi menú».
+ */
+export async function finishAlta(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^empezar$/i }).click()
+  const view = page.getByTestId('onboarding-wait').getByRole('button', { name: 'Ver mi menú' })
+  await expect
+    .poll(async () => /\/menu/.test(page.url()) || (await view.isVisible()), { timeout: 60_000 })
+    .toBe(true)
+  // The wait can still go to /menu by itself right then: the button is gone, and that is fine.
+  if (!/\/menu/.test(page.url())) await view.click({ timeout: 10_000 }).catch(() => {})
+  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
 }
 
 /** Unique-per-run identifier — keeps DB state from colliding between specs. */
@@ -93,12 +112,24 @@ export async function submitLoginForm(page: Page, creds: Pick<TestCreds, 'userna
  * New accounts get the «Primeros pasos» guide over /menu (PRO-07). It would
  * cover the screen in every spec that isn't about it, so it is marked as
  * seen here; `first-steps.spec.ts` passes `{ keepFirstSteps: true }`.
+ *
+ * /menu shows one notice at a time, safety first (`lib/menuNotices.ts`): a new
+ * account without the health-data consent gets «No tenemos tus alergias…»,
+ * which would hold back the notice each spec is about. It is marked as seen
+ * on this browser; `health-consent.spec.ts` passes `{ keepHealthNotice: true }`.
+ *
+ * The account starts with its email unconfirmed (Correo comprobado,
+ * specs/auth.md), so /menu would also offer «Confirma tu correo»; it is
+ * hidden on this browser as «Ahora no» does; `email-confirm.spec.ts` passes
+ * `{ keepEmailNotice: true }`.
  */
 export async function registerFreshUser(
   page: Page,
-  opts: { keepFirstSteps?: boolean; keepTaste?: boolean; emailDomain?: string } = {},
+  opts: { keepFirstSteps?: boolean; keepTaste?: boolean; keepHealthNotice?: boolean; keepEmailNotice?: boolean; emailDomain?: string } = {},
 ): Promise<TestCreds> {
   const fresh = freshCreds()
+  if (!opts.keepHealthNotice) await page.addInitScript(() => localStorage.setItem('ona.health.notice.seen', '1'))
+  if (!opts.keepEmailNotice) await page.addInitScript(() => localStorage.setItem('ona.emailNotice.hiddenUntil', String(Date.now() + 864e5)))
   // Red de tiendas: @red.test.local accounts are the only ones with RED_TIENDAS_EMAILS in CI.
   const creds = opts.emailDomain ? { ...fresh, email: `${fresh.username}@${opts.emailDomain}` } : fresh
   await page.goto('/register')
@@ -112,11 +143,12 @@ export async function registerFreshUser(
 }
 
 /**
- * «Afina tu menú» (PRO-146) comes first in the sign-up and, for accounts
- * onboarded without it, as a full-screen «Novedad» over /menu. Every spec
- * that isn't about it marks the sign-up step as already shown (same endpoint
- * the sign-up step calls), which turns both off; `afina-tu-menu.spec.ts`
- * passes `{ keepTaste: true }`. Specs that reach /onboarding must navigate
+ * The repertoire intake (D-1037; before, «Afina tu menú», PRO-146) comes
+ * first in the sign-up and, for accounts onboarded without it, «Novedad»
+ * and the cards over /menu. Every spec that isn't about them marks the
+ * sign-up step as already shown (same endpoint the sign-up step calls) and
+ * closes the repertoire card, which turns them all off;
+ * `afina-tu-menu.spec.ts` and `repertoire-intake.spec.ts` pass `{ keepTaste: true }`. Specs that reach /onboarding must navigate
  * there after this (they all `page.goto('/onboarding')`).
  */
 export async function skipTasteOffer(page: Page): Promise<void> {
@@ -128,6 +160,12 @@ export async function skipTasteOffer(page: Page): Promise<void> {
     data: { event: 'onboarding' },
   })
   if (!res.ok()) throw new Error(`taste offer failed: ${res.status()} ${await res.text()}`)
+  // D-1037: and the one-time «Que tu menú se parezca a tu casa» card on /menu.
+  const dismissed = await page.request.post(`${apiUrl}/taste/repertoire/dismiss`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: {},
+  })
+  if (!dismissed.ok()) throw new Error(`repertoire dismiss failed: ${dismissed.status()} ${await dismissed.text()}`)
 }
 
 /**
@@ -325,4 +363,76 @@ export async function touchSwipe(
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await cdp.detach()
+}
+
+/**
+ * PRO-1364: «Primeros pasos» waits for the first menu (over a blank week it
+ * covered «Decir mis alergias»). A new account's first /menu is this week or,
+ * at the weekend, the next one: generate both, then open /menu.
+ */
+export async function generateFirstMenu(page: Page): Promise<void> {
+  const apiUrl = process.env.API_URL ?? 'http://localhost:8765'
+  const token = await page.evaluate(() => localStorage.getItem('ona_token'))
+  const user = JSON.parse((await page.evaluate(() => localStorage.getItem('ona_user'))) ?? '{}')
+  for (const weekStart of [madridMondayIn(0), madridMondayIn(1)]) {
+    const res = await page.request.post(`${apiUrl}/menu/generate`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { userId: user.id, weekStart },
+    })
+    expect(res.ok(), `menu/generate ${weekStart}: ${res.status()}`).toBeTruthy()
+  }
+  await page.goto('/menu')
+}
+
+/**
+ * Gives every line of the list `from`→`to` a price (1 €), so the € total card
+ * shows: since 2026-12-11 it only shows once a line has a price. Prices are
+ * remembered per product, so shorter ranges inside this one keep them.
+ */
+export async function priceEveryLine(page: Page, headers: Record<string, string>, from: string, to: string) {
+  const apiUrl = process.env.API_URL ?? 'http://localhost:8765'
+  const res = await page.request.get(`${apiUrl}/shopping-list?from=${from}&to=${to}`, { headers })
+  expect(res.ok(), `shopping-list ${res.status()}`).toBeTruthy()
+  const list = (await res.json()) as { id: string; items?: Array<{ id: string }> }
+  for (const item of list.items ?? []) {
+    const r = await page.request.patch(`${apiUrl}/shopping-list/${list.id}/item/${encodeURIComponent(item.id)}`, {
+      headers,
+      data: { pricePerUnit: 1 },
+    })
+    expect(r.ok(), `price ${item.id}: ${r.status()}`).toBeTruthy()
+  }
+}
+
+/**
+ * From an open one-dish meal sheet to the recipe picker (2026-12-11): «Elegir
+ * otro» on top on a day to come; today, «Cambiar» → «Elegir otro». Until then
+ * it was «Elegir yo».
+ */
+export async function chooseOtherRecipe(page: Page): Promise<void> {
+  const sheet = page.getByRole('dialog')
+  const change = sheet.getByRole('button', { name: /^cambiar$/i })
+  const other = sheet.getByRole('button', { name: /^elegir otro$/i })
+  await expect(change.or(other).first()).toBeVisible()
+  if (await change.count()) await change.click()
+  await page.getByRole('dialog').getByRole('button', { name: /^elegir otro$/i }).click()
+}
+
+/**
+ * Correo comprobado (specs/auth.md): open the «Confirma tu correo» link of the
+ * last email sent to `email` (the welcome or «Reenviar»), read from the fake
+ * Resend of global-setup.ts. Needs `E2E_MAIL_URL` (CI and test-e2e.sh); returns
+ * false without it so the caller can skip.
+ */
+export async function confirmEmailFromMail(page: Page, email: string): Promise<boolean> {
+  const mailUrl = process.env.E2E_MAIL_URL
+  if (!mailUrl) return false
+  let path: string | undefined
+  await expect(async () => {
+    const msgs = (await (await page.request.get(`${mailUrl}/__messages?to=${encodeURIComponent(email)}`)).json()) as Array<{ text: string }>
+    path = [...msgs].reverse().map((m) => m.text.match(/\/confirmar-correo\?t=[\w.%-]+/)?.[0]).find(Boolean)
+    expect(path, 'an email with the «Confirma tu correo» link').toBeTruthy()
+  }).toPass({ timeout: 15_000 })
+  await page.goto(path!)
+  await expect(page.getByTestId('email-confirmed')).toBeVisible({ timeout: 15_000 })
+  return true
 }

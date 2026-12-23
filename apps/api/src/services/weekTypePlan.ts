@@ -16,6 +16,7 @@
 import type { DayMenu, DayTemplate, Dish, LockedSlots, Meal, MealDishCounts, RecipeDish, WeekTypeDays, WeekTypeOption } from '@ona/shared'
 import { MEALS, dishTypeInfo, fixedNoteText, isDishType, taperAllowedAt, weekTypeOptionsFor, weekTypeSlotAt } from '@ona/shared'
 import { compileRestrictions, violatesRestrictions } from './dietaryRestrictions.js'
+import { normalize } from './nutrition/allergens.js'
 import type { RecipeWithCourse } from './matchableRecipes.js'
 import { applyTaper } from './taper.js'
 
@@ -49,6 +50,18 @@ export function writtenDishBreaks(name: string, rules: ReturnType<typeof compile
   return violatesRestrictions({ name, ingredients: [{ ingredientName: name }] }, rules)
 }
 
+/**
+ * Pure (PRO-1367): the household's own recipe with just the name written in
+ * the week type («Lentejas guisadas»), so the dish is that recipe and opens
+ * on tap; null when none is called so (the catalogue is never looked at).
+ */
+export function ownRecipeNamed<R extends { name: string; authorId?: string | null }>(name: string, recipes: readonly R[]): R | null {
+  const key = (s: string) => normalize(s).replace(/\s+/g, ' ')
+  const wanted = key(name)
+  if (!wanted) return null
+  return recipes.find((r) => r.authorId && key(r.name) === wanted) ?? null
+}
+
 export const slotKey = (dayIndex: number, meal: string) => `${dayIndex}:${meal}`
 
 /** Pure: on/off, diners and dish counts of a plain plantilla (`customTemplate`) as a week type with no options. */
@@ -76,6 +89,17 @@ export function planWeekType(
   let rules: ReturnType<typeof compileRestrictions> | null = null
   const byId = new Map(opts.recipes.map((r) => [r.id, r]))
 
+  // A concrete recipe goes through the allergy and diet check; if it breaks one, the slot is drawn free and says so.
+  const recipeSpec = (r: RecipeWithCourse, dayIndex: number, meal: Meal, dish = r.name): DishSpec => {
+    rules ??= compileRestrictions([...opts.restrictions])
+    if (violatesRestrictions(r, rules)) {
+      conflicts.push({ dayIndex, meal, dish })
+      warnings.push(`week_type_recipe_restricted_${meal}_d${dayIndex}`)
+      return { kind: 'free' }
+    }
+    return { kind: 'preset', dish: { kind: 'recipe', recipeId: r.id, recipeName: r.name, course: r.course ?? null, fixedDish: true } as RecipeDish }
+  }
+
   const specOf = (o: WeekTypeOption, dayIndex: number, meal: Meal): DishSpec => {
     if (o.kind === 'type') return isDishType(o.type) ? { kind: 'type', type: o.type } : { kind: 'free' }
     if (o.kind === 'fixed') {
@@ -83,6 +107,9 @@ export function planWeekType(
       // and diet check as an ingredient («jamón con melón» isn't written in a
       // vegetarian household); if it breaks one, the slot is drawn free and says so.
       if (!o.items.length) {
+        // PRO-1367: a recipe of the household with that very name is put instead.
+        const own = ownRecipeNamed(o.label, opts.recipes)
+        if (own && !opts.bannedRecipeIds?.has(own.id)) return recipeSpec(own, dayIndex, meal)
         rules ??= compileRestrictions([...opts.restrictions])
         if (writtenDishBreaks(o.label, rules)) {
           conflicts.push({ dayIndex, meal, dish: o.label })
@@ -102,13 +129,7 @@ export function planWeekType(
     if (o.kind === 'recipe') {
       const r = byId.get(o.recipeId)
       if (!r || opts.bannedRecipeIds?.has(r.id)) return { kind: 'free' }
-      rules ??= compileRestrictions([...opts.restrictions])
-      if (violatesRestrictions(r, rules)) {
-        conflicts.push({ dayIndex, meal, dish: o.name })
-        warnings.push(`week_type_recipe_restricted_${meal}_d${dayIndex}`)
-        return { kind: 'free' }
-      }
-      return { kind: 'preset', dish: { kind: 'recipe', recipeId: r.id, recipeName: r.name, course: r.course ?? null, fixedDish: true } as RecipeDish }
+      return recipeSpec(r, dayIndex, meal, o.name)
     }
     if (o.kind === 'taper' && taperAllowedAt(dayIndex, meal)) tapers.push({ dayIndex, meal })
     return { kind: 'free' }

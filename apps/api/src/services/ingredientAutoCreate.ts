@@ -486,10 +486,80 @@ function rankDataType(dt: string): number {
   return DATA_TYPE_RANK[dt] ?? 99
 }
 
+// PRO-1399: words that say nothing about the food. A Spanish name USDA got
+// untranslated matched by them alone: «pechuga de pollo» → «Dulce de Leche»,
+// «frijoles negros cocidos de bote» → «Beans, Dry, Flor de Mayo», «calamar o
+// pota» → «McDONALD'S, FILET-O-FISH», «carne picada de pavo» → «Chili con
+// carne», «solomillo de cerdo» → «pupusas del cerdo».
+const NON_FOOD_WORDS = new Set([
+  'de', 'del', 'la', 'las', 'el', 'los', 'o', 'y', 'e', 'con', 'en', 'sin', 'al', 'a', 'para', 'por', 'un', 'una',
+  'of', 'and', 'or', 'with', 'in', 'the', 'raw', 'fresh', 'dried', 'dry', 'cooked', 'canned', 'plain', 'whole',
+])
+
+function foodWords(s: string): string[] {
+  return normalize(s)
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 2 && !NON_FOOD_WORDS.has(w))
+}
+
+/**
+ * PRO-1399: a USDA hit shares a food word with the query (the same word, or
+ * one starts with the other from 4 letters on: «tomato» / «tomatoes»).
+ * Without it the hit came from «de», «o» or «con» and its nutrition is
+ * another food's.
+ */
+export function sharesFoodWord(query: string, description: string): boolean {
+  const desc = foodWords(description)
+  return foodWords(query).some((q) =>
+    desc.some((d) => q === d || (Math.min(q.length, d.length) >= 4 && (q.startsWith(d) || d.startsWith(q)))),
+  )
+}
+
 /** True for a USDA search hit that is an ingredient (not a dish, a brand or a survey food). */
 export function isIngredientCandidate(r: Pick<UsdaSearchResult, 'dataType' | 'foodCategory'>): boolean {
   if (!Object.hasOwn(DATA_TYPE_RANK, r.dataType)) return false
   return !r.foodCategory || !DISH_FOOD_CATEGORIES.includes(r.foodCategory)
+}
+
+// ─── Relevance ───────────────────────────────────────────────────
+// PRO-1047: a name the dictionary doesn't know goes to USDA in Spanish, and
+// USDA ranks anything with a shared word first: «pechuga de pollo», «zumo de
+// naranja» and 26 more got «Dulce de Leche» (by its «de»), and «copos de maíz
+// sin gluten…» a dry bean. The pechuga made the agridulce of Mimo 966 kcal.
+
+/** Words that say nothing about which food it is (the head can't be one). */
+const NOT_A_HEAD = new Set([
+  'de', 'del', 'la', 'las', 'el', 'los', 'con', 'en', 'y', 'o', 'a', 'al', 'sin', 'para', 'por',
+  'raw', 'fresh', 'dried', 'dry', 'whole', 'ground', 'canned', 'cooked', 'frozen', 'plain', 'and', 'or', 'with', 'without',
+])
+
+function headWords(s: string): string[] {
+  return normalize(s)
+    .split(/[^a-z0-9ñ]+/)
+    .filter((w) => w.length >= 2 && !NOT_A_HEAD.has(w))
+}
+
+/** «tomatoes» = «tomato», «olives» ≈ «olive», «eggs» = «egg». */
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return true
+  const stem = (w: string) => w.replace(/(es|s)$/, '')
+  const sa = stem(a)
+  const sb = stem(b)
+  if (sa === sb) return true
+  const [short, long] = sa.length <= sb.length ? [sa, sb] : [sb, sa]
+  return short.length >= 4 && long.startsWith(short)
+}
+
+/**
+ * True when a USDA hit is about the food the query names: the query's first
+ * food word (the head: «chicken» in «chicken broiler breast raw», «copos» in
+ * «copos de maiz…») is one of the description's words. With no food word in
+ * the query, any hit goes.
+ */
+export function isRelevantUsdaHit(query: string, description: string): boolean {
+  const head = headWords(query)[0]
+  if (!head) return true
+  return headWords(description).some((w) => sameWord(head, w))
 }
 
 // ─── Public API ─────────────────────────────────────────────────
@@ -544,9 +614,11 @@ export async function suggestIngredient(
     )
   }
 
-  // Stable sort: USDA's relevance order within each data type.
+  // Stable sort: USDA's relevance order within each data type. A hit about
+  // another food is out (PRO-1047), so BEDCA gets its turn.
   const filtered = search
     .filter(isIngredientCandidate)
+    .filter((r) => sharesFoodWord(enQuery, r.description) && isRelevantUsdaHit(enQuery, r.description))
     .sort((a, b) => rankDataType(a.dataType) - rankDataType(b.dataType))
     .slice(0, limit)
 

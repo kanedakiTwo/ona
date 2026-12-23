@@ -30,6 +30,99 @@ export const RESTRICTION_PRESETS = [
 
 export type RestrictionPreset = (typeof RESTRICTION_PRESETS)[number]
 
+// ─── The sign-up's «¿Hay algo que no coméis?» (prueba de cero, 2026-12-11) ───
+
+/**
+ * «En casa somos…»: the household's diet, its own block above the allergies.
+ * Stored as the same restriction strings. «Vegetarianos», «Veganos» and «Sin
+ * alcohol» need no permission (Legal: they say what is eaten, never why);
+ * «Halal» has its own (`RELIGION_CONSENT_*`).
+ */
+export const HOUSEHOLD_DIETS = [
+  { value: 'vegetariano', label: 'Vegetarianos' },
+  { value: 'vegano', label: 'Veganos' },
+  { value: 'halal', label: 'Halal' },
+  { value: 'sin alcohol', label: 'Sin alcohol' },
+] as const
+
+/** «Alergias e intolerancias»: health data, saved only after «Sí, doy mi permiso». */
+export const ALLERGY_PRESETS = [
+  { value: 'sin gluten', label: 'Gluten' },
+  { value: 'sin lactosa', label: 'Lactosa' },
+  { value: 'leche (alergia)', label: 'Leche' },
+  { value: 'huevo', label: 'Huevo' },
+  { value: 'frutos secos', label: 'Frutos secos' },
+  { value: 'cacahuetes', label: 'Cacahuetes' },
+  { value: 'marisco', label: 'Marisco' },
+  { value: 'pescado', label: 'Pescado' },
+  { value: 'soja', label: 'Soja' },
+] as const
+
+/** The diets stored without the health permission (Legal, 2026-12-11). */
+export const NO_CONSENT_DIETS = ['vegetariano', 'vegano', 'sin alcohol'] as const
+
+const fold = (t: string) => t.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+
+/** «vegetariano», «Vegana», «sin alcohol»: a diet that needs no permission. */
+export function isNoConsentDiet(restriction: string): boolean {
+  const t = fold(restriction)
+  return /^vegetarian[oa]s?$/.test(t) || /^vegan[oa]s?$/.test(t) || t === 'sin alcohol'
+}
+
+const RELIGION_WORDS = /\b(halal|kosher|musulman\w*|religion|religios\w*|creencias?)\b/
+const DIET_OF: Array<[RegExp, (typeof NO_CONSENT_DIETS)[number]]> = [
+  [/^(somos |soy )?(dieta )?vegan[oa]s?$/, 'vegano'],
+  [/^(somos |soy )?(dieta )?vegetarian[oa]s?$/, 'vegetariano'],
+  [/^(sin|nada de|no comemos|no como) carne ni pescado$/, 'vegetariano'],
+  [/^(sin |nada de |no bebemos |no tomamos )?alcohol$/, 'sin alcohol'],
+]
+/** Health words that are not a food: they go to the allergies line, never to the dislikes. */
+const HEALTH_WORDS = /\b(alergi\w*|alergic\w*|intoleran\w*|celiac\w*|diabet\w*|embaraz\w*|medicacion|medicamento\w*)\b/
+/** The 14 allergens of the label (Reg. 1169/2011, annex II) and their usual words. */
+const ALLERGEN_PRESET: Array<[RegExp, string | null]> = [
+  [/\b(gluten|trigo)\b/, 'sin gluten'],
+  [/\blactosa\b/, 'sin lactosa'],
+  [/\b(leche|lacteos?)\b/, 'leche (alergia)'],
+  [/\bhuevos?\b/, 'huevo'],
+  [/\b(frutos? secos?|nuez|nueces|almendras?|avellanas?|pistachos?|anacardos?)\b/, 'frutos secos'],
+  [/\b(cacahuetes?|mani)\b/, 'cacahuetes'],
+  [/\b(mariscos?|gambas?|langostinos?|crustaceos?|moluscos?|mejillon(es)?|almejas?|calamar(es)?|pulpo)\b/, 'marisco'],
+  [/\bpescados?\b/, 'pescado'],
+  [/\bsoja\b/, 'soja'],
+  [/\b(apio|mostaza|sesamo|sulfitos?|altramuz|altramuces)\b/, null],
+]
+
+export type DislikeKind =
+  | { kind: 'dislike' }
+  /** A diet of «En casa somos…» (no permission): its chip is marked instead. */
+  | { kind: 'diet'; diet: (typeof NO_CONSENT_DIETS)[number] }
+  /** Halal, kosher, «por religión»…: the halal line, never a dislike. */
+  | { kind: 'religion' }
+  /** An allergen or a health word: «¿Es alergia o intolerancia?» first. `preset`: the chip it marks, if any. */
+  | { kind: 'allergy'; preset: string | null }
+
+/**
+ * What was typed in «¿Y algo que no os guste nada?» (Legal, 2026-12-11): a
+ * dislike is saved with no permission, but nothing of health may get in that
+ * way. A diet marks its chip, a religious diet opens the halal line, and an
+ * allergen or a health word asks «¿Es alergia o intolerancia?» before
+ * anything is kept.
+ */
+export function dislikeKind(text: string): DislikeKind {
+  const t = fold(text).replace(/[.!¡]+$/g, '').trim()
+  if (!t) return { kind: 'dislike' }
+  if (RELIGION_WORDS.test(t)) return { kind: 'religion' }
+  for (const [re, diet] of DIET_OF) if (re.test(t)) return { kind: 'diet', diet }
+  for (const [re, preset] of ALLERGEN_PRESET) if (re.test(t)) return { kind: 'allergy', preset }
+  if (HEALTH_WORDS.test(t)) return { kind: 'allergy', preset: null }
+  return { kind: 'dislike' }
+}
+
+/** Does storing this restriction need the health permission? Not a no-permission diet nor halal (its own). */
+export function needsHealthConsent(restriction: string): boolean {
+  return !isNoConsentDiet(restriction) && !RELIGION_WORDS.test(fold(restriction))
+}
+
 /** After a «nada»: someone who doesn't eat something after all. */
 const BUT_SOMETHING =
   /\b(no (come|comen|comemos|como|toma|toman|tomamos|tomo|le gustan?|les gustan?|nos gustan?|me gustan?|puede|pueden|soporta|soportan)|tampoco|excepto|salvo|menos|pero|alergi\w*|intoleran\w*|celiac\w*)\b/

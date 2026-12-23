@@ -1,5 +1,5 @@
---- a/.github/workflows/ci.yml	2026-11-24 16:15:37.906382358 +0100
-+++ b/.github/workflows/ci.yml	2026-11-24 16:15:37.973300010 +0100
+--- a/.github/workflows/ci.yml	2026-12-07 17:13:05.287225981 +0100
++++ b/.github/workflows/ci.yml	2026-12-07 17:13:05.327238281 +0100
 @@ -235,6 +235,7 @@
    # (2026-10-15: serial on one runner it took 16 of the CI's ~20 minutes;
    # 2026-10-22: with 4, shard 2 — menu-redesign.spec.ts and friends — passed
@@ -8,7 +8,18 @@
    # Pinned to 24.04: since 2026-11-03 ubuntu-latest is 26.04 and Playwright
    # 1.59 can't install Chromium there ("does not support chromium on
    # ubuntu26.04-x64"), so every CI went red.
-@@ -333,25 +334,23 @@
+@@ -288,6 +289,10 @@
+       API_URL: http://localhost:8765
+       WEB_URL: http://localhost:3001
+       NEXT_PUBLIC_API_URL: http://localhost:8765
++      # The photos a spec uploads (recipe-own-photo.spec.ts) go to the API's
++      # /images/recipes, as in production: the compiled web only serves the
++      # public/ it was built with, not files written after (PRO-1408).
++      IMAGE_PUBLIC_URL_BASE: http://localhost:8765/images/recipes
+ 
+     steps:
+       - uses: actions/checkout@v4
+@@ -333,25 +338,23 @@
            done
            tail -50 /tmp/api.log; exit 1
  
@@ -49,7 +60,7 @@
          run: pnpm --filter @ona/web exec playwright test --shard=${{ matrix.shard }}/6
  
        - name: Tail logs on failure
-@@ -359,6 +358,8 @@
+@@ -359,6 +362,8 @@
          run: |
            echo '── api.log ─────────────────────────'
            tail -200 /tmp/api.log || true

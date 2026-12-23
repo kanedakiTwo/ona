@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useLeave } from "@/hooks/useBack"
 import { AnimatePresence, motion } from "motion/react"
 import {
   ChevronLeft,
@@ -84,7 +84,9 @@ export function CookingShell({
   onServingsChange,
   menuContext = null,
 }: CookingShellProps) {
-  const router = useRouter()
+  // «Salir»/«Terminar» go back to the page cook mode was opened from when it is
+  // where they lead, so cook mode doesn't stay behind it (hooks/useBack.ts).
+  const leave = useLeave()
   const [stepIdx, setStepIdx] = useState(0)
   const [checklistOpen, setChecklistOpen] = useState(false)
   const [checked, setChecked] = useState<Set<string>>(new Set())
@@ -212,7 +214,7 @@ export function CookingShell({
 
   function handleExit() {
     haptic.medium()
-    router.push(`/recipes/${recipe.id}`)
+    leave(`/recipes/${recipe.id}`)
   }
 
   // «Terminar» on the last step (PRO-110): records the dish as cooked, asks
@@ -223,7 +225,7 @@ export function CookingShell({
   const setEaten = useSetSlotEaten()
   const [ratingOpen, setRatingOpen] = useState(false)
   function finishExit() {
-    if (menuContext) router.push("/menu")
+    if (menuContext) leave("/menu")
     else handleExit()
   }
   function handleFinish() {

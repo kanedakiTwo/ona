@@ -6,7 +6,11 @@ import { loadMenuWaitReport } from '../services/menuWaitReport.js'
 import { loadMimoCacheWeekly } from '../services/mimoTurnCost.js'
 import { loadCapHits } from '../services/capHits.js'
 import { loadApiSaldo } from '../services/apiSaldo.js'
+import { loadApiPace } from '../services/spendPace.js'
+import { loadDraftRecipes } from '../services/draftRecipes.js'
+import { loadPlanGrantsSummary } from '../services/planGrants.js'
 import { loadFeatureUsageReport } from '../services/featureUsageReport.js'
+import { loadRecipeUsageReport } from '../services/recipeUsageReport.js'
 import { loadAssistantFlags } from '../services/assistantFlags.js'
 import { basketGapsForToken, basketSendsForToken, loadBasketGaps, loadBasketSends } from '../services/basketExtension.js'
 import { flagsForAgents } from '../services/agentView.js'
@@ -17,7 +21,11 @@ import { flagsForAgents } from '../services/agentView.js'
  *   - GET /admin/metrics?weeks=8[&includeInternal=1] — weekly business metrics
  *     and cost per active household (specs/metrics.md), plus `capHits`: who
  *     reached a spend cap this Madrid month (PRO-1090, services/capHits.ts),
- *     and `apiSaldo`: since when Anthropic has no credit (PRO-1101, services/apiSaldo.ts);
+ *     `apiSaldo`: since when Anthropic has no credit (PRO-1101, services/apiSaldo.ts),
+ *     `apiPace`: the month's API spend against its pace line (D-1040, services/spendPace.ts),
+ *     `recipes`: drafts waiting for Miguel, by batch (PRO-1119, services/draftRecipes.ts),
+ *     and `planGrants`: the gifted Esencial seats — total, in use, free and a
+ *     short list by household id prefix (services/planGrants.ts; null if the read fails);
  *   - GET /admin/usage?days=28[&includeInternal=1] — product analytics from
  *     `usage_events`: counts per day and event, active households, activation
  *     funnel (specs/metrics.md "Usage events"), and `mimoCache`: Mimo's cache
@@ -35,7 +43,11 @@ import { flagsForAgents } from '../services/agentView.js'
  *     de 80 caracteres y 12 palabras como mucho (si no, null y `productosFiltrados`);
  *   - GET /admin/feature-usage?days=30[&includeInternal=1] — uso de cada función
  *     por hogar (PRO-1025, specs/feature-usage.md): una fila por función, solo
- *     cifras, y «menos de 5» en los grupos de 1 a 4. Igual con sesión que con el token.
+ *     cifras, y «menos de 5» en los grupos de 1 a 4. Igual con sesión que con el token;
+ *   - GET /admin/recipe-usage?days=28[&includeInternal=1] — por receta del
+ *     catálogo, veces en un menú, cambiada y cocinada (PRO-1120, para Cocina;
+ *     specs/metrics.md «Uso por receta»): id, nombre y cifras, sin hogares.
+ *     Igual con sesión que con el token.
  *
  * Own router, mounted in index.ts BEFORE the routers that `router.use(authMiddleware)`
  * as a catch-all — otherwise a token-only request would be 401'd before it
@@ -52,12 +64,15 @@ const flag = (raw: unknown) => raw === '1' || raw === 'true'
 router.get('/admin/metrics', metricsAuth, async (req, res) => {
   try {
     const weeks = intParam(req.query.weeks, 8, 1, 52)
-    const [metrics, capHits, apiSaldo] = await Promise.all([
+    const [metrics, capHits, apiSaldo, apiPace, recipes, planGrants] = await Promise.all([
       loadBusinessMetrics({ weeks, includeInternal: flag(req.query.includeInternal) }),
       loadCapHits(),
       loadApiSaldo(),
+      loadApiPace(),
+      loadDraftRecipes(),
+      loadPlanGrantsSummary(),
     ])
-    res.json({ ...metrics, capHits, apiSaldo })
+    res.json({ ...metrics, capHits, apiSaldo, apiPace, recipes, planGrants })
   } catch (err: any) {
     console.error('[metrics] failed:', err?.message ?? err)
     res.status(500).json({ error: 'Internal server error' })
@@ -87,6 +102,16 @@ router.get('/admin/feature-usage', metricsAuth, async (req, res) => {
     res.json(await loadFeatureUsageReport({ days, includeInternal: flag(req.query.includeInternal) }))
   } catch (err: any) {
     console.error('[feature-usage] report failed:', err?.message ?? err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.get('/admin/recipe-usage', metricsAuth, async (req, res) => {
+  try {
+    const days = intParam(req.query.days, 28, 1, 180)
+    res.json(await loadRecipeUsageReport({ days, includeInternal: flag(req.query.includeInternal) }))
+  } catch (err: any) {
+    console.error('[recipe-usage] report failed:', err?.message ?? err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

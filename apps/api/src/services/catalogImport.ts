@@ -27,7 +27,7 @@
  * Everything that talks to the AI or the database is injected (`CatalogImportDeps`)
  * so the orchestration is tested without either.
  */
-import type { Difficulty, IngredientRole, Meal, Season, Unit } from '@ona/shared'
+import type { BaseChoice, Difficulty, IngredientRole, Meal, Season, Unit } from '@ona/shared'
 import { COURSES, DIFFICULTIES, MEALS, SEASONS, UNITS, isIsoDay } from '@ona/shared'
 import { auditCatalogRecipe, type CatalogAuditIssue } from './catalogRecipeAudit.js'
 import { dishKey } from './catalogWishes.js'
@@ -77,6 +77,15 @@ export interface DraftIngredient {
 export interface DraftBase {
   name: string
   servings: number
+  /** PRO-1341: «la hago» / «la compro», as Cocina set it on the link. Absent = «la hago». */
+  startsWith?: BaseChoice
+}
+
+/** PRO-1341: «Si no la haces», on a base: the product (a catalogue ingredient, by name) and its label. */
+export interface DraftBoughtBase {
+  product: string
+  label: string | null
+  unit: 'g' | 'ml'
 }
 
 /** A recipe as read from its source, before the house rewrite. */
@@ -95,6 +104,8 @@ export interface CatalogDraftInput {
   fridgeDays?: number | null
   /** PRO-1099: the day (AAAA-MM-DD) it is «la receta del día», from the batch. */
   featuredOn?: string | null
+  /** D-1028: «Y si tienes más tiempo…», from the batch as Cocina wrote it. */
+  moreTime?: string | null
   ingredients: DraftIngredient[]
   /** The source's steps. Read to rewrite them; never saved. */
   sourceSteps: string[]
@@ -105,8 +116,14 @@ export interface CatalogDraftInput {
    * so no AI call; `sourceSteps` is empty.
    */
   rewritten?: CatalogRewrite | null
+  /** D-1045: the catador's opinion from the batch, for La mesa de la Yaya. */
+  catador?: { verdict: string; why: string | null } | null
   /** PRO-373: bases it uses, resolved by name against the catalogue or the same batch. */
   bases?: DraftBase[]
+  /** PRO-1341: on a base, «solo casera» (never «la compro»). */
+  homeMadeOnly?: boolean
+  /** PRO-1341: on a base, «Si no la haces». */
+  bought?: DraftBoughtBase | null
 }
 
 export interface RewrittenStep {
@@ -166,6 +183,8 @@ export interface PersistDraftInput {
   servings: number
   prepTime: number | null
   cookTime: number | null
+  /** PRO-1459: the batch's «tiempo de trabajo», as Cocina wrote it (null: computed at boot from the steps). */
+  activeTime?: number | null
   difficulty: Difficulty
   meals: Meal[]
   seasons: Season[]
@@ -179,6 +198,8 @@ export interface PersistDraftInput {
   fridgeDays: number | null
   /** PRO-1099: «la receta del día» of that day (AAAA-MM-DD); null = none. */
   featuredOn?: string | null
+  /** D-1028: «Y si tienes más tiempo…»; null = none. */
+  moreTime?: string | null
   ingredients: Array<{
     ingredientId: string
     quantity: number
@@ -191,9 +212,12 @@ export interface PersistDraftInput {
     substituteIngredientIds: string[]
   }>
   steps: Array<{ index: number; text: string; durationMin: number | null; temperature: number | null; technique: string | null; ingredientRefs: string[] }>
-  catalogSource: CatalogSourceRef & { batch: string; auditIssues: CatalogAuditIssue[]; allergenDoubt: boolean }
-  /** PRO-373: rows of `recipe_bases` (servings for the house's 4). */
-  bases?: Array<{ baseRecipeId: string; servingsUsed: number }>
+  catalogSource: CatalogSourceRef & { batch: string; auditIssues: CatalogAuditIssue[]; allergenDoubt: boolean; catador?: { verdict: string; why: string | null } | null }
+  /** PRO-373: rows of `recipe_bases` (servings for the house's 4); PRO-1341: with Cocina's «la hago» / «la compro». */
+  bases?: Array<{ baseRecipeId: string; servingsUsed: number; startsWith?: BaseChoice | null }>
+  /** PRO-1341: «Si no la haces», the product resolved to a catalogue ingredient. */
+  baseBought?: { ingredientId: string; label: string | null; unit: 'g' | 'ml' } | null
+  baseHomeMadeOnly?: boolean
 }
 
 export interface CatalogImportDeps {
@@ -413,14 +437,25 @@ export function catalogTags(r: CatalogRewrite, extra: readonly string[] = []): {
   return { tags: [...tags], internalTags: [...internal] }
 }
 
-/** Pure: active + total minutes → prep + cook (persistRecipe derives the total from them). */
-export function timesFrom(r: CatalogRewrite, draft: CatalogDraftInput): { prepTime: number | null; cookTime: number | null } {
+/**
+ * Pure: the recipe's minutes (persistRecipe derives the total from prep + cook).
+ * PRO-1459: a batch Cocina already rewrote (`draft.rewritten`) keeps its own
+ * prepTime and cookTime when it brings them, and its activeTime (the «tiempo
+ * de trabajo» the catador reviewed) is saved as it is. Otherwise, as before:
+ * active + total minutes → prep + cook, and no activeTime (the API boot
+ * computes it from the steps, catalogRecipeTimes.ts).
+ */
+export function timesFrom(r: CatalogRewrite, draft: CatalogDraftInput): { prepTime: number | null; cookTime: number | null; activeTime: number | null } {
+  const activeTime = draft.rewritten ? r.activeTime ?? null : null
+  if (draft.rewritten && (draft.prepTime != null || draft.cookTime != null)) {
+    return { prepTime: draft.prepTime ?? null, cookTime: draft.cookTime ?? null, activeTime }
+  }
   const active = r.activeTime ?? draft.prepTime ?? null
   const total = r.totalTime ?? (draft.prepTime != null || draft.cookTime != null ? (draft.prepTime ?? 0) + (draft.cookTime ?? 0) : null)
-  if (active == null && total == null) return { prepTime: null, cookTime: null }
-  if (active == null) return { prepTime: null, cookTime: total }
-  if (total == null || total < active) return { prepTime: active, cookTime: null }
-  return { prepTime: active, cookTime: total - active || null }
+  if (active == null && total == null) return { prepTime: null, cookTime: null, activeTime }
+  if (active == null) return { prepTime: null, cookTime: total, activeTime }
+  if (total == null || total < active) return { prepTime: active, cookTime: null, activeTime }
+  return { prepTime: active, cookTime: total - active || null, activeTime }
 }
 
 /** Most days a cooked dish is told to keep in the fridge (PRO-372). */
@@ -473,6 +508,7 @@ export function catalogSourceRecord(src: PersistDraftInput['catalogSource']): Ca
     batch: src.batch,
     auditIssues: src.auditIssues,
     allergenDoubt: src.allergenDoubt,
+    ...(src.catador ? { catador: src.catador } : {}),
   }
 }
 
@@ -499,8 +535,8 @@ export async function resolveDraftBases(
   draft: Pick<CatalogDraftInput, 'bases' | 'servings'>,
   batchIds: BatchRecipeIds,
   deps: Pick<CatalogImportDeps, 'findCatalogRecipe'>,
-): Promise<{ links: Array<{ baseRecipeId: string; servingsUsed: number }>; missing: string[] }> {
-  const links: Array<{ baseRecipeId: string; servingsUsed: number }> = []
+): Promise<{ links: Array<{ baseRecipeId: string; servingsUsed: number; startsWith?: BaseChoice }>; missing: string[] }> {
+  const links: Array<{ baseRecipeId: string; servingsUsed: number; startsWith?: BaseChoice }> = []
   const missing: string[] = []
   const from = Number.isFinite(draft.servings) && draft.servings > 0 ? draft.servings : HOUSE_SERVINGS
   for (const b of draft.bases ?? []) {
@@ -510,7 +546,11 @@ export async function resolveDraftBases(
       continue
     }
     if (links.some((l) => l.baseRecipeId === id)) continue
-    links.push({ baseRecipeId: id, servingsUsed: Math.round(((b.servings * HOUSE_SERVINGS) / from) * 100) / 100 })
+    links.push({
+      baseRecipeId: id,
+      servingsUsed: Math.round(((b.servings * HOUSE_SERVINGS) / from) * 100) / 100,
+      ...(b.startsWith ? { startsWith: b.startsWith } : {}),
+    })
   }
   return { links, missing }
 }
@@ -569,6 +609,17 @@ export async function importCatalogRecipe(
     return { ...base, status: 'rejected', reason: 'bases', detail: `sin la base en el catálogo ni en la tanda: ${bases.missing.join(', ')}` }
   }
 
+  // PRO-1341: «Si no la haces» names a catalogue product; a base never bought
+  // («solo casera») has none.
+  let baseBought: PersistDraftInput['baseBought'] = null
+  if (draft.bought && !draft.homeMadeOnly) {
+    const [productId] = await deps.findIngredientIds([draft.bought.product])
+    if (!productId) {
+      return { ...base, status: 'rejected', reason: 'ingredientes', detail: `sin ingrediente en el catálogo: ${draft.bought.product} («Si no la haces»)` }
+    }
+    baseBought = { ingredientId: productId, label: draft.bought.label, unit: draft.bought.unit }
+  }
+
   // Frying/confit oil marked (and mixed lines split) before scaling, while
   // the amounts in a note still match the line's (PRO-195).
   const ingredients = scaleToHouseServings(markCookingMediumLines(draft.ingredients), draft.servings)
@@ -595,7 +646,7 @@ export async function importCatalogRecipe(
   })
   const substituteIds = await substituteIdsFor(draft.name, ingredients, deps)
   const { tags, internalTags } = catalogTags(rewrite, draft.tags ?? [])
-  const { prepTime, cookTime } = timesFrom(rewrite, draft)
+  const { prepTime, cookTime, activeTime } = timesFrom(rewrite, draft)
   const n = ingredients.length
   const difficulty = ((DIFFICULTIES as readonly string[]).includes(rewrite.difficulty ?? '') ? rewrite.difficulty : (DIFFICULTIES as readonly string[]).includes(draft.difficulty ?? '') ? draft.difficulty : 'medium') as Difficulty
 
@@ -604,6 +655,7 @@ export async function importCatalogRecipe(
     servings: HOUSE_SERVINGS,
     prepTime,
     cookTime,
+    activeTime,
     difficulty,
     meals: pick(MEALS, rewrite.meals?.length ? rewrite.meals : draft.meals, ['lunch', 'dinner']),
     seasons: pick(SEASONS, rewrite.seasons?.length ? rewrite.seasons : draft.seasons, [...SEASONS]),
@@ -614,6 +666,7 @@ export async function importCatalogRecipe(
     tips: rewrite.tips?.trim() || null,
     ...storageFrom(rewrite, draft),
     featuredOn: isIsoDay(draft.featuredOn) ? draft.featuredOn : null,
+    moreTime: draft.moreTime?.trim() || null,
     ingredients: matched.map((m, i) => ({
       ingredientId: m.ingredientId as string,
       quantity: m.quantity,
@@ -633,8 +686,10 @@ export async function importCatalogRecipe(
       technique: s.technique ?? null,
       ingredientRefs: [...new Set((s.ingredientRefs ?? []).filter((k) => Number.isInteger(k) && k >= 0 && k < n))].map((k) => `ing_${k}`),
     })),
-    catalogSource: { ...draft.source, batch, auditIssues: audit.issues, allergenDoubt: !!rewrite.allergenDoubt },
+    catalogSource: { ...draft.source, batch, auditIssues: audit.issues, allergenDoubt: !!rewrite.allergenDoubt, catador: draft.catador ?? null },
     ...(bases.links.length > 0 ? { bases: bases.links } : {}),
+    ...(baseBought ? { baseBought } : {}),
+    ...(draft.homeMadeOnly ? { baseHomeMadeOnly: true } : {}),
   })
   if (!saved.ok) return { ...base, status: 'rejected', reason: 'revisor', detail: saved.errors.join(' · ') }
   return { ...base, status: 'draft', recipeId: saved.recipeId, auditIssues: audit.issues, allergenDoubt: !!rewrite.allergenDoubt }
@@ -735,6 +790,7 @@ export function draftsFromCocinaJson(json: unknown, fallback: CatalogSourceRef):
       freezable: typeof r.freezable === 'boolean' ? r.freezable : null,
       fridgeDays: cleanFridgeDays(r.fridgeDays),
       featuredOn: isIsoDay(r.featuredOn) ? r.featuredOn : null,
+      moreTime: typeof r.moreTime === 'string' && r.moreTime.trim() ? r.moreTime.trim() : null,
       ingredients: (r.ingredients ?? []).map((i: any) => ({
         name: String(i.name ?? ''),
         quantity: Number(i.qty ?? i.quantity ?? 0),
@@ -748,8 +804,25 @@ export function draftsFromCocinaJson(json: unknown, fallback: CatalogSourceRef):
       // A rewritten batch's steps are already the house's: nothing of a source to read.
       sourceSteps: rewritten ? [] : steps,
       rewritten: rewritten ? rewriteFromBatch(r) : null,
+      catador: r.catador && typeof r.catador.verdict === 'string' && r.catador.verdict.trim() ? { verdict: r.catador.verdict.trim(), why: typeof r.catador.why === 'string' && r.catador.why.trim() ? r.catador.why.trim() : null } : null,
       ...(Array.isArray(r.bases) && r.bases.length > 0
-        ? { bases: r.bases.map((b: any) => ({ name: String(b?.name ?? '').trim(), servings: Number(b?.servings) || 0 })) }
+        ? {
+            bases: r.bases.map((b: any) => ({
+              name: String(b?.name ?? '').trim(),
+              servings: Number(b?.servings) || 0,
+              ...(b?.empieza === 'la compro' ? { startsWith: 'buy' as const } : b?.empieza === 'la hago' ? { startsWith: 'make' as const } : {}),
+            })),
+          }
+        : {}),
+      ...(r.soloCasera === true ? { homeMadeOnly: true } : {}),
+      ...(r.siNoLaHaces && typeof r.siNoLaHaces.producto === 'string' && r.siNoLaHaces.producto.trim()
+        ? {
+            bought: {
+              product: r.siNoLaHaces.producto.trim(),
+              label: typeof r.siNoLaHaces.etiqueta === 'string' && r.siNoLaHaces.etiqueta.trim() ? r.siNoLaHaces.etiqueta.trim() : null,
+              unit: r.siNoLaHaces.unidad === 'ml' ? ('ml' as const) : ('g' as const),
+            },
+          }
         : {}),
       source: {
         origin: src.origin === 'miguel' ? 'miguel' : 'cocina',

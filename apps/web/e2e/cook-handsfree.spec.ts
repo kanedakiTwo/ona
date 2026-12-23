@@ -43,7 +43,7 @@ test('cook mode: «Mimo, manos libres» survives a silence and ends when leaving
   await page.goto('/recipes')
   const card = page.getByRole('main').locator('a[href^="/recipes/"]:not([href="/recipes/new"]):not([href="/recipes/mias"]):not([href="/recipes/recetarios"])').first()
   await expect(card).toBeVisible({ timeout: 10_000 })
-  await Promise.all([page.waitForURL(/\/recipes\/[0-9a-f-]{36}(\?|$)/), card.click()])
+  await Promise.all([page.waitForURL(/\/recipes\/[a-z0-9-]+-[0-9a-f]{8}(\?|$)/), card.click()])
   await Promise.all([
     page.waitForURL(/\/cook(\?|$)/),
     page.getByTestId('recipe-action-bar').getByRole('link', { name: /^empezar a cocinar$/i }).click(),

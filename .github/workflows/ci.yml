@@ -12,8 +12,9 @@ on:
     # claude/** = branches the Mimoia HQ agents prepare (Producto, L2): every
     # code approval reaches /ona-dia with its CI result. Production smoke
     # stays master-only (see post-deploy-smoke). claude/hq-catalogo/** only
-    # launches sync-staging-catalog.yml (it is master's tip, already tested).
-    branches: [master, 'claude/**', '!claude/hq-catalogo/**']
+    # launches sync-staging-catalog.yml (it is master's tip, already tested),
+    # and claude/hq-examen/** only mimo-exam.yml (a sha whose CI is green).
+    branches: [master, 'claude/**', '!claude/hq-catalogo/**', '!claude/hq-examen/**']
     paths-ignore: ['specs/**', 'docs/**', 'CLAUDE.md', '**/README.md', 'plans/**', 'reports/**']
 
 # On branches a newer push cancels the older run; on master runs queue
@@ -100,7 +101,8 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15-alpine
+        # La copia oficial de Amazon: Docker Hub corta a las máquinas de GitHub con 429 (16-dic).
+        image: public.ecr.aws/docker/library/postgres:15-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -116,6 +118,9 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/onatest
       JWT_SECRET: ci-smoke-only-not-used-anywhere-else
+      # D-1040: the month's pace rule off (services/spendPace.ts), so a spend
+      # cap is a cap for the API of this job; spendPace.smoke turns it on in-process.
+      API_MONTHLY_BUDGET_EUR: '0'
       # Closed beta (PRO-27): smoke registers users freely.
       REGISTRATION_MODE: open
       # Smoke files register throwaway users from localhost; keep them clear
@@ -130,6 +135,8 @@ jobs:
       # Un hogar de los nuestros (admin) en basketExtensionRoute.smoke.ts; el admin
       # con otras mayúsculas en authRoute.smoke.ts (PRO-1271).
       ADMIN_EMAILS: smoke-ext-admin@test.local,smoke-case-admin@test.local
+      # La revisora desde el registro (authRoute.smoke.ts, La mesa de la Yaya).
+      REVIEWER_EMAILS: smoke-yaya@test.local
       API_PORT: 8765
       API_URL: http://localhost:8765
 
@@ -250,7 +257,8 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15-alpine
+        # La copia oficial de Amazon: Docker Hub corta a las máquinas de GitHub con 429 (16-dic).
+        image: public.ecr.aws/docker/library/postgres:15-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -266,10 +274,15 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/onatest
       JWT_SECRET: ci-e2e-only-not-used-anywhere-else
+      # D-1040: the month's pace rule off (services/spendPace.ts), so a spend
+      # cap is a cap for the API of this job; spendPace.smoke turns it on in-process.
+      API_MONTHLY_BUDGET_EUR: '0'
       # Closed beta stays ON here (PRO-27): Playwright's globalSetup registers
       # this admin (always allowed) and creates the "e2e" campaign link every
       # spec signs up with; closed-beta.spec.ts checks the rejection.
       ADMIN_EMAILS: e2e-admin@test.local
+      # La revisora (mesa-yaya.spec.ts): su correo la hace revisora desde el registro.
+      REVIEWER_EMAILS: e2e-yaya@test.local
       # Every Playwright spec registers a fresh user from localhost; the API's
       # 10-registrations/hour/IP limiter would fail the suite from the 11th
       # test on. Ignored by a deployed API (NODE_ENV=production or Railway).

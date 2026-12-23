@@ -24,6 +24,8 @@ vi.mock('../services/menuGenerator.js', () => ({
 vi.mock('../services/recipeMatcher.js', () => ({
   findRecipeForSlot: vi.fn(() => ({ id: 'r-new', name: 'Receta nueva' })),
   normaliseEquipment: (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim(),
+  // D-1028: the real wrapper (with the cap first, then without it).
+  withWorkCapFallback: (o: { workCap?: number | null }, find: (o: unknown) => unknown) => find(o) ?? (o.workCap ? find({ ...o, workCap: null }) : undefined),
 }))
 vi.mock('../services/calorieCalculator.js', () => ({
   calculateMenuCaloriesFromDB: vi.fn(async () => 12345),
@@ -89,6 +91,7 @@ vi.mock('../services/menuSlotPick.js', async (importOriginal) => ({
 vi.mock('../services/weekType.js', () => ({
   weekTypeDishTypeAt: vi.fn(async () => null),
   poolOfDishType: (pool: unknown[]) => pool,
+  poolForSwap: (pool: Array<{ id: string }>, _type: unknown, current: Iterable<string>) => { const now = new Set(current); return pool.filter((r) => !now.has(r.id)) },
   fromWeekTypeOf: () => ({}),
 }))
 // PRO-1071: the household's notes (their DB read is tested in householdRecipeNotes.smoke.ts) — none unless a test says so.
@@ -417,6 +420,39 @@ describe('get_recipe_details', () => {
     expect(other.data?.dietNotices).toEqual([])
   })
 
+  // PRO-1362 (Dani y Sara, 2026-11-30): the fideuá's stock came in the water's
+  // note and Mimo said «ninguno lleva gluten (… agua …)».
+  it('names the stock offered in the water of a fideuá to a coeliac household', async () => {
+    const recipe = { id: 'r-4', name: 'Fideuá de pollo con champiñones y tomate seco', prepTime: 40, servings: 2 }
+    const ings = [
+      { ingredientName: 'fideos de garbanzo', quantity: 160, unit: 'g' },
+      { ingredientName: 'Agua', quantity: 500, unit: 'ml', note: 'o caldo de pollo' },
+    ]
+    const coeliac = await skill.handler({ recipeName: 'fideuá' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['Sin gluten'] }])))
+    expect(coeliac.summary).toContain('Agua: 500ml (o caldo de pollo)')
+    expect(coeliac.summary).toContain('Elige caldo de pollo sin gluten')
+    expect(coeliac.data?.dietNotices).toEqual(['Elige caldo de pollo sin gluten'])
+    const other = await skill.handler({ recipeName: 'fideuá' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['vegetariano'] }])))
+    expect(other.summary).toContain('(o caldo de pollo)')
+    expect(other.data?.dietNotices).toEqual([])
+  })
+
+  // PRO-1072 (Laura, 2026-10-28): the parmesano's rennet, said by Mimo only when asked.
+  it('tells a vegetarian household to check the rennet of the parmesano', async () => {
+    const recipe = { id: 'r-5', name: 'Espaguetis con tomate y albahaca', prepTime: 20, servings: 2 }
+    const ings = [
+      { ingredientName: 'Espaguetis', quantity: 160, unit: 'g' },
+      { ingredientName: 'Queso parmesano', quantity: 60, unit: 'g' },
+    ]
+    const notice = 'Mira el sello del queso parmesano: suele llevar cuajo animal'
+    const veg = await skill.handler({ recipeName: 'espaguetis' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['vegetariano'] }])))
+    expect(veg.summary).toContain(`Aviso para este hogar: ${notice}.`)
+    expect(veg.data?.dietNotices).toEqual([notice])
+    const other = await skill.handler({ recipeName: 'espaguetis' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['Sin gluten'] }])))
+    expect(other.summary).not.toContain('cuajo')
+    expect(other.data?.dietNotices).toEqual([])
+  })
+
   it('says so when a recipe has no saved steps', async () => {
     const db = makeDb(/* menu */ [], [{ id: 'r-2', name: 'Ensalada', prepTime: 10 }], [], [])
     const r = await skill.handler({ recipeName: 'ensalada' }, ctx(db))
@@ -552,6 +588,25 @@ describe('suggest_recipes', () => {
     expect(r.summary).not.toContain('Espaguetis')
     expect(r.summary).not.toContain('Pollo')
   })
+
+  // PRO-1431 (Marta y Jorge, 2026-12-10): «cámbiala por algo de 15» → «No tengo ninguna cena de 15
+  // minutos», with Friday's revuelto shown at 15 min on the menu. The minutes are the menu's.
+  it('«algo de 15 minutos» finds the dinners the menu shows at 15 min, and says they are already in it', async () => {
+    const rows = [
+      { id: 'r-revuelto', name: 'Revuelto de calabacín y champiñones', meals: ['dinner'], seasons: ['summer'], totalTime: 18, activeTime: 15, allergens: [] },
+      { id: 'r-crema', name: 'Crema de remolacha', meals: ['dinner'], seasons: [], totalTime: 20, activeTime: 15, allergens: [] },
+      { id: 'r-espaguetis', name: 'Espaguetis con ajo y aceite', meals: ['dinner'], seasons: [], totalTime: 17, activeTime: 17, allergens: [] },
+      { id: 'r-horno', name: 'Pollo al horno', meals: ['dinner'], seasons: [], totalTime: 45, activeTime: 10, allergens: [] },
+    ]
+    const menu = { id: 'm-1', weekStart: '2026-12-07', days: [{}, {}, { dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-crema', recipeName: 'Crema de remolacha' }] } }, {}, { dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-revuelto', recipeName: 'Revuelto de calabacín y champiñones' }] } }, {}, {}] }
+    const db = makeDb([{ restrictions: [] }], rows, /* ingredients, step counts and the rest of the loader */ [], [], [], [], /* menu of the week */ [menu])
+    const r = await skill.handler({ criteria: 'cena de 15 minutos' }, ctx(db))
+    expect(r.summary).toContain('Recetas que cumplen todo')
+    expect(r.summary).toContain('Revuelto de calabacín y champiñones (15 min; ya está en el menú: cena del viernes)')
+    expect(r.summary).toContain('Crema de remolacha (15 min; ya está en el menú: cena del miércoles)')
+    expect(r.summary).not.toContain('Espaguetis')
+    expect(r.summary).not.toContain('Pollo al horno')
+  })
 })
 
 // ─── 5b. PRO-1071: Mimo reads the household's notes ─────────────────────
@@ -650,7 +705,7 @@ describe('generate_weekly_menu', () => {
     expect(r.summary).toContain('Menu generado')
   })
 
-  it('PRO-1041: «soy celíaca» without the consent — the generator runs with it (this menu only) and Mimo gets the marked link', async () => {
+  it('PRO-1041: «soy celíaca» without the consent — the generator runs with it and Mimo is told to save it with its tools', async () => {
     const { generateMenu } = await import('../services/menuGenerator.js')
     const { menuOnlyRestrictions } = await import('../services/menuOnlyRestrictions.js')
     const inserted = { id: 'm-new', days: [{}, {}, {}, {}, {}, {}, {}] }
@@ -664,8 +719,9 @@ describe('generate_weekly_menu', () => {
     expect(during).toEqual(['sin gluten'])
     expect(menuOnlyRestrictions()).toEqual([])
     expect(r.summary).toContain('Menu generado')
-    expect(r.summary).toMatch(/Aplicado solo a este menu \(no esta guardado\): sin gluten/)
-    expect(r.summary).toContain('/profile/casa/alergias?next=%2Fmenu#marcar=sin%20gluten')
+    expect(r.summary).toMatch(/Aplicado a este menu y a los de los proximos 30 dias, pero no esta en su ficha: sin gluten/)
+    // PRO-1305: no link from Mimo; saving goes through the chat's permission.
+    expect(r.summary).not.toContain('/profile/casa/alergias')
   })
 
   it('hands Mimo how close the week came to their tastes (PRO-155), and nothing when the evaluator fails', async () => {
@@ -1266,14 +1322,64 @@ describe('get_menu_history', () => {
     const rows = [
       {
         id: 'm-1',
-        weekStart: '2026-04-21',
-        days: [{ lunch: { recipeName: 'Pollo' } }, { lunch: { recipeName: 'Lentejas' } }],
+        weekStart: '2026-04-20',
+        days: [
+          { lunch: { dishes: [{ kind: 'recipe', recipeId: 'r-1', recipeName: 'Pollo' }] } },
+          { lunch: { dishes: [{ kind: 'recipe', recipeId: 'r-2', recipeName: 'Lentejas' }] } },
+        ],
       },
     ]
     const db = makeDb(rows)
     const r = await skill.handler({ weeks: 2 }, ctx(db))
     expect(r.summary).toContain('Pollo')
     expect(r.summary).toContain('Lentejas')
+  })
+
+  // PRO-1384: weeks with dishes and a dinner marked as eaten came back empty.
+  it('lists the planned dishes of a week and the dinner marked as eaten', async () => {
+    const rows = [
+      {
+        id: 'm-1',
+        weekStart: '2026-11-23',
+        days: [
+          {
+            lunch: { dishes: [{ kind: 'recipe', recipeId: 'r-1', recipeName: 'Lentejas estofadas' }, { kind: 'note', text: 'Ensalada' }] },
+            dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-2', recipeName: 'Tortilla de patatas' }], eaten: true, eatenAt: '2026-11-23T21:00:00Z' },
+          },
+          {},
+          { dinner: { dishes: [{ kind: 'note', text: 'Pizza pedida' }], eaten: true } },
+        ],
+      },
+    ]
+    const r = await skill.handler({ weeks: 1 }, ctx(makeDb(rows)))
+    expect(r.summary).toContain('Semana del 2026-11-23')
+    expect(r.summary).toContain('lunes 11-23 comida: Lentejas estofadas + Ensalada;')
+    expect(r.summary).toContain('lunes 11-23 cena: Tortilla de patatas (comida)')
+    expect(r.summary).toContain('miércoles 11-25 cena: Pizza pedida (comida)')
+    expect(r.data[0].meals).toEqual([
+      { date: '2026-11-23', weekday: 'lunes', meal: 'lunch', label: 'comida', dishes: ['Lentejas estofadas', 'Ensalada'], eaten: false },
+      { date: '2026-11-23', weekday: 'lunes', meal: 'dinner', label: 'cena', dishes: ['Tortilla de patatas'], eaten: true },
+      { date: '2026-11-25', weekday: 'miércoles', meal: 'dinner', label: 'cena', dishes: ['Pizza pedida'], eaten: true },
+    ])
+  })
+
+  it('names a recipe dish saved without its name from the recipe', async () => {
+    const rows = [{ id: 'm-1', weekStart: '2026-11-23', days: [{ dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-9' }] } }] }]
+    const r = await skill.handler({}, ctx(makeDb(rows, [{ id: 'r-9', name: 'Crema de calabaza' }])))
+    expect(r.summary).toContain('cena: Crema de calabaza')
+  })
+
+  it('says a week with no dishes has none instead of an empty date', async () => {
+    const r = await skill.handler({}, ctx(makeDb([{ id: 'm-1', weekStart: '2026-11-30', days: [{}, {}] }])))
+    expect(r.summary).toContain('Semana del 2026-11-30: sin platos en el menu.')
+  })
+
+  it('reports an explicit failure when the read fails', async () => {
+    const db = makeDb(Promise.reject(new Error('connection lost')))
+    const r = await skill.handler({ weeks: 2 }, ctx(db))
+    expect(r.summary).toMatch(/^ERROR: no he podido leer el historial/)
+    expect(r.summary).not.toContain('No tienes historial')
+    expect(r.data).toEqual({ error: 'read_failed' })
   })
 
   it('clamps weeks to a sensible range', async () => {
@@ -1631,7 +1737,11 @@ describe('skill export coverage', () => {
     // and 95 with answer_sean_ellis (PRO-334, seanEllisSurvey.test.ts).
     // and 96 with set_alert_time (PRO-1301, alertTimes.test.ts).
     // and 97 with set_batch_day (PRO-1046, batchDay.test.ts).
-    expect(skills.length).toBe(97)
+    // and 98 with check_menu_for_baby (PRO-1035, mimoBabyWeek.test.ts).
+    // and 100 with forget_allergy + withdraw_health_permission (PRO-1305, chatAllergies tests).
+    // and 101 with change_recipe_ingredients (PRO-1415, recipeIngredientEdit tests).
+    // and 102 with save_household_person (PRO-1089, fichaMimo.test.ts).
+    expect(skills.length).toBe(102)
   })
 
   it('every skill has a unique name', () => {

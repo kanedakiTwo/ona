@@ -1,4 +1,5 @@
 import { and, desc, eq, gt, gte, isNull, like, or, inArray } from 'drizzle-orm'
+import { markEmailConfirmed } from '../emailConfirmation.js'
 import { db } from '../../db/connection.js'
 import { users, whatsappLinkCodes, whatsappLinks, whatsappMessages } from '../../db/schema.js'
 import type { InboundMessage } from './webhookParser.js'
@@ -197,6 +198,8 @@ async function linkPhoneToUser(tx: Tx, phone: string, userId: string, profileNam
   // Proactive messages are opt-in: a new link starts with notify off and the
   // inbound flow asks right away (inbound.ts → COPY.optInPrompt).
   await tx.insert(whatsappLinks).values({ userId, phone, profileName, lastInboundAt: now, notify: false })
+  // Correo comprobado (specs/auth.md): connecting WhatsApp proves the account is a person.
+  await markEmailConfirmed(userId, 'whatsapp', tx as unknown as Parameters<typeof markEmailConfirmed>[2])
   await tx
     .update(whatsappMessages)
     .set({ userId })
@@ -305,9 +308,9 @@ export async function setNotify(userId: string, notify: boolean): Promise<boolea
  * 19-nov (fatigue.ts): every message to and from `phone` since `since`
  * (no bodies), plus the «¿Te sigo avisando…?» questions of any date.
  */
-export async function avisoActivity(phone: string, since: Date): Promise<Array<{ direction: string; kind: string; status: string; createdAt: Date }>> {
+export async function avisoActivity(phone: string, since: Date): Promise<Array<{ wamid: string | null; direction: string; kind: string; status: string; createdAt: Date }>> {
   return db
-    .select({ direction: whatsappMessages.direction, kind: whatsappMessages.kind, status: whatsappMessages.status, createdAt: whatsappMessages.createdAt })
+    .select({ wamid: whatsappMessages.wamid, direction: whatsappMessages.direction, kind: whatsappMessages.kind, status: whatsappMessages.status, createdAt: whatsappMessages.createdAt })
     .from(whatsappMessages)
     .where(and(eq(whatsappMessages.phone, phone), or(gte(whatsappMessages.createdAt, since), like(whatsappMessages.kind, 'pausa:%'))))
 }

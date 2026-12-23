@@ -1,9 +1,9 @@
 import { and, eq, desc } from 'drizzle-orm'
 import { users, menus, userNutrientBalance, whatsappLinks } from '../../db/schema.js'
-import { COOKING_STYLE_LABELS, nutrientsToPercentages, TARGET_MACROS, type CookingStyle } from '@ona/shared'
+import { COOKING_STYLE_LABELS, nutrientsToPercentages, SAFETY_FIRST_RULE, TARGET_MACROS, type CookingStyle } from '@ona/shared'
 import type { NutrientBalance } from '@ona/shared'
 import { buildMemoryDigest } from '../userMemoryStore.js'
-import { buildFichaDigest, loadHouseholdFicha } from '../profile/reader.js'
+import { buildFichaDigest, loadHouseholdFicha, personAgeWords } from '../profile/reader.js'
 import { madridParts, mondayOf } from '../madridTime.js'
 import { mealLinesForDay } from '../menuText.js'
 import { resolveScope, scopeWhere } from '../scopeResolver.js'
@@ -19,6 +19,12 @@ import { isWhatsAppAvailableFor } from '../whatsapp/config.js'
 const DAY_NAMES_LONG = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo']
 const hhmm = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 
+/** Pure (PRO-1089): «Personas de la casa sin cuenta: «el bebé», 10 meses (menos de 1 año); …», or '' with nobody. */
+export function householdPersonsLine(persons: ReadonlyArray<{ alias: string; ageBand: string; ageMonths?: number | null }>): string {
+  if (persons.length === 0) return ''
+  return `Personas de la casa sin cuenta: ${persons.map((p) => `«${p.alias}», ${personAgeWords(p)}`).join('; ')}.`
+}
+
 /**
  * First line of the user context: the date, without the time. The context
  * block sits before the conversation in the request, so anything in it that
@@ -26,6 +32,7 @@ const hhmm = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m
  * write the context and the whole history to the prompt cache again instead
  * of reading them (`cost_events`: ~4 700 tokens written per message).
  */
+
 export function todayLine(now: Date): string {
   const p = madridParts(now)
   return `Hoy es ${DAY_NAMES_LONG[p.weekday]} ${p.isoDate} (dayIndex ${p.weekday}). La hora va al principio del ultimo mensaje del usuario.`
@@ -91,6 +98,19 @@ export function whatsappContextLine(w: { available: boolean; linked: boolean }):
   return 'WhatsApp: todavia no esta disponible para su cuenta. Si pregunta como conectarlo, diselo asi en una frase: no le des pasos, no le mandes a Perfil ni a otra web.'
 }
 
+/**
+ * Pure (PRO-1289): the first lines of Mimo's context, before any preference —
+ * the reader's allergies and diets, the household's milk allergy and the rule
+ * that no «sin avisos» switches them off.
+ */
+export function safetyFirstLines(restrictions: readonly string[], milkAllergy: boolean): string[] {
+  const lines: string[] = []
+  if (restrictions.length > 0) lines.push(`Restricciones: ${restrictions.join(', ')}`)
+  if (milkAllergy) lines.push(MILK_ALLERGY_CONTEXT)
+  lines.push(SAFETY_FIRST_RULE)
+  return lines
+}
+
 export async function loadUserContext(userId: string, db: any): Promise<string> {
   const parts: string[] = []
 
@@ -108,6 +128,18 @@ export async function loadUserContext(userId: string, db: any): Promise<string> 
   const now = madridParts(new Date())
   parts.push(todayLine(new Date()))
 
+  // PRO-1289: what is obligatory goes first — allergies, diets and referrals,
+  // then the preferences.
+  let milkAllergy = false
+  try {
+    // PRO-312: allergy to milk in the household (anyone's, never who) — Mimo
+    // must not offer lactose-free dairy as a swap.
+    milkAllergy = hasMilkAllergy(await withHouseholdRestrictions(user.restrictions ?? [], userId, db))
+  } catch {
+    // The context never fails for this line.
+  }
+  parts.push(...safetyFirstLines(user.restrictions ?? [], milkAllergy))
+
   const profileParts = [`Usuario: ${user.username}`]
   if (user.age) profileParts.push(`${user.age} anos`)
   if (user.weight) profileParts.push(`${user.weight}kg`)
@@ -122,16 +154,6 @@ export async function loadUserContext(userId: string, db: any): Promise<string> 
   }
   parts.push(profileParts.join(', '))
 
-  if (user.restrictions && user.restrictions.length > 0) {
-    parts.push(`Restricciones: ${user.restrictions.join(', ')}`)
-  }
-  // PRO-312: allergy to milk in the household (anyone's, never who) — Mimo
-  // must not offer lactose-free dairy as a swap.
-  try {
-    if (hasMilkAllergy(await withHouseholdRestrictions(user.restrictions ?? [], userId, db))) parts.push(MILK_ALLERGY_CONTEXT)
-  } catch {
-    // The context never fails for this line.
-  }
 
   // Render the household as "<adults> adultos + <kidsCount> niños (2–10 años)"
   // so the assistant can reason about portions per person. Falls back to the
@@ -171,6 +193,11 @@ export async function loadUserContext(userId: string, db: any): Promise<string> 
   if (contextParts.length > 0) {
     parts.push(`Hogar: ${contextParts.join(', ')}`)
   }
+  // PRO-1089: who lives here without an account, with their age (a baby's in
+  // months), so the baby rules apply without anyone reminding Mimo.
+  const ficha = await loadHouseholdFicha(userId, { db }).catch(() => null)
+  const personsLine = householdPersonsLine(ficha?.persons ?? [])
+  if (personsLine) parts.push(personsLine)
 
   if (user.priority) parts.push(`Prioridad: ${user.priority}`)
   if (user.favoriteDishes && user.favoriteDishes.length > 0) {
@@ -238,7 +265,7 @@ export async function loadUserContext(userId: string, db: any): Promise<string> 
   // Portrait and facts in force of the household, without health and
   // without what the memory digest above already says. Same text on the
   // web and on WhatsApp (both go through this loader).
-  const fichaDigest = buildFichaDigest(await loadHouseholdFicha(userId, { db }).catch(() => null), userId)
+  const fichaDigest = buildFichaDigest(ficha, userId)
   if (fichaDigest) parts.push(fichaDigest)
   // PRO-319: one line when a pending question is due for this person this
   // week (Mimo then asks it at a natural moment with get_ficha_question).

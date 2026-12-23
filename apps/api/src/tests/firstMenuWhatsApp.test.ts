@@ -57,7 +57,8 @@ vi.mock('../services/menuFit.js', async (orig) => ({
 const { skills } = await import('../services/assistant/skills.js')
 const { saveOnboarding } = await import('../services/onboarding.js')
 const { saveWeekTypeSlots } = await import('../services/weekType.js')
-const { setMemoryBatch } = await import('../services/userMemoryStore.js')
+const { setMemoryBatch, getMemoryForUser } = await import('../services/userMemoryStore.js')
+const { MINIMAL_ACTIVE_MINUTES } = await import('@ona/shared')
 const { getPrimaryHouseholdId } = await import('../services/scopeResolver.js')
 const { shopperInviteForSignUp } = await import('../services/shopperInvite.js')
 const completeOnboarding = skills.find((s) => s.name === 'complete_onboarding')!
@@ -222,8 +223,9 @@ describe('complete_onboarding — their dishes never bring what the household ca
     // What they can eat still comes in: the catalogue's recipe, and the note for the dish the catalogue doesn't have.
     expect(dishes).toContainEqual(expect.objectContaining({ kind: 'recipe', recipeId: 'pollo' }))
     expect(dishes).toContainEqual({ kind: 'note', text: 'tortilla de mi abuela' })
-    expect(r.summary).toMatch(/Aplicado solo a este menu \(no esta guardado\): sin gluten/)
-    expect(r.summary).toContain('/profile/casa/alergias?next=%2Fmenu#marcar=sin%20gluten')
+    // PRO-1305: applied for 30 days; the permission question goes from the code, no link from Mimo.
+    expect(r.summary).toMatch(/Aplicado a este menu y a los de los proximos 30 dias, pero no esta en su ficha: sin gluten/)
+    expect(r.summary).not.toContain('/profile/casa/alergias')
     // The household's recipe Mimo writes for that note can't have it either.
     expect(r.summary).toMatch(/Las recetas de la casa que crees en este turno tienen que respetarlo tambien \(sin gluten\)\./)
     // The tool's result carries nothing of the placement's bookkeeping.
@@ -254,6 +256,8 @@ describe('complete_onboarding — how they cook (2026-11-03)', () => {
     await completeOnboarding.handler({ adults: 2, kidsCount: 1, cookingStyle: 'batch' }, { userId: 'u1', db: fakeDb() } as any)
     expect(vi.mocked(saveOnboarding).mock.calls[0][1]).toEqual({
       adults: 2, kidsCount: 1, cookingStyle: 'batch', cookingFreq: undefined, favoriteDishes: [], priority: undefined, shopper: undefined, via: 'whatsapp',
+      // Reenfoque (2026-12-11): no time said → «Lo mínimo».
+      weekdayCooking: 'lo_minimo',
     })
   })
 
@@ -270,6 +274,53 @@ describe('complete_onboarding — how they cook (2026-11-03)', () => {
       { userId: 'u1', db: fakeDb() } as any,
     )
     expect(vi.mocked(saveOnboarding).mock.calls[0][1].favoriteDishes).toEqual(['lentejas', 'tortilla de patatas'])
+  })
+})
+
+// Reenfoque (2026-12-11): a WhatsApp sign-up that does not say how long it
+// has to cook gets «Lo mínimo»; one that says it keeps it; a time already
+// saved is never overwritten.
+describe('complete_onboarding — «Lo mínimo» by default', () => {
+  beforeEach(() => {
+    generateCalls.length = 0
+    vi.mocked(saveOnboarding).mockClear()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-14T16:00:00Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('no time said → saves «Lo mínimo», tells Mimo not to ask, and the event says it was the default', async () => {
+    const r = await completeOnboarding.handler({ adults: 2, kidsCount: 0, cookingFreq: 'daily' }, { userId: 'u1', db: fakeDb() } as any)
+    expect(vi.mocked(saveOnboarding).mock.calls[0][1]).toMatchObject({ weekdayCooking: 'lo_minimo' })
+    expect(r.summary).toMatch(new RegExp(`he guardado «Lo mínimo» \\(platos de ${MINIMAL_ACTIVE_MINUTES} min de trabajo como mucho`))
+    expect(r.summary).toMatch(/No lo preguntes/)
+    expect(r.data).toMatchObject({ weekdayCooking: 'lo_minimo', timeDefault: true })
+  })
+
+  it('a time said → saves that one, no default line', async () => {
+    const r = await completeOnboarding.handler(
+      { adults: 2, kidsCount: 0, cookingFreq: 'daily', weekdayCooking: 'sin_prisa' },
+      { userId: 'u1', db: fakeDb() } as any,
+    )
+    expect(vi.mocked(saveOnboarding).mock.calls[0][1]).toMatchObject({ weekdayCooking: 'sin_prisa' })
+    expect(r.summary).not.toMatch(/Lo mínimo/)
+    expect(r.data).toMatchObject({ weekdayCooking: 'sin_prisa', timeDefault: false })
+  })
+
+  it('a time already saved (e.g. from the web) is kept: nothing is written over it', async () => {
+    vi.mocked(getMemoryForUser).mockResolvedValueOnce({ time_available: { value: { lunes: 60 } } } as any)
+    const r = await completeOnboarding.handler({ adults: 2, kidsCount: 0, cookingFreq: 'daily' }, { userId: 'u1', db: fakeDb() } as any)
+    expect(vi.mocked(saveOnboarding).mock.calls[0][1].weekdayCooking).toBeUndefined()
+    expect(r.data).toMatchObject({ weekdayCooking: null, timeDefault: false })
+  })
+
+  it('an account that already did the first steps changes nothing', async () => {
+    const r = await completeOnboarding.handler(
+      { adults: 2, kidsCount: 0, cookingFreq: 'daily' },
+      { userId: 'u1', db: fakeDb({ onboardingDone: true }) } as any,
+    )
+    expect(saveOnboarding).not.toHaveBeenCalled()
+    expect(r.data).toBeNull()
   })
 })
 

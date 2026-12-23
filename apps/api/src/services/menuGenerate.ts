@@ -18,8 +18,11 @@ import { startShadowPlan } from './menuPlannerShadow.js'
 import { compileRestrictions, mergeRestrictions, normalizeText, violatesRestrictions } from './dietaryRestrictions.js'
 import { withHouseholdRestrictions } from './householdAllergies.js'
 import { loadMatchableRecipes } from './matchableRecipes.js'
-import { generationSkips, loadPreviousWeek, menuHasDishes, withoutPastMeals, type PreviousWeek } from './menuWeek.js'
+import { generationSkips, loadPreviousWeek, menuHasDishes, saveWeekRow, withCookedLocks, withoutPastMeals, type PreviousWeek } from './menuWeek.js'
+import { madridToday } from './usageEvents.js'
 import { placeSignupDishes, recipeForDish, type SignupDish } from './signupFirstMenu.js'
+import { loadCreatorFirstMenu } from './creatorRecipes.js'
+import { signupPlacement, trackRepertoireServed } from './menuFavoriteShare.js'
 import { getMemoryForUser } from './userMemoryStore.js'
 import { enqueuePrepAlertsForMenu } from './notificationScheduler.js'
 import { calculateMenuNutrientsFromDB } from './nutrientCalculator.js'
@@ -38,6 +41,10 @@ export interface GenerateWeekInput {
   onlyFavorites?: boolean
   /** Already loaded by the caller (the route needs it before). */
   previous?: PreviousWeek
+  /** False: no shadow planner (one Opus call). The week the page fills by itself on opening (2026-12-09). */
+  shadow?: boolean
+  /** «¿Rehago la semana que viene con vuestros platos?»: what is already cooked stays, like the locked meals (`withCookedLocks`). */
+  keepCooked?: boolean
 }
 
 export async function generateAndSaveMenu(input: GenerateWeekInput) {
@@ -46,42 +53,47 @@ export async function generateAndSaveMenu(input: GenerateWeekInput) {
   const previous = input.previous ?? (await loadPreviousWeek(userId, weekStart))
   const carryBanned = previous.bannedRecipeIds
   const carrySkipped = previous.skippedDays
+  // PRO-1194: the sign-up's weeks of a household that came with a creator's link take her recipes.
+  const creator = input.fromDate ? await loadCreatorFirstMenu(userId, weekStart, input.fromDate).catch(() => null) : null
+  // PRO-1296: the web sign-up's first menu takes the dishes they make often. Since 2026-12-01 never by
+  // force: their recipes go through the generator's rules (`signupRecipeIds`), and with a repertoire
+  // not at all (its 90 % brings them).
+  const signup = input.fromDate ? await signupDishesForWeek(userId, householdId, weekStart, input.fromDate).catch(() => []) : []
 
+  // What the generator must not touch: the locked meals and, for the redo after the repertoire cards, what is cooked.
+  const keep = input.keepCooked ? withCookedLocks(previous.locked, previous.days, madridToday()) : previous.locked
   const generated = await generateMenu(
     userId,
     weekStart,
     input.customTemplate,
     db,
-    previous.locked,
+    keep,
     previous.days,
     carryBanned,
     generationSkips(carrySkipped, weekStart, input.fromDate),
     input.weekPlan,
-    { onlyFavorites: input.onlyFavorites === true },
+    { onlyFavorites: input.onlyFavorites === true, signupRecipeIds: signupPlacement(signup, false).recipeIds, ...(creator ? { creator } : {}) },
   )
   const { warnings, favoritesShort } = generated
   // 19-nov: on the first menu's day, the meals already gone stay empty too.
   let days = withoutPastMeals(generated.days, weekStart, input.fromDate, pastMealsOn(input.fromDate))
-  // PRO-1296: the web sign-up's first menu takes the dishes they make often, as on WhatsApp.
-  if (input.fromDate) {
-    const dishes = await signupDishesForWeek(userId, householdId, weekStart, input.fromDate).catch(() => [])
-    if (dishes.length) days = placeSignupDishes(days, dishes, previous.locked).days
-  }
+  // A dish they said with no recipe yet stays a note in a free main slot (never with a repertoire).
+  const { notes } = signupPlacement(signup, !!generated.repertoireIds)
+  if (notes.length) days = placeSignupDishes(days, notes, keep, creator?.ids).days
+  // D-1037: the share of its repertoire, on the menu as it is saved.
+  trackRepertoireServed(userId, days, generated.repertoireIds)
 
   // Save to menus table — carry the lists forward so the matcher honours
-  // them next regeneration too.
-  const [menu] = await db
-    .insert(menus)
-    .values({
-      userId,
-      householdId,
-      weekStart,
-      days,
-      locked: previous.locked,
-      bannedRecipeIds: [...carryBanned],
-      skippedDays: [...carrySkipped],
-    })
-    .returning()
+  // them next regeneration too. PRO-1144: the week's empty row is filled.
+  const menu = await saveWeekRow(previous, {
+    userId,
+    householdId,
+    weekStart,
+    days,
+    locked: previous.locked,
+    bannedRecipeIds: [...carryBanned],
+    skippedDays: [...carrySkipped],
+  })
 
   // Calculate calories and nutrients for the menu log
   const caloriesTotal = await calculateMenuCaloriesFromDB(days, db)
@@ -99,7 +111,7 @@ export async function generateAndSaveMenu(input: GenerateWeekInput) {
   // Menú inteligente a la sombra (PRO-255): Mimo piensa la misma semana
   // and stores its proposal in `menu_plans`; the household keeps seeing
   // this one. Not awaited: it never delays or breaks the menu.
-  startShadowPlan({
+  if (input.shadow !== false) startShadowPlan({
     menuId: menu.id,
     userId,
     weekStart,
@@ -109,7 +121,7 @@ export async function generateAndSaveMenu(input: GenerateWeekInput) {
     skippedDays: carrySkipped,
   })
 
-  return { menu, days, warnings, favoritesShort }
+  return { menu, days, warnings, favoritesShort, caprichos: generated.caprichos }
 }
 
 /** The Monday (ISO) of the week `isoDate` falls in. */

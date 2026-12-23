@@ -6,7 +6,7 @@
  * so keep it dependency-free apart from `@ona/shared` types.
  */
 import type { DayMenu, Dish, MealSlot, RecipeDish } from "@ona/shared"
-import { batchServingsOf } from "@ona/shared"
+import { batchServingsOf, recipeActiveMinutes, recipeTotalMinutes, workTotalLabel } from "@ona/shared"
 
 export type MealKey = "breakfast" | "lunch" | "snack" | "dinner"
 
@@ -203,24 +203,29 @@ export function feedsLeftovers(days: (DayMenu | undefined | null)[], day: number
 }
 
 /**
- * Minutes shown for a slot: the longest of its recipes (each one's total
- * time, else its prep time). PRO-1078: with two dishes it showed only the
- * first one's («34 min» with a 43-min second dish).
+ * The time shown for a slot (reenfoque, 2026-12-11): the cook's own time,
+ * and the total only when it waits more than 5 minutes on top («5 min tuyos ·
+ * 45 en total», `workTotalLabel` in `@ona/shared`). With several recipes, the
+ * longest of each (PRO-1078: it showed only the first one's). Null without
+ * any time.
  */
-export function slotMinutes(slot: MealSlot | undefined | null): number | null {
-  let max: number | null = null
+export function slotTimeLabel(slot: MealSlot | undefined | null): string | null {
+  let active: number | null = null
+  let total: number | null = null
   for (const d of slot?.dishes ?? []) {
     if (d.kind !== "recipe") continue
-    const v = d.totalTime ?? d.prepTime ?? null
-    if (v != null && v > 0) max = Math.max(max ?? 0, v)
+    const a = recipeActiveMinutes(d)
+    const t = recipeTotalMinutes(d)
+    if (a != null) active = Math.max(active ?? 0, a)
+    if (t != null) total = Math.max(total ?? 0, t)
   }
-  return max
+  return workTotalLabel(active, total) || null
 }
 
 /** "Comida · 28 min · 3 raciones" (parts that are unknown are skipped). */
-export function mealEyebrow(label: string, minutes: number | null, servings?: number | null): string {
+export function mealEyebrow(label: string, time: string | null, servings?: number | null): string {
   const parts = [label]
-  if (minutes != null && minutes > 0) parts.push(`${minutes} min`)
+  if (time) parts.push(time)
   if (servings != null && servings > 0) parts.push(`${servings} ${servings === 1 ? "ración" : "raciones"}`)
   return parts.join(" · ")
 }

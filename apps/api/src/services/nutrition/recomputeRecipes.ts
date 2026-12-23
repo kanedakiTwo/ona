@@ -27,13 +27,25 @@ export interface RecomputedRecipe {
 }
 
 /** Recompute `nutrition_per_serving` + `nutrition_incomplete` of the recipes that use these ingredients. */
-export async function recomputeRecipesUsing(db: Db, ingredientIds: readonly string[]): Promise<RecomputedRecipe[]> {
+export async function recomputeRecipesUsing(
+  db: Db,
+  ingredientIds: readonly string[],
+  /** Only these recipes (PRO-1047's boot step), among the ones that use them. */
+  opts: { onlyRecipeIds?: ReadonlySet<string> } = {},
+): Promise<RecomputedRecipe[]> {
   if (ingredientIds.length === 0) return []
   const uses = await db
     .selectDistinct({ recipeId: recipeIngredients.recipeId })
     .from(recipeIngredients)
     .where(inArray(recipeIngredients.ingredientId, [...ingredientIds]))
-  const recipeIds = uses.map((u) => u.recipeId)
+  return recomputeRecipes(
+    db,
+    uses.map((u) => u.recipeId).filter((id) => !opts.onlyRecipeIds || opts.onlyRecipeIds.has(id)),
+  )
+}
+
+/** Recompute `nutrition_per_serving` + `nutrition_incomplete` of these recipes (Mimo's ingredient edit, PRO-1415). */
+export async function recomputeRecipes(db: Db, recipeIds: readonly string[]): Promise<RecomputedRecipe[]> {
   if (recipeIds.length === 0) return []
 
   const lines = await db
@@ -45,7 +57,7 @@ export async function recomputeRecipesUsing(db: Db, ingredientIds: readonly stri
       note: recipeIngredients.note,
     })
     .from(recipeIngredients)
-    .where(inArray(recipeIngredients.recipeId, recipeIds))
+    .where(inArray(recipeIngredients.recipeId, [...recipeIds]))
   const usedIds = [...new Set(lines.map((l) => l.ingredientId))]
   const ingRows = await db.select().from(ingredients).where(inArray(ingredients.id, usedIds))
   const catalog = new Map<string, IngredientCatalogEntry>()
@@ -54,7 +66,7 @@ export async function recomputeRecipesUsing(db: Db, ingredientIds: readonly stri
   const recipeRows = await db
     .select({ id: recipes.id, name: recipes.name, servings: recipes.servings, nutrition: recipes.nutritionPerServing })
     .from(recipes)
-    .where(inArray(recipes.id, recipeIds))
+    .where(inArray(recipes.id, [...recipeIds]))
   const out: RecomputedRecipe[] = []
   for (const r of recipeRows) {
     const ings = lines.filter((l) => l.recipeId === r.id)

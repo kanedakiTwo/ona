@@ -29,12 +29,13 @@ Public articles on mimoia.com (PRO-92). Each article is a Markdown file in the r
 - The cover (`imagen`) is its own photo: never one used in the body, not even a crop of it. The listing card and the hero already show it right above the text, so a repeat reads twice in a row.
 - Copy follows the claims guide: no health claims (guarded by `publicHealthClaims.test.ts`, which scans every article, published or not, and `components/blog/`), brand Mimoia (`brandName.test.ts`). Never copy text from `kb/`.
 - The repo ships one **example article, unpublished**: `decidir-la-cena-cansa-mas-que-cocinarla.md`.
-- **Published:** `la-cocina-sera-nuestro-refugio.md` (2026-10-19, by Miguel; photos in `apps/web/public/blog/`: the cover `refugio-pan-portada.jpg`, hands breaking a loaf, generated with gpt-image-2 (D-090) and chosen by Miguel the same day so it does not repeat the inline photo `origen-panel-cocina.jpg`, the real reward chart; the waitlist link carries `?ref=articulo-refugio`). Its line «Vamos dejando entrar a los hogares por tandas» must change on 2026-11-16, when sign-up opens (MKT-30).
+- **Unpublished on 2026-12-10** (brand refocus: Mimoia no longer sells cooking as a hobby), so today **no article is published** and `/blog` shows the empty state («Pronto, los primeros artículos.» + the sign-up/waitlist call); the footer still links to it. `la-cocina-sera-nuestro-refugio.md` (2026-10-19, by Miguel; photos in `apps/web/public/blog/`: the cover `refugio-pan-portada.jpg`, hands breaking a loaf, generated with gpt-image-2 (D-090) and chosen by Miguel the same day so it does not repeat the inline photo `origen-panel-cocina.jpg`, the real reward chart; the waitlist link carries `?ref=articulo-refugio`). Its line «Vamos dejando entrar a los hogares por tandas» must change on 2026-11-16, when sign-up opens (MKT-30).
 
 ## SEO
 
-- Each page sets its own metadata (Next `metadata` / `generateMetadata`, `metadataBase` = `SITE_URL` `https://mimoia.com`): `<title>` («Blog · Mimoia», «<titulo> · Mimoia»), description (`resumen`), canonical (`https://mimoia.com/blog[/slug]`), Open Graph (`og:type` website/article, title, description, image, `article:published_time`, author). The root layout skips its default `<title>`/description on `/blog*` (`hasOwnMetadata`) so they are not duplicated.
-- **`/sitemap.xml`** (`app/sitemap.ts`, new with the blog) lists the public pages (`/`, `/como-funciona`, `/blog`, `/privacidad`, `/terminos`, `/aviso-legal`) and every published article with `lastmod` = `fecha`.
+- Each page sets its own metadata (Next `metadata` / `generateMetadata`, `metadataBase` = `SITE_URL` `https://mimoia.com`): `<title>` («Blog · Mimoia», «<titulo> · Mimoia»), description (`resumen`), canonical (`https://mimoia.com/blog[/slug]`), Open Graph (`og:type` website/article, title, description, image, `article:published_time`, author). The root layout skips its default `<title>`/description on `/blog*` (`hasOwnMetadata` in `lib/pageHead.ts`) so they are not duplicated.
+- **SEO del sitio** (Search Console, 2026-12-16; `lib/pageHead.ts`): the public pages without Next metadata get their own `<title>` and a canonical without the query from the root layout — `/` («Mimoia — Tu semana de comidas, ya pensada», canonical `https://mimoia.com/`, so `/?ref=…` is the same page), `/como-funciona`, `/terminos` («Términos y condiciones · Mimoia»), `/privacidad`, `/aviso-legal`. `/precios` and `/receta-del-dia` set their own (one `<title>` each, no longer the default one too). The sign-in forms (`/login`, `/register`, `/recuperar`, `/reset`, `/confirmar-correo`) carry `noindex`. The home also carries a `schema.org` `WebSite` + `Organization` JSON-LD (`siteJsonLd`: name «Mimoia», `https://mimoia.com/`, logo `/icons/icon-512.png`), from which Google takes the site's name and logo in its results. **Only mimoia.com goes to search engines**: any other host (staging, the `*.up.railway.app` addresses) answers every page with `X-Robots-Tag: noindex, nofollow` (`NOINDEX_OTHER_HOSTS` in `lib/robots.ts`, `headers()` in `next.config.ts`).
+- **`/sitemap.xml`** (`app/sitemap.ts`, new with the blog) lists the public pages (`/`, `/como-funciona`, `/precios`, `/recipes`, `/receta-del-dia`, `/blog`, `/privacidad`, `/terminos`, `/aviso-legal`) and every published article with `lastmod` = `fecha`; also `/recipes` and the published catalogue recipes but the book ones (PRO-1077, see [Recipes](./recipes.md) → «SEO de la ficha»).
 
 ## Constraints
 
@@ -45,7 +46,7 @@ Public articles on mimoia.com (PRO-92). Each article is a Markdown file in the r
 ## Known limitations
 
 - No categories, tags, pagination, RSS, search, comments or author pages.
-- No `robots.txt` yet (the sitemap has to be submitted to Search Console by hand or linked from a future `robots.ts`).
+- **`/robots.txt`** (`app/robots.ts`, rules in `lib/robots.ts`, PRO-1077) lets every crawler in but the private or account zones (admin, profile, menu, shopping, compra, onboarding, personal links `/c/`, `/i/`, `/n/`, `/entrar/`, `/lista/`, `/newsletter/`, `/recipes/new` and recipe edit) and points to `https://mimoia.com/sitemap.xml`. The sign-in forms are open on purpose: blocked, Google indexed them without reading their `noindex`. mimoia.com is verified in Search Console as a domain property (it also covers `hq.mimoia.com`, which Caddy serves with `X-Robots-Tag: noindex`). Pages without their own metadata carry the default description from the landing («No hace falta saber cocinar para comer bien en casa…», `SITE_DESCRIPTION` in `lib/site.ts`, no health claims). Tests: `robots.test.ts`.
 - No scheduled publishing: `fecha` is only the date shown; an article is live as soon as `publicado: true` is deployed.
 - Images are plain `<img>` (no optimizer, see `next.config.ts`); keep them reasonably sized.
 
@@ -59,6 +60,7 @@ Public articles on mimoia.com (PRO-92). Each article is a Markdown file in the r
 - [apps/web/src/app/(public)/blog/page.tsx](../apps/web/src/app/(public)/blog/page.tsx) — listing
 - [apps/web/src/app/(public)/blog/[slug]/page.tsx](../apps/web/src/app/(public)/blog/[slug]/page.tsx) — article + metadata
 - [apps/web/src/app/sitemap.ts](../apps/web/src/app/sitemap.ts)
+- [apps/web/src/app/robots.ts](../apps/web/src/app/robots.ts), [apps/web/src/lib/robots.ts](../apps/web/src/lib/robots.ts)
 - [apps/web/src/lib/blog/markdown.ts](../apps/web/src/lib/blog/markdown.ts) — header + Markdown parser (pure)
 - [apps/web/src/lib/blog/posts.ts](../apps/web/src/lib/blog/posts.ts) — fs loader, `BLOG_CONTENT_DIR`
 - [apps/web/src/lib/site.ts](../apps/web/src/lib/site.ts) — `SITE_URL`

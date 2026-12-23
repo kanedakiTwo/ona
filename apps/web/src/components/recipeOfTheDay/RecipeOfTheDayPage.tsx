@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { ArrowRight, Clock, ExternalLink } from "lucide-react"
-import type { RecipeOfTheDayView } from "@ona/shared"
+import { recipePath, type RecipeOfTheDayView } from "@ona/shared"
 import { formatDayEs } from "@/lib/recipeOfTheDay"
 import { minutesLabel } from "@/lib/recipeView"
 
@@ -99,7 +99,7 @@ function Featured({ view }: { view: RecipeOfTheDayView }) {
 
       <div className="mt-10 flex flex-wrap items-center gap-4">
         <Link
-          href={`/recipes/${view.recipeId}`}
+          href={recipePath({ id: view.recipeId, name: view.title })}
           className="inline-flex items-center gap-2 rounded-full bg-[#1A1612] px-6 py-3 text-[15px] font-medium text-[#FAF6EE]"
         >
           Ver la receta <ArrowRight size={16} />

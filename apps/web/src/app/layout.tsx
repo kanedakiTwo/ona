@@ -1,11 +1,10 @@
 "use client"
 
-import { Inter, Fraunces, Cormorant_Garamond, JetBrains_Mono } from "next/font/google"
+import localFont from "next/font/local"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { AuthProvider } from "@/lib/auth"
 import { ServiceWorkerRegistration } from "@/components/pwa/ServiceWorkerRegistration"
 import { RootShell } from "@/components/shared/RootShell"
-import { isRecipeSegment } from "@/lib/recipeShell"
 import { isBareRoute } from "@/lib/routeAccess"
 import { useEffect, useRef, useState } from "react"
 import { usePathname } from "next/navigation"
@@ -14,38 +13,46 @@ import { reportInstalledOpen } from "@/lib/pwa/installedOpen"
 import { installPushOpenedReporter, reportPathView } from "@/lib/usageEvents"
 import { installChunkReload, installErrorReporter } from "@/lib/errorReporter"
 import { CF_BEACON_SRC, cfBeaconAttr } from "@/lib/cfBeacon"
+import { SITE_DESCRIPTION } from "@/lib/site"
+import { rootHead } from "@/lib/pageHead"
 import "./globals.css"
 
-const inter = Inter({
-  subsets: ["latin"],
+// The fonts live in the repo (./fonts, the same latin files next/font/google
+// used to download from Google, all SIL OFL): the build no longer fetches
+// fonts.googleapis.com, a network call that could fail a Railway build
+// («ona-web: FAILED», E-161, 2026-12-11). Variable files: one per style.
+const inter = localFont({
+  src: [{ path: "./fonts/inter-latin.woff2", weight: "300 700", style: "normal" }],
   variable: "--font-inter",
-  weight: ["300", "400", "500", "600", "700"],
+  display: "swap",
 })
 
-const fraunces = Fraunces({
-  subsets: ["latin"],
+const fraunces = localFont({
+  src: [{ path: "./fonts/fraunces-latin.woff2", weight: "100 900", style: "normal" }],
   variable: "--font-fraunces",
-  axes: ["SOFT", "opsz"],
+  display: "swap",
+  adjustFontFallback: "Times New Roman",
 })
 
-const cormorant = Cormorant_Garamond({
-  subsets: ["latin"],
+const cormorant = localFont({
+  src: [
+    { path: "./fonts/cormorant-garamond-latin.woff2", weight: "300 500", style: "normal" },
+    { path: "./fonts/cormorant-garamond-latin-italic.woff2", weight: "300 500", style: "italic" },
+  ],
   variable: "--font-cormorant",
-  style: ["italic", "normal"],
-  weight: ["300", "400", "500"],
+  display: "swap",
+  adjustFontFallback: "Times New Roman",
 })
 
-const jetbrains = JetBrains_Mono({
-  subsets: ["latin"],
+const jetbrains = localFont({
+  src: [{ path: "./fonts/jetbrains-mono-latin.woff2", weight: "400", style: "normal" }],
   variable: "--font-jetbrains",
-  weight: ["400"],
+  display: "swap",
+  adjustFontFallback: false,
 })
 
 // Cookieless visit statistics (Cloudflare Web Analytics), only when the token is set at build time.
 const CF_BEACON = cfBeaconAttr(process.env.NEXT_PUBLIC_CF_BEACON_TOKEN)
-
-/** Pages that set their own title/description/canonical with Next's `metadata` (specs/blog.md, the recipe page's link preview in specs/recipes.md): the default tags below would duplicate them. */
-const hasOwnMetadata = (pathname: string) => pathname === "/blog" || pathname.startsWith("/blog/") || isRecipeSegment(pathname)
 
 const APPLE_SPLASH_IMAGES = [
   { src: "splash-2048x2732.png", w: 1024, h: 1366, dpr: 2 },
@@ -62,6 +69,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const pathname = usePathname()
   // Who may open which page and with which chrome: lib/routeAccess.ts (applied by RootShell).
   const isPublicRoute = isBareRoute(pathname)
+  const head = rootHead(pathname)
 
   const [queryClient] = useState(
     () =>
@@ -97,10 +105,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${inter.variable} ${fraunces.variable} ${cormorant.variable} ${jetbrains.variable}`}
     >
       <head>
-        {!hasOwnMetadata(pathname) && (
+        {/* Default title, description, canonical and noindex of the pages without Next `metadata` (lib/pageHead.ts). */}
+        {head && (
           <>
-            <title>Mimoia — Tu semana de comidas, ya pensada</title>
-            <meta name="description" content="Asistente nutricional en castellano. Te planifica el menú de la semana, te hace la lista de la compra y va recordando lo que vas aprendiendo sobre tu cuerpo." />
+            <title>{head.title}</title>
+            <meta name="description" content={SITE_DESCRIPTION} />
+            {head.canonical && <link rel="canonical" href={head.canonical} />}
+            {head.noindex && <meta name="robots" content="noindex" />}
+            {head.jsonLd && (
+              <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(head.jsonLd).replace(/</g, "\\u003c") }} />
+            )}
           </>
         )}
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />

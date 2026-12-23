@@ -130,6 +130,9 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
         freezable: input.freezable,
         fridgeDays: input.fridgeDays,
         featuredOn: input.featuredOn ?? null,
+        // PRO-1341: «Si no la haces» and «solo casera», on a base.
+        baseBought: input.baseBought ?? null,
+        baseHomeMadeOnly: !!input.baseHomeMadeOnly,
       })
       .returning({ id: recipes.id })
   } catch (err) {
@@ -148,6 +151,7 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
         servingsConfidence: 'explicit',
         prepTime: times.prepTime,
         cookTime: times.cookTime,
+        activeTime: input.activeTime ?? null,
         ...(times.advancePrep.length ? { advancePrep: times.advancePrep } : {}),
         difficulty: input.difficulty,
         meals: input.meals,
@@ -157,6 +161,7 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
         tags: input.tags,
         internalTags: input.internalTags,
         tips: input.tips,
+        moreTime: input.moreTime ?? null,
         // PRO-1015: the original's address from the batch file, so the ficha links it.
         sourceUrl: input.catalogSource.url ?? null,
         sourceType: input.catalogSource.url ? detectSourceType(input.catalogSource.url) : null,
@@ -171,7 +176,7 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
     }
     // PRO-373: the bases it uses (already resolved by name).
     if (input.bases?.length) {
-      await db.insert(recipeBases).values(input.bases.map((b) => ({ recipeId: row.id, baseRecipeId: b.baseRecipeId, servingsUsed: b.servingsUsed })))
+      await db.insert(recipeBases).values(input.bases.map((b) => ({ recipeId: row.id, baseRecipeId: b.baseRecipeId, servingsUsed: b.servingsUsed, startsWith: b.startsWith ?? null })))
     }
     // PRO-284: the same total rule as the boot fix (prep done while the
     // oven or the pot go by themselves); the rewriter's prep is already

@@ -13,7 +13,7 @@
  */
 import { useState } from "react"
 import { Plus, X } from "lucide-react"
-import type { MemoryKey, TimeBudgetMode } from "@ona/shared"
+import type { MemoryKey } from "@ona/shared"
 import { SPANISH_REGIONS, toDayTimeBudget } from "@ona/shared"
 import { FieldLabel } from "@/components/FieldLabel"
 
@@ -140,35 +140,34 @@ export function MemoryFactEditor({ memoryKey, initial, onSave, onCancel, disable
       )
 
     case "time_available": {
-      // PRO-138: a day is minutes in total or `{ mode: 'activo', minutes }`.
-      // The editor shows minutes and keeps each day's mode on save.
+      // PRO-138; since 2026-12-15 each day has two limits, each optional:
+      // «preparar» (the cook's own time) and «total» (to the table). A blank
+      // field is no limit; the day is saved as `{ activo?, total? }`.
       const stored = (initial as Record<string, unknown> | null) ?? {}
       const minutes: Record<string, number> = {}
-      const modes: Record<string, TimeBudgetMode> = {}
       for (const [day, v] of Object.entries(stored)) {
         const b = toDayTimeBudget(v)
-        if (b) {
-          minutes[day] = b.minutes
-          modes[day] = b.mode
-        }
+        if (b?.activo) minutes[`${day}.activo`] = b.activo
+        if (b?.total) minutes[`${day}.total`] = b.total
       }
       return (
         <RecordEditor
-          fields={WEEKDAYS.map((d) => ({ key: d, label: capitalize(d) + (modes[d] === "activo" ? " (trabajo)" : "") }))}
+          fields={WEEKDAYS.flatMap((d) => [
+            { key: `${d}.activo`, label: `${capitalize(d)}, preparar` },
+            { key: `${d}.total`, label: `${capitalize(d)}, total` },
+          ])}
           initial={minutes}
           unit="min"
           min={0}
           max={480}
-          onSave={(next) =>
-            onSave(
-              Object.fromEntries(
-                Object.entries(next as Record<string, number>).map(([day, n]) => [
-                  day,
-                  modes[day] === "activo" ? { mode: "activo", minutes: n } : n,
-                ]),
-              ),
-            )
-          }
+          onSave={(next) => {
+            const out: Record<string, { activo?: number; total?: number }> = {}
+            for (const [key, n] of Object.entries(next as Record<string, number>)) {
+              const [day, limit] = key.split(".") as [string, "activo" | "total"]
+              if (n > 0) out[day] = { ...out[day], [limit]: n }
+            }
+            onSave(out)
+          }}
           onCancel={onCancel}
           disabled={disabled}
         />

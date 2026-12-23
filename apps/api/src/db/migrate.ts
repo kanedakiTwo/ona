@@ -10,12 +10,15 @@ import { applyRecipeWaitTimes } from '../services/recipeWaitTime.js'
 import { applyCatalogIngredientAisles } from '../services/catalogIngredientAisles.js'
 import { applyNutritionCompleteness } from '../services/nutritionCompleteness.js'
 import { applyEdibleFractions } from '../services/nutrition/edibleFraction.js'
+import { applyWrongUsdaMatchFixes } from '../services/nutrition/wrongUsdaMatches.js'
+import { applyIngredientRepairs } from '../services/nutrition/ingredientRepairs.js'
 import { applyCompoundIngredientTags } from '../services/compoundIngredients.js'
 import { applyNameAllergenTags } from '../services/nutrition/allergenBackfill.js'
 import { logRecipeAllergenMismatches } from '../services/nutrition/recipeAllergenSync.js'
 import { applyRecipeDishTypes } from '../services/dishTypes.js'
 import { applyWeekTypeMigration } from '../services/weekType.js'
 import { applyUndercookedMarks } from '../services/undercookedRecipes.js'
+import { applyEverydayTags } from '../services/everydayRecipes.js'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
@@ -87,6 +90,23 @@ async function main() {
   } catch (err) {
     console.error('[edible-fraction] failed:', err)
   }
+  // Idempotent (PRO-1399): rows that took another food's values from USDA
+  // («pechuga de pollo» = dulce de leche) get the right ones, or none for
+  // Cocina's fill; the recipes that use them are recomputed.
+  try {
+    await applyWrongUsdaMatchFixes(db)
+  } catch (err) {
+    console.error('[wrong-usda-match] failed:', err)
+  }
+  // Idempotent (PRO-1047), after PRO-1399's: the other ingredients auto-create
+  // saved with another food's USDA entry («Panko sin gluten» = vital wheat
+  // gluten) get their values, only while they still hold the wrong ones, and
+  // their recipes are recomputed.
+  try {
+    await applyIngredientRepairs(db)
+  } catch (err) {
+    console.error('[ingredient-repairs] failed:', err)
+  }
   // Idempotent (PRO-198): the obvious compound ingredients («Sobras del
   // cocido», «Caldo de cocido», generic sausages…) get what they contain,
   // only while they have no contains tag.
@@ -97,7 +117,8 @@ async function main() {
   }
   // Idempotent, additive (PRO-332): cheeses called by their name, kéfir,
   // ghee… get the milk tag, in the ingredient and in the recipes that use it;
-  // PRO-363: broths get celery and raisins sulphites, the same way.
+  // PRO-363: broths get celery and raisins sulphites, the same way;
+  // PRO-1334: brick, filo, orzo and other wheat doughs get gluten.
   try {
     await applyNameAllergenTags(db)
   } catch (err) {
@@ -138,6 +159,15 @@ async function main() {
     await applyUndercookedMarks(db)
   } catch (err) {
     console.error('[undercooked-marks] failed:', err)
+  }
+  // Idempotent (D-1037): Cocina's «de diario» recipes (COC-513) get their
+  // hidden tag `diario`, read by the menu (PRO-1200) and the repertoire deck;
+  // the ones Cocina took off the list lose it, and «Pasta boloñesa vegetal»
+  // goes back to draft (E-176).
+  try {
+    await applyEverydayTags(db)
+  } catch (err) {
+    console.error('[everyday-tags] failed:', err)
   }
   await pool.end()
 }

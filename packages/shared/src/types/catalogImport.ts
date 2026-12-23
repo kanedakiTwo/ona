@@ -95,6 +95,23 @@ const stepSchema = z.preprocess(
 const baseSchema = z.object({
   name: z.string().trim().min(1).max(150),
   servings: z.number().positive().max(100),
+  /**
+   * PRO-1341 (D-1033): how a household starts with this base in this dish,
+   * «la hago» or «la compro», decided by Cocina recipe by recipe. Absent =
+   * «la hago». A «solo casera» base is always «la hago».
+   */
+  empieza: z.enum(['la hago', 'la compro']).optional(),
+})
+
+/**
+ * PRO-1341: «Si no la haces», on a base: the product to buy (a catalogue
+ * ingredient, by name), what to look for on its label (never a brand) and
+ * whether a serving of 100 is grams or ml (caldos: ml).
+ */
+const boughtBaseSchema = z.object({
+  producto: z.string().trim().min(1).max(150),
+  etiqueta: z.string().trim().max(300).nullish(),
+  unidad: z.enum(['g', 'ml']).optional(),
 })
 
 /**
@@ -134,6 +151,8 @@ export const cocinaRecipeSchema = catalogRewriteLabelsSchema.extend({
   freezable: z.boolean().nullish(),
   /** PRO-372: «Aguanta N días en nevera». Absent = the rewriter guesses it. */
   fridgeDays: z.number().int().min(1).max(30).nullish(),
+  /** D-1028: «Y si tienes más tiempo…», how the quick version gets better with more time. */
+  moreTime: z.string().trim().max(2000).nullish(),
   /** PRO-1099: the day (AAAA-MM-DD) it is «la receta del día»; one recipe per day. */
   featuredOn: z
     .string()
@@ -146,6 +165,12 @@ export const cocinaRecipeSchema = catalogRewriteLabelsSchema.extend({
    * `describeDish` would answer). With it, the photo doesn't ask the model.
    */
   photoDescription: z.string().trim().min(1).max(500).nullish(),
+  /** PRO-1341: a base only made at home (the sofrito): no «la compro». */
+  soloCasera: z.boolean().optional(),
+  /** PRO-1341: «Si no la haces», on a base. */
+  siNoLaHaces: boughtBaseSchema.nullish(),
+  /** D-1045: the catador's opinion (its «veredicto» and «porque»), shown at La mesa de la Yaya. */
+  catador: z.object({ verdict: z.string().trim().min(1).max(60), why: z.string().trim().max(600).nullish() }).nullish(),
 })
 
 export const cocinaBatchFileSchema = z.preprocess(
@@ -172,6 +197,26 @@ export const cocinaBatchFileSchema = z.preprocess(
         code: z.ZodIssueCode.custom,
         path: ['recipes', i, 'featuredOn'],
         message: `la fecha de la receta del día (featuredOn) ${r.featuredOn} ya es la de la receta ${first + 1}; solo hay una receta del día por día`,
+      })
+    })
+    // PRO-1341: a «solo casera» base is never bought.
+    const fold = (name: string) => name.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ')
+    const homeMadeOnly = new Set(file.recipes.filter((r) => r.soloCasera).map((r) => fold(r.name)))
+    file.recipes.forEach((r, i) => {
+      if (r.soloCasera && r.siNoLaHaces) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['recipes', i, 'siNoLaHaces'],
+          message: 'es «solo casera» (soloCasera): no lleva «Si no la haces»; quita una de las dos',
+        })
+      }
+      ;(r.bases ?? []).forEach((b, k) => {
+        if (b.empieza !== 'la compro' || !homeMadeOnly.has(fold(b.name))) return
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['recipes', i, 'bases', k, 'empieza'],
+          message: `«${b.name}» es «solo casera»: empieza en «la hago»`,
+        })
       })
     })
   }),
@@ -212,6 +257,7 @@ const FIELDS: Record<string, { label: string; plural?: boolean }> = {
   freezable: { label: 'si se congela (freezable)' },
   fridgeDays: { label: 'los días en nevera (fridgeDays)', plural: true },
   featuredOn: { label: 'la fecha de la receta del día (featuredOn)' },
+  moreTime: { label: '«Y si tienes más tiempo…» (moreTime)' },
   source: { label: 'source' },
   origin: { label: 'el origen (source.origin)' },
   book: { label: 'el libro (source.book)' },
@@ -237,6 +283,12 @@ const FIELDS: Record<string, { label: string; plural?: boolean }> = {
   bases: { label: 'las bases (bases)', plural: true },
   catalogo: { label: 'el ingrediente del catálogo (catalogo)' },
   photoDescription: { label: 'la descripción para la foto (photoDescription)' },
+  empieza: { label: 'con qué empieza («la hago» o «la compro», empieza)' },
+  soloCasera: { label: '«solo casera» (soloCasera)' },
+  siNoLaHaces: { label: '«Si no la haces» (siNoLaHaces)' },
+  producto: { label: 'el producto de «Si no la haces» (producto)' },
+  etiqueta: { label: 'qué mirar en la etiqueta (etiqueta)' },
+  unidad: { label: 'la unidad de la base (unidad)' },
 }
 
 const TYPE_NAMES: Record<string, string> = {
@@ -514,9 +566,23 @@ export interface CatalogDraftBatchView {
   lastImportedAt: string | null
 }
 
+/** D-1065: a published recipe the Yaya sent to the kitchen («Hay que mirarla»), with her reason. */
+export interface MesaFixView {
+  id: string
+  name: string
+  /** The first of her MESA_NO_REASONS (older rows carry only this one). */
+  reason: string | null
+  /** All she chose (17-dic: several at once); `[reason]` on older rows. */
+  reasons: string[]
+  note: string | null
+  at: string | null
+}
+
 export interface CatalogDraftsView {
   pending: number
   batches: CatalogDraftBatchView[]
+  /** D-1065: what the Yaya asked the kitchen to fix, oldest first. Cocina's fix (PATCH /admin/catalog-recipes/:id) sends it back to her. */
+  mesaMirar: MesaFixView[]
 }
 
 export type CatalogImportJobStatus = 'running' | 'done' | 'failed' | 'interrupted'

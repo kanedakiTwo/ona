@@ -139,7 +139,7 @@ describe('a batch with reescrita: true (PRO-1097)', () => {
       { index: 1, text: 'Añadir el pimentón, los garbanzos y la sal, y cocer todo junto.', durationMin: 15, temperature: null, technique: 'guisar', ingredientRefs: ['ing_2', 'ing_0', 'ing_3'] },
     ])
     // The labels go the same way as the rewriter's.
-    expect(guiso).toMatchObject({ course: 'main', difficulty: 'easy', prepTime: 15, cookTime: 20, tips: 'Mejor de un día para otro.', freezable: true, fridgeDays: 4, meals: ['lunch', 'dinner'], seasons: ['autumn', 'winter'] })
+    expect(guiso).toMatchObject({ course: 'main', difficulty: 'easy', prepTime: 10, cookTime: 30, activeTime: 15, tips: 'Mejor de un día para otro.', freezable: true, fridgeDays: 4, meals: ['lunch', 'dinner'], seasons: ['autumn', 'winter'] })
     expect(guiso.tags).toEqual(expect.arrayContaining(['cuchara', 'guiso', 'española']))
     expect(guiso.internalTags).toEqual(expect.arrayContaining(['catalogo-tanda', 'tipo:guiso', 'proteina:legumbre', 'tecnica:sofreir', 'tecnica:guisar', 'cocina:espanola']))
     // For 4: 8 servings → half; the allergen doubt travels with the draft.
@@ -176,6 +176,31 @@ describe('a batch with reescrita: true (PRO-1097)', () => {
     expect(problems.some((p) => p.startsWith('Receta 2 («Bizcocho de prueba de los lunes»), paso 1, ingredientRefs'))).toBe(true)
   })
 
+})
+
+describe('PRO-1459 · the batch\'s minutes are saved as Cocina wrote them', () => {
+  /** The first recipe of veganos-01 (2026-12-11), its times as the batch brings them. */
+  function veganTimes(json: any, times: Record<string, number | undefined>) {
+    for (const k of ['prepTime', 'cookTime', 'activeTime', 'totalTime']) delete json.recipes[0][k]
+    Object.assign(json.recipes[0], times)
+    return json
+  }
+
+  it('prepTime and cookTime go as they are, and the activeTime to its own column (prep 4, cook 12, work 14)', async () => {
+    const { deps: d, saved } = deps()
+    const json = veganTimes(rewrittenBatch(), { prepTime: 4, cookTime: 12, activeTime: 14, totalTime: 16 })
+    json.recipes[0].catador = { verdict: 'aprobada', why: 'Rápido, con verdura y con sabor.' }
+    await importCatalogBatch(throughRoute(json), 'veganos-01', d)
+    expect(saved[0]).toMatchObject({ prepTime: 4, cookTime: 12, activeTime: 14 })
+    // D-1045: the catador's opinion travels to the draft, for La mesa de la Yaya.
+    expect(saved[0].catalogSource.catador).toEqual({ verdict: 'aprobada', why: 'Rápido, con verdura y con sabor.' })
+  })
+
+  it('a batch with only activeTime and totalTime keeps today\'s split, and the activeTime is saved too', async () => {
+    const { deps: d, saved } = deps()
+    await importCatalogBatch(throughRoute(veganTimes(rewrittenBatch(), { activeTime: 15, totalTime: 35 })), 'cocina-20', d)
+    expect(saved[0]).toMatchObject({ prepTime: 15, cookTime: 20, activeTime: 15 })
+  })
 })
 
 describe('PRO-1312 (D-164): the import makes no call to the model', () => {
@@ -250,3 +275,22 @@ describe('PRO-1312 (D-164): the import makes no call to the model', () => {
     expect(costs).toEqual([])
   })
 })
+
+describe('D-1028 · «Y si tienes más tiempo…» (moreTime) in a batch', () => {
+  it('goes through the route and is saved with the draft', async () => {
+    const { deps: d, saved } = deps()
+    const json = rewrittenBatch()
+    json.recipes[0].moreTime = '  Con garbanzo seco en remojo la víspera y el sofrito a fuego lento, más meloso.  '
+    await importCatalogBatch(throughRoute(json), 'cocina-20', d)
+    expect(saved[0].moreTime).toBe('Con garbanzo seco en remojo la víspera y el sofrito a fuego lento, más meloso.')
+    expect(saved[1].moreTime ?? null).toBeNull()
+  })
+  it('too long is told in Spanish', () => {
+    const json = rewrittenBatch()
+    json.recipes[0].moreTime = 'a'.repeat(2001)
+    const r = checkCocinaBatch(json)
+    expect(r.ok).toBe(false)
+    expect(!r.ok && r.problems.some((p) => p.includes('«Y si tienes más tiempo…» (moreTime)'))).toBe(true)
+  })
+})
+

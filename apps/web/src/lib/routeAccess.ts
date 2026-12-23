@@ -29,7 +29,10 @@ const BARE_ROUTES = new Set([
   "/register",
   "/reset",
   "/recuperar",
+  "/confirmar-correo",
   "/onboarding",
+  "/mesa",
+  "/revision",
   "/newsletter/baja",
   "/offline",
 ])
@@ -45,7 +48,7 @@ const BARE_PREFIXES = ["/lista/", "/invites/", "/blog/", "/newsletter/", "/recet
 const SESSION_ROUTES = new Set(["/recipes", "/whatsapp/conectar"])
 
 /** Bare pages that still need an account (they draw their own full-screen flow). */
-const BARE_BUT_PRIVATE = new Set(["/onboarding"])
+const BARE_BUT_PRIVATE = new Set(["/onboarding", "/mesa", "/revision"])
 
 /**
  * Link handlers (route.ts, never rendered by RootShell): campaign links

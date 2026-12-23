@@ -47,6 +47,7 @@ describe('auth route smoke', () => {
       body: JSON.stringify({ username: u, email: `${u}-2@test.local`, password: 'pw12345678', ageConfirmed: true }),
     })
     expect(second.status).toBe(409)
+    expect((await second.json()).code).toBe('USERNAME_TAKEN') // PRO-1351
   })
 
   it.skipIf(!reachable)('an admin email with other capitals is the same account, never a new admin (PRO-1271)', async () => {
@@ -67,6 +68,7 @@ describe('auth route smoke', () => {
       ageConfirmed: true,
     })
     expect(variant.status).toBe(409)
+    expect((await variant.json()).code).toBe('EMAIL_TAKEN') // PRO-1351
     if (first.status !== 201) return
     // Logging in with other capitals reaches the same (real) account.
     const login = await post('/login', { username: 'SMOKE-case-admin@TEST.local', password: 'pw12345678' })
@@ -74,6 +76,21 @@ describe('auth route smoke', () => {
     const { user } = await login.json()
     expect(user.email).toBe('smoke-case-admin@test.local')
     expect(user.role).toBe('admin')
+  })
+
+  it.skipIf(!reachable)('an account made with a REVIEWER_EMAILS email is a revisora from sign-up, not from the next login', async () => {
+    // `smoke-yaya@test.local` is in REVIEWER_EMAILS (test-smoke.sh, ci.yml).
+    const r = await fetch(`${API_URL}/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: `yaya_${Date.now()}`, email: 'smoke-yaya@test.local', password: 'pw12345678', ageConfirmed: true }),
+    })
+    expect([201, 409]).toContain(r.status) // 409 if an earlier run on this database made it
+    if (r.status !== 201) return
+    const { user, token } = await r.json()
+    expect(user.role).toBe('reviewer')
+    const mesa = await fetch(`${API_URL}/mesa/recetas`, { headers: { Authorization: `Bearer ${token}` } })
+    expect(mesa.status).toBe(200)
   })
 
   it.skipIf(!reachable)('POST /register without «Tengo 14 años o más» is a 400 (PRO-23)', async () => {

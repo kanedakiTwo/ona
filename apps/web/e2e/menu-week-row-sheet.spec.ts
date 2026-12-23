@@ -4,9 +4,10 @@
  * Hecho cuando (a 390×844 en la vista semana y a 1440×900 en «La semana»):
  *   - el «···» de la cena del martes abre «Cena · martes» con las mismas
  *     opciones que en la vista día (y ya no «Aleatorio», «Bloquear» ni
- *     «Quitar slot»; en «Más opciones», Comensales y la semana tipo), y la
+ *     «Quitar slot»; en «Más», la semana tipo), y la
  *     fila enseña la etiqueta de la semana tipo;
- *   - una fila vacía y una que el día no tiene abren «Sin plato todavía»;
+ *   - el «···» de una fila vacía y de una que el día no tiene abre «Sin
+ *     plato todavía» (tocar la fila abre el buscador, PRO-1145);
  *   - arrastrar una fila a otra sigue cambiando los dos huecos, y tocar el
  *     plato abre la receta con las raciones de la tanda.
  *
@@ -73,16 +74,20 @@ async function checkDinnerSheet(page: Page, dinnerName: string): Promise<string[
   const sheet = page.getByRole('dialog')
   await expect(sheet).toContainText(/Cena · martes \d+/)
   await expect(sheet.getByRole('heading', { name: dinnerName })).toBeVisible()
+  // A day to come (2026-12-11): «Elegir otro» and «Que elija Mimo» on top, «Cuántos sois» in the sheet.
+  const first = sheet.getByTestId('meal-sheet-first')
+  await expect(first.getByRole('button', { name: 'Elegir otro', exact: true })).toBeVisible()
+  await expect(first.getByRole('button', { name: 'Que elija Mimo', exact: true })).toBeVisible()
+  await expect(first.getByTestId('diners-label')).toBeVisible()
   const options = await sheetOptions(page)
-  for (const name of ['Ver receta', 'Cambiar plato', 'Añadir plato', 'No la pongas más esta semana', 'Más opciones', 'Quitar cena']) {
+  for (const name of ['Ya lo tengo en casa', 'Añadir otro plato', 'No nos gusta esta receta', 'Esta noche no cenamos en casa']) {
     expect(options, name).toContain(name)
   }
-  for (const old of ['Aleatorio', 'Bloquear', 'Desbloquear', 'Quitar slot', 'Vetar receta']) expect(options, old).not.toContain(old)
-  // «Más opciones»: Comensales y la semana tipo, que el menú de la fila no tenía.
-  await sheet.getByTestId('meal-sheet-first').getByRole('button', { name: 'Más opciones', exact: true }).click()
-  const more = page.getByRole('dialog').getByTestId('meal-sheet-more')
-  await expect(more.getByTestId('diners-label')).toBeVisible()
-  await expect(more.getByRole('button', { name: 'Guardar en mi semana tipo', exact: true })).toBeVisible()
+  for (const old of ['Aleatorio', 'Bloquear', 'Desbloquear', 'Quitar slot', 'Vetar receta', 'Ver receta', 'No la pongas más esta semana']) {
+    expect(options, old).not.toContain(old)
+  }
+  // Un único menú (2026-12-12): sin «Más».
+  expect(options).not.toContain('Más')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   return options
@@ -145,15 +150,16 @@ test.describe('móvil · vista semana', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
 
-    // ── Una fila vacía y una que el día no tiene: «Sin plato todavía», como en la vista día.
-    await page.locator(`[data-week-row="${MONDAY}-lunch"]`).click()
+    // ── El «···» de una fila vacía y de una que el día no tiene: «Sin plato todavía», como en
+    // la vista día (tocar la fila abre el buscador, PRO-1145: menu-week-empty-row-picker.spec.ts).
+    await page.locator(`[data-week-row="${MONDAY}-lunch"]`).getByRole('button', { name: 'Más opciones de comida del lunes', exact: true }).click()
     let sheet = page.getByRole('dialog')
     await expect(sheet.getByRole('heading', { name: 'Sin plato todavía' })).toBeVisible()
     await expect(sheet).toContainText(/Comida · lunes/)
-    await expect(sheet.getByRole('button', { name: 'Quitar comida de este día', exact: true })).toBeVisible()
+    await expect(sheet.getByRole('button', { name: 'Hoy no comemos en casa', exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await page.locator(`[data-week-row="${WEDNESDAY}-dinner"]`).click()
+    await page.locator(`[data-week-row="${WEDNESDAY}-dinner"]`).getByRole('button', { name: 'Más opciones de cena del miércoles', exact: true }).click()
     sheet = page.getByRole('dialog')
     await expect(sheet.getByRole('heading', { name: 'Sin plato todavía' })).toBeVisible()
     await expect(sheet).toContainText(/Cena · miércoles/)

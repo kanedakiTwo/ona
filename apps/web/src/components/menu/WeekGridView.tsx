@@ -12,8 +12,10 @@
  *     once by /menu for every view): PRO-1178, E-72. Until then the row had
  *     its own menu with other names («Aleatorio», «Bloquear», «Quitar slot»)
  *     and without Comensales, táper, sobras nor «Marcar como cocinada».
- *   - An empty row opens «Sin plato todavía», like Vista día: the slot's own
- *     sheet, or the «no hay» one when the day lacks that meal (`absentFor`).
+ *   - An empty row opens the recipe picker for that day and meal (PRO-1145;
+ *     a day with no meals shows them all as empty rows). Its "···" opens
+ *     «Sin plato todavía», like Vista día: the slot's own sheet, or the
+ *     «no hay» one when the day lacks that meal (`absentFor`).
  *   - Drag a row onto another to swap the two slots (`onMoveSlot`).
  *   - A recipe opens at the batch's servings, as from Vista día (PRO-75).
  *   - A past week shows no "···", «Sin plato todavía» nor «Reactivar», as
@@ -39,7 +41,7 @@ import { CalendarX, ChevronRight, Lock, Moon, RotateCcw, Sun, Sunrise, Sunset, U
 import { weekTypeChipOf, type DayMenu, type Dish, type MealSlot, type RecipeDish } from "@ona/shared"
 import { trackSheetAction } from "@/lib/usageEvents"
 import { shortRecipeName } from "@/lib/recipeView"
-import { slotMinutes } from "@/lib/menuDay"
+import { slotTimeLabel } from "@/lib/menuDay"
 import { NoteEditor } from "@/components/menu/NoteEditor"
 import { RecipeCover } from "@/components/menu/RecipeCover"
 import type { NoDishSheet } from "@/components/menu/NoDishSheets"
@@ -96,7 +98,8 @@ interface CellData {
   recipeName: string
   imageUrl: string | null
   isLeftover: boolean
-  totalMinutes: number | null
+  /** «12 min» / «5 min tuyos · 45 en total» (`slotTimeLabel`). */
+  timeText: string | null
 }
 
 export function WeekGridView({
@@ -306,7 +309,9 @@ function DaySection({
         </div>
       ) : (
         <div className="px-2 pb-2 md:px-3">
-          {hasAnyMeal ? (
+          {/* PRO-1145: an empty day still shows its meals as «+ Añadir» rows,
+              each opening the recipe picker (a past week keeps the line). */}
+          {hasAnyMeal || (!row.readOnly && visibleMeals.length > 0) ? (
             visibleMeals.map((m) => (
               <SlotRow key={m} dayIndex={dayIndex} meal={m} slot={day?.[m] as MealSlot | undefined} {...row} />
             ))
@@ -348,37 +353,55 @@ function SlotRow({
   const dishes: Dish[] = slot?.dishes ?? []
   const firstRecipe = dishes.find((d): d is RecipeDish => d.kind === "recipe") ?? null
 
-  // Empty row: the same sheet as Vista día's empty card («Sin plato todavía»,
-  // PRO-1177), or its «no hay» card when the day lacks the meal.
+  // Empty row (PRO-1145): a tap opens the recipe picker for that day and
+  // meal straight away; its "···" keeps «Sin plato todavía» (PRO-1177:
+  // «Escribir un plato», «Ya lo tengo hecho», «Quitar»), or the «no hay»
+  // one when the day lacks the meal.
   if (!props || dishes.length === 0) {
+    const where = props ? "vacio" : "no_hay"
+    const openSheet = (next: "picker" | "actions") => {
+      if (props) ctl.setOpen(next)
+      else setAbsentSheet(next)
+    }
     return (
       <>
-        <button
-          ref={setDropRef as unknown as React.LegacyRef<HTMLButtonElement>}
-          type="button"
+        <div
+          ref={setDropRef}
           data-week-row={`${dayIndex}-${meal}`}
-          onClick={() => {
-            if (readOnly) onSelectDay(dayIndex)
-            else if (props) ctl.setOpen("actions")
-            else setAbsentSheet("actions")
-          }}
-          aria-haspopup={readOnly ? undefined : "dialog"}
-          aria-label={readOnly ? undefined : `${mealLabel} del ${dayName}: añadir`}
-          className={`flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors ${
+          className={`flex w-full items-center rounded-xl transition-colors ${
             isOver ? "bg-[#1A1612]/10" : "hover:bg-[#F2EDE0]"
           }`}
         >
-          <div className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-lg border border-dashed border-[#DDD6C5] bg-[#F2EDE0]/40 text-[#A39A8E]">
-            <MealIcon size={18} strokeWidth={1.3} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="m-0 flex items-center gap-1 text-[10px] uppercase tracking-[0.12em] text-[#7A7066]">
-              <MealIcon size={12} strokeWidth={1.6} />
-              {mealLabel}
-            </p>
-            <p className="mt-0.5 text-[13px] italic text-[#A39A8E]">{readOnly ? "Sin plato" : "+ Añadir"}</p>
-          </div>
-        </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (readOnly) return onSelectDay(dayIndex)
+              trackSheetAction(where, "elegir_receta")
+              openSheet("picker")
+            }}
+            aria-haspopup={readOnly ? undefined : "dialog"}
+            aria-label={readOnly ? undefined : `${mealLabel} del ${dayName}: elegir receta`}
+            className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2 text-left"
+          >
+            <div className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-lg border border-dashed border-[#DDD6C5] bg-[#F2EDE0]/40 text-[#A39A8E]">
+              <MealIcon size={18} strokeWidth={1.3} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="m-0 flex items-center gap-1 text-[10px] uppercase tracking-[0.12em] text-[#7A7066]">
+                <MealIcon size={12} strokeWidth={1.6} />
+                {mealLabel}
+              </p>
+              <p className="mt-0.5 text-[13px] italic text-[#A39A8E]">{readOnly ? "Sin plato" : "+ Añadir"}</p>
+            </div>
+          </button>
+          {!readOnly && (
+            <MealOptionsButton
+              ctl={{ open: null, setOpen: () => openSheet("actions") }}
+              label={`Más opciones de ${mealLabel.toLowerCase()} del ${dayName}`}
+              className="mr-1 text-ink-mid"
+            />
+          )}
+        </div>
         {sheets}
         {!readOnly && !slot && (
           <AbsentMealSheets open={absentSheet} setOpen={setAbsentSheet} meal={meal} {...absentFor(dayIndex)} />
@@ -398,7 +421,7 @@ function SlotRow({
         recipeName: firstRecipe.recipeName ?? "Receta",
         imageUrl: firstRecipe.imageUrl ?? null,
         isLeftover: firstRecipe.variant === "leftover",
-        totalMinutes: slotMinutes(slot),
+        timeText: slotTimeLabel(slot),
       }
     : null
 
@@ -608,8 +631,8 @@ function FilledRow({
           </p>
         )}
 
-        {cellData?.totalMinutes != null && cellData.totalMinutes > 0 && (
-          <p className="mt-0.5 text-[11px] text-[#7A7066]">{cellData.totalMinutes} min</p>
+        {cellData?.timeText && (
+          <p className="mt-0.5 text-[11px] text-[#7A7066]">{cellData.timeText}</p>
         )}
       </div>
     </div>

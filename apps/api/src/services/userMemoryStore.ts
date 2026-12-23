@@ -14,10 +14,12 @@
 import { eq, and } from 'drizzle-orm'
 import { db } from '../db/connection.js'
 import { userMemories, users } from '../db/schema.js'
-import { HealthConsentRequiredError, ReligionConsentRequiredError, assertReligionConsent, hasHealthConsent } from './healthConsent.js'
+import { HealthConsentRequiredError, ReligionConsentRequiredError, assertReligionConsent, loadConsentScope } from './healthConsent.js'
 import { mirrorMemoryDelete, mirrorMemoryWrite, type FactSignal } from './profile/writer.js'
 import {
   isHealthMemoryKey,
+  isNoConsentDiet,
+  isReligiousDiet,
   validateMemoryFactValue,
   buildMemoryDigestText,
   type MemoryKey,
@@ -71,16 +73,34 @@ export { HealthConsentRequiredError, ReligionConsentRequiredError }
  * a diet for religious reasons, the consent text that names it (E-19).
  * Returns whether the user has the consent.
  */
-async function assertHealthConsentFor(userId: string, facts: ReadonlyArray<{ key: string; value: unknown }>): Promise<boolean> {
+async function assertHealthConsentFor(userId: string, facts: ReadonlyArray<{ key: string; value: unknown }>, opts?: MemoryWriteOptions): Promise<boolean> {
   if (!facts.some((f) => isHealthMemoryKey(f.key))) return false
-  if (!(await hasHealthConsent(userId))) throw new HealthConsentRequiredError()
-  for (const f of facts) if (f.key === 'restrictions') await assertReligionConsent(userId, f.value)
+  // PRO-1305: the allergies said in the chat, under the chat's one-time permission (checked by the caller).
+  if (opts?.chatAllergyPermit && facts.every((f) => f.key === 'restrictions')) return true
+  // 2026-12-11 (Legal): each with its own scope — the physical data with theirs, «vegetariano»,
+  // «vegano» and «sin alcohol» with none, the rest of the restrictions with the health one.
+  const scope = await loadConsentScope(userId)
+  for (const f of facts) {
+    if (!isHealthMemoryKey(f.key)) continue
+    if (f.key === 'restrictions') {
+      const list = Array.isArray(f.value) ? f.value : [f.value]
+      if (!scope.health && list.some((r) => typeof r !== 'string' || (!isNoConsentDiet(r) && !isReligiousDiet(r)))) throw new HealthConsentRequiredError()
+      if (!scope.health && !scope.religion && list.some((r) => typeof r === 'string' && isReligiousDiet(r))) throw new HealthConsentRequiredError()
+      await assertReligionConsent(userId, f.value)
+    } else if (!scope.physical) throw new HealthConsentRequiredError()
+  }
   return true
 }
 
 /** Where a memory write comes from (the ficha's evidence). Without one, from the source. */
 export interface MemoryWriteOptions {
   signal?: FactSignal
+  /**
+   * PRO-1305: `restrictions` only, written by `chatAllergies` under the
+   * permission for the allergies said in the chat (the web box or the
+   * chat's one-time «Sí, doy mi permiso»), also from WhatsApp.
+   */
+  chatAllergyPermit?: boolean
 }
 
 function signalFor(source: MemorySource, opts?: MemoryWriteOptions): FactSignal {
@@ -163,7 +183,7 @@ export async function setMemoryFact(
         },
       })
       .returning()
-    await mirrorMemoryWrite(tx, { userId, memoryId: row.id, key: v.key, value: v.value, source, confidence, signal, hasHealthConsent: consent })
+    await mirrorMemoryWrite(tx, { userId, memoryId: row.id, key: v.key, value: v.value, source, confidence, signal, hasHealthConsent: consent, chatAllergyPermit: opts?.chatAllergyPermit === true })
     await syncHouseholdCounts(tx, userId, [v])
     return rowToFact(row)
   })
@@ -197,7 +217,7 @@ export async function setMemoryBatch(
     }
     validated.push({ key: v.key, value: v.value, confidence: f.confidence ?? 1, source: f.source ?? source })
   }
-  const consent = await assertHealthConsentFor(userId, validated)
+  const consent = await assertHealthConsentFor(userId, validated, opts)
   const signal = signalFor(source, opts)
   const review = validated.some((f) => f.key === 'restrictions') ? await menuReviewAfterSave(userId) : null
   await db.transaction(async (tx) => {
@@ -245,12 +265,15 @@ async function menuReviewAfterSave(userId: string): Promise<() => Promise<void>>
 }
 
 export async function deleteMemoryFact(userId: string, key: string, opts?: MemoryWriteOptions): Promise<void> {
+  // PRO-1285: taking the restrictions away drops the warnings they left in the menus.
+  const review = key === 'restrictions' ? await menuReviewAfterSave(userId) : null
   await db.transaction(async (tx) => {
     await tx
       .delete(userMemories)
       .where(and(eq(userMemories.userId, userId), eq(userMemories.key, key)))
     await mirrorMemoryDelete(tx, { userId, key, signal: opts?.signal ?? 'profile' })
   })
+  await review?.()
 }
 
 /**

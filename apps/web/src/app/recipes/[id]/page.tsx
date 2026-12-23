@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { motion } from "motion/react"
 import {
@@ -13,16 +13,21 @@ import { useIsDesktop } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/lib/auth"
 import { FavoriteButton } from "@/components/recipes/FavoriteButton"
 import { ShoppingIssues } from "@/components/recipes/ShoppingIssues"
+import { ReviewNotes } from "@/components/recipes/ReviewNotes"
 import { DietNotices } from "@/components/recipes/DietNotices"
 import { StorageSeals, hasStorageSeals } from "@/components/recipes/StorageSeals"
 import { CookedBadge } from "@/components/recipes/CookedBadge"
+import { RepertoireMark } from "@/components/recipes/RepertoireMark"
+import { RepertoireControl } from "@/components/recipes/RepertoireControl"
 import { RecipeNotesSection } from "@/components/recipes/RecipeNotesSection"
 import { AddToCookbookButton } from "@/components/recipes/AddToCookbookButton"
 import { RecipePhotoGallery } from "@/components/recipes/RecipePhotoGallery"
 import { ServingsScaler } from "@/components/recipes/ServingsScaler"
 import { IngredientsSection } from "@/components/recipes/detail/IngredientsSection"
+import { BaseInfoBlock, RecipeBasesBlock } from "@/components/recipes/detail/RecipeBasesBlock"
 import { useRecipeNotes, useSaveRecipeNotes } from "@/hooks/useRecipeNotes"
 import type { IngredientOverride, Recipe } from "@ona/shared"
+import { applyIngredientOverrides } from "@/lib/ingredientOverrides"
 import { StepsSection } from "@/components/recipes/detail/StepsSection"
 import { NutritionCard, NutritionUnavailable } from "@/components/recipes/detail/NutritionCard"
 import {
@@ -40,6 +45,7 @@ import { trackUsage } from "@/lib/usageEvents"
 import {
   BookmarkPlus,
   CalendarPlus,
+  ChevronDown,
   ChevronLeft,
   Clock,
   ExternalLink,
@@ -54,31 +60,38 @@ import Link from "next/link"
 import {
   allergenLabel,
   householdToDinersOrNull,
-  minutesLabel,
   publicTagsOf,
   recipeEyebrow,
-  recipeTotalMinutes,
-  timelineString,
 } from "@/lib/recipeView"
 import { DIFFICULTY_LABELS, SEASON_LABELS } from "@/lib/labels"
-import { BRAND_NAME, advancePrepLabel, normalizeReferralCode, recipeSharePayload } from "@ona/shared"
+import { BRAND_NAME, advancePrepLabel, normalizeReferralCode, recipeSharePayload, withSideTimes, workTimeLabel } from "@ona/shared"
+import { RecipeSidesBlock } from "@/components/recipes/detail/RecipeSidesBlock"
 import { ApiError } from "@/lib/api"
 import { loginHrefFor } from "@/lib/routeAccess"
 import { recipeBackTarget } from "@/lib/menuReturn"
+import { useBack } from "@/hooks/useBack"
 import { RecipeWaitlistCta } from "@/components/recipes/RecipeWaitlistCta"
+import { createdStripText } from "@/lib/recipeQuickSummary"
 import { useReferralLink } from "@/components/referrals/InviteHouseholdButton"
 import { rememberSignupAttribution } from "@/lib/signupAttribution"
+import { MesaRevisarLink } from "@/components/mesa/MesaRevisarLink"
 
 /**
  * Recipe detail — "D · Luz y foto" (2026-10-08).
  *
  * Mobile (< lg): 390 px hero photo, cream sheet with eyebrow + title, a
- * tablist (Ingredientes · Pasos · Nutrición · Notas) and a sticky bottom
+ * tablist (Ingredientes · Pasos · Notas) and a sticky bottom
  * action bar with "Empezar a cocinar" (the bottom tab bar hides on this
  * route). Desktop (lg+): two columns — sticky rounded photo on the left,
  * long-scroll column on the right with every section in order.
  *
  * Both layouts render the same section blocks; only the chrome differs.
+ *
+ * Reenfoque (2026-12-11), the first screen with less: nutrition is a folded
+ * «Nutrición por ración» line at the end of Ingredientes (no tab, no kcal in
+ * the header); «¿Lo cocináis en casa?» (the repertoire, still collected) is
+ * a folded line at the end of the ficha; one time format, with «min».
+ * The allergens stay in sight under the ingredients.
  *
  * The one recipe page (specs/recipes.md): catalogue recipes open here without
  * an account too — RootShell gives signed-out visitors the public chrome, the
@@ -87,19 +100,25 @@ import { rememberSignupAttribution } from "@/lib/signupAttribution"
  * back to is `/recipes`, public too.
  */
 
-type TabKey = "ingredientes" | "pasos" | "nutricion" | "notas"
-const TAB_KEYS: TabKey[] = ["ingredientes", "pasos", "nutricion", "notas"]
+type TabKey = "ingredientes" | "pasos" | "notas"
+const TAB_KEYS: TabKey[] = ["ingredientes", "pasos", "notas"]
 const TAB_ID_PREFIX = "receta"
 
 export default function RecipeDetailPage() {
   const params = useParams<{ id: string }>()
-  const router = useRouter()
   const { user, isLoading: authLoading } = useAuth()
   const isDesktop = useIsDesktop()
-  // «Volver» goes back to the menu when the recipe was opened from it
-  // (`?desde=menu`, Miguel 2026-11-05); read after mount, like `?servings=`.
-  const [back, setBack] = useState(() => recipeBackTarget(""))
-  useEffect(() => setBack(recipeBackTarget(window.location.search)), [])
+  // «Volver» goes back to the page the recipe was opened from (menu on its
+  // week and day, catalogue with its filters, a cookbook, Mimo's page…:
+  // hooks/useBack.ts). Opened directly (a shared link, a reload), to the menu
+  // when the link came from it (`?desde=menu`, Miguel 2026-11-05) or the
+  // catalogue; `?desde=` is read after mount, like `?servings=`.
+  const [parent, setParent] = useState(() => recipeBackTarget(""))
+  useEffect(() => setParent(recipeBackTarget(window.location.search)), [])
+  const back = useBack({ href: parent.href, label: parent.label })
+  // `?creada=1`: just created in /recipes/new — «Lista. He puesto…» (PRO-1114).
+  const [justCreated, setJustCreated] = useState(false)
+  useEffect(() => setJustCreated(new URLSearchParams(window.location.search).get("creada") === "1"), [])
   // Signed out this page wears the public chrome (RootShell): a fixed
   // PublicNavbar on top, so the photo, sticky tabs and sticky hero start
   // below it, and a waitlist block closes the page (specs/recipes.md).
@@ -153,8 +172,9 @@ export default function RecipeDetailPage() {
 
   // Per-household ingredient overrides (struck-through / highlighted in the
   // section). The hook short-circuits when unauthed.
-  const { data: notes } = useRecipeNotes(user ? params.id : undefined)
-  const saveNotes = useSaveRecipeNotes(params.id)
+  // By the recipe's own id: the address may be the one with its name.
+  const { data: notes } = useRecipeNotes(user ? recipe?.id : undefined)
+  const saveNotes = useSaveRecipeNotes(recipe?.id)
   // "Siempre la cocino para al menos N": start the scaler there (until the
   // user moves it), since that's what they'll actually cook.
   const scalerTouchedRef = useRef(false)
@@ -192,15 +212,10 @@ export default function RecipeDetailPage() {
 
   // ─── Derived state (must be declared before any early return so hook order is stable) ───
   const tags = useMemo(() => (recipe ? publicTagsOf(recipe) : []), [recipe])
-  const timeLine = useMemo(() => {
-    if (!recipe) return ""
-    return timelineString({
-      prepTime: recipe.prepTime,
-      cookTime: recipe.cookTime,
-      activeTime: recipe.activeTime,
-      totalTime: recipe.totalTime,
-    })
-  }, [recipe])
+  // PRO-1342: the side's minutes add to the dish's time (unless taken off).
+  const timed = useMemo(() => (recipe ? withSideTimes(recipe, recipe.sides) : undefined), [recipe])
+  // The same words as the header («Preparación 10 min · Cocción 20 min»), not a second format.
+  const timeLine = useMemo(() => (timed ? workTimeLabel(timed) : ""), [timed])
 
   if (isLoading || !recipe) {
     if (error) {
@@ -218,7 +233,7 @@ export default function RecipeDetailPage() {
         <div className={`min-h-screen bg-[#FAF6EE] px-5 text-center ${publicChrome ? "pt-32" : "pt-12"}`}>
           <p className="font-display text-2xl text-[#1A1612]">Receta no encontrada.</p>
           <button
-            onClick={() => router.back()}
+            onClick={back.goBack}
             className="mt-4 text-sm text-[#2D6A4F] underline"
           >
             Volver
@@ -275,14 +290,12 @@ export default function RecipeDetailPage() {
   }
 
   const stepCount = recipe.steps?.length ?? 0
-  const hasNutrition = recipe.nutritionPerServing != null || recipe.nutritionIncomplete === true
   const tabs: RecipeTab<TabKey>[] = [
     { key: "ingredientes", label: "Ingredientes" },
     { key: "pasos", label: stepCount > 0 ? `Pasos · ${stepCount}` : "Pasos" },
-    ...(hasNutrition ? [{ key: "nutricion" as const, label: "Nutrición" }] : []),
     { key: "notas", label: "Notas" },
   ]
-  const activeTab: TabKey = tab === "nutricion" && !hasNutrition ? "ingredientes" : tab
+  const activeTab: TabKey = tab
 
   // ─── Section blocks (shared by the mobile panels and the desktop column) ───
 
@@ -328,8 +341,16 @@ export default function RecipeDetailPage() {
           }
           saving={saveNotes.isPending}
         />
+        {/* PRO-1342: «Acompáñalo con…», with «Sin acompañamiento». */}
+        {recipe.sides && recipe.sides.length > 0 && (
+          <RecipeSidesBlock recipeId={recipe.id} sides={recipe.sides} canChoose={!!user} />
+        )}
+        {/* PRO-373 / PRO-1341: the bases it uses — «la hago» o «la compro». */}
+        <RecipeBasesBlock bases={recipe.bases} signedIn={!!user} />
         {/* "Para hacer la compra" — only sent to the author / admins. */}
         <ShoppingIssues issues={recipe.shoppingIssues} editHref={`/recipes/${recipe.id}/edit`} />
+        {/* PRO-1116: «Revisa» — what the reviewer found and didn't stop the save. */}
+        <ReviewNotes notes={recipe.reviewNotes} editHref={`/recipes/${recipe.id}/edit`} />
       </>
     ) : (
       <EmptyLine>Esta receta aún no tiene ingredientes.</EmptyLine>
@@ -355,10 +376,25 @@ export default function RecipeDetailPage() {
         <StepsSection
           variant="plain"
           steps={recipe.steps}
-          ingredients={recipe.ingredients ?? []}
+          ingredients={applyIngredientOverrides(recipe.ingredients ?? [], overrides)}
         />
       ) : (
         <EmptyLine>Esta receta aún no tiene pasos.</EmptyLine>
+      )}
+      {/* D-1028: the slower, better version, after the last step. Only with text. */}
+      {recipe.moreTime?.trim() && (
+        <section className="mt-8 border-t border-[#DDD6C5] pt-5" data-testid="recipe-more-time" aria-label="Y si tienes más tiempo…">
+          <h3 className="font-display mb-2 text-[20px] font-semibold! leading-tight text-[#1A1612]">Y si tienes más tiempo…</h3>
+          <div className="space-y-2 text-[15px] leading-relaxed text-[#1A1612]">
+            {recipe.moreTime
+              .split(/\n{2,}/)
+              .map((p) => p.trim())
+              .filter(Boolean)
+              .map((p, i) => (
+                <p key={i}>{p}</p>
+              ))}
+          </div>
+        </section>
       )}
     </>
   )
@@ -373,6 +409,7 @@ export default function RecipeDetailPage() {
   const hasExtras =
     (recipe.equipment?.length ?? 0) > 0 ||
     (recipe.allergens?.length ?? 0) > 0 ||
+    (recipe.allergenDoubts?.length ?? 0) > 0 ||
     (recipe.seasons?.length ?? 0) > 0 ||
     tags.length > 0
 
@@ -382,6 +419,12 @@ export default function RecipeDetailPage() {
     <NutritionUnavailable />
   ) : recipe.nutritionPerServing ? (
     <NutritionCard nutrition={recipe.nutritionPerServing} />
+  ) : null
+  // Reenfoque (2026-12-11): folded at the end of Ingredientes, not a tab.
+  const nutritionFold = nutritionBlock ? (
+    <FoldedLine testId="recipe-nutrition" summary="Nutrición por ración" className="mt-8">
+      {nutritionBlock}
+    </FoldedLine>
   ) : null
 
   const canEdit = !!user && (recipe.authorId === user.id || user.role === "admin")
@@ -406,6 +449,12 @@ export default function RecipeDetailPage() {
       recipeName={recipe.name}
     />
   ) : null
+  // «¿Lo cocináis en casa?»: the household's repertoire (catalogue recipes, like the cards),
+  // folded at the end of the ficha (reenfoque, 2026-12-11; it was under the title).
+  const repertoireControl =
+    user && recipe.authorId == null ? (
+      <RepertoireControl recipeId={recipe.id} repertoire={recipe.repertoire} className="mt-10" />
+    ) : null
   const seals = hasStorageSeals(recipe)
   const notesBlock = (
     <div>
@@ -499,7 +548,11 @@ export default function RecipeDetailPage() {
   )
 
   const header = (
-    <RecipeHeader recipe={recipe} tags={tags} isDesktop={isDesktop} />
+    <>
+      <RecipeHeader recipe={timed ?? recipe} tags={tags} isDesktop={isDesktop} />
+      {user?.role === "reviewer" && !recipe.authorId && <MesaRevisarLink recipeId={recipe.id} />}
+      {justCreated && canEdit && <CreatedStrip recipe={recipe} />}
+    </>
   )
 
   // ─── Desktop (lg+): sticky photo left, long-scroll column right ───
@@ -523,13 +576,7 @@ export default function RecipeDetailPage() {
           <Link
             href={back.href}
             data-testid="recipe-back"
-            onClick={(e) => {
-              // From the menu: back to the week and the day it was showing.
-              if (back.fromMenu && window.history.length > 1) {
-                e.preventDefault()
-                router.back()
-              }
-            }}
+            onClick={back.onClick}
             className="absolute left-4 top-4 flex h-11 items-center gap-1 rounded-full bg-[#FFFEFA] pl-2.5 pr-4 text-[14px] font-semibold text-[#1A1612] shadow-sm transition-transform active:scale-95"
           >
             <ChevronLeft size={20} aria-hidden />
@@ -593,17 +640,16 @@ export default function RecipeDetailPage() {
 
           <DesktopSection title="Ingredientes" aside={servingsStepper}>
             {ingredientsList}
+            {nutritionFold}
           </DesktopSection>
 
           <DesktopSection title="Preparación">{stepsBlock}</DesktopSection>
 
           {hasExtras && <section className="border-t border-[#DDD6C5] pt-[18px]">{extras}</section>}
 
-          {nutritionBlock && (
-            <section className="border-t border-[#DDD6C5] pt-[18px]">{nutritionBlock}</section>
-          )}
-
           <DesktopSection title="Notas">{notesBlock}</DesktopSection>
+
+          {repertoireControl}
 
           {publicChrome && <RecipeWaitlistCta recipeName={recipe.name} inviteCode={invitedBy} className="mt-6" />}
         </motion.div>
@@ -643,7 +689,7 @@ export default function RecipeDetailPage() {
         )}
 
         <div className="absolute inset-x-0 top-0 flex items-center justify-between px-4 pt-4">
-          <BackButton fallbackHref={back.href} />
+          <BackButton href={back.href} onClick={back.onClick} />
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -704,11 +750,13 @@ export default function RecipeDetailPage() {
             </div>
             {ingredientsList}
             {hasExtras && <div className="mt-8">{extras}</div>}
+            {nutritionFold}
           </>,
         )}
         {panel("pasos", "Preparación", stepsBlock)}
-        {hasNutrition && panel("nutricion", "Nutrición", nutritionBlock)}
         {panel("notas", "Notas", notesBlock)}
+
+        {repertoireControl}
 
         {publicChrome && <RecipeWaitlistCta recipeName={recipe.name} inviteCode={invitedBy} className="mt-12" />}
       </motion.div>
@@ -739,14 +787,11 @@ function RecipeHeader({
     { ...recipe, tags },
     { withTimeAndDifficulty: !isDesktop },
   )
-  const total = minutesLabel(recipeTotalMinutes(recipe))
+  // «Preparación 25 min · Cocción 40 min» (2026-12-03; D-1028 put the cook's time first).
+  const total = workTimeLabel(recipe)
   const difficulty = recipe.difficulty ? DIFFICULTY_LABELS[recipe.difficulty] : ""
-  const kcal = recipe.nutritionIncomplete ? undefined : recipe.nutritionPerServing?.kcal
-  const metaParts = [
-    total,
-    difficulty,
-    kcal != null && kcal > 0 ? `${Math.round(kcal)} kcal por ración` : "",
-  ].filter(Boolean)
+  // No kcal here (reenfoque, 2026-12-11): the figures are in «Nutrición por ración».
+  const metaParts = [total, difficulty].filter(Boolean)
 
   return (
     <div className={`flex flex-col ${isDesktop ? "gap-1.5" : "gap-1"}`}>
@@ -785,21 +830,8 @@ function RecipeHeader({
           )}
         </p>
       )}
-      {recipe.bases && recipe.bases.length > 0 && (
-        // PRO-373: bases cooked another day (sofrito, verduras asadas…).
-        <p className="text-[15px] leading-snug text-[#4A4239]" data-testid="recipe-bases">
-          Usa:{" "}
-          {recipe.bases.map((b, i) => (
-            <span key={b.id}>
-              {i > 0 && ", "}
-              <Link href={`/recipes/${b.id}`} className="underline decoration-[#C65D38] underline-offset-2 hover:text-[#C65D38]">
-                {b.name}
-              </Link>{" "}
-              ({formatBaseServings(b.servings)})
-            </span>
-          ))}
-        </p>
-      )}
+      {/* PRO-1341: a base's ficha — the dishes that use it, a batch, «Si no la haces». */}
+      <BaseInfoBlock info={recipe.baseInfo} freezable={recipe.freezable} />
       {isDesktop && metaParts.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-x-[18px] gap-y-1 text-[15px] text-[#4A4239]">
           {metaParts.map((p) => (
@@ -823,6 +855,7 @@ function RecipeHeader({
             {recipe.sourceType === "youtube" ? " (vídeo)" : ""}
           </a>
         )}
+        <RepertoireMark repertoire={recipe.repertoire} />
         <CookedBadge recipeId={recipe.id} />
       </div>
     </div>
@@ -861,17 +894,26 @@ function RecipeExtras({
       </div>,
     )
   }
-  if (recipe.allergens?.length > 0) {
+  // PRO-1407: «Según la marca, puede llevar…» — the brand-dependent allergens.
+  const allergenDoubts = recipe.allergenDoubts ?? []
+  if (recipe.allergens?.length > 0 || allergenDoubts.length > 0) {
     blocks.push(
       <div key="alergenos">
         <H className={headingCls}>Alérgenos</H>
-        <div className="flex flex-wrap gap-1.5">
-          {recipe.allergens.map((a) => (
-            <span key={a} className={`${chip} bg-[#FDEEE8] font-medium text-[#B5451B]`}>
-              {allergenLabel(a)}
-            </span>
-          ))}
-        </div>
+        {recipe.allergens?.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {recipe.allergens.map((a) => (
+              <span key={a} className={`${chip} bg-[#FDEEE8] font-medium text-[#B5451B]`}>
+                {allergenLabel(a)}
+              </span>
+            ))}
+          </div>
+        )}
+        {allergenDoubts.length > 0 && (
+          <p data-testid="allergen-doubts" className="mt-2 text-[13px] leading-snug text-[#4A4239]">
+            Según la marca, puede llevar: {allergenDoubts.map((a) => allergenLabel(a).toLocaleLowerCase("es")).join(", ")}. Revisa la etiqueta.
+          </p>
+        )}
       </div>,
     )
   }
@@ -909,6 +951,28 @@ function RecipeExtras({
   return <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:gap-x-8">{blocks}</div>
 }
 
+/**
+ * Right after /recipes/new (PRO-1114): what Mimo filled in by itself, with
+ * «Cambiar» → the editor with «Más opciones» open.
+ */
+function CreatedStrip({ recipe }: { recipe: Recipe }) {
+  return (
+    <div
+      role="status"
+      data-testid="recipe-created-strip"
+      className="mt-4 flex items-start justify-between gap-3 rounded-2xl border border-[#DDD6C5] bg-[#F2EDE0] px-4 py-3"
+    >
+      <p className="min-w-0 text-[14px] leading-snug text-[#1A1612]">{createdStripText(recipe)}</p>
+      <Link
+        href={`/recipes/${recipe.id}/edit?mas=1`}
+        className="-my-1.5 inline-flex min-h-11 shrink-0 items-center px-1 text-[14px] font-semibold text-[#1A1612] underline underline-offset-4"
+      >
+        Cambiar
+      </Link>
+    </div>
+  )
+}
+
 function DesktopSection({
   title,
   aside,
@@ -931,13 +995,21 @@ function DesktopSection({
   )
 }
 
-function EmptyLine({ children }: { children: ReactNode }) {
-  return <p className="py-4 text-[14px] italic text-[#7A7066]">{children}</p>
+/** A folded line (closed at first) with its content below: «Nutrición por ración». */
+function FoldedLine({ summary, testId, className = "", children }: { summary: string; testId: string; className?: string; children: ReactNode }) {
+  return (
+    <details data-testid={testId} className={`group border-t border-[#DDD6C5] ${className}`}>
+      <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 text-[15px] font-medium text-[#1A1612] [&::-webkit-details-marker]:hidden">
+        {summary}
+        <ChevronDown size={18} aria-hidden className="shrink-0 text-[#7A7066] transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="pb-2 pt-1">{children}</div>
+    </details>
+  )
 }
 
-/** «2 raciones», «1 ración», «1,5 raciones» (PRO-373). */
-function formatBaseServings(n: number): string {
-  return `${(Math.round(n * 10) / 10).toLocaleString("es-ES")} ${n === 1 ? "ración" : "raciones"}`
+function EmptyLine({ children }: { children: ReactNode }) {
+  return <p className="py-4 text-[14px] italic text-[#7A7066]">{children}</p>
 }
 
 /**
@@ -1001,23 +1073,18 @@ function RecipeGoneNotice() {
 }
 
 /**
- * Hero back button. Goes back in history when the user arrived from inside
- * the app (menu, catalogue, cookbook…); a link opened cold (WhatsApp, a new
- * tab) has nothing to go back to, so it falls through to `fallbackHref`:
- * the menu for a recipe opened from it, the catalogue otherwise (`/recipes`,
- * public signed out too).
+ * Hero back button (mobile). Goes back in history when the recipe was opened
+ * from an app page (menu, catalogue, cookbook…); a link opened cold
+ * (WhatsApp, a new tab, a reload) has nothing in the app to go back to — the
+ * browser's history may hold another site — so it opens `href`: the menu for
+ * a recipe opened from it, the catalogue otherwise (`/recipes`, public signed
+ * out too). Decided by hooks/useBack.ts, not by `history.length`.
  */
-function BackButton({ fallbackHref }: { fallbackHref: string }) {
-  const router = useRouter()
+function BackButton({ href, onClick }: { href: string; onClick: (e: MouseEvent<HTMLElement>) => void }) {
   return (
     <Link
-      href={fallbackHref}
-      onClick={(e) => {
-        if (window.history.length > 1) {
-          e.preventDefault()
-          router.back()
-        }
-      }}
+      href={href}
+      onClick={onClick}
       aria-label="Volver"
       className="flex h-11 w-11 items-center justify-center rounded-full bg-[#FFFEFA] text-[#1A1612] shadow-sm transition-transform active:scale-95"
     >
@@ -1097,8 +1164,11 @@ function CopyToMineButton({ recipeId }: { recipeId: string }) {
         className="inline-flex min-h-11 items-center gap-2 self-start rounded-full border border-[#DDD6C5] bg-[#F2EDE0] px-5 text-[12px] uppercase tracking-[0.12em] text-[#1A1612] transition-all hover:border-[#1A1612] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <BookmarkPlus size={14} />
-        {copy.isPending ? "Añadiendo…" : "Añadir a mis recetas"}
+        {copy.isPending ? "Haciendo tu versión…" : "Hacer mi versión"}
       </button>
+      <p className="text-[12px] leading-snug text-[#7A7066]">
+        Te haces una copia para retocarla a tu gusto. La original no cambia.
+      </p>
       {error && <p className="text-[12px] italic text-[#C65D38]">{error}</p>}
     </section>
   )

@@ -14,10 +14,11 @@ import { captionWithoutInvite, signupCaption, signupWords } from './signupReply.
 import { createCoalescer } from './coalesce.js'
 import { refTime } from './answerTarget.js'
 import { resolveAnswer, type AnswerContext } from './answerTurn.js'
-import { AI_DISCLOSURE_FIRST_PERSON, BRAND_SUPPORT_EMAIL, PLAN_GRATIS_MESSAGE, NotASchoolMenuError, SchoolMenuFileError, schoolLunchLines, type SchoolLunch } from '@ona/shared'
-import { guidedMeta, type GuideSpec, type GuidedResult } from './guided.js'
+import { AI_DISCLOSURE_FIRST_PERSON, BRAND_SUPPORT_EMAIL, PLAN_GRATIS_MESSAGE, formatMimoCredits, NotASchoolMenuError, SchoolMenuFileError, schoolLunchLines, type SchoolLunch } from '@ona/shared'
+import { guidedMeta } from './guided.js'
 import { controlCommand, OPT_IN_NO, OPT_IN_YES } from './commands.js'
 import { trackEvent } from '../usageEvents.js'
+import { ATTACHMENT_DEFAULT_TEXT, ChatAttachmentError, attachmentForModel, mentionsDiet, withAttachmentMarker } from '../assistant/chatAttachment.js'
 import { recordServiceMessageCost } from './serviceCost.js'
 import { needsReturnDisclosure, stripAiSignature, withReturnDisclosure } from './aiNotice.js'
 import {
@@ -30,11 +31,13 @@ import {
   type CheckinAnswer,
 } from './checkinButtons.js'
 import { COOKING_OK_REPLY, COOKING_SWAP_REQUEST } from './proactive.js'
-import { fatigueAnswerOf, fatigueConfirmation, type FatigueKind } from './fatigue.js'
+import { avisosResumedLine, fatigueAnswerOf, fatigueConfirmation, type FatigueKind } from './fatigue.js'
 import { optOutReasonOf, optOutReasonThanks, optOutWithReason, type OptOutReason } from './optOutReason.js'
 import type { Lang } from './language.js'
 import { API_SALDO_REPLY, noteApiBalanceError } from '../apiSaldo.js'
-import { asksSomething, capNoticeWhatsApp, reachesCap } from '../capNotice.js'
+import { isTypedAnswer, parseConsentButton, withChatAllergyOutbox, type ChatAllergyOutbox, type ConsentButton, type FlushMessage } from '../chatAllergies.js'
+import { asksSomething, capCredits, capNoticeWhatsApp, reachesCap } from '../capNotice.js'
+import { voiceDoubtfulReply, voiceNoteClarity, withUnderstoodLine, withVoiceNoteNote } from '../assistant/voiceNote.js'
 import {
   ASK_SOURCE_COPY,
   PHOTO_SOURCE_WINDOW_MS,
@@ -73,7 +76,7 @@ export interface InboundDeps {
         body?: string | null
         userId?: string | null
         errorMessage?: string | null
-        meta?: { tools?: string[]; corrections?: string[]; ms?: number; toolTrace?: ToolTrace[]; /** PRO-1292: answered by the code (its kind), no model. */ codeReply?: string } & PhotoSourceMeta
+        meta?: { tools?: string[]; corrections?: string[]; ms?: number; toolTrace?: ToolTrace[]; /** PRO-1292: answered by the code (its kind), no model. */ codeReply?: string; /** PRO-1336: a doubtful voice note, asked instead of acted on. */ voiceNote?: 'doubtful' } & PhotoSourceMeta
       },
     ) => Promise<void>
     insertOutbound: (row: {
@@ -94,6 +97,12 @@ export interface InboundDeps {
   }
   /** Where to reach a human (env SUPPORT_EMAIL). Empty → hola@mimoia.com (PRO-179). */
   supportEmail?: string
+  /**
+   * Reenfoque (2026-12-11): the household already has dishes of its own (it
+   * answered «Lo que ya cocináis» on the web, or has sign-up dishes), so the
+   * WhatsApp welcome doesn't ask for three. Absent or failing → asked.
+   */
+  hasSignupDishes?: (userId: string) => Promise<boolean>
   /**
    * PRO-248: the avisos answer. `markDeclined` records a «No, gracias» or a
    * BAJA; `claimReoffer` is true only the one time the extra offer is due
@@ -155,6 +164,12 @@ export interface InboundDeps {
   language?: (phone: string) => Promise<Lang>
   /** 19-nov: «¿Te sigo avisando de…?» answered (fatigue.ts): the kind on or off. Absent → Mimo answers. */
   setAvisoKind?: (userId: string, kind: FatigueKind | 'todos', on: boolean) => Promise<void>
+  /**
+   * PRO-1435: were the avisos paused by silence (fatigue.ts) before this
+   * message (`wamid`) came in? Its answer lifts the pause; the reply to an
+   * aviso's button says so. Absent → no line.
+   */
+  avisosWerePaused?: (phone: string, wamid: string) => Promise<boolean>
   /** 19-nov: why they wrote BAJA (optOutReason.ts), as an opinion. Absent → no question, no record. */
   saveOptOutReason?: (userId: string, reason: OptOutReason, text: string) => Promise<void>
   /** Speech-to-text for voice notes. Absent → voice notes get a polite "escríbemelo". */
@@ -194,10 +209,24 @@ export interface InboundDeps {
   /** The link to the original of a screenshot's recipe (PRO-66). False = not the user's recipe. */
   setRecipeSource?: (userId: string, recipeId: string, url: string) => Promise<boolean>
   /**
-   * PRO-156: write a message from its guide (Claude Haiku), or return the
-   * fixed text. Absent → the fixed text (COPY).
+   * PRO-1305 (D-1025): the allergies said in the chat (chatAllergies.ts).
+   * `beforeTurn` reads the person's words and `finishTurn` sends what the
+   * turn left (the «Apuntado…» notice, the one-time permission question…);
+   * the permission's buttons are answered by the code. Absent → off.
    */
-  guided?: (userId: string, phone: string, spec: GuideSpec, fallback: string) => Promise<GuidedResult>
+  chatAllergies?: ChatAllergiesDeps
+}
+
+export interface ChatAllergiesDeps {
+  beforeTurn: (userId: string, text: string) => Promise<void>
+  answerButton: (userId: string, button: ConsentButton, tap: { wamid: string; title: string | null; lang: Lang }, send: (m: FlushMessage) => Promise<string | null>) => Promise<{ tools: string[] }>
+  repeatButtons: (userId: string, lang: Lang) => Promise<FlushMessage | null>
+  finishTurn: (outbox: ChatAllergyOutbox, lang: Lang, send: (m: FlushMessage) => Promise<string | null>) => Promise<void>
+}
+
+/** A fixed message of the allergy permission → WhatsApp. */
+export function flushMessageOf(m: FlushMessage): OutboundMessage {
+  return m.buttons?.length ? { type: 'buttons', text: m.text, buttons: m.buttons } : { type: 'text', text: m.text }
 }
 
 /** Skills after which the reply carries the week's menu (not just a link to it). */
@@ -443,19 +472,6 @@ export function withoutMenuReadyLines(message: string): string {
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-/** PRO-156: what the end of the sign-up must carry when it's written from its guide. */
-export function firstStepsGuide(url: string): GuideSpec {
-  return {
-    kind: 'first_steps',
-    facts: [
-      'Acaba de terminar el alta por WhatsApp y de contestar si quiere avisos.',
-      'Ejemplos: mandar una foto o un enlace de una receta (la proceso y la guardo en sus recetas); «¿Qué cenamos hoy?»; «Hazme la lista de la compra».',
-      `En la web tiene su menú de la semana y un recorrido rápido por todo lo demás: ${url}`,
-    ],
-    required: ['¿Qué cenamos hoy?', 'Hazme la lista de la compra', url],
-  }
-}
-
 /**
  * Where to reach a person (PRO-179): `SUPPORT_EMAIL` when set, else the public
  * address hola@mimoia.com, as the footer and Mimo do. Never "quien te invitó":
@@ -465,21 +481,31 @@ export const humanContact = (email?: string) => `escribe a ${email?.trim() || BR
 
 /**
  * PRO-245 (D-064, Miguel 2026-10-19): the WhatsApp sign-up asks exactly these,
- * and its first message announces as many as it lists. Since 19-nov (Miguel)
- * four, and all of them go to the ficha (complete_onboarding): who they are;
- * which meals they cook («6 cenas y 1 comida» → the «semana tipo»); three
- * dishes they make often (into the first menu); what doesn't go in (dislikes).
- * `complete_onboarding` needs the first two.
+ * and its first message announces as many as it lists. Reenfoque (2026-12-11,
+ * Miguel): two, the ones `complete_onboarding` needs — who they are and which
+ * meals they cook («6 cenas y 1 comida» → the «semana tipo»). What doesn't go
+ * in is one optional line under them, and the time to cook isn't asked (the
+ * tool saves «Lo mínimo» when they don't say it).
  */
 export const WHATSAPP_ONBOARDING_QUESTIONS = [
-  '¿Quiénes sois en casa? Dime adultos y niños de 2 a 10 años.',
-  '¿Qué comidas cocináis en casa a la semana? Por ejemplo: «6 cenas y 1 comida».',
-  'Tres platos que hacéis a menudo.',
-  '¿Hay algo que no entre en casa? Un alimento o un plato que no os guste.',
+  '¿Cuántos sois en casa? (adultos y niños de 2 a 10 años)',
+  '¿Qué cocináis a la semana? Por ejemplo: «6 cenas y 1 comida».',
 ] as const
+
+/**
+ * The third question, only for a household with none of its dishes yet
+ * (it skipped «Lo que ya cocináis» on the web): without them we don't know
+ * what the house cooks (Miguel, 2026-12-11).
+ */
+export const WHATSAPP_DISHES_QUESTION = 'Dime tres platos que hagáis a menudo.'
 
 const COUNT_WORDS = ['cero', 'una', 'dos', 'tres', 'cuatro', 'cinco']
 export const countWord = (n: number) => COUNT_WORDS[n] ?? String(n)
+
+/** The sign-up's questions: the two of always, plus the dishes when the household has none. */
+export function signupQuestions(askDishes: boolean): string[] {
+  return askDishes ? [...WHATSAPP_ONBOARDING_QUESTIONS, WHATSAPP_DISHES_QUESTION] : [...WHATSAPP_ONBOARDING_QUESTIONS]
+}
 
 export const COPY = {
   /**
@@ -488,29 +514,48 @@ export const COPY = {
    * messages waits until the first menu is ready.
    */
   /**
-   * First message of the WhatsApp sign-up, in Miguel's words (2026-10-15). It
-   * keeps the three parts of the AI disclosure (AI, can be wrong, not a health
-   * professional; AI Act art. 50) and announces and lists exactly the questions
-   * of the sign-up (`WHATSAPP_ONBOARDING_QUESTIONS`, PRO-245; four since
-   * 19-nov).
+   * First message of the WhatsApp sign-up, in Miguel's words (reenfoque,
+   * 2026-12-11; about 12 phone lines, it was 27). It keeps the AI disclosure
+   * as the product says it (`AI_DISCLOSURE_FIRST_PERSON`: AI, can be wrong,
+   * not a health professional; AI Act art. 50) and announces and lists
+   * exactly the questions of the sign-up (`signupQuestions`, PRO-245): two,
+   * and the dishes as a third only when the household has none
+   * (`askDishes`; absent = asked, the safe side).
    */
-  linkedOnboarding: (name: string | null) =>
-    `¡Hola${name ? `, ${name}` : ''}! Ya estás conectado: soy Mimo, de Mimoia. Soy un asistente de inteligencia artificial (IA) especializado en cocina: puedo equivocarme y no sustituyo a un profesional sanitario, pero puedo encargarme de las tareas rutinarias para que cocinar vuelva a ser divertido.\n\nPuedes escribirme o mandarme notas de voz, como te sea más cómodo.\n\nPara entrar en calor te propongo preparar tu primer menú en un momento: solo necesito saber ${countWord(WHATSAPP_ONBOARDING_QUESTIONS.length)} cosas.\n\n${WHATSAPP_ONBOARDING_QUESTIONS.map((q, i) => `*${i + 1}.* ${q}`).join('\n')}`,
-  /** ~10 min after the first menu (signupFollowUps.ts): health data goes to the web, never through WhatsApp (PRO-24). */
+  linkedOnboarding: (name: string | null, opts: { askDishes?: boolean } = {}) => {
+    const questions = signupQuestions(opts.askDishes !== false)
+    return `¡Hola${name ? `, ${name}` : ''}! Soy Mimo, de Mimoia. Te hago el menú de la semana y la lista de la compra con lo que ya coméis en casa. No hace falta saber cocinar.\n\n${AI_DISCLOSURE_FIRST_PERSON}\n\nPara tu primer menú me faltan ${countWord(questions.length)} cosas:\n${questions.map((q, i) => `*${i + 1}.* ${q}`).join('\n')}\n\nSi hay algo que no os guste, dímelo y no lo pongo. Puedes contestar con una nota de voz.`
+  },
+  /**
+   * ~10 min after the first menu (signupFollowUps.ts), when no allergy was
+   * said in the sign-up (PRO-1305: then the one-time permission question goes instead).
+   */
   healthOnWeb: (url: string) =>
-    `Si en casa hay alergias, intolerancias o algo que no podáis o queráis comer, añádelo aquí con tu permiso y lo tendré en cuenta: ${url}\nPor WhatsApp no me dejan guardar datos de salud.`,
+    `Si en casa hay alergias, intolerancias o algo que no podáis comer, dímelo por aquí y lo apunto (te pediré permiso una sola vez), o añádelo en tu perfil: ${url}`,
   linked: (name: string | null) =>
-    `¡Listo${name ? `, ${name}` : ''}! Tu WhatsApp ya está conectado con Mimoia. Pregúntame qué toca hoy, pídeme la lista de la compra, mándame un audio o compárteme una receta (enlace o foto) para guardarla.\n\n${AI_DISCLOSURE_FIRST_PERSON}`,
-  /** Explicit opt-in for proactive messages: right after linking an account; ~10 min after the WhatsApp sign-up's first menu, after the health link (signupFollowUps.ts). */
+    `¡Listo${name ? `, ${name}` : ''}! Tu WhatsApp ya está conectado con Mimoia. Pregúntame qué toca hoy, pídeme la lista de la compra, dime «hoy no llego, algo rápido» o mándame un audio.\n\n${AI_DISCLOSURE_FIRST_PERSON}`,
+  /**
+   * Explicit opt-in for proactive messages: right after linking an account;
+   * ~10 min after the WhatsApp sign-up's first menu, after the health link
+   * (signupFollowUps.ts). Reenfoque (2026-12-11): it promises only what
+   * arrives — the prep and «hora de empezar» avisos and the dinner check-in —,
+   * no longer the defrosting nor a Saturday list.
+   */
   optInPrompt:
-    '¿Quieres que también te escriba yo? No escribo mucho, solo lo importante: un aviso antes de cocinar (congelados, tiempos) y la lista de la compra los sábados. Si quieres el menú cada mañana, pídemelo. Puedes cambiarlo cuando quieras simplemente pidiéndomelo.',
+    '¿Quieres que también te escriba yo? Poco y solo lo útil: si una cena necesita empezar pronto o dejar algo en remojo, te aviso, y por la noche te pregunto qué tal salió. Puedes cambiarlo cuando quieras, pídemelo.',
   optInDeclined: 'Vale, no te escribiré por mi cuenta. Si cambias de idea, escribe ALTA.',
   /**
    * Last message of the WhatsApp-first sign-up (PRO-07): once the opt-in
-   * question is answered (yes or no), three things to try. Sent once.
+   * question is answered (yes or no), its confirmation (`startedFirst`,
+   * `started` or `optInDeclined`) and, under it in the same message, three
+   * one-line examples — «¿Qué cenamos hoy?» first, the useful one for a home
+   * that hardly cooks — and the web link. Reenfoque (2026-12-11): it was two
+   * messages, the second with four examples ending in sending a recipe photo.
+   * Sent once, fixed (it was written by the guided model; once per number,
+   * nothing to vary).
    */
-  firstSteps: (url: string) =>
-    `Te cuento ejemplos de cosas que puedes pedirme ya:\n📸 Mándame una foto o un enlace de una receta, la proceso y la guardo en tus recetas.\n🍽️ «¿Qué cenamos hoy?»\n🛒 «Hazme la lista de la compra»\n\nY cuando quieras, vuelve a Mimoia en la web: allí tienes tu menú de la semana y un recorrido rápido por todo lo demás.\n${url}`,
+  firstSteps: (url: string, confirmation: string) =>
+    `${confirmation}\n\nPuedes pedirme, por ejemplo:\n🍽️ «¿Qué cenamos hoy?»\n🛒 «Hazme la lista de la compra»\n⏱️ «Hoy no llego: cámbiame la cena por algo rápido»\n\nY cuando quieras, vuelve a Mimoia en la web: allí tienes tu menú de la semana y un recorrido rápido por todo lo demás.\n${url}`,
   /** A linked number sends a code that is its own account's: nothing to do. */
   alreadyLinked: 'Este WhatsApp ya está conectado a tu cuenta de Mimoia: no hace falta ningún código. ¿Qué te preparo?',
   /** A linked number sends another account's code: it moves to that account. */
@@ -522,27 +567,29 @@ export const COPY = {
     'Hecho: no te enviaré más avisos por WhatsApp. Puedes seguir escribiéndome cuando quieras. Para volver a recibirlos, escribe ALTA.',
   stoppedEn: "Done: I won't send you any more notifications on WhatsApp. You can still write to me whenever you like. To get them back, write START.",
   stoppedUnlinked: 'De acuerdo, no te volveré a escribir.',
-  started:
-    'Hecho: vuelvo a enviarte avisos (aviso antes de cocinar, lista de la compra). Escribe BAJA para dejar de recibirlos.',
+  started: 'Hecho: vuelvo a escribirte lo justo. Escribe BAJA si quieres que pare.',
   human: (email?: string) =>
     `Soy un asistente con IA. Para hablar con una persona del equipo de Mimoia, ${humanContact(email)}. Si es sobre tu menú, la compra o una receta, cuéntamelo y lo hago.`,
   badCode: 'Ese código no es válido o ha caducado. Genera uno nuevo en Mimoia → Perfil → Mimo en WhatsApp.',
   connect: (url: string) =>
-    `Hola, soy Mimo, el asistente de cocina de Mimoia. ${AI_DISCLOSURE_FIRST_PERSON}\n\nPara hablar conmigo por aquí, conecta tu cuenta:\n${url}\n\nEntra (o crea tu cuenta) y te daré un código para enviarme desde este chat.`,
+    `Hola, soy Mimo, el asistente de Mimoia: te pienso el menú de la semana y te hago la lista de la compra. ${AI_DISCLOSURE_FIRST_PERSON}\n\nPara hablar conmigo por aquí, conecta tu cuenta:\n${url}\n\nEntra (o crea tu cuenta) y te daré un código para enviarme desde este chat.`,
   suspended: (email?: string) =>
     `Tu cuenta de Mimoia está suspendida. Si crees que es un error, ${humanContact(email)}.`,
   notAllowed: 'WhatsApp todavía no está disponible para tu cuenta de Mimoia.',
   /** PRO-248: the one extra offer of the avisos, in one line, with the same two buttons. */
   optInReoffer:
-    'Por cierto, ¿quieres que también te escriba yo? Solo lo importante: un aviso antes de cocinar y la lista de la compra los sábados. Solo te lo pregunto esta vez.',
-  /** PRO-248: the first «sí» to the avisos: `started` saying «te enviaré», not «vuelvo a enviarte». */
+    'Por cierto, ¿quieres que también te escriba yo? Poco y solo lo útil: si una cena necesita empezar pronto o dejar algo en remojo, te aviso, y por la noche te pregunto qué tal salió. Solo te lo pregunto esta vez.',
+  /** PRO-248: the first «sí» to the avisos: `started` saying «te escribiré», not «vuelvo a escribirte» (reenfoque, 2026-12-11). */
   get startedFirst(): string {
-    return this.started.replace('vuelvo a enviarte', 'te enviaré')
+    return this.started.replace('vuelvo a escribirte', 'te escribiré')
   },
   /** PRO-385 (D-158): the Gratis plan has no Mimo. What it hears, once a day, with the link to Suscripción (Legal reviews it). */
   gratis: (url: string) => `${PLAN_GRATIS_MESSAGE}\n\nElige tu plan aquí:\n${url}`,
-  budget: (euros: string) =>
-    `Has alcanzado tu límite mensual del asistente (€${euros}). Se renueva el mes que viene.`,
+  /** Telegram's cap line (Miguel, 2026-12-11: credits, never euros; null = the cap on all paid AI, no figure). */
+  budget: (credits: number | null) =>
+    credits == null
+      ? 'Has alcanzado tu límite mensual de Mimo. Se renueva el día 1.'
+      : `Has alcanzado tu límite mensual de Mimo (${formatMimoCredits(credits)} créditos). Se renueva el día 1.`,
   unsupported: 'Todavía no entiendo ese tipo de mensaje. Escríbeme, mándame una nota de voz o una foto de una receta.',
   audioUnavailable: 'Ahora mismo no puedo escuchar audios. ¿Me lo escribes?',
   audioFailed: 'No he podido entender el audio. ¿Me lo repites o me lo escribes?',
@@ -797,23 +844,26 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
       },
     ])
   const sendText = (userId: string | null, kind: string, text: string) => send(userId, kind, renderPlainText(text))
+  /** The sign-up's first message; the dishes only for a household that has none yet. */
+  const signupWelcome = async (userId: string) => {
+    const hasDishes = deps.hasSignupDishes ? await deps.hasSignupDishes(userId).catch(() => false) : false
+    return COPY.linkedOnboarding(msg.profileName, { askDishes: !hasDishes })
+  }
   /**
    * PRO-07: the WhatsApp-first sign-up ends with three suggestions, right
-   * after the person answers the opt-in question. Only for numbers that did
-   * the first steps here (an 'onboarding' message went out) and got the
-   * opt-in question, and only once per number ('first_steps' kind).
+   * after the person answers the opt-in question, in the same message as the
+   * answer's confirmation. Only for numbers that did the first steps here (an
+   * 'onboarding' message went out) and got the opt-in question, and only once
+   * per number ('first_steps' kind).
    */
   const signupEnding = async () => {
     const sent = await store.recentOutboundKinds(msg.from, new Date(0))
     return sent.has('onboarding') && sent.has('optin_prompt') && !sent.has('first_steps')
   }
-  const sendFirstSteps = async (userId: string) => {
-    const url = `${deps.webUrl.replace(/\/$/, '')}/menu`
-    const fixed = COPY.firstSteps(url)
-    if (!deps.guided) return sendText(userId, 'first_steps', fixed)
-    // PRO-156: written from its guide; the fixed text is the safety net.
-    const written = await deps.guided(userId, msg.from, firstStepsGuide(url), fixed)
-    return send(userId, 'first_steps', renderPlainText(written.text), guidedMeta(written))
+  /** The opt-in answer's confirmation, with the suggestions under it when the sign-up ends here. */
+  const confirmOptIn = async (userId: string, kind: string, confirmation: string) => {
+    if (!(await signupEnding())) return sendText(userId, kind, confirmation)
+    return sendText(userId, 'first_steps', COPY.firstSteps(`${deps.webUrl.replace(/\/$/, '')}/menu`, confirmation))
   }
 
   await client.markReadWithTyping(msg.wamid)
@@ -839,14 +889,12 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
     } else if (command === 'start') {
       if (link) {
         await store.setNotify(link.userId, true)
-        // PRO-248: the confirmation always goes out (also at the end of the
-        // WhatsApp sign-up, before the suggestions), and the first time it
-        // says «te enviaré», not «vuelvo a enviarte».
+        // PRO-248: the confirmation always goes out (at the end of the
+        // WhatsApp sign-up, with the suggestions under it), and the first
+        // time it says «te escribiré», not «vuelvo a escribirte».
         const sentKinds = await store.recentOutboundKinds(msg.from, new Date(0))
         const first = !sentKinds.has('optin') && !sentKinds.has('optout')
-        const ending = await signupEnding()
-        await sendText(userId, 'optin', first ? COPY.startedFirst : COPY.started)
-        if (ending) await sendFirstSteps(link.userId)
+        await confirmOptIn(link.userId, 'optin', first ? COPY.startedFirst : COPY.started)
       } else {
         await sendText(null, 'optin', COPY.connect(connectUrl(deps.webUrl)))
       }
@@ -854,6 +902,40 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
       await sendText(userId, 'system', COPY.human(deps.supportEmail))
     }
     return
+  }
+  // PRO-1305: the allergy permission's buttons (and the withdrawal's) are
+  // answered by the code — no model, also with the monthly cap used up. A
+  // typed «sí» to the question gets the buttons again (only the tap counts).
+  const sendFixed = async (userId: string, m: FlushMessage): Promise<string | null> => {
+    const out = flushMessageOf(m)
+    try {
+      const wamid = await client.sendMessage(msg.from, out)
+      void recordServiceMessageCost(userId)
+      await store.insertOutbound({ phone: msg.from, userId, kind: m.kind, body: outboundBody(out), status: 'sent', wamid })
+      return wamid
+    } catch (err: any) {
+      await store.insertOutbound({ phone: msg.from, userId, kind: m.kind, body: outboundBody(out), status: 'failed', errorMessage: String(err?.message ?? err).slice(0, 500) })
+      return null
+    }
+  }
+  const consentButton = link && msg.kind === 'interactive' ? parseConsentButton(msg.replyId) : null
+  if (link && consentButton && deps.chatAllergies) {
+    const lang = await languageOf()
+    const done = await deps.chatAllergies.answerButton(link.userId, consentButton, { wamid: msg.wamid, title: msg.text, lang }, (m) => sendFixed(link.userId, m))
+    await store.updateInbound(msg.wamid, { status: 'processed', userId: link.userId, body: msg.text, meta: { tools: done.tools } })
+    return
+  }
+  if (link && deps.chatAllergies && msg.kind === 'text' && isTypedAnswer(msg.text)) {
+    const kinds = await store.recentOutboundKinds(msg.from, new Date(now.getTime() - 24 * 60 * 60 * 1000))
+    const asked = kinds.get('health_ask')
+    if (asked && [...kinds.entries()].every(([k, t]) => k === 'health_ask' || t <= asked)) {
+      const again = await deps.chatAllergies.repeatButtons(link.userId, await languageOf())
+      if (again) {
+        await store.updateInbound(msg.wamid, { status: 'processed', userId: link.userId, body: msg.text, meta: { tools: [] } })
+        await sendFixed(link.userId, again)
+        return
+      }
+    }
   }
   // "No, gracias" only means something as the answer to the opt-in question.
   // PRO-1295: its button always answers it, whatever Mimo sent after.
@@ -864,10 +946,8 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
     if (optInButton || (prompt && [...kinds.values()].every((t) => t <= prompt))) {
       await store.updateInbound(msg.wamid, { status: 'ignored', userId: link.userId })
       await deps.optIn?.markDeclined(link.userId)
-      // PRO-248: the answer is always confirmed, also before the suggestions.
-      const ending = await signupEnding()
-      await sendText(link.userId, 'system', COPY.optInDeclined)
-      if (ending) await sendFirstSteps(link.userId)
+      // PRO-248: the answer is always confirmed (with the suggestions under it at the end of the sign-up).
+      await confirmOptIn(link.userId, 'system', COPY.optInDeclined)
       return
     }
   }
@@ -888,7 +968,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
       trackEvent('whatsapp_linked', { userId: linked.userId, channel: 'whatsapp' })
       await sendText(linked.userId, 'system', COPY.movedAccount)
       if (linked.onboardingDone === false) {
-        await sendText(linked.userId, 'onboarding', COPY.linkedOnboarding(msg.profileName))
+        await sendText(linked.userId, 'onboarding', await signupWelcome(linked.userId))
         return
       }
       await sendText(linked.userId, 'system', COPY.linked(msg.profileName))
@@ -911,7 +991,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
         if (linked.onboardingDone === false) {
           // WhatsApp-first sign-up: the first steps happen here; the opt-in
           // comes after the first menu (see the end of the turn).
-          await sendText(linked.userId, 'onboarding', COPY.linkedOnboarding(msg.profileName))
+          await sendText(linked.userId, 'onboarding', await signupWelcome(linked.userId))
           return
         }
         await sendText(linked.userId, 'system', COPY.linked(msg.profileName))
@@ -999,7 +1079,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
         : null
       if (done) {
         const tools = checkin.cooked ? ['log_cooked', ...(checkin.rating ? ['update_recipe_notes'] : [])] : []
-        const reply = checkinConfirmation(checkin, done.name, await languageOf())
+        const reply = await withAvisosResumed(checkinConfirmation(checkin, done.name, await languageOf()), msg, deps, languageOf)
         await store.updateInbound(msg.wamid, {
           status: 'processed',
           userId,
@@ -1072,7 +1152,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
           await store.updateInbound(msg.wamid, { status: 'ignored', userId, errorMessage: tell ? 'over_cap' : 'over_cap_told' })
           if (tell) {
             await deps.noteCap?.(userId, { cap: budget.cap ?? 'asistente', spentMicros: budget.spentMicros ?? budget.budgetMicros, budgetMicros: budget.budgetMicros })
-            await outText('system', capNoticeWhatsApp(budget.budgetMicros / 1_000_000, deps.webUrl, await languageOf()))
+            await outText('system', capNoticeWhatsApp(capCredits(budget.cap ?? 'asistente', budget.budgetMicros / 1_000_000), deps.webUrl, await languageOf()))
           }
           return
         }
@@ -1109,7 +1189,8 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
           console.error('[whatsapp] transcription failed:', err?.message ?? err)
           text = null
         }
-        if (!text) {
+        // PRO-1336: an STT ghost («Subtítulos… Amara.org») is no words either.
+        if (!text || voiceNoteClarity(text) === 'empty') {
           await store.updateInbound(msg.wamid, { status: 'failed', userId, errorMessage: 'transcription-empty-or-failed' })
           await outText('system', COPY.audioFailed)
           return
@@ -1117,11 +1198,17 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
         break
       }
       case 'document': {
-        // PRO-224: a PDF is read only as the school menu.
+        // PRO-224: a PDF that is the school menu is read as such. Any other
+        // (2026-11-26: the nutritionist's diet) goes to Mimo, never stored.
         if (await handleSchoolMenu(msg, userId, now, deps, out, acker, true)) return
-        await store.updateInbound(msg.wamid, { status: 'ignored', userId })
-        await outText('system', COPY.unsupported)
-        return
+        const doc = await pdfForMimo(msg, userId, deps, out)
+        if (doc === 'done') return
+        text = doc.text
+        images = doc.images
+        historyBody = withAttachmentMarker(msg.text)
+        // Growth gate: a PDF that reaches Mimo is, in practice, the diet (looksLikeDietDocument).
+        trackEvent('mimo_diet_document', { userId, channel: 'whatsapp', props: { kind: 'pdf' } })
+        break
       }
       case 'image': {
         if (await handleSchoolMenu(msg, userId, now, deps, out, acker, false)) return
@@ -1148,10 +1235,18 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
     // 19-nov: far enough back for last night's check-in (the late-answer note, until 13:00).
     const rows = await store.loadHistoryRows(msg.from, new Date(now.getTime() - Math.max(HISTORY_WINDOW_MS, LATE_CHECKIN_LOOKBACK_MS)), userId)
     const history = buildChatHistory(rows, now)
+    // PRO-1336: a voice note that is only fillers or one loose word gets what
+    // was heard and a question, before Mimo changes anything (no model).
+    const voiceNote = msg.kind === 'audio'
+    if (voiceNote && voiceNoteClarity(text, awaitsAnswer(rows, now)) === 'doubtful') {
+      await store.updateInbound(msg.wamid, { status: 'processed', userId, body: text, meta: { tools: [], voiceNote: 'doubtful' } })
+      await outText('reply', voiceDoubtfulReply(text, await languageOf()))
+      return
+    }
     // PRO-250: a reply after midnight to last night's «¿hiciste la cena?» is about that day.
     const lateCheckin = lateDinnerCheckinNote(rows, now)
-    const chatText = [lateCheckin, answer.note, text].filter(Boolean).join('\n\n')
-    const { usage, ...response } = await deps.chat(userId, chatText, history, {
+    const chatText = [lateCheckin, answer.note, voiceNote ? withVoiceNoteNote(text) : text].filter(Boolean).join('\n\n')
+    const runChat = () => deps.chat(userId, chatText, history, {
       mode: 'whatsapp',
       ...(images ? { images } : {}),
       ...(answer.withoutTools ? { withoutTools: answer.withoutTools } : {}),
@@ -1174,6 +1269,23 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
         if (ack) acker.now(ack)
       },
     })
+    // PRO-1305: an allergy said here is kept out of the menus at once (read by
+    // the code) and whatever Mimo saves or asks goes out after its reply.
+    let allergyOutbox: ChatAllergyOutbox | null = null
+    const turn = deps.chatAllergies
+      ? (() => {
+          const ca = deps.chatAllergies
+          const t = withChatAllergyOutbox({ userId, channel: 'whatsapp', messageId: msg.wamid, quiet: link.onboardingDone === false }, async () => {
+            await ca.beforeTurn(userId, text!).catch((err) => console.warn('[whatsapp] said allergies not read:', err?.message ?? err))
+            return runChat()
+          })
+          allergyOutbox = t.outbox
+          return t.run
+        })()
+      : runChat()
+    const { usage, ...response } = await turn
+    // PRO-1336: a voice note that changed something says first what was understood.
+    if (voiceNote) response.message = withUnderstoodLine(response.message, text, response.toolTrace, await languageOf())
     // 18-nov: the WhatsApp sign-up (and the first menu it ends with) doesn't
     // count toward Mimo's monthly cap; the cost ledger still sees it.
     let added = 0
@@ -1183,7 +1295,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
       console.warn('[whatsapp] recordUsage failed (continuing):', err)
     }
     const nearCap = spentBefore !== null && crossesBudgetWarning(spentBefore, added, budgetLimit)
-    trackEvent('mimo_message', { userId, channel: 'whatsapp', props: { kind: msg.kind === 'audio' ? 'voice_note' : images ? 'photo' : 'text' } })
+    trackEvent('mimo_message', { userId, channel: 'whatsapp', props: { kind: msg.kind === 'audio' ? 'voice_note' : msg.kind === 'document' ? 'pdf' : images ? 'photo' : 'text' } })
 
     // Mark the inbound processed BEFORE replying so it precedes the reply in
     // history even if a send fails half-way.
@@ -1209,9 +1321,16 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
     if (link.onboardingDone !== false && (grace || (reachesCap(spentBefore, added, budgetLimit) && !replyAwaitsAnswer(reply)))) {
       const spent = Math.max(spentBefore ?? 0, (spentBefore ?? 0) + added)
       const first = deps.noteCap ? await deps.noteCap(userId, { cap: capKind, spentMicros: spent, budgetMicros: budgetLimit }).catch(() => false) : true
-      if (first) capNotice = capNoticeWhatsApp(budgetLimit / 1_000_000, deps.webUrl, await languageOf())
+      if (first) capNotice = capNoticeWhatsApp(capCredits(capKind, budgetLimit / 1_000_000), deps.webUrl, await languageOf())
     }
     await out('reply', capNotice ? withBudgetWarning(reply, capNotice) : nearCap ? withBudgetWarning(reply) : reply)
+    // PRO-1305: «Apuntado en la ficha de tu casa: …» (or the one-time question), the code's own words.
+    if (allergyOutbox && deps.chatAllergies) {
+      await acker.settle()
+      await deps.chatAllergies.finishTurn(allergyOutbox, await languageOf(), (m) => sendFixed(userId, m)).catch((err) =>
+        console.warn('[whatsapp] allergy notices not sent:', err?.message ?? err),
+      )
+    }
     // 19-nov: a survey always goes as a message of its own (never stuck to the
     // reply nor under another question's buttons).
     if (response.survey) await out('survey', renderPlainText(response.survey))
@@ -1248,6 +1367,12 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
   }
 }
 
+/** PRO-1435: the reply to an aviso's button, plus a line when that answer lifted the pause by silence. */
+async function withAvisosResumed(reply: string, msg: InboundMessage, deps: InboundDeps, languageOf: () => Promise<Lang>): Promise<string> {
+  const paused = await (deps.avisosWerePaused?.(msg.from, msg.wamid) ?? false)
+  return paused ? `${reply}\n${avisosResumedLine(await languageOf())}` : reply
+}
+
 /**
  * 19-nov: the avisos' buttons answered with a fixed line and no model (they
  * cost no turn and work with the monthly cap used up). True = handled.
@@ -1266,7 +1391,7 @@ async function answerAvisoButton(
     deps.store.updateInbound(msg.wamid, { status: 'processed', userId, body: msg.text, meta: { tools } })
   if (msg.replyId === 'cooking:ok') {
     await processed()
-    await outText('reply', COOKING_OK_REPLY[await languageOf()])
+    await outText('reply', await withAvisosResumed(COOKING_OK_REPLY[await languageOf()], msg, deps, languageOf))
     return true
   }
   const fatigue = fatigueAnswerOf(msg.replyId)
@@ -1352,7 +1477,13 @@ export function schoolMenuReply(days: SchoolLunch[]): string {
   ].join('\n')
 }
 
-/** True = handled (read, or explained why not). False = not a school menu message. */
+/**
+ * True = handled (read, or explained why not). False = not a school menu
+ * message. A photo needs the words («menú del cole»). A PDF with those words
+ * is always the school menu; one without them (2026-11-26) is read silently
+ * and, if it isn't a school menu (or is too big to read), goes to Mimo — and
+ * one whose caption speaks of a diet goes to Mimo without being read.
+ */
 async function handleSchoolMenu(
   msg: InboundMessage,
   userId: string,
@@ -1365,9 +1496,9 @@ async function handleSchoolMenu(
   const { store, client } = deps
   if (!deps.readSchoolMenu || !msg.mediaId) return false
   const rows = await store.loadHistoryRows(msg.from, new Date(now.getTime() - SCHOOL_MENU_WINDOW_MS), userId)
-  // A PDF is only ever a school menu here; a photo needs the words.
-  if (!isPdf && !schoolMenuIntent(msg.text, rows, now)) return false
-  acker.now(COPY.ackSchoolMenu)
+  const asked = schoolMenuIntent(msg.text, rows, now)
+  if (!asked && (!isPdf || mentionsDiet(msg.text))) return false
+  if (asked) acker.now(COPY.ackSchoolMenu)
   const caption = msg.text?.trim() ?? ''
   try {
     const media = await client.downloadMedia(msg.mediaId)
@@ -1381,6 +1512,8 @@ async function handleSchoolMenu(
     await out('reply', renderPlainText(schoolMenuReply(days)))
   } catch (err: any) {
     const fileProblem = err instanceof SchoolMenuFileError ? err.reason : null
+    // A PDF nobody called the school menu: Mimo reads it instead (pdfForMimo).
+    if (!asked && (err instanceof NotASchoolMenuError || fileProblem === 'too_big')) return false
     const notMenu = err instanceof NotASchoolMenuError || fileProblem !== null
     if (!notMenu) console.error('[whatsapp] school menu read failed:', err?.message ?? err)
     await store.updateInbound(msg.wamid, { status: notMenu ? 'processed' : 'failed', userId, errorMessage: notMenu ? undefined : String(err?.message ?? err).slice(0, 500) })
@@ -1389,6 +1522,34 @@ async function handleSchoolMenu(
     await out('system', renderPlainText(copy))
   }
   return true
+}
+
+/**
+ * A PDF that isn't the school menu, for Mimo to read this turn (never
+ * stored): the caption, or a default line. Too big → said, 'done'.
+ */
+async function pdfForMimo(
+  msg: InboundMessage,
+  userId: string,
+  deps: InboundDeps,
+  out: (kind: string, messages: OutboundMessage[]) => Promise<void>,
+): Promise<'done' | { text: string; images: { mediaType: string; data: string }[] }> {
+  const { store, client } = deps
+  if (!msg.mediaId) {
+    await store.updateInbound(msg.wamid, { status: 'ignored', userId })
+    await out('system', renderPlainText(COPY.unsupported))
+    return 'done'
+  }
+  const media = await client.downloadMedia(msg.mediaId)
+  try {
+    const file = await attachmentForModel(media.buffer, 'application/pdf')
+    return { text: msg.text?.trim() || ATTACHMENT_DEFAULT_TEXT, images: [file] }
+  } catch (err) {
+    if (!(err instanceof ChatAttachmentError)) throw err
+    await store.updateInbound(msg.wamid, { status: 'processed', userId, body: withAttachmentMarker(msg.text) })
+    await out('system', renderPlainText(err.message))
+    return 'done'
+  }
 }
 
 /** How long after the Sunday message a bare photo still answers «¿Qué te queda en la nevera?». */
@@ -1420,7 +1581,10 @@ async function handleImage(
     text: msg.text?.trim() || '¿Qué me dices de esta foto?',
     images: [{ mediaType: mimeType, data: media.buffer.toString('base64') }],
   }
-  if (photoIntent(msg.text) === 'ask' || !deps.importRecipeFromImage) return forMimo
+  // 2026-11-26: «la dieta de mi nutricionista» is no recipe to import: Mimo reads it.
+  const diet = mentionsDiet(msg.text)
+  if (diet) trackEvent('mimo_diet_document', { userId, channel: 'whatsapp', props: { kind: 'photo' } })
+  if (diet || photoIntent(msg.text) === 'ask' || !deps.importRecipeFromImage) return forMimo
   // PRO-229: a photo with no caption right after the Sunday «¿Qué te queda en
   // la nevera?» is the fridge, not a recipe: Mimo reads it.
   if (!msg.text?.trim()) {

@@ -591,6 +591,17 @@ export { LEGAL_OWNER } from './constants/legal.js'
 
 // Open registration (PRO-167, D-057)
 export { REGISTRATION_MODES, OPEN_SIGNUP_CTA_LABEL, openRegistrationHref } from './types/registration.js'
+export {
+  SIGNUP_ATTRIBUTION_MAX_AGE_MS,
+  OWN_SIGNUP_REFS,
+  signupAttributionFromParams,
+  isOwnSignupRef,
+  freshSignupAttribution,
+  signupAttributionToRemember,
+  signupAttributionToSend,
+  waitlistAttributionToSend,
+} from './types/signupAttribution.js'
+export type { SignupAttribution, SavedSignupAttribution } from './types/signupAttribution.js'
 export type { RegistrationMode, PublicConfig } from './types/registration.js'
 
 // Public brand (D-012) + pre-launch waitlist (specs/waitlist.md)

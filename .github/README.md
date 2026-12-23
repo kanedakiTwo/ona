@@ -4,14 +4,17 @@ Two pieces wire Mimoia's pre-merge gate and post-deploy verification.
 
 ## 1. The workflow — `.github/workflows/ci.yml`
 
-One file, four jobs (chained with `needs:`):
+One file, five jobs. Since 2026-12-23 (D-1070) the first three start at the same time; only the two aggregators wait. The whole run takes ~15 min.
 
-| Job | Trigger | What it does |
+| Job (check name) | Trigger | What it does |
 |---|---|---|
-| `test` | every PR + push to master | Type-checks API + Web, runs the full Vitest unit suite (~260 tests, 3 s) |
-| `smoke` | every PR + push to master, after `test` | Boots a Postgres 15 service container, pushes the Drizzle schema, starts the API in the background, registers a throwaway user, then runs every `*.smoke.ts` file with the resulting `SMOKE_USER_TOKEN` |
-| `e2e` | every PR + push to master, after `test` | Same Postgres container + boots the API + boots Next dev on :3001, then runs Playwright (Chromium, mobile-only, 5 golden flows). Uploads the HTML report as an artifact on failure |
-| `post-deploy-smoke` | push to master only, after `test` + `smoke` + `e2e` | Polls Railway until the new build is live (up to 5 min), asserts the API auth middleware, login route, and web landing/login pages return the expected HTTP code |
+| `test` (`Lint + tests`) | every PR + push to master and `claude/**` | Schema drift check, type-checks API + Web, the Vitest unit suite and the e2e shard planner tests (~4 min) |
+| `smoke` (`Route smoke (Postgres + API)`) | same | Postgres 15 in Docker (`scripts/ci-postgres.sh`: the pull is retried and falls back to a second registry), applies the real migrations (`db:migrate`) and the seed, boots the API, registers a throwaway user and runs every `*.smoke.ts` with its token; fails if a smoke test skipped unexpectedly |
+| `e2e-shard` (`E2E (Playwright) N/10`) | same | 10 shards, each with its own Postgres, API and `next dev` on :3001; each runs the spec files `apps/web/e2e/shards.mjs` gives it by measured time (`E2E_SHARD=N/10`, `durations.json`). The web boots and its routes compile (`warm-routes.sh`, 4 at a time, with `next dev`'s webpack cache from an earlier run) while the database and Chromium get ready. Uploads the HTML report as an artifact |
+| `e2e` (`E2E (Playwright)`) | after every shard | Green only when every shard is; prints the minutes of each shard |
+| `post-deploy-smoke` (`Production smoke`) | push to master only, after `test` + `smoke` + `e2e` | Read-only checks against production (`scripts/smoke-remote.sh`) |
+
+A red `Lint + tests` still turns the whole run red (it is one more job of the same run).
 
 If `post-deploy-smoke` fails, the workflow turns red — Railway has already deployed but at least the team is notified.
 

@@ -444,6 +444,8 @@ export type OutboxItem =
   | { type: 'deleted'; personId: string | null; alias: string | null; items: string[] }
   | { type: 'ask'; items: AskItem[] }
   | { type: 'ask_person'; personId: string; alias: string; items: string[] }
+  /** PRO-1499: that adult's question, still unanswered, again with its buttons. */
+  | { type: 'ask_person_again'; personId: string; alias: string; items: string[]; questionId: string }
   | { type: 'hint' }
   | { type: 'withdraw_ask' }
 
@@ -503,10 +505,11 @@ export function isAdultForConsent(ageBand: string | null | undefined): boolean {
   return ageBand === 'adulto' || ageBand === '13-17' || (!!ageBand && !isMinorAgeBand(ageBand as PersonAgeBand))
 }
 
+/** `person`: another adult of the house, whose own «está de acuerdo» it takes (PRO-1499: Mimo names them). */
 export type NoteResult =
   | { kind: 'saved'; items: string[]; already: string[] }
-  | { kind: 'asking'; items: string[] }
-  | { kind: 'pending'; items: string[]; reason: 'declined' | 'asked' | 'quiet' | 'doubtful' }
+  | { kind: 'asking'; items: string[]; person?: string; again?: boolean }
+  | { kind: 'pending'; items: string[]; reason: 'declined' | 'asked' | 'quiet' | 'doubtful'; person?: string }
   | { kind: 'nothing' }
 
 export interface NoteDeps {
@@ -555,11 +558,20 @@ export async function noteSaidAllergies(
       return { kind: 'saved', items: fresh, already }
     }
     await addPending(userId, fresh, { db, now, personId: subject.personId })
-    if (opts.doubtful) return { kind: 'pending', items: fresh, reason: 'doubtful' }
-    if (theirs.some((e) => e.event === 'asked')) return { kind: 'pending', items: fresh, reason: theirs.some((e) => e.event === 'declined') ? 'declined' : 'asked' }
-    if (outbox.quiet) return { kind: 'pending', items: fresh, reason: 'quiet' }
-    outbox.items.push({ type: 'ask_person', personId: subject.personId!, alias: subject.alias ?? '', items: fresh })
-    return { kind: 'asking', items: fresh }
+    const person = subject.alias ?? ''
+    if (opts.doubtful) return { kind: 'pending', items: fresh, reason: 'doubtful', person }
+    if (theirs.some((e) => e.event === 'declined')) return { kind: 'pending', items: fresh, reason: 'declined', person }
+    if (outbox.quiet) return { kind: 'pending', items: fresh, reason: theirs.some((e) => e.event === 'asked') ? 'asked' : 'quiet', person }
+    // PRO-1499: asked once and never answered (the buttons lost in an old chat): the same question again, its buttons with it.
+    const open = [...theirs].reverse().find((e) => e.event === 'asked')
+    if (open) {
+      if (!outbox.items.some((i) => i.type === 'ask_person_again' && i.personId === subject.personId)) {
+        outbox.items.push({ type: 'ask_person_again', personId: subject.personId!, alias: person, items: fresh, questionId: open.id })
+      }
+      return { kind: 'asking', items: fresh, person, again: true }
+    }
+    outbox.items.push({ type: 'ask_person', personId: subject.personId!, alias: person, items: fresh })
+    return { kind: 'asking', items: fresh, person }
   }
   const permission = await loadChatPermission(userId, db)
   const covered = permission.kind === 'web' || permission.kind === 'chat' ? permission.consentRef : null
@@ -609,8 +621,30 @@ export function noteWithdrawAsk(userId: string): boolean {
   return true
 }
 
+/**
+ * PRO-1499: what the tool tells the model when the permission missing is
+ * another adult's. It names them, and says where it's given: the chat's own
+ * buttons, never Perfil (the box there is the writer's: their data and the
+ * children's, not another adult's).
+ */
+function personSummary(r: Extract<NoteResult, { kind: 'asking' | 'pending' }>, person: string): string {
+  const items = r.items.join(', ')
+  const notProfile = `El permiso que falta es el de ${person}, no el suyo: no le digas que lo de en Perfil ni en su casilla de datos de salud (esa cubre sus datos y los de los menores, no los de ${person}).`
+  const menus = `Mientras, los menus de los proximos 30 dias no llevan ${items}.`
+  if (r.kind === 'asking') {
+    return `No guardado todavia: es un dato de salud de ${person} y solo lo guardo si ${person} esta de acuerdo. ${notProfile} El sistema le manda ${r.again ? 'otra vez' : 'ahora'}, en un mensaje aparte en este chat, la pregunta para ${person} con dos botones: «Sí, está de acuerdo» y «No lo guardes». Diselo asi, nombrando a ${person} y esos dos botones; no le preguntes tu. ${menus}`
+  }
+  if (r.reason === 'declined') {
+    return `No guardado: a la pregunta del permiso de ${person} se contesto «No lo guardes», y no se vuelve a preguntar. ${notProfile} ${menus} Diselo asi, sin prometer que lo recordaras siempre.`
+  }
+  return r.reason === 'doubtful'
+    ? `No guardado: no esta claro que sea por salud. Los menus de los proximos 30 dias no llevan ${items}. Si importa, preguntale si es una alergia o intolerancia de ${person}.`
+    : `No guardado todavia: falta que ${person} este de acuerdo; el sistema le manda la pregunta con los botones «Sí, está de acuerdo» y «No lo guardes» al terminar el alta. ${notProfile} ${menus}`
+}
+
 /** What the tool tells the model (the code already says the rest). */
 export function noteSummary(r: NoteResult): string {
+  if ((r.kind === 'asking' || r.kind === 'pending') && r.person) return personSummary(r, r.person)
   switch (r.kind) {
     case 'saved':
       return r.items.length
@@ -662,6 +696,8 @@ export async function flushChatAllergyOutbox(
         await sendAsk(db, outbox, item.items, lang, opts.send)
       } else if (item.type === 'ask_person') {
         await sendPersonAsk(db, outbox, item, lang, opts.send)
+      } else if (item.type === 'ask_person_again') {
+        await resendPersonAsk(db, outbox, item, lang, opts.send)
       } else if (item.type === 'hint') {
         const id = await opts.send({ kind: 'health_hint', text: declinedHint(lang) })
         await insertEvent(db, { userId: outbox.userId, event: 'hint', channel: outbox.channel, wamid: id, lang })
@@ -754,6 +790,30 @@ async function sendPersonAsk(db: Db, outbox: ChatAllergyOutbox, item: Extract<Ou
     ],
   })
   if (id) await db.execute(sql`UPDATE health_chat_consents SET wamid = ${id} WHERE id = ${questionId} AND wamid IS NULL`)
+}
+
+/**
+ * PRO-1499: the other adult's question, still unanswered, with the same text
+ * (C.3, naming what was said now) and the buttons of the question asked then:
+ * the «Sí» saves what it named and what is pending for them.
+ */
+async function resendPersonAsk(db: Db, outbox: ChatAllergyOutbox, item: Extract<OutboxItem, { type: 'ask_person_again' }>, lang: Lang, send: (m: FlushMessage) => Promise<string | null>) {
+  const answered = rowsOf(await db.execute(sql`SELECT 1 FROM health_chat_consents WHERE question_id = ${item.questionId} AND event IN ('granted', 'declined') LIMIT 1`))
+  if (answered.length) return
+  const text = personAskText(item.alias, listText(item.items, lang), lang)
+  const b = PERSON_ASK_BUTTONS[lang]
+  const id = await send({
+    kind: 'health_ask',
+    text,
+    buttons: [
+      { id: consentButtonId('person', 'yes', item.questionId), title: b.yes },
+      { id: consentButtonId('person', 'no', item.questionId), title: b.no },
+    ],
+  })
+  await insertEvent(db, {
+    userId: outbox.userId, personId: item.personId, event: 'reasked', questionId: item.questionId, scope: 'adult_agrees', channel: outbox.channel,
+    restrictions: item.items.map((r) => ({ restriction: r, personId: item.personId, alias: item.alias })), textShown: text, lang, version: CHAT_HEALTH_CONSENT_VERSION, wamid: id,
+  })
 }
 
 interface EventRow {
@@ -964,7 +1024,7 @@ export async function finishChatTurn(
   outbox: ChatAllergyOutbox,
   opts: { lang: Lang; send: (m: FlushMessage) => Promise<string | null>; db?: Db; now?: Date },
 ): Promise<void> {
-  const asked = outbox.items.some((i) => i.type === 'ask' || i.type === 'ask_person' || i.type === 'hint' || i.type === 'withdraw_ask')
+  const asked = outbox.items.some((i) => i.type === 'ask' || i.type === 'ask_person' || i.type === 'ask_person_again' || i.type === 'hint' || i.type === 'withdraw_ask')
   await flushChatAllergyOutbox(outbox, opts)
   if (!asked && !outbox.quiet) await sendReminderIfDue(outbox.userId, { ...opts, channel: outbox.channel })
 }

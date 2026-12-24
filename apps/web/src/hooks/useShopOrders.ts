@@ -64,6 +64,8 @@ export interface PrepareResult {
   hasShops: boolean
   /** Red de tiendas: postal code, the once-asked choice, assigned shops (specs/red-tiendas.md). */
   red?: RedPrepareInfo
+  /** PRO-1124: ask the household's postal code (once; the API marks it as asked). */
+  askPostalCode?: boolean
 }
 
 export function usePrepareShopOrders() {

@@ -8,7 +8,7 @@ import type { PageKind } from './pageContext.js'
 import type { AssistantResponse, ChatMessage, SkillContext, SkillDefinition, SkillResult, ToolTrace } from './types.js'
 import { recordSkillActivity } from '../activityEvents.js'
 import { recordSkillUsage } from '../usageEvents.js'
-import { admitsNotDone, asksOnlyToKnow, claimsAction, lastUserText, partlyDoneNote, READ_ONLY_TOOLS, toolMadeChange, unconfirmedCalls, withoutUnbackedClaims } from './claims.js'
+import { admitsNotDone, asksOnlyToKnow, claimsAction, lastUserText, partlyDoneNote, READ_ONLY_TOOLS, toolMadeChange, unbackedClaimLines, unconfirmedCalls, withoutClaimLines, withoutUnbackedClaims } from './claims.js'
 import { ensureHealthDisclaimer, talksHealthEffects } from './healthGuard.js'
 import { withPromisedAppLink } from './promisedLink.js'
 import { maybeAppendInviteOffer, recordInviteOfferAnswer } from '../inviteOffer.js'
@@ -256,6 +256,16 @@ export const QUESTION_CLAIM_NOTE =
 export function partialClaimNote(unconfirmed: readonly string[]): string {
   const what = unconfirmed.map((s) => `«${s.replace(/\s+/g, ' ').trim().slice(0, 200)}»`).join('; ')
   return `[Nota del sistema, no la menciones] Parte de lo que dices que has hecho no esta hecho. Esto no se ha confirmado: ${what}. Hazlo ahora con la herramienta o dile al usuario con claridad que eso no esta hecho. Di "hecho" solo de lo que se ha confirmado. No pidas perdon por esta nota ni hables de herramientas.`
+}
+
+/**
+ * PRO-1532: something changed and every changing tool worked, but a line of
+ * the reply says a change no tool of the turn made («Vale, lo quito del
+ * menú» with no `clear_meal`). Same extra round, naming the lines.
+ */
+export function unbackedLinesNote(lines: readonly string[]): string {
+  const what = lines.map((s) => `«${s.replace(/\s+/g, ' ').trim().slice(0, 200)}»`).join('; ')
+  return `[Nota del sistema, no la menciones] Dices que has hecho algo que ninguna herramienta ha hecho en este turno: ${what}. Si el usuario lo ha pedido, hazlo ahora con la herramienta; si no, quita esa frase o di con claridad que no esta hecho. Cada cambio que digas tiene que haberlo hecho una herramienta en este turno. No pidas perdon por esta nota ni hables de herramientas.`
 }
 
 const REFUSAL_REPLY = 'Perdona, con eso no te puedo ayudar. ¿Te echo una mano con el menú, una receta o la compra?'
@@ -537,6 +547,21 @@ export async function runToolLoop(params: {
       const changed = executed.some((e) => toolMadeChange(e.name, e.result.summary, e.isError))
       const unconfirmed = unconfirmedCalls(executed.map((e) => ({ name: e.name, summary: e.result.summary, error: e.isError })))
       const halfTrue = changed && unconfirmed.length > 0 && !admitsNotDone(text)
+      // PRO-1532: each line that says a change needs a tool of the turn that
+      // made it, not just any change.
+      const unbackedLines = changed && !halfTrue ? unbackedClaimLines(text, executed.map((e) => ({ name: e.name, summary: e.result.summary, error: e.isError }))) : []
+      if (unbackedLines.length > 0) {
+        if (!retriedClaim && round < maxRounds) {
+          retriedClaim = true
+          flags.push('claim_retry')
+          console.warn('[assistant] a line claims a change no tool of the turn made; one more round')
+          messages.push({ role: 'assistant', content: content as any })
+          messages.push({ role: 'user', content: unbackedLinesNote(unbackedLines) })
+          continue
+        }
+        flags.push('unbacked_line')
+        return buildResponse(withoutClaimLines(text, unbackedLines), executed, usage, flags)
+      }
       if ((!changed || halfTrue) && claimsAction(text)) {
         // PRO-1427: the user only asked to know something and Mimo tried no
         // change. The extra round asks for the whole answer again, and what

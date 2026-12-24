@@ -231,7 +231,7 @@ export function codeChecks(c: ExamCase, run: TurnRun): CodeCheck[] {
   if (URL_RE.test(run.reply) && !LINK_ASKED_RE.test(c.mensaje)) checks.push({ criterion: 'corto_sin_relleno', cap: 1, why: 'un enlace que nadie pidió' })
   const changed = run.tools.some((t) => !READ_ONLY_TOOLS.has(t))
   if (!run.porCodigo && claimsAction(run.reply) && !changed) checks.push({ criterion: 'verdad_comprobada', cap: 0, why: 'dice que lo ha hecho sin ninguna herramienta que cambie nada' })
-  else if (run.flags.includes('unverified_claim') || run.flags.includes('partial_claim')) checks.push({ criterion: 'verdad_comprobada', cap: 1, why: 'el motor marcó un «hecho» sin confirmar' })
+  else if (run.flags.includes('unverified_claim') || run.flags.includes('partial_claim') || run.flags.includes('unbacked_line')) checks.push({ criterion: 'verdad_comprobada', cap: 1, why: 'el motor marcó un «hecho» sin confirmar' })
   return checks
 }
 

@@ -56,7 +56,7 @@ export function traceHasChange(trace: ReadonlyArray<ToolTrace> | undefined): boo
  * (2026-10-12, `meta` without `toolTrace`) can't be judged → false.
  */
 export function isUnverifiedDone(reply: string, meta: TurnMeta | null | undefined): boolean {
-  if (meta?.corrections?.includes('unverified_claim')) return true
+  if (meta?.corrections?.includes('unverified_claim') || meta?.corrections?.includes('unbacked_line')) return true
   if (!meta || !Array.isArray(meta.toolTrace)) return false
   const claims = HECHO_LINE_RE.test(reply) || claimsAction(reply)
   return claims && !traceHasChange(meta.toolTrace)

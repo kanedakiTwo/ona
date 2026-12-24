@@ -17,6 +17,7 @@ import {
   isTypedAnswer,
   listText,
   mergeSaved,
+  noteSummary,
   parseConsentButton,
   reminderDue,
   saidOf,
@@ -169,5 +170,25 @@ describe('what the code reads and where it applies', () => {
     await run
     expect(seen).toHaveBeenCalledWith('whatsapp', null)
     expect(currentOutbox('u1')).toBeNull()
+  })
+})
+
+describe('another adult\'s permission, named (PRO-1499)', () => {
+  it('Mimo is told whose permission is missing and where it goes: the chat\'s buttons, never Perfil', () => {
+    for (const again of [false, true]) {
+      const t = noteSummary({ kind: 'asking', items: ['menos pan', 'menos patata'], person: 'Antonio', again })
+      expect(t).toContain('El permiso que falta es el de Antonio, no el suyo')
+      expect(t).toContain('«Sí, está de acuerdo» y «No lo guardes»')
+      expect(t).toMatch(/no le digas que lo de en Perfil/)
+      expect(t).not.toContain('Sí, doy mi permiso')
+      expect(t).toContain(again ? 'le manda otra vez' : 'le manda ahora')
+    }
+    const no = noteSummary({ kind: 'pending', items: ['marisco'], reason: 'declined', person: 'Antonio' })
+    expect(no).toContain('a la pregunta del permiso de Antonio se contesto «No lo guardes»')
+    expect(no).toMatch(/no le digas que lo de en Perfil/)
+  })
+
+  it('the writer\'s own permission keeps its texts', () => {
+    expect(noteSummary({ kind: 'asking', items: ['marisco'] })).toMatch(/^No guardado todavia \(es un dato de salud y no ha dado su permiso\)/)
   })
 })

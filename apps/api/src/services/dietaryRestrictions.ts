@@ -419,13 +419,166 @@ const PREFIXES = [
   /^(soy|somos|es) /,
   // PRO-312: the chip «leche (alergia)», or «marisco (alergia)» typed by hand.
   /\s*\((alergia|alergica|alergico|intolerancia)\)$/,
+  // PRO-1511: the same, written in English («I'm allergic to shellfish»,
+  // «gluten-free», «peanut allergy», «we're vegan», «no added salt»).
+  /^(i ?['’]?m|i am|we ?['’]?re|we are|he ?['’]?s|he is|she ?['’]?s|she is|they ?['’]?re|they are) /,
+  /^(severely |very |mildly )?(allergic|intolerant|sensitive) (to )?(the |any )?/,
+  /^(an? |severe )?(allerg(y|ies)|intolerances?) (to )?(the |any )?/,
+  /^(i |we |he |she |they )?(don ?['’]?t|do not|doesn ?['’]?t|does not|can ?['’]?t|cannot|can not) (eat|have|take|drink|tolerate) (any )?/,
+  /^no (added )?/,
+  /^(a |an )?(severe |mild )?/,
+  /\s*\((allergy|allergic|intolerance)\)$/,
+  /\s(allerg(y|ies)|intolerances?|intolerant|diet)$/,
+  /[\s-]free$/,
 ]
 
-/** "Sin gluten" → "gluten", "alergia a los frutos secos" → "frutos secos". */
-export function restrictionKey(entry: string): string {
+/**
+ * PRO-1511 (Seguridad de la dieta, before sign-ups in English): an English
+ * word → the Spanish key that already means it, so «shellfish», «tree nuts»
+ * or «coeliac» compile, dedupe and are stored as «marisco», «frutos secos»
+ * and «sin gluten». Nothing stored changes. British and American spellings.
+ * Cocina reviews the list (`specs/nutrition.md`).
+ */
+const ENGLISH_KEYS: Record<string, string> = {
+  // Gluten (cereals containing gluten).
+  gluten: 'gluten',
+  wheat: 'trigo',
+  coeliac: 'celiaco',
+  celiac: 'celiaco',
+  coeliacs: 'celiaco',
+  celiacs: 'celiaco',
+  'coeliac disease': 'celiaquia',
+  'celiac disease': 'celiaquia',
+  // Milk: the allergy (PRO-312) is not lactose intolerance.
+  milk: 'leche',
+  "cow's milk": 'leche de vaca',
+  'cows milk': 'leche de vaca',
+  "cows' milk": 'leche de vaca',
+  'cow milk': 'leche de vaca',
+  'milk protein': 'proteina de leche',
+  'milk proteins': 'proteina de leche',
+  'cows milk protein': 'proteina de leche de vaca',
+  "cow's milk protein": 'proteina de leche de vaca',
+  cmpa: 'aplv',
+  dairy: 'lacteos',
+  'dairy products': 'lacteos',
+  'milk and dairy': 'lacteos',
+  lactose: 'lactosa',
+  // Eggs.
+  egg: 'huevo',
+  eggs: 'huevo',
+  // Tree nuts and peanuts.
+  nut: 'frutos secos',
+  nuts: 'frutos secos',
+  'tree nut': 'frutos secos',
+  'tree nuts': 'frutos secos',
+  walnut: 'nueces',
+  walnuts: 'nueces',
+  almond: 'almendras',
+  almonds: 'almendras',
+  hazelnut: 'avellanas',
+  hazelnuts: 'avellanas',
+  pistachio: 'pistachos',
+  pistachios: 'pistachos',
+  cashew: 'anacardos',
+  cashews: 'anacardos',
+  pecan: 'frutos secos',
+  pecans: 'frutos secos',
+  macadamia: 'frutos secos',
+  macadamias: 'frutos secos',
+  'brazil nut': 'frutos secos',
+  'brazil nuts': 'frutos secos',
+  peanut: 'cacahuetes',
+  peanuts: 'cacahuetes',
+  groundnut: 'cacahuetes',
+  groundnuts: 'cacahuetes',
+  // Soy.
+  soy: 'soja',
+  soya: 'soja',
+  soybean: 'soja',
+  soybeans: 'soja',
+  'soy beans': 'soja',
+  // Fish and shellfish: «shellfish» is crustaceans and molluscs.
+  fish: 'pescado',
+  shellfish: 'marisco',
+  seafood: 'marisco',
+  crustacean: 'crustaceos',
+  crustaceans: 'crustaceos',
+  prawn: 'crustaceos',
+  prawns: 'crustaceos',
+  shrimp: 'crustaceos',
+  shrimps: 'crustaceos',
+  mollusc: 'moluscos',
+  molluscs: 'moluscos',
+  mollusk: 'moluscos',
+  mollusks: 'moluscos',
+  // The rest of the 14.
+  celery: 'apio',
+  celeriac: 'apio',
+  mustard: 'mostaza',
+  sesame: 'sesamo',
+  'sesame seed': 'sesamo',
+  'sesame seeds': 'sesamo',
+  sulphite: 'sulfitos',
+  sulphites: 'sulfitos',
+  sulfite: 'sulfitos',
+  sulfites: 'sulfitos',
+  'sulphur dioxide': 'sulfitos',
+  'sulfur dioxide': 'sulfitos',
+  lupin: 'altramuces',
+  lupins: 'altramuces',
+  lupine: 'altramuces',
+  lupines: 'altramuces',
+  // Diets.
+  vegetarian: 'vegetariano',
+  vegetarians: 'vegetariano',
+  'lacto ovo vegetarian': 'ovolactovegetariano',
+  'ovo lacto vegetarian': 'ovolactovegetariano',
+  vegan: 'vegano',
+  vegans: 'vegano',
+  'plant based': 'vegano',
+  pescatarian: 'pescetariano',
+  pescetarian: 'pescetariano',
+  pescatarians: 'pescetariano',
+  meat: 'carne',
+  pork: 'cerdo',
+  muslim: 'musulman',
+  muslims: 'musulman',
+  'halal food': 'comida halal',
+  'halal meat': 'carne halal',
+  'halal only': 'solo halal',
+  'only halal': 'solo halal',
+  'alcoholic drinks': 'bebidas alcoholicas',
+  salt: 'sal',
+  'low salt': 'poca sal',
+  'low-salt': 'poca sal',
+  'low sodium': 'bajo en sal',
+  'low-sodium': 'bajo en sal',
+  'reduced salt': 'poca sal',
+  sodium: 'sodio',
+}
+
+function strippedKey(entry: string): string {
   let s = normalizeText(entry)
   for (const re of PREFIXES) s = s.replace(re, '')
   return s.trim()
+}
+
+/** "Sin gluten" → "gluten", "alergia a los frutos secos" → "frutos secos", "shellfish allergy" → "marisco". */
+export function restrictionKey(entry: string): string {
+  const s = strippedKey(entry)
+  return Object.hasOwn(ENGLISH_KEYS, s) ? ENGLISH_KEYS[s]! : s
+}
+
+/** PRO-1511: an English word («shellfish», «tree nuts») → its Spanish key; anything else as it is. */
+export function fromEnglish(key: string): string {
+  const k = normalizeText(key)
+  return Object.hasOwn(ENGLISH_KEYS, k) ? ENGLISH_KEYS[k]! : k
+}
+
+/** PRO-1511: the entry is an allergen or a diet written in English («I'm allergic to shellfish», «gluten-free»). */
+export function isEnglishRestriction(entry: string): boolean {
+  return Object.hasOwn(ENGLISH_KEYS, strippedKey(entry))
 }
 
 /**

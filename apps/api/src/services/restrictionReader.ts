@@ -24,7 +24,7 @@ import { env } from '../config/env.js'
 import { CLAUDE_MODEL, LOW_EFFORT, withThinkingRoom } from '../config/models.js'
 import { recordAnthropicCost } from './costLedger.js'
 import { tokenSetMatch, type CatalogEntry } from './ingredientTokenMatch.js'
-import { compileRestrictions, normalizeText, restrictionKey } from './dietaryRestrictions.js'
+import { compileRestrictions, fromEnglish, normalizeText, restrictionKey } from './dietaryRestrictions.js'
 import { anthropicClient } from './anthropicClient.js'
 
 export const RESTRICTION_READER_MODEL = CLAUDE_MODEL
@@ -76,11 +76,16 @@ const VOCABULARY = [
   'marisco', 'mariscos', 'crustaceos', 'moluscos', 'pescado', 'apio', 'mostaza', 'sesamo', 'altramuces', 'sulfitos',
   'vegetariano', 'vegetariana', 'vegano', 'vegana', 'pescetariano', 'pescetariana', 'cerdo', 'halal', 'alcohol',
   'musulman', 'musulmana', 'musulmanes', 'musulmanas',
+  // PRO-1511: in English (each one stored as its Spanish key, `fromEnglish`). Not «soy»: Spanish «I am».
+  'wheat', 'coeliac', 'celiac', 'lactose', 'dairy', 'milk', 'egg', 'eggs', 'tree nuts', 'nuts', 'walnuts', 'almonds',
+  'hazelnuts', 'pistachios', 'cashews', 'peanut', 'peanuts', 'soya', 'fish', 'shellfish', 'seafood', 'crustaceans',
+  'molluscs', 'mollusks', 'prawns', 'shrimp', 'celery', 'mustard', 'sesame', 'sulphites', 'sulfites', 'lupin',
+  'vegetarian', 'vegan', 'pescatarian', 'pescetarian', 'pork', 'muslim',
 ]
 
 /** Pure: a recognised key → the form stored in `users.restrictions`. */
 export function storedForm(key: string): string {
-  const k = normalizeText(key)
+  const k = fromEnglish(key)
   return RESTRICTION_PRESETS.find((p) => restrictionKey(p) === k) ?? CANONICAL[k] ?? k
 }
 

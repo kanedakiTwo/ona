@@ -18,7 +18,6 @@ import {
   WAITLIST_PLATFORM_LABELS,
   buildWaitlistPayload,
   isWaitlistFormComplete,
-  readWaitlistAttribution,
   waitlistReferralUrl,
   waitlistStatusPath,
   waitlistUnsubscribePath,
@@ -29,7 +28,7 @@ import {
 import { apiPublic } from "@/lib/api"
 import ReferralShare from "./ReferralShare"
 import { SocialFollow } from "./SocialFollow"
-import { rememberSignupAttribution } from "@/lib/signupAttribution"
+import { rememberSignupAttribution, waitlistAttributionForSignup } from "@/lib/signupAttribution"
 import { FieldLabel, RequiredNote, type FieldMarkProps } from "@/components/FieldLabel"
 
 /** Anchor every public CTA points to ("/#lista-de-espera"). */
@@ -48,9 +47,11 @@ export default function WaitlistSection() {
   const [done, setDone] = useState<(WaitlistSignupResponse & { origin: string; firstName: string }) | null>(null)
 
   useEffect(() => {
-    setAttribution(readWaitlistAttribution(new URLSearchParams(window.location.search)))
     // The same `?invita` / `?ref` / `utm_*` go with a sign-up later (PRO-162).
     rememberSignupAttribution()
+    // From one of our own buttons (`?ref=receta`…), a campaign remembered from
+    // the last 30 days counts instead (D-1067).
+    setAttribution(waitlistAttributionForSignup())
   }, [])
 
   // The submit button sits at the bottom of a long form: when the success
@@ -74,7 +75,7 @@ export default function WaitlistSection() {
     setStatus("sending")
     setError(null)
     try {
-      const attr = attribution ?? readWaitlistAttribution(new URLSearchParams(window.location.search))
+      const attr = attribution ?? waitlistAttributionForSignup()
       const res = await apiPublic.post<WaitlistSignupResponse>("/waitlist", buildWaitlistPayload(form, attr))
       setDone({ ...res, origin: window.location.origin, firstName: form.firstName.trim() })
       setStatus("idle")

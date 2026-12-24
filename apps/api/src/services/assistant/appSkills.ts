@@ -800,7 +800,7 @@ const addFreezerDish: SkillDefinition = {
 // ─── Shopping list ───────────────────────────────────────────────
 
 type ListItem = Pick<ShoppingItem, 'id' | 'name'> &
-  Partial<Pick<ShoppingItem, 'ingredientId' | 'quantity' | 'unit' | 'aisle' | 'checked' | 'inStock' | 'kind' | 'haveQuantity' | 'skipped' | 'menuQuantity' | 'amountText' | 'manualParts' | 'manualExtra' | 'weeks'>>
+  Partial<Pick<ShoppingItem, 'ingredientId' | 'quantity' | 'unit' | 'aisle' | 'checked' | 'inStock' | 'kind' | 'haveQuantity' | 'skipped' | 'menuQuantity' | 'amountText' | 'manualParts' | 'manualExtra' | 'manualHave' | 'weeks'>>
 interface ListDoc { id: string; items: ListItem[] }
 // The rolling list /shopping shows (today → next Sunday): menu items, staples
 // and manual items, with their checked / inStock state.
@@ -814,8 +814,12 @@ const fromMenu = (i: ListItem) => i.kind !== 'manual' && i.kind !== 'staple' && 
 export function itemLabel(i: ListItem): string {
   // PRO-1092: a hand line joined into this one is said, so Mimo knows where it went.
   if (i.manualParts?.length) {
-    const label = itemLabel({ ...i, manualParts: undefined, manualExtra: undefined })
-    return i.manualExtra ? `${label} + ${i.manualExtra} (apuntado a mano)` : `${label} (incluye lo apuntado a mano)`
+    const label = itemLabel({ ...i, manualParts: undefined, manualExtra: undefined, manualHave: undefined })
+    const added = i.manualParts.some((p) => !p.manualHad)
+    const said = !added ? label : i.manualExtra ? `${label} + ${i.manualExtra} (apuntado a mano)` : `${label} (incluye lo apuntado a mano)`
+    // PRO-1468: typed by hand and already bought or at home; it adds nothing to buy.
+    if (!i.manualParts.some((p) => p.manualHad)) return said
+    return `${said} (${i.manualHave ? `ya hay ${i.manualHave} apuntado a mano` : 'lo apuntado a mano ya está'})`
   }
   const name = prettyName(i.name)
   if (i.amountText) return `${name} (${i.amountText})`
@@ -1083,17 +1087,28 @@ const addShoppingItems: SkillDefinition = {
 const removeShoppingItems: SkillDefinition = {
   name: 'remove_shopping_items',
   description:
-    'Quita productos de la lista de la compra ("quita la patata", "esta semana no compro pan"). Lo añadido a mano se borra; lo que viene del menu queda quitado de esta compra («No lo compro esta semana») y se puede volver a poner con add_shopping_items. No es lo mismo que marcarlo como comprado (check_shopping_item) ni "en casa" (mark_in_stock).',
-  parameters: { type: 'object', properties: { names: { type: 'array', items: { type: 'string' } } }, required: ['names'] },
+    'Quita productos de la lista de la compra ("quita la patata", "esta semana no compro pan"). Lo añadido a mano se borra; lo que viene del menu queda quitado de esta compra («No lo compro esta semana») y se puede volver a poner con add_shopping_items. Con a_mano: true quita solo lo que se apuntó a mano de ese producto («quita el puerro que puse a mano», «el tofu que apunté yo»), también cuando va dentro de la línea del menú («incluye lo apuntado a mano»), y deja lo del menú. No es lo mismo que marcarlo como comprado (check_shopping_item) ni "en casa" (mark_in_stock).',
+  parameters: {
+    type: 'object',
+    properties: {
+      names: { type: 'array', items: { type: 'string' } },
+      a_mano: { type: 'boolean', description: 'true: quitar solo lo apuntado a mano de esos productos, no lo que pide el menú' },
+    },
+    required: ['names'],
+  },
   async handler(p, ctx) {
     const list = await currentList(ctx)
     const removed: string[] = []
     const missing: string[] = []
     const staples: string[] = []
     const which: string[] = []
+    const handRemoved: string[] = []
+    const noHand: string[] = []
     let items = [...(list.items ?? [])].filter((i) => !i.skipped)
+    const byHand = (i: ListItem) => i.kind === 'manual' || (i.manualParts?.length ?? 0) > 0
     for (const name of p.names ?? []) {
-      const found = findListLine(items, String(name ?? ''))
+      // «Lo que puse a mano»: the hand lines first, on their own or inside a menu line.
+      const found = (p.a_mano === true && findListLine(items.filter(byHand), String(name ?? ''))) || findListLine(items, String(name ?? ''))
       if (!found) {
         missing.push(name)
         continue
@@ -1104,6 +1119,17 @@ const removeShoppingItems: SkillDefinition = {
       }
       const hit = found.line
       items = items.filter((i) => i.id !== hit.id)
+      // PRO-1468: only what was typed by hand; the menu's part stays (Laura: «quita el puerro q puse a mano»).
+      if (p.a_mano === true && hit.kind !== 'manual') {
+        const parts = hit.manualParts ?? []
+        if (parts.length === 0) {
+          noHand.push(prettyName(hit.name))
+          continue
+        }
+        for (const part of parts) await api(ctx)('DELETE', `/shopping-list/${list.id}/item/${part.id}`)
+        handRemoved.push(prettyName(hit.name))
+        continue
+      }
       if (hit.kind === 'staple') {
         staples.push(prettyName(hit.name))
         continue
@@ -1115,6 +1141,8 @@ const removeShoppingItems: SkillDefinition = {
     }
     const parts = []
     if (removed.length) parts.push(`Quitado de la lista: ${removed.join(', ')}.`)
+    if (handRemoved.length) parts.push(`Quitado lo apuntado a mano de: ${handRemoved.join(', ')}; lo que pide el menú sigue en la lista.`)
+    if (noHand.length) parts.push(`En ${noHand.join(', ')} no había nada apuntado a mano: es lo que pide el menú (no he quitado nada).`)
     if (staples.length) parts.push(`${staples.join(', ')} ${staples.length === 1 ? 'es uno de tus básicos' : 'son de tus básicos'}: si quieres, lo pauso (manage_staples).`)
     if (missing.length) parts.push(`No estaban en la lista: ${missing.join(', ')}.`)
     parts.push(...which)

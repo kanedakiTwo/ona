@@ -41,6 +41,10 @@ export interface ShoppingItem {
   manualAmount?: string
   /** Menu line: what those hand lines ask on top, in their own words («1 sobre»). */
   manualExtra?: string
+  /** Menu line: hand lines already bought or at home joined into it, in their words (PRO-1468). */
+  manualHave?: string
+  /** Hand line inside `manualParts` that joined bought or at home (PRO-1468). */
+  manualHad?: 'checked' | 'inStock'
 }
 
 export interface ShoppingList {

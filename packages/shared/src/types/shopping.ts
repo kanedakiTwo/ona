@@ -145,6 +145,28 @@ export interface ShoppingItem {
    * («1 sobre», or units that don't convert), as the household wrote it.
    */
   manualExtra?: string
+  /**
+   * Menu items: hand lines of this product that were already bought or at
+   * home when they met this line while it was still to buy (PRO-1468, Laura:
+   * «Puerro 1 unid.» typed and ticked at the market, «Puerro 50 g» still to
+   * buy, in two lines). They join it without adding to what's to buy, and the
+   * line says what they were («1 unidad»; empty when typed with no amount).
+   */
+  manualHave?: string
+  /**
+   * A hand line inside `manualParts` that joined while it was bought
+   * (`checked`) or at home (`inStock`) and the menu line wasn't (PRO-1468):
+   * it adds nothing to the line and comes back on its own in that state.
+   */
+  manualHad?: 'checked' | 'inStock'
+  /**
+   * Manual items: Monday (ISO `YYYY-MM-DD`) of the week it was typed for
+   * (PRO-1468): the week of the list on screen when it was added, never
+   * before this one. It shows only in a range that covers that week (not in
+   * «La que viene» when typed for this one) and is forgotten once the week
+   * is over. Lines saved before have none and are given this week.
+   */
+  week?: string
 }
 
 /** Lines that are still part of the list (not «No lo compro», PRO-175). */

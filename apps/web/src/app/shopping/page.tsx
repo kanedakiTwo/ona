@@ -1047,7 +1047,7 @@ function ItemRow({
           )}
           {buy && isHabitual(item) && <HabitualTag />}
         </span>
-        {Array.isArray(item.manualParts) && item.manualParts.length > 0 && (
+        {Array.isArray(item.manualParts) && item.manualParts.some((p: { manualHad?: string }) => !p.manualHad) && (
           // PRO-1092: what was typed by hand (or by Mimo) for this product is in this line.
           <span className="block text-[12px] text-ink-muted" data-testid="shopping-manual-joined">
             {item.manualExtra
@@ -1055,6 +1055,12 @@ function ItemRow({
               : item.manualAmount
                 ? `Incluye ${item.manualAmount} apuntado a mano`
                 : 'Incluye lo apuntado a mano'}
+          </span>
+        )}
+        {Array.isArray(item.manualParts) && item.manualParts.some((p: { manualHad?: string }) => p.manualHad) && (
+          // PRO-1468: typed by hand and already bought or at home; it doesn't add to what's to buy.
+          <span className="block text-[12px] text-ink-muted" data-testid="shopping-manual-have">
+            {item.manualHave ? `Ya tienes ${item.manualHave}, apuntado a mano` : 'Ya tienes lo apuntado a mano'}
           </span>
         )}
         {Array.isArray(item.bases) && item.bases.length > 0 && (

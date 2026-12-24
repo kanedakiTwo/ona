@@ -17,7 +17,7 @@ import { listActiveStaplesForHousehold, NoHouseholdError } from '../services/sta
 import { applyHabitualToRows, setStapleForLine, withHabitual } from '../services/shoppingHabitual.js'
 import { carryItemState, editMenuLine, setHaveAtHome, toggleChecked, UnitChangeError, type ConvertQty, type ItemStateMap } from '../services/shoppingItemState.js'
 import { withWeekShares } from '../services/shoppingWeeks.js'
-import { foldManualIntoMenu, manualLinesOf } from '../services/shoppingManualFold.js'
+import { foldManualIntoMenu, manualForRange, manualLinesOf, splitManualOtherWeeks, withManualOtherWeeks } from '../services/shoppingManualFold.js'
 import { withPantryAtHome } from '../services/shoppingPantry.js'
 import { setPantryAmountForLine, syncPantryForLine } from '../services/shoppingPantrySync.js'
 import { listPantryForUser } from '../services/pantryStore.js'
@@ -356,10 +356,12 @@ router.get('/shopping-list', async (req: AuthRequest, res) => {
     // What was marked follows the ingredient even when its line changes unit
     // («Ajo · 8 u» → «Ajo · 25 g», PRO-199): amounts are compared with the
     // ingredient's density / unit weight.
-    const { items: mergedMenuItems, state: itemState } = carryItemState(
+    // PRO-1468: the hand lines of a week not on screen wait in `item_state`.
+    const prevState = splitManualOtherWeeks((previous?.itemState ?? null) as ItemStateMap | null)
+    const { items: mergedMenuItems, state: menuState } = carryItemState(
       menuItems,
       prevItems,
-      (previous?.itemState ?? null) as ItemStateMap | null,
+      prevState.state,
       convertQty,
       // «No lo compro» / own amount apply to lists ending by their day (PRO-175).
       { today: todayMadrid, rangeTo: to },
@@ -368,7 +370,13 @@ router.get('/shopping-list', async (req: AuthRequest, res) => {
     // PRO-1092: a line typed by hand (or by Mimo) that is the same product
     // as a menu line joins it; the rest stay as they were.
     const convertLine = await lineConverter(menuItems)
-    const folded = foldManualIntoMenu(mergedMenuItems, manualLinesOf(prevItems), convertLine)
+    // PRO-1468: each hand line only in the week it was typed for.
+    const manualLines = manualForRange(
+      [...manualLinesOf(prevItems), ...prevState.manual.map((item) => ({ item, joined: false }))],
+      { from, to, today: todayMadrid },
+    )
+    const itemState = withManualOtherWeeks(menuState, manualLines.later)
+    const folded = foldManualIntoMenu(mergedMenuItems, manualLines.shown, convertLine)
 
     // Re-merge staples (PR 10B) on top of the menu-derived items so they
     // keep their `inStock` / pricing.
@@ -918,6 +926,13 @@ function aisleForName(name: string): Aisle {
   return proteinAisleByName(name) ?? 'otros'
 }
 
+/** Monday of the week a hand line is typed for: the list's first week, never before this one (PRO-1468). */
+function manualWeek(rangeStart: string | null): string {
+  const thisWeek = mondayOf(todayInMadrid())
+  const listWeek = rangeStart ? mondayOf(rangeStart) : thisWeek
+  return listWeek > thisWeek ? listWeek : thisWeek
+}
+
 // POST /shopping-list/:listId/items — append a manual free-text item.
 router.post('/shopping-list/:listId/items', async (req: AuthRequest, res) => {
   try {
@@ -951,6 +966,8 @@ router.post('/shopping-list/:listId/items', async (req: AuthRequest, res) => {
       inStock: false,
       kind: 'manual',
       pricePerUnit: parsed.data.pricePerUnit ?? null,
+      // PRO-1468: for the week of the list on screen («La que viene» → next week), never a past one.
+      week: manualWeek(list.rangeStartDate),
     }
     items.push(newItem)
     setActivityDetail(res, { item: newItem.name })
@@ -1056,6 +1073,20 @@ router.delete('/shopping-list/:listId/item/:itemId', async (req: AuthRequest, re
     }
     const items = (list.items as ShoppingItem[]).slice()
     const idx = items.findIndex((i) => i.id === itemId)
+    // PRO-1468: a hand line joined into a menu line («quita el puerro que puse a mano»)
+    // leaves it; the next rebuild works the line out without it.
+    const host = idx < 0 ? items.findIndex((i) => (i.manualParts ?? []).some((p) => p.id === itemId)) : -1
+    if (host >= 0) {
+      const line = items[host]
+      const part = line.manualParts!.find((p) => p.id === itemId)!
+      const rest = line.manualParts!.filter((p) => p.id !== itemId)
+      const { manualParts: _p, manualAmount: _a, manualExtra: _e, manualHave: _h, ...plain } = line
+      items[host] = rest.length ? { ...plain, manualParts: rest } : plain
+      setActivityDetail(res, { item: part.name })
+      const [updated] = await db.update(shoppingLists).set({ items }).where(eq(shoppingLists.id, list.id)).returning()
+      res.json(updated)
+      return
+    }
     if (idx < 0) {
       res.status(404).json({ error: 'Item not found' })
       return

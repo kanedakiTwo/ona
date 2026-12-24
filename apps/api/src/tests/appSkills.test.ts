@@ -498,6 +498,31 @@ describe('shopping, pantry, staples', () => {
     expect(r.summary).toContain('básicos')
   })
 
+  // PRO-1468: Laura «quita el tofu de 200 g q apunte a mano… y el puerro q puse a mano»; Mimo cambió la cantidad del tofu.
+  it('remove_shopping_items con a_mano quita solo lo apuntado a mano y deja lo del menú', async () => {
+    const list = {
+      id: 'L1',
+      items: [
+        {
+          id: 'menu:ing-tofu:g', ingredientId: 'ing-tofu', name: 'Tofu', quantity: 600, unit: 'g', kind: 'menu', manualAmount: '200 g',
+          manualParts: [{ id: '0b5f6c1e-1d1f-4a53-9a43-2b8a7f0e9c11', ingredientId: null, name: 'Tofu firme (verduras estofadas, mañana)', quantity: 200, unit: 'g', kind: 'manual' }],
+        },
+        { id: 'menu:ing-puerro:g', ingredientId: 'ing-puerro', name: 'Puerro', quantity: 50, unit: 'g', kind: 'menu' },
+        { id: 'm-puerro', ingredientId: null, name: 'Puerro', quantity: 1, unit: 'u', kind: 'manual', checked: true },
+        { id: 'menu:ing-cebolla:u', ingredientId: 'ing-cebolla', name: 'Cebolla', quantity: 2, unit: 'u', kind: 'menu' },
+      ],
+    }
+    const f = fakeApi({ 'GET /shopping-list': list })
+    const r = await get('remove_shopping_items').handler({ names: ['tofu', 'puerro', 'cebolla'], a_mano: true }, ctx(f.api))
+    expect(writes(f.calls)).toEqual([
+      { method: 'DELETE', path: '/shopping-list/L1/item/0b5f6c1e-1d1f-4a53-9a43-2b8a7f0e9c11', body: undefined },
+      { method: 'DELETE', path: '/shopping-list/L1/item/m-puerro', body: undefined },
+    ])
+    expect(r.summary).toContain('Quitado lo apuntado a mano de: Tofu; lo que pide el menú sigue en la lista.')
+    expect(r.summary).toContain('Quitado de la lista: Puerro.')
+    expect(r.summary).toContain('En Cebolla no había nada apuntado a mano')
+  })
+
   it('add_shopping_items puts back a line left out', async () => {
     const list = { id: 'L1', items: [{ id: 'menu:ing-pat:g', ingredientId: 'ing-pat', name: 'Patata', quantity: 1000, unit: 'g', skipped: true }] }
     const f = fakeApi({ 'GET /shopping-list': list })

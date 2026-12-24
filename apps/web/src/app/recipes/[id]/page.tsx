@@ -74,6 +74,7 @@ import { RecipeWaitlistCta } from "@/components/recipes/RecipeWaitlistCta"
 import { createdStripText } from "@/lib/recipeQuickSummary"
 import { useReferralLink } from "@/components/referrals/InviteHouseholdButton"
 import { rememberSignupAttribution } from "@/lib/signupAttribution"
+import { MesaRevisarLink } from "@/components/mesa/MesaRevisarLink"
 
 /**
  * Recipe detail — "D · Luz y foto" (2026-10-08).
@@ -129,8 +130,9 @@ export default function RecipeDetailPage() {
   const [invitedBy, setInvitedBy] = useState<string | null>(null)
   useEffect(() => {
     const code = normalizeReferralCode(new URLSearchParams(window.location.search).get("invita"))
-    // Only a household's share is remembered: a plain visit keeps attribution as before.
-    if (code) rememberSignupAttribution()
+    // A household's share or a campaign (a pin's ref, `utm_*`: D-1067) is
+    // remembered for the sign-up; a plain visit keeps what was saved.
+    rememberSignupAttribution()
     setInvitedBy(code)
   }, [])
 
@@ -171,8 +173,9 @@ export default function RecipeDetailPage() {
 
   // Per-household ingredient overrides (struck-through / highlighted in the
   // section). The hook short-circuits when unauthed.
-  const { data: notes } = useRecipeNotes(user ? params.id : undefined)
-  const saveNotes = useSaveRecipeNotes(params.id)
+  // By the recipe's own id: the address may be the one with its name.
+  const { data: notes } = useRecipeNotes(user ? recipe?.id : undefined)
+  const saveNotes = useSaveRecipeNotes(recipe?.id)
   // "Siempre la cocino para al menos N": start the scaler there (until the
   // user moves it), since that's what they'll actually cook.
   const scalerTouchedRef = useRef(false)
@@ -548,6 +551,7 @@ export default function RecipeDetailPage() {
   const header = (
     <>
       <RecipeHeader recipe={timed ?? recipe} tags={tags} isDesktop={isDesktop} />
+      {user?.role === "reviewer" && !recipe.authorId && <MesaRevisarLink recipeId={recipe.id} />}
       {justCreated && canEdit && <CreatedStrip recipe={recipe} />}
     </>
   )

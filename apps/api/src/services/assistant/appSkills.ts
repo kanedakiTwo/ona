@@ -33,6 +33,7 @@ import { env } from '../../config/env.js'
 import { HEALTH_CONSENT_SKILL_REPLY, RELIGION_CONSENT_SKILL_REPLY, saidAllergyReply, whatsappHealthReply } from '../healthConsent.js'
 import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
 import { createDishRecipe, NEW_RECIPE_PROP, NOTE_THEN_RECIPE_HINT } from './dishRecipe.js'
+import { restrictionConflicts } from './restrictionConflicts.js'
 import { repeatNote } from './weekRepeats.js'
 import { PROACTIVE_KINDS, PROACTIVE_LABELS, type ProactiveKind } from '../whatsapp/proactive.js'
 
@@ -384,13 +385,31 @@ const setDaySkipped: SkillDefinition = {
   },
 }
 
+/** add_dish with a recipe that breaks an allergy or diet: nothing added, the model asks first (PRO-1476). */
+function restricted(recipe: { id: string; name: string }, conflicts: string[], created: boolean): SkillResult {
+  return {
+    data: { recipeId: recipe.id, recipeName: recipe.name, conflicts },
+    summary: `No he añadido nada: ${created ? `he guardado "${recipe.name}" como receta del hogar, pero ` : `"${recipe.name}" `}no es compatible con sus restricciones (${conflicts.join(', ')}). Avisale y pregunta si aun asi lo quiere; si lo confirma, vuelve a llamar a add_dish con recipeId "${recipe.id}" y confirmRestriction: true.`,
+    uiHint: 'text',
+  }
+}
+
 const addDish: SkillDefinition = {
   name: 'add_dish',
   description:
     'Añade un plato mas a una comida sin quitar los que ya hay (ej. "añade una ensalada a la comida del lunes"). Con recipeName busca esa receta en sus recetas y el catalogo; si no existe y mandas newRecipe (version sencilla estimada), la crea como receta del hogar y la añade, para que sus ingredientes lleguen a la lista de la compra; sin newRecipe, lo añade como nota con su nombre y te dice lo mas parecido que hay. Sin nombre añade uno aleatorio compatible.',
   parameters: {
     type: 'object',
-    properties: { ...dayMealProps, recipeName: { type: 'string' }, recipeId: { type: 'string' }, newRecipe: NEW_RECIPE_PROP },
+    properties: {
+      ...dayMealProps,
+      recipeName: { type: 'string' },
+      recipeId: { type: 'string' },
+      newRecipe: NEW_RECIPE_PROP,
+      confirmRestriction: {
+        type: 'boolean',
+        description: 'Solo true si el usuario ya ha confirmado que quiere ese plato aunque choque con su alergia/dieta (la herramienta te lo habrá avisado).',
+      },
+    },
     required: ['meal'],
   },
   async handler(p, ctx) {
@@ -409,6 +428,9 @@ const addDish: SkillDefinition = {
     if (!p.recipeId && (!recipe || ('approximate' in recipe && recipe.approximate))) {
       // PRO-74: a household recipe (ingredients reach the list); note as fallback.
       const created = await createDishRecipe(ctx.userId, p.recipeName, p.newRecipe)
+      // PRO-1476: a recipe Mimo just created goes through the same check as a named one.
+      const createdConflicts = created && !p.confirmRestriction ? await restrictionConflicts(ctx, created.id) : []
+      if (created && createdConflicts.length > 0) return restricted(created, createdConflicts, true)
       if (created) {
         // A note left by an earlier call for the same dish is replaced, not doubled.
         const dishes = menu.days[t.dayIndex]?.[p.meal]?.dishes ?? []
@@ -429,6 +451,9 @@ const addDish: SkillDefinition = {
       )
     }
     if (!recipe) return text(`No encontre la receta "${p.recipeId}"; no he añadido nada.`)
+    // Allergies / diet are never skipped silently (as swap_meal): only with the user's confirmation.
+    const conflicts = p.confirmRestriction ? [] : await restrictionConflicts(ctx, recipe.id)
+    if (conflicts.length > 0) return restricted(recipe, conflicts, false)
     await api(ctx)('POST', `${path}/dish`, { kind: 'recipe', recipeId: recipe.id })
     return menuDone(
       `Hecho: he añadido "${recipe.name}" a ${where(t, p.meal)}.${reactivatedNote(menu, t)}${repeatNote(menu.days, t.weekStart, t.dayIndex, p.meal, { recipeId: recipe.id, name: recipe.name })}`,

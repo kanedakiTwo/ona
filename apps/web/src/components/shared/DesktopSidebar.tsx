@@ -4,8 +4,9 @@ import { usePathname } from "next/navigation"
 import { useAuth } from "@/lib/auth"
 import { haptic } from "@/lib/pwa/haptics"
 import { TransitionLink } from "@/components/pwa/TransitionLink"
-import { CalendarDays, ShoppingCart, BookOpen, User, Database, Users, Ticket, ScrollText, Mic, MailPlus, MessageSquareHeart, MessageCircleQuestion, MailQuestion, ClipboardCheck, BarChart3, LogOut, Newspaper } from "lucide-react"
+import { CalendarDays, ShoppingCart, BookOpen, User, Database, Users, Ticket, ScrollText, Mic, MailPlus, MessageSquareHeart, MessageCircleQuestion, MailQuestion, ClipboardCheck, BarChart3, LogOut, Newspaper, Gift } from "lucide-react"
 import { ADMIN_MENU, adminAreaFromPath, type AdminArea } from "@/lib/adminNav"
+import { showsRevisionTab } from "@/lib/mesa"
 import { MimoiaLogo } from "@/components/brand/Mimoia"
 import { useOptionalMimo } from "@/components/mimo/MimoProvider"
 import { FEEDBACK_INVITE, FEEDBACK_LABEL } from "@/lib/feedbackInvite"
@@ -23,6 +24,7 @@ const ADMIN_ICONS: Record<AdminArea, typeof User> = {
   recetas: ClipboardCheck,
   usuarios: Users,
   invitaciones: Ticket,
+  plazas: Gift,
   "lista-espera": MailPlus,
   newsletter: Newspaper,
   opiniones: MessageSquareHeart,
@@ -37,6 +39,9 @@ const itemClass = (isActive: boolean) =>
   `flex items-center gap-3 rounded-full px-3 py-2 text-[13px] transition-colors ${
     isActive ? "bg-[#1A1612] text-[#FAF6EE]" : "text-[#4A4239] hover:bg-[#F2EDE0]"
   }`
+
+/** What the «Primeros pasos» guide on /menu lights up (FirstStepsGuide). */
+const FIRST_STEPS_TARGET: Record<string, string | undefined> = { "/shopping": "shopping", "/recipes": "recipes", "/profile": "profile" }
 
 export default function DesktopSidebar() {
   const { user, logout } = useAuth()
@@ -59,14 +64,14 @@ export default function DesktopSidebar() {
         </TransitionLink>
       </div>
       <nav className="flex flex-col gap-1">
-        {NAV_ITEMS.map((item) => {
+        {(showsRevisionTab(user.role) ? [{ href: "/mesa", label: "Revisión", icon: ClipboardCheck }, ...NAV_ITEMS] : NAV_ITEMS).map((item) => {
           const Icon = item.icon
           const isActive = pathname?.startsWith(item.href) ?? false
           return (
             <TransitionLink
               key={item.href}
               href={item.href}
-              data-first-steps={item.href === "/shopping" ? "shopping" : undefined}
+              data-first-steps={FIRST_STEPS_TARGET[item.href]}
               onClick={() => { if (!isActive) haptic.light() }}
               className={itemClass(isActive)}
               aria-current={isActive ? "page" : undefined}

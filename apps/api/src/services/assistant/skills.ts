@@ -20,7 +20,7 @@ import { nutrientsToPercentages, TARGET_MACROS, detectSeason, recipeDishesOf, is
 import type { DayMenu, Meal, NutrientBalance, WeekPlan } from '@ona/shared'
 import { fridgeTextOf, parseWeekPlanAnswer, weekPlanIsEmpty, weekPlanSchema } from '@ona/shared'
 import { describeWeekPlan } from '../weekPlan.js'
-import { COOKING_STYLES, MINIMAL_ACTIVE_MINUTES, WEEKDAY_COOKING_CHOICES, householdMultiplier, isCookingStyle } from '@ona/shared'
+import { COOKING_STYLES, dishTimeLabel, MINIMAL_ACTIVE_MINUTES, WEEKDAY_COOKING_CHOICES, householdMultiplier, isCookingStyle, mergeTimeAvailable } from '@ona/shared'
 import { generateMenu } from '../menuGenerator.js'
 import { loadSlotPickContext, pickForSlot, slotPickOptions } from '../menuSlotPick.js'
 import { isCapricho } from '../menuCaprichos.js'
@@ -36,7 +36,7 @@ import { importRecipeFromUrl, createRecipeFromParts, type RecipeParts } from '..
 import { estimateRecipeTimes } from '../catalogRecipeTimes.js'
 import { totalWithWaits } from '../recipeWaitTime.js'
 import { TIMES_ESTIMATED_TAG } from '../householdRecipeTimes.js'
-import { mealLinesForDay } from '../menuText.js'
+import { DAY_NAME_ES, mealLinesForDay } from '../menuText.js'
 import { fillRecipeNames } from '../menuNames.js'
 import { cookedRecipeIds, householdDiners, mealLinesWithFacts, timesLabel, type RecipeTimes } from './menuFacts.js'
 import { repeatNote } from './weekRepeats.js'
@@ -50,6 +50,7 @@ import { syncPantryForLine } from '../shoppingPantrySync.js'
 import { madridToday, spoiledVerdict } from '../pantryFreshness.js'
 import { convert as convertUnits } from '../shoppingList.js'
 import { createDishRecipe, NEW_RECIPE_PROP, NOTE_THEN_RECIPE_HINT, type NewRecipeParam } from './dishRecipe.js'
+import { restrictionConflicts } from './restrictionConflicts.js'
 import { shopOrderSkills } from './shopOrderSkills.js'
 import { householdHabitsSkills } from './householdHabitsSkills.js'
 import { fichaSkills } from './fichaSkills.js'
@@ -67,7 +68,6 @@ import { recipeOfTheDaySkills } from './recipeOfTheDaySkills.js'
 import { visibleAuthorIds, visibleRecipeWhere } from '../recipeVisibility.js'
 import { householdNoteInline, householdNoteLines, loadHouseholdRecipeNotes, type HouseholdRecipeNote } from './householdRecipeNotes.js'
 import { loadMatchableRecipes } from '../matchableRecipes.js'
-import { unlistedDietMentions } from '../stepDietMentions.js'
 import { generationSkips, loadPreviousWeek, saveWeekRow, unskipDay, withoutPastMeals } from '../menuWeek.js'
 import { askedBeforeMenu, buttonAsksForWeek, claimMenuGeneration } from '../menuRequestGuard.js'
 import { loadCreatorFirstMenu } from '../creatorRecipes.js'
@@ -80,7 +80,7 @@ import { addPending, chatAllergyChannel } from '../chatAllergies.js'
 import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
 import { isCoeliacHousehold, lineNeedsGlutenFreeLabel, recipeDietNotices, type DietNoticeLine } from '../glutenFreeCharcuterie.js'
 import { isVegetarianHousehold, lineNeedsRennetNotice, rennetNotices } from '../animalRennetCheese.js'
-import { compileRestrictions, hasMilkAllergy, nameHasTerm, normalizeText, violatesRestrictions, type RestrictableRecipe } from '../dietaryRestrictions.js'
+import { compileRestrictions, hasMilkAllergy, nameHasTerm, normalizeText, violatesRestrictions } from '../dietaryRestrictions.js'
 import { addPantryForUser, deletePantryForUser, listPantryForUser, NoHouseholdError, patchPantryForUser, type AddPantryInput } from '../pantryStore.js'
 import { enqueuePrepAlertsForMenu } from '../notificationScheduler.js'
 import { NotARecipeError } from '../recipeUrlExtractor.js'
@@ -230,35 +230,6 @@ const RESTRICTIONS_SAID_PROP = {
   description:
     'Alergias, intolerancias o restricciones de salud que el usuario (o alguien de su casa) ha dicho en esta conversacion y que no estan guardadas, con sus palabras cortas: ["sin gluten"], ["frutos secos"], ["marisco"]. Se aplican solo a este menu y no se guardan. Si no ha dicho ninguna, omitelo.',
 } as const
-
-/** Which of the user's allergies / diets (not dislikes) a recipe breaks. */
-async function restrictionConflicts(ctx: SkillContext, recipeId: string): Promise<string[]> {
-  const { restrictions } = await restrictionsFor(ctx)
-  if (restrictions.length === 0) return []
-  const [row] = await ctx.db
-    .select({ name: recipes.name, allergens: recipes.allergens })
-    .from(recipes)
-    .where(eq(recipes.id, recipeId))
-    .limit(1)
-  const ings = await ctx.db
-    .select({ ingredientName: ingredients.name, allergenTags: ingredients.allergenTags, containsTags: ingredients.containsTags })
-    .from(recipeIngredients)
-    .innerJoin(ingredients, eq(recipeIngredients.ingredientId, ingredients.id))
-    .where(eq(recipeIngredients.recipeId, recipeId))
-  // PRO-346: what the steps name and the ingredients don't counts too.
-  const steps = await ctx.db
-    .select({ index: recipeSteps.index, text: recipeSteps.text })
-    .from(recipeSteps)
-    .where(eq(recipeSteps.recipeId, recipeId))
-  const stepTexts = [...(steps ?? [])].sort((a: any, b: any) => a.index - b.index).map((s: any) => s.text ?? '')
-  const ingredientRows = (ings ?? []) as RestrictableRecipe['ingredients']
-  const recipe: RestrictableRecipe = {
-    allergens: row?.allergens ?? [],
-    ingredients: ingredientRows,
-    stepMentions: unlistedDietMentions(stepTexts, ingredientRows.map((i) => i.ingredientName), row?.name),
-  }
-  return restrictions.filter((r) => violatesRestrictions(recipe, compileRestrictions([r])))
-}
 
 // ─── Skill definitions ─────────────────────────────────────
 
@@ -506,6 +477,9 @@ export function mergeMemoryFacts(
     } else if (Array.isArray(value) && f.remove?.length) {
       const removed = new Set(f.remove.map(norm))
       value = value.filter((item) => !removed.has(norm(item)))
+    } else if (f.key === 'time_available' && !f.replace && value && typeof value === 'object' && !Array.isArray(value)) {
+      // 2026-12-15: two limits a day; only the days and the limit said change (0 takes one away).
+      value = mergeTimeAvailable(existing?.value, value)
     }
     out.push({ key: f.key, value, confidence })
   }
@@ -785,8 +759,14 @@ async function searchRecipesByCriteria(ctx: SkillContext, c: RecipeCriteria): Pr
   const dislikes = ficha ? withFichaFilters({ dislikes: own.dislikes, availableEquipment: undefined }, ficha).dislikes : own.dislikes
   const rules = compileRestrictions(restrictions, dislikes)
   const season = detectSeason()
-  const pool = (await loadMatchableRecipes(ctx.userId, ctx.db)).filter(
-    (r: any) => !violatesRestrictions(r, rules) && (!r.seasons?.length || r.seasons.includes(season)),
+  const matchable = await loadMatchableRecipes(ctx.userId, ctx.db)
+  // PRO-1431: this week's menu counts as well, in season or not (it's already planned), and says where it is.
+  const inMenu = new Map<string, string>()
+  for (const d of menuRecipeDishes(await menuOfWeek(ctx, getWeekStart()).catch(() => null))) {
+    if (!inMenu.has(d.recipeId)) inMenu.set(d.recipeId, `${MEAL_LABEL[d.meal] ?? d.meal} del ${DAY_NAME_ES[d.dayIndex]}`)
+  }
+  const pool = matchable.filter(
+    (r: any) => !violatesRestrictions(r, rules) && (inMenu.has(r.id) || !r.seasons?.length || r.seasons.includes(season)),
   )
   const { exact, partial } = searchByCriteria(pool as any[], c)
   const said = [
@@ -796,7 +776,11 @@ async function searchRecipesByCriteria(ctx: SkillContext, c: RecipeCriteria): Pr
     c.maxMinutes != null ? `≤ ${c.maxMinutes} min` : '',
     ...c.exclude.map((x) => `sin ${x}`),
   ].filter(Boolean).join(', ')
-  const line = (r: any) => `${r.name} (${r.totalTime ?? r.prepTime ?? '?'} min)`
+  // The time as the menu and the ficha show it («15 min», «5 min tuyos · 45 en total»), never a different number.
+  const line = (r: any) => {
+    const where = inMenu.has(r.id) ? `; ya está en el menú: ${inMenu.get(r.id)}` : ''
+    return `${r.name} (${dishTimeLabel(r) || 'sin tiempo'}${where})`
+  }
   if (exact.length) {
     const top = exact.slice(0, 5)
     return { data: top, summary: `Recetas que cumplen todo (${said}): ${top.map(line).join(', ')}`, uiHint: 'recipe' }
@@ -1782,6 +1766,15 @@ const swapMeal: SkillDefinition = {
         // PRO-74: with a `newRecipe`, the dish becomes a household recipe so
         // its ingredients reach the shopping list; the note is the fallback.
         const created = await createDishRecipe(userId, params.recipeName, params.newRecipe)
+        // PRO-1476: a recipe Mimo just created goes through the same check as a named one.
+        const createdConflicts = created && !params.confirmRestriction ? await restrictionConflicts(ctx, created.id) : []
+        if (created && createdConflicts.length > 0) {
+          return {
+            data: { recipeId: created.id, recipeName: created.name, conflicts: createdConflicts },
+            summary: `No he cambiado el menu: he guardado "${untrustedText(created.name, 80)}" como receta del hogar, pero no es compatible con sus restricciones (${createdConflicts.join(', ')}). Avisale y pregunta si aun asi la quiere; si lo confirma, vuelve a llamar a swap_meal con recipeId "${created.id}" y confirmRestriction: true.`,
+            uiHint: 'text',
+          }
+        }
         if (created) {
           days[dayIndex][meal] = slotWithDishes(days[dayIndex][meal], [{ kind: 'recipe', recipeId: created.id, recipeName: created.name }])
           const [updatedNew] = await db.update(menus).set({ days, skippedDays: unskipDay(menu.skippedDays, dayIndex) }).where(eq(menus.id, menu.id)).returning()
@@ -3458,7 +3451,7 @@ const addRecipeToMine: SkillDefinition = {
 const updateMemory: SkillDefinition = {
   name: 'update_memory',
   description:
-    'Guarda en la memoria del usuario un dato persistente que mencione en la conversación (disgustos, equipo de cocina, presupuesto, preferencias de cocina, días con poco tiempo, hábitos de preparación, etc.). «Sin X», «no me sugieras X», «prescindir de X», «no comemos X» van SIEMPRE en dislikes (no en notes), también las familias enteras: «legumbres», «arroz», «patata», «casquería», «cerdo», «carne roja», «marisco», «pescado» (el menú las entiende con todo lo que llevan). Una dieta no es un gusto: «vegetariano», «vegano», «sin carne ni pescado», «sin alcohol», «sin cerdo» (por dieta, no porque no les guste), «halal», «sin gluten», «sin lactosa» y las alergias van en restrictions, con esas palabras. Las notes no cambian el menú: lo que es una regla del menú va en dislikes, en note_ficha_fact (menu_rule) o en la semana tipo. Llámalo SIEMPRE que el usuario diga "recuerda que…", "ya no me gusta…", "no me apetece nunca…", "tengo / no tengo (electrodoméstico)", "los lunes no cocino", "el presupuesto semanal es…", "preferimos cocina mediterránea", "siempre congelo el pescado", "pongo las legumbres en remojo la noche antes". Acepta un array de hechos para cubrir varios cambios en un único turno. Usa claves canónicas: dislikes (array), equipment (array), restrictions (array), weekly_budget_eur (number), cuisine_bias (object cuisine->0..100), time_available (object weekday->minutes), cooking_skill ("easy"|"medium"|"advanced"), meal_times (object meal->"HH:MM"), notes (array), nutrition_principles (array), prep_habits (array), physical.age, physical.weight_kg, physical.height_cm, physical.activity_level, household.adults, household.kids_2_to_10, caprichos_per_week (platos de capricho que el menú puede poner a la semana: 0 «vamos justos», 1 lo normal, 3 «nos da igual el precio»), region (comunidad autónoma del hogar, código: AN Andalucía, AR Aragón, AS Asturias, IB Illes Balears, CN Canarias, CB Cantabria, CM Castilla-La Mancha, CL Castilla y León, CT Cataluña, EX Extremadura, GA Galicia, MD Madrid, MC Murcia, NC Navarra, PV País Vasco, RI La Rioja, VC Comunitat Valenciana, CE Ceuta, ML Melilla; sus festivos van como fin de semana en el menú).',
+    'Guarda en la memoria del usuario un dato persistente que mencione en la conversación (disgustos, equipo de cocina, presupuesto, preferencias de cocina, días con poco tiempo, hábitos de preparación, etc.). «Sin X», «no me sugieras X», «prescindir de X», «no comemos X» van SIEMPRE en dislikes (no en notes), también las familias enteras: «legumbres», «arroz», «patata», «casquería», «cerdo», «carne roja», «marisco», «pescado» (el menú las entiende con todo lo que llevan). Una dieta no es un gusto: «vegetariano», «vegano», «sin carne ni pescado», «sin alcohol», «sin cerdo» (por dieta, no porque no les guste), «halal», «sin gluten», «sin lactosa» y las alergias van en restrictions, con esas palabras. Las notes no cambian el menú: lo que es una regla del menú va en dislikes, en note_ficha_fact (menu_rule) o en la semana tipo. Llámalo SIEMPRE que el usuario diga "recuerda que…", "ya no me gusta…", "no me apetece nunca…", "tengo / no tengo (electrodoméstico)", "los lunes no cocino", "el presupuesto semanal es…", "preferimos cocina mediterránea", "siempre congelo el pescado", "pongo las legumbres en remojo la noche antes". Acepta un array de hechos para cubrir varios cambios en un único turno. Usa claves canónicas: dislikes (array), equipment (array), restrictions (array), weekly_budget_eur (number), cuisine_bias (object cuisine->0..100), time_available (object weekday->{"activo":minutos de trabajo,"total":minutos hasta la mesa}, cada uno opcional; solo cambian los dias y el limite que pasas, 0 lo quita), cooking_skill ("easy"|"medium"|"advanced"), meal_times (object meal->"HH:MM"), notes (array), nutrition_principles (array), prep_habits (array), physical.age, physical.weight_kg, physical.height_cm, physical.activity_level, household.adults, household.kids_2_to_10, caprichos_per_week (platos de capricho que el menú puede poner a la semana: 0 «vamos justos», 1 lo normal, 3 «nos da igual el precio»), region (comunidad autónoma del hogar, código: AN Andalucía, AR Aragón, AS Asturias, IB Illes Balears, CN Canarias, CB Cantabria, CM Castilla-La Mancha, CL Castilla y León, CT Cataluña, EX Extremadura, GA Galicia, MD Madrid, MC Murcia, NC Navarra, PV País Vasco, RI La Rioja, VC Comunitat Valenciana, CE Ceuta, ML Melilla; sus festivos van como fin de semana en el menú).',
   parameters: {
     type: 'object',
     properties: {

@@ -129,18 +129,24 @@ export function AuthField({
   autoComplete,
   readOnly,
   hint,
+  error,
+  onBlur,
 }: {
   label: string
   value: string
   onChange: (v: string) => void
+  onBlur?: () => void
   type?: string
   autoFocus?: boolean
   autoComplete?: string
   /** Fixed value (e.g. the email of a waitlist invitation): shown, sent, not editable. */
   readOnly?: boolean
   hint?: string
+  /** What is wrong with it, in Spanish, shown under the field (PRO-1505). */
+  error?: string
 }) {
   const id = useId()
+  const describedBy = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -154,18 +160,25 @@ export function AuthField({
         required
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
         autoFocus={autoFocus}
         autoComplete={autoComplete}
         readOnly={readOnly}
         aria-readonly={readOnly || undefined}
-        aria-describedby={hint ? `${id}-hint` : undefined}
-        className={`h-12 w-full rounded-[14px] border border-border-soft px-4 text-[16px] text-ink outline-none transition-colors focus:border-ink ${
+        aria-describedby={describedBy}
+        aria-invalid={error ? true : undefined}
+        className={`h-12 w-full rounded-[14px] border px-4 ${error ? "border-terracotta-deep" : "border-border-soft"} text-[16px] text-ink outline-none transition-colors focus:border-ink ${
           readOnly ? "cursor-not-allowed bg-cream text-ink-mid" : "bg-paper"
         }`}
       />
       {hint && (
         <p id={`${id}-hint`} className="text-[12px] text-ink-muted">
           {hint}
+        </p>
+      )}
+      {error && (
+        <p id={`${id}-error`} data-testid="field-error" className="text-[13px] font-medium text-terracotta-deep">
+          {error}
         </p>
       )}
     </div>

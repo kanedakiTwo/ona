@@ -49,6 +49,15 @@ export const users = pgTable('users', {
    */
   firstStepsPending: boolean('first_steps_pending').notNull().default(false),
   /**
+   * When the account proved its email (specs/auth.md → «Correo comprobado»):
+   * the welcome email's «Confirma tu correo» button, or linking WhatsApp.
+   * Only POST /register writes null; the column default is now(), so every
+   * account created before it existed (and any row inserted another way)
+   * counts as confirmed. While null: a small Mimo cap and no emails but the
+   * confirmation and the password reset.
+   */
+  emailConfirmedAt: timestamp('email_confirmed_at', { withTimezone: true }).defaultNow(),
+  /**
    * The one WhatsApp reminder card on /menu (PRO-107): stamped the first time
    * it is shown, so it never shows again (nor after «Ahora no»).
    */
@@ -116,6 +125,18 @@ export const users = pgTable('users', {
   healthConsentAt: timestamp('health_consent_at', { withTimezone: true }),
   healthConsentVersion: text('health_consent_version'),
   healthConsentWithdrawnAt: timestamp('health_consent_withdrawn_at', { withTimezone: true }),
+  /**
+   * Legal 2026-12-11: «halal» has its own permission when the health one
+   * doesn't name it (v4, the sign-up's short line; or none), and the physical
+   * data theirs, given in Perfil. Same record as the health one: in force when
+   * `*_at` is later than `*_withdrawn_at`.
+   */
+  religionConsentAt: timestamp('religion_consent_at', { withTimezone: true }),
+  religionConsentVersion: text('religion_consent_version'),
+  religionConsentWithdrawnAt: timestamp('religion_consent_withdrawn_at', { withTimezone: true }),
+  physicalConsentAt: timestamp('physical_consent_at', { withTimezone: true }),
+  physicalConsentVersion: text('physical_consent_version'),
+  physicalConsentWithdrawnAt: timestamp('physical_consent_withdrawn_at', { withTimezone: true }),
   /**
    * «No tengo ninguna» on «Tus alergias y tu dieta» (PRO-347): the person
    * said they have no allergy nor diet. Not health data, so it needs no
@@ -463,10 +484,18 @@ export interface CatalogSourceInfo {
    * publishes it as soon as the photo is saved (if the rule still allows it).
    */
   publishWhenPhoto?: boolean
+  /**
+   * PRO-1312: the batch's ingredient lines that matched no catalogue
+   * ingredient (left out of the recipe; the audit holds it as
+   * «ingrediente sin emparejar» until the recipe's ingredients are fixed).
+   */
+  unmatchedIngredients?: string[]
+  /** PRO-1312: what the plated dish looks like, from the batch: the house photo uses it instead of asking the model. */
+  photoDescription?: string | null
   /** The catador's opinion, when the batch brought it (La mesa de la Yaya shows it, D-1045). */
   catador?: { verdict: string; why?: string | null } | null
   /** Why the «revisora» said no (La mesa de la Yaya, D-1045): what Cocina and the catador learn from. */
-  rejection?: { reason: string; note?: string | null; by: string; at: string } | null
+  rejection?: { reason: string; reasons?: string[]; note?: string | null; by: string; at: string } | null
 }
 
 // ─── 5. recipe_ingredients (M:N join) ───────────────────────
@@ -752,8 +781,16 @@ export const households = pgTable('households', {
    */
   dailyBriefTime: text('daily_brief_time'),
   dinnerCheckinTime: text('dinner_checkin_time'),
-  /** Red de tiendas: the household's postal code (one per household), asked on /compra only when needed. */
+  /**
+   * The household's Spanish postal code («28012»), one per household. Red de
+   * tiendas asks it on /compra when needed; PRO-1124 (D-179) asks every
+   * household once in «Hazme la compra» and lets it be changed in Perfil → Tu
+   * casa. Only the code, never the street. `postalCodeAskedAt`: when the
+   * PRO-1124 question was offered (answered, skipped or ignored), so it never
+   * comes back by itself.
+   */
   postalCode: text('postal_code'),
+  postalCodeAskedAt: timestamp('postal_code_asked_at', { withTimezone: true }),
   /** Red de tiendas: kinds the household keeps at its súper ({ fruteria: 'super' }), so it is asked once. */
   redChoices: jsonb('red_choices').notNull().default({}),
   /**
@@ -1933,6 +1970,34 @@ export const subscriptions = pgTable('subscriptions', {
   index('idx_subscriptions_household').on(t.householdId),
   check('subscriptions_plan_check', sql.raw("plan IN ('esencial','plus')")),
   check('subscriptions_period_check', sql.raw("period IN ('mensual','anual')")),
+])
+
+// ─── Plazas regaladas (Miguel, 11-dic; specs/billing.md) ─────
+// Esencial given by Mimoia for 3 months, without Stripe: the household counts
+// as subscribed to Esencial while starts_at ≤ now < ends_at and it isn't
+// revoked. At most one live per household and 15 live (active or waiting)
+// in all, checked under a lock in services/planGrants.ts. The daily rotation
+// frees a seat after 21 days without real use (revoked_reason).
+export const planGrants = pgTable('plan_grants', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  householdId: uuid('household_id').notNull().references(() => households.id, { onDelete: 'cascade' }),
+  /** 'esencial' today. */
+  plan: text('plan').notNull().default('esencial'),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  /** Why: «creadora», «usa mucho»… (admin's words, never shown to the household). */
+  note: text('note').notNull(),
+  /** The admin who gave it; null once their account is deleted. */
+  grantedBy: uuid('granted_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  /** «sin uso 21 días» (the rotation) or the admin's «Quitar». */
+  revokedReason: text('revoked_reason'),
+  /** When the owner got «tu Esencial regalado acaba el …» (once, 7 days before the end). */
+  endNoticeAt: timestamp('end_notice_at', { withTimezone: true }),
+}, (t) => [
+  index('idx_plan_grants_household').on(t.householdId),
+  check('plan_grants_plan_check', sql.raw("plan IN ('esencial','plus')")),
 ])
 
 // ─── Failed payments (PRO-386, specs/billing.md) ────────────

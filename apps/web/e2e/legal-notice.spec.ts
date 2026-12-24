@@ -77,7 +77,7 @@ test('/privacidad: AiKit only makes the recipe images, with OpenAI models', asyn
   const main = page.getByTestId('reading-column')
   await expect(main).not.toContainText('cuando lo pides')
   await expect(main).not.toContainText('Gemini')
-  await expect(main).toContainText('Última actualización: 15 de diciembre de 2026')
+  await expect(main).toContainText('Última actualización: 23 de diciembre de 2026')
   // D-189: the daily reviewer also reads Mimo's chat in the app.
   await expect(main).toContainText('conversaciones con Mimo, en la web y por WhatsApp, para detectar errores del asistente')
 })
@@ -109,15 +109,18 @@ test('/privacidad: a diet for religious reasons goes with the health data', asyn
   )
   // «4. Base legal», in Legal's words (E-19).
   await expect(page.getByTestId('privacy-religious-diet-basis')).toHaveText(
-    /que nos das aparte, una única vez \(desde tu perfil o con el botón del chat\), y que puedes retirar cuando quieras en tu perfil o pidiéndoselo a Mimo\. Si lo retiras, los borramos\.$/,
+    /que nos das aparte \(al marcar una alergia en el alta, en tu perfil o con el botón del chat; el de los datos físicos, en tu perfil\), y que puedes retirar cuando quieras en tu perfil o pidiéndoselo a Mimo\. Si lo retiras, los borramos\.$/,
   )
+  // Legal (2026-12-11): the household's diet needs no permission.
+  await expect(page.getByTestId('privacy-household-diet')).toHaveText('La dieta de tu casa (vegetariana, vegana o sin alcohol): la usamos para hacer tus menús, como el resto de tus preferencias.')
 })
 
 // PRO-1305 (Legal E-103 §2.6, D-1025): the allergies told to Mimo in the chat, as Legal asked (same meaning, own words).
 test('/privacidad: one permission and Mimo notes down the allergies said in the chat; 30 days without it', async ({ page }) => {
   await page.goto('/privacidad')
   const chat = page.getByTestId('privacy-chat-allergies')
-  await expect(chat).toContainText('Lo das una sola vez, desde tu perfil o cuando Mimo te lo pide en el chat (en la web o por WhatsApp).')
+  await expect(chat).toContainText('Lo das una vez: al marcar la primera alergia en el alta o en tu perfil, o cuando Mimo te lo pide en el chat (en la web o por WhatsApp).')
+  await expect(chat).toContainText('Para tu edad, sexo, peso, altura y nivel de actividad te pedimos un permiso aparte, en tu perfil, solo si quieres que calculemos tus calorías.')
   await expect(chat).toContainText('Mimo anota en la ficha de tu casa las alergias, intolerancias y cosas que no podéis comer que le cuentes, y te avisa cada vez.')
   await expect(chat).toContainText('la tenemos en cuenta en tus menús durante un máximo de 30 días')
   await expect(chat).toContainText('nos confirmas que eres su madre, padre o tutor (si tiene menos de 14 años) o que esa persona está de acuerdo.')
@@ -241,5 +244,13 @@ test('/privacidad: Link is its own controller; what you tell us you cook at home
   await expect(page.getByTestId('privacy-processor-anthropic')).toContainText('la lectura de los platos que nos cuentas que cocináis en casa')
   await expect(page.getByTestId('privacy-repertoire-retention')).toHaveText(
     'El audio y el texto de lo que nos cuentas que cocináis en casa no se guardan: solo los platos que sacamos de ahí y tus respuestas.',
+  )
+})
+
+// PRO-1124 (D-179): the postal code, a new datum for every household, in Legal's words (LEG-506, 2026-11-06).
+test('/privacidad: the postal code, optional, in Legal’s words', async ({ page }) => {
+  await page.goto('/privacidad')
+  await expect(page.getByTestId('privacy-postal-code')).toHaveText(
+    'Código postal (opcional): lo usamos para proponerte tiendas de la Red de tu zona y para saber, en recuento y sin identificar a nadie, en qué zonas faltan tiendas. Lo puedes cambiar o borrar en Perfil y se borra con tu cuenta. No lo recibe ninguna tienda hasta que le haces un pedido.',
   )
 })

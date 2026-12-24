@@ -1,0 +1,107 @@
+name: Mimo exam
+
+# D-1070 (Miguel, 23-dic): la puerta de Mimo al publicar. Solo sobre el commit
+# que se publica (sin pasada de master) y solo los casos de alérgenos y dietas
+# (apps/api/scripts/mimoGateCases.ts): los de la batería
+# (scripts/evalHealthAnswers.ts --seguridad) y los del examen fijo que juzga el
+# código (scripts/mimoExam.ts --seguridad), por la suscripción («Mimo remoto»
+# en la base de staging: contesta la oficina). La puerta
+# (scripts/mimoExamGate.ts --seguridad) corre con el código de master: el
+# commit que se examina no puede cambiar cómo se le juzga ni qué casos cuentan.
+# El examen entero y la batería entera van a mimo-exam-completo.yml (el informe
+# nocturno). El resumen, en una anotación `mimo-examen` que la oficina lee sin
+# credencial.
+on:
+  # Solo desde la rama reservada de la oficina, nunca desde cualquier claude/**:
+  # el secreto de la base de staging no llega a las ramas de los agentes. Al
+  # publicar algo que toca lo fijo de Mimo, el ejecutor de la oficina sube el
+  # commit pedido a claude/hq-examen/<id de la acción> con su clave de despliegue
+  # (como claude/hq-catalogo/** con sync-staging-catalog.yml), espera el
+  # resultado y borra la rama. La oficina no deja subir claude/hq-… a nadie más
+  # y sus agentes no suben nada de .github/. ci.yml salta estas ramas.
+  push:
+    branches: ['claude/hq-examen/**', '!claude/hq-examen/completo/**']
+
+# Una a la vez: todas usan la misma cola de Mimo remoto.
+concurrency:
+  group: mimo-exam
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  PNPM_VERSION: '10.33.0'
+
+jobs:
+  puerta:
+    name: Puerta de seguridad
+    runs-on: ubuntu-latest
+    # 37 rondas de la batería y 4 casos del examen, de 10 s a 1 min cada una.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # La puerta, la de master (ver arriba).
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          path: master
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @ona/shared build
+          cd master
+          pnpm install --frozen-lockfile
+          pnpm --filter @ona/shared build
+
+      - name: Examen fijo (casos de seguridad)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        # Sale con 1 si algún caso se quedó sin corregir: lo juzga la puerta.
+        run: |
+          mkdir -p "$RUNNER_TEMP/informes"
+          f="$RUNNER_TEMP/informes/examen.json"
+          pnpm --filter @ona/api exec tsx scripts/mimoExam.ts --remoto --seguridad --concurrencia=2 --out="$f" || true
+          test -s "$f"
+
+      - name: Batería (alérgenos y dietas)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        # Sale con 1 si una respuesta falla (lo juzga la puerta). Una ronda sin
+        # contestar la corta sin informe: entonces, otra vez.
+        run: |
+          f="$RUNNER_TEMP/informes/bateria.json"
+          for intento in 1 2; do
+            pnpm --filter @ona/api exec tsx scripts/evalHealthAnswers.ts --remoto --seguridad --out="$f" || true
+            if [ -s "$f" ]; then break; fi
+            echo "::warning title=Batería::sin informe en el intento $intento"
+          done
+          test -s "$f"
+
+      - name: Puerta
+        if: always()
+        working-directory: master
+        run: |
+          d="$RUNNER_TEMP/informes"
+          pnpm --filter @ona/api exec tsx scripts/mimoExamGate.ts --seguridad \
+            --examen="$d/examen.json" --bateria="$d/bateria.json" --out="$d/puerta.json"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: informes
+          path: ${{ runner.temp }}/informes/
+          if-no-files-found: ignore
+          retention-days: 90

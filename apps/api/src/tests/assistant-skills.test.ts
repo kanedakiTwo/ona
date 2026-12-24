@@ -588,6 +588,25 @@ describe('suggest_recipes', () => {
     expect(r.summary).not.toContain('Espaguetis')
     expect(r.summary).not.toContain('Pollo')
   })
+
+  // PRO-1431 (Marta y Jorge, 2026-12-10): «cámbiala por algo de 15» → «No tengo ninguna cena de 15
+  // minutos», with Friday's revuelto shown at 15 min on the menu. The minutes are the menu's.
+  it('«algo de 15 minutos» finds the dinners the menu shows at 15 min, and says they are already in it', async () => {
+    const rows = [
+      { id: 'r-revuelto', name: 'Revuelto de calabacín y champiñones', meals: ['dinner'], seasons: ['summer'], totalTime: 18, activeTime: 15, allergens: [] },
+      { id: 'r-crema', name: 'Crema de remolacha', meals: ['dinner'], seasons: [], totalTime: 20, activeTime: 15, allergens: [] },
+      { id: 'r-espaguetis', name: 'Espaguetis con ajo y aceite', meals: ['dinner'], seasons: [], totalTime: 17, activeTime: 17, allergens: [] },
+      { id: 'r-horno', name: 'Pollo al horno', meals: ['dinner'], seasons: [], totalTime: 45, activeTime: 10, allergens: [] },
+    ]
+    const menu = { id: 'm-1', weekStart: '2026-12-07', days: [{}, {}, { dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-crema', recipeName: 'Crema de remolacha' }] } }, {}, { dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-revuelto', recipeName: 'Revuelto de calabacín y champiñones' }] } }, {}, {}] }
+    const db = makeDb([{ restrictions: [] }], rows, /* ingredients, step counts and the rest of the loader */ [], [], [], [], /* menu of the week */ [menu])
+    const r = await skill.handler({ criteria: 'cena de 15 minutos' }, ctx(db))
+    expect(r.summary).toContain('Recetas que cumplen todo')
+    expect(r.summary).toContain('Revuelto de calabacín y champiñones (15 min; ya está en el menú: cena del viernes)')
+    expect(r.summary).toContain('Crema de remolacha (15 min; ya está en el menú: cena del miércoles)')
+    expect(r.summary).not.toContain('Espaguetis')
+    expect(r.summary).not.toContain('Pollo al horno')
+  })
 })
 
 // ─── 5b. PRO-1071: Mimo reads the household's notes ─────────────────────
@@ -925,8 +944,8 @@ describe('swap_meal', () => {
       const { sumDinersByRecipe } = await import('../services/shoppingList.js')
       vi.mocked(createRecipeFromParts).mockClear()
       const menu = freshMenu()
-      // queries: menu → candidates by name (none) → loose by words (none) → update
-      const db = makeDb([menu], [], [], [{ ...menu }])
+      // queries: menu → candidates by name (none) → loose by words (none) → user restrictions (none) → update
+      const db = makeDb([menu], [], [], [{ restrictions: [] }], [{ ...menu }])
       const newRecipe = {
         servings: 4,
         ingredients: [
@@ -948,6 +967,31 @@ describe('swap_meal', () => {
       expect(r.summary).toContain('lista de la compra')
       // The shopping aggregator scales recipe dishes only: the pizza is in.
       expect(sumDinersByRecipe(menu.days as any, 2).get('r-new')).toBe(2)
+    })
+
+    // PRO-1476: a recipe Mimo creates for the slot is checked like a named one.
+    it('a created recipe that breaks an allergy is saved but not placed until the user confirms', async () => {
+      const { createRecipeFromParts } = await import('../services/recipeImport.js')
+      vi.mocked(createRecipeFromParts).mockResolvedValueOnce({ recipeId: 'r-katsu', name: 'Pollo katsu', warnings: [] } as any)
+      const menu = freshMenu()
+      // queries: menu → candidates (none) → loose (none) → user restrictions → recipe → ingredients → steps
+      const db = makeDb(
+        [menu],
+        [],
+        [],
+        [{ restrictions: ['sin gluten'] }],
+        [{ name: 'Pollo katsu', allergens: ['gluten', 'huevo'] }],
+        [{ ingredientName: 'panko', allergenTags: ['gluten'] }],
+        [{ index: 0, text: 'Reboza el pollo.' }],
+      )
+      const r = await skill.handler(
+        { dayIndex: 3, meal: 'dinner', recipeName: 'pollo katsu', newRecipe: { ingredients: [{ name: 'panko', quantity: 100, unit: 'g' }] } },
+        ctx(db),
+      )
+      expect(r.uiHint).toBe('text')
+      expect(r.summary).toMatch(/No he cambiado el menu.*receta del hogar.*sin gluten.*r-katsu.*confirmRestriction/)
+      expect(menu.days[3].dinner).toBeUndefined()
+      expect(menu.days[3].lunch.dishes[0].recipeId).toBe('r-old')
     })
 
     it('if saving the recipe fails, the dish still goes in as a note', async () => {
@@ -1722,7 +1766,8 @@ describe('skill export coverage', () => {
     // and 100 with forget_allergy + withdraw_health_permission (PRO-1305, chatAllergies tests).
     // and 101 with change_recipe_ingredients (PRO-1415, recipeIngredientEdit tests).
     // and 102 with save_household_person (PRO-1089, fichaMimo.test.ts).
-    expect(skills.length).toBe(102)
+    // and 103 with set_postal_code (PRO-1124, postalCode.test.ts).
+    expect(skills.length).toBe(103)
   })
 
   it('every skill has a unique name', () => {

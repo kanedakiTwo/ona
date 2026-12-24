@@ -9,9 +9,9 @@
  * (specs/admin-audit-log.md): if the audit can't be written, nothing changes.
  */
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
-import type { CatalogDraftBatchView, CatalogDraftView, CatalogDraftsView, CatalogOriginName } from '@ona/shared'
+import { MESA_FIX_TAG, RETIRED_RECIPE_TAG, type CatalogDraftBatchView, type CatalogDraftView, type CatalogDraftsView, type CatalogOriginName, type MesaFixView } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
-import { ingredients, recipeIngredients, recipeSteps, recipes, type CatalogSourceInfo } from '../db/schema.js'
+import { adminAuditLog, ingredients, recipeIngredients, recipeSteps, recipes, type CatalogSourceInfo } from '../db/schema.js'
 import { record } from './auditLog.js'
 import { AUDIT_ISSUE_LABEL, type CatalogAuditIssue } from './catalogRecipeAudit.js'
 import { normalizeCreatorRef } from './creatorRecipes.js'
@@ -52,8 +52,12 @@ function auditOf(s: Partial<CatalogSourceInfo> | null | undefined): string[] {
   return Array.isArray(s?.auditIssues) ? s!.auditIssues.map(String) : []
 }
 
-export function auditLabels(issues: readonly string[]): Array<{ code: string; label: string }> {
-  return issues.map((code) => ({ code, label: AUDIT_ISSUE_LABEL[code as CatalogAuditIssue] ?? code }))
+export function auditLabels(issues: readonly string[], unmatched: readonly string[] = []): Array<{ code: string; label: string }> {
+  return issues.map((code) => {
+    const label = AUDIT_ISSUE_LABEL[code as CatalogAuditIssue] ?? code
+    // PRO-1312: which lines of the batch matched nothing.
+    return { code, label: code === 'ingrediente_sin_emparejar' && unmatched.length ? `${label}: ${unmatched.join(', ')}` : label }
+  })
 }
 
 /** Pure: one draft as the page shows it. */
@@ -80,7 +84,7 @@ export function draftView(r: DraftRow): CatalogDraftView {
     tips: r.tips,
     tags: r.tags ?? [],
     allergenDoubt: !!s.allergenDoubt,
-    auditIssues: auditLabels(auditIssues),
+    auditIssues: auditLabels(auditIssues, Array.isArray(s.unmatchedIngredients) ? s.unmatchedIngredients.map(String) : []),
     verdict: reviewOk === true ? 'ok' : reviewOk === false ? 'no' : null,
     reviewedAt: text(s.reviewedAt),
     decision: reviewDecision({ origin, auditIssues, reviewOk, hasPhoto: !!r.imageUrl }),
@@ -117,7 +121,7 @@ export function buildDraftsView(rows: readonly DraftRow[], publishedByBatch: Rea
     }
   })
   batches.sort((a, b) => (b.lastImportedAt ?? '').localeCompare(a.lastImportedAt ?? '') || a.batch.localeCompare(b.batch))
-  return { pending: batches.reduce((n, b) => n + b.pending.length, 0), batches }
+  return { pending: batches.reduce((n, b) => n + b.pending.length, 0), batches, mesaMirar: [] }
 }
 
 /** Every catalogue draft with its ingredient names and step count, and how many of each batch are out. */
@@ -179,7 +183,43 @@ export async function loadDraftRows(db: Db = defaultDb): Promise<{ rows: DraftRo
 
 export async function loadCatalogDrafts(db: Db = defaultDb): Promise<CatalogDraftsView> {
   const { rows, publishedByBatch } = await loadDraftRows(db)
-  return buildDraftsView(rows, publishedByBatch)
+  return { ...buildDraftsView(rows, publishedByBatch), mesaMirar: await loadMesaFixes(db) }
+}
+
+/**
+ * D-1065: the catalogue recipes the Yaya sent to the kitchen («Hay que
+ * mirarla»: `MESA_FIX_TAG`, not retired) — published ones, and drafts or
+ * published ones whose «Arreglar» was held because it touched the allergens —
+ * with the reason or note of her last «review» in the audit log, oldest
+ * first. Cocina's fix drops the mark.
+ */
+export async function loadMesaFixes(db: Db = defaultDb): Promise<MesaFixView[]> {
+  const marked = await db
+    .select({ id: recipes.id, name: recipes.name })
+    .from(recipes)
+    .where(and(
+      isNull(recipes.authorId),
+      inArray(recipes.status, [PUBLISHED, DRAFT]),
+      sql`coalesce(${recipes.internalTags}, '{}'::text[]) @> ARRAY[${MESA_FIX_TAG}]::text[]`,
+      sql`NOT (coalesce(${recipes.internalTags}, '{}'::text[]) @> ARRAY[${RETIRED_RECIPE_TAG}]::text[])`,
+    ))
+  if (marked.length === 0) return []
+  // Her last «review» of each: the reason and the note she gave, and when.
+  const reviews = await db
+    .select({ id: adminAuditLog.targetId, payload: adminAuditLog.payload, at: adminAuditLog.createdAt })
+    .from(adminAuditLog)
+    .where(and(eq(adminAuditLog.action, 'catalog_recipe.review'), inArray(adminAuditLog.targetId, marked.map((r) => r.id))))
+    .orderBy(asc(adminAuditLog.createdAt))
+  const last = new Map(reviews.map((r) => [r.id, r]))
+  return marked
+    .map((r) => {
+      const review = last.get(r.id)
+      const payload = (review?.payload ?? {}) as Record<string, unknown>
+      const reason = text(payload.reason)
+      const reasons = Array.isArray(payload.reasons) ? payload.reasons.filter((x): x is string => typeof x === 'string') : reason ? [reason] : []
+      return { id: r.id, name: r.name, reason, reasons, note: text(payload.note), at: review?.at ? new Date(review.at).toISOString() : null }
+    })
+    .sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))
 }
 
 // ─── Miguel's verdict, recipe by recipe ─────────────────────────

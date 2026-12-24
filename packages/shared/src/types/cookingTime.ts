@@ -1,14 +1,16 @@
 /**
  * Time to cook per weekday (PRO-138). «Una cosa es tener poco tiempo para
- * cocinar y otra poco tiempo para dedicar»: a day's limit is either on the
- * recipe's total time («en media hora, a la mesa») or on the hands-on time
- * («poco rato de trabajo, aunque luego se haga solo»).
+ * cocinar y otra poco tiempo para dedicar»: a day has two limits, each
+ * optional (Miguel, 2026-12-15: «los dos a la vez»): the cook's own time
+ * («preparar», hands-on) and the recipe's total time («hasta la mesa»). A
+ * recipe fits the day when it keeps to both.
  *
  * Stored in the `time_available` memory fact, one entry per weekday:
- *   - a plain number (the original shape, still written by Mimo) = total
- *     minutes;
- *   - `{ mode: 'total' | 'activo', minutes }`.
- * A missing day or 0 minutes = no limit that day.
+ *   - `{ activo?: N, total?: N }` (since 2026-12-15, the one written now);
+ *   - a plain number (the original shape) = N minutes in total;
+ *   - `{ mode: 'total' | 'activo', minutes }` (until 2026-12-15: one limit).
+ * The older two are still read, as the limit they had. A missing day, 0
+ * minutes or no limit = no limit that day.
  */
 import { z } from 'zod'
 import { isTaperVariant } from './menuDish.js'
@@ -27,34 +29,52 @@ export type CookingWeekday = (typeof COOKING_WEEKDAYS)[number]
 export const TIME_BUDGET_MODES = ['total', 'activo'] as const
 export type TimeBudgetMode = (typeof TIME_BUDGET_MODES)[number]
 
+/**
+ * One day's limits, in minutes: `activo` = the cook's own time at most
+ * (it may then cook by itself), `total` = from starting to the table. At
+ * least one of them, > 0 (no limit at all is `null`).
+ */
 export interface DayTimeBudget {
-  mode: TimeBudgetMode
-  minutes: number
+  activo?: number
+  total?: number
 }
 
 const minutesSchema = z.number().int().min(0).max(480)
 
-/** One weekday's value in `time_available`: minutes (total) or mode + minutes. */
+/** One weekday's value in `time_available`: the two limits, or an older shape. */
 export const dayTimeBudgetSchema = z.union([
   minutesSchema,
+  // Before 2026-12-15: one limit. First, so the object below doesn't swallow it.
   z.object({ mode: z.enum(TIME_BUDGET_MODES), minutes: minutesSchema }),
+  z.object({ activo: minutesSchema.optional(), total: minutesSchema.optional() }).strict(),
 ])
+
+const positiveMinutes = (n: unknown): number | undefined => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : undefined)
 
 /** Normalise one stored day value. Null = no limit (missing, 0 or malformed). */
 export function toDayTimeBudget(raw: unknown): DayTimeBudget | null {
   if (typeof raw === 'number') {
-    return Number.isFinite(raw) && raw > 0 ? { mode: 'total', minutes: raw } : null
+    const total = positiveMinutes(raw)
+    return total ? { total } : null
   }
-  if (raw && typeof raw === 'object') {
-    const r = raw as { mode?: unknown; minutes?: unknown }
-    const minutes = typeof r.minutes === 'number' && Number.isFinite(r.minutes) ? r.minutes : 0
-    if (minutes <= 0) return null
-    return { mode: r.mode === 'activo' ? 'activo' : 'total', minutes }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const r = raw as { mode?: unknown; minutes?: unknown; activo?: unknown; total?: unknown }
+    if ('mode' in r || 'minutes' in r) {
+      const minutes = positiveMinutes(r.minutes)
+      if (!minutes) return null
+      return r.mode === 'activo' ? { activo: minutes } : { total: minutes }
+    }
+    const out: DayTimeBudget = {}
+    const activo = positiveMinutes(r.activo)
+    const total = positiveMinutes(r.total)
+    if (activo) out.activo = activo
+    if (total) out.total = total
+    return activo || total ? out : null
   }
   return null
 }
 
-/** The limit for one day (0 = Monday … 6 = Sunday) from a `time_available` value. */
+/** The limits for one day (0 = Monday … 6 = Sunday) from a `time_available` value. */
 export function dayTimeBudget(timeAvailable: unknown, dayIndex: number): DayTimeBudget | null {
   if (!timeAvailable || typeof timeAvailable !== 'object' || Array.isArray(timeAvailable)) return null
   const key = COOKING_WEEKDAYS[dayIndex]
@@ -72,9 +92,14 @@ export function timeBudgetsByDay(timeAvailable: unknown): Record<number, DayTime
   return out
 }
 
-/** «15 min de trabajo» / «30 min en total». */
+/** Same limits? (Both absent counts as the same.) */
+export function sameDayTimeBudget(a: DayTimeBudget | null | undefined, b: DayTimeBudget | null | undefined): boolean {
+  return (a?.activo ?? 0) === (b?.activo ?? 0) && (a?.total ?? 0) === (b?.total ?? 0)
+}
+
+/** «15 min de trabajo» / «30 min en total» / «20 min de trabajo · 45 min en total». */
 export function formatDayTimeBudget(b: DayTimeBudget): string {
-  return b.mode === 'activo' ? `${b.minutes} min de trabajo` : `${b.minutes} min en total`
+  return [b.activo ? `${b.activo} min de trabajo` : '', b.total ? `${b.total} min en total` : ''].filter(Boolean).join(' · ')
 }
 
 // ─── The onboarding question ─────────────────────────────────────
@@ -114,13 +139,47 @@ export function timeAvailableForChoice(choice: WeekdayCookingChoice): Partial<Re
   if (choice === 'sin_prisa') return {}
   const budget: DayTimeBudget =
     choice === 'lo_minimo'
-      ? { mode: 'activo', minutes: MINIMAL_ACTIVE_MINUTES }
+      ? { activo: MINIMAL_ACTIVE_MINUTES }
       : choice === 'rapido'
-        ? { mode: 'total', minutes: QUICK_TOTAL_MINUTES }
-        : { mode: 'activo', minutes: LITTLE_WORK_ACTIVE_MINUTES }
+        ? { total: QUICK_TOTAL_MINUTES }
+        : { activo: LITTLE_WORK_ACTIVE_MINUTES }
   const days = choice === 'lo_minimo' ? COOKING_WEEKDAYS : COOKING_WEEKDAYS.slice(0, 5)
   const out: Partial<Record<CookingWeekday, DayTimeBudget>> = {}
   for (const d of days) out[d] = { ...budget }
+  return out
+}
+
+// ─── The sign-up's two time questions (prueba de cero, 2026-12-11) ───
+
+/**
+ * «¿Cuánto rato quieres estar cocinando?» — the minutes of the cook's own
+ * time, in this order; «Menos de 20 minutos» comes marked. Replaced the four
+ * answers of `WEEKDAY_COOKING_CHOICES` (they mixed the work and the time to
+ * the table, and let pick only one).
+ */
+export const COOK_MINUTES_CHOICES = [20, 30, 60] as const
+export type CookMinutesChoice = (typeof COOK_MINUTES_CHOICES)[number]
+
+export const COOK_MINUTES_LABELS: Record<CookMinutesChoice, string> = {
+  20: 'Menos de 20 minutos',
+  30: 'Una media hora',
+  60: 'Hasta una hora',
+}
+
+/** «¿Puede quedarse algo haciéndose solo?» — «Sí» comes marked. */
+export const LEAVE_COOKING_LABELS = { yes: 'Sí', no: 'No, lo quiero pronto en la mesa' } as const
+
+/**
+ * The `time_available` the two answers store: Monday to Friday, the minutes
+ * they want to be cooking — of their own work when something can be left
+ * cooking by itself («Sí»: an oven dish of 1 h with 15 min of work fits), of
+ * the whole recipe when they want it soon on the table («No»). The weekend,
+ * no limit («sin prisa»). Each day is the default of that day in «Tu semana
+ * tipo», which changes it day by day.
+ */
+export function timeAvailableForAnswers(minutes: CookMinutesChoice, leaveCooking: boolean): Partial<Record<CookingWeekday, DayTimeBudget>> {
+  const out: Partial<Record<CookingWeekday, DayTimeBudget>> = {}
+  for (const d of COOKING_WEEKDAYS.slice(0, 5)) out[d] = leaveCooking ? { activo: minutes } : { total: minutes }
   return out
 }
 
@@ -142,15 +201,16 @@ export function weekTimeBudgets(
   }
   const out: Record<number, DayTimeBudget> = {}
   if (user.priority !== 'quick' && user.cookingFreq !== 'rarely') return out
-  for (let d = 0; d < 5; d++) out[d] = { mode: 'total', minutes: QUICK_TOTAL_MINUTES }
+  for (let d = 0; d < 5; d++) out[d] = { total: QUICK_TOTAL_MINUTES }
   return out
 }
 
 /**
- * «Tu semana tipo»: the `time_available` to save when one day changes. The
- * other six keep what the menu uses today (`weekTimeBudgets`, so a household
- * without a saved time doesn't lose the default of its other days); `null`
- * = no limit that day (the day is left out).
+ * «Tu semana tipo»: the `time_available` to save when one day changes, in
+ * the two-limit shape. The other six keep what the menu uses today
+ * (`weekTimeBudgets`, so a household without a saved time doesn't lose the
+ * default of its other days); `null` = no limit that day (the day is left
+ * out).
  */
 export function timeAvailableWithDay(
   timeAvailable: unknown,
@@ -161,8 +221,41 @@ export function timeAvailableWithDay(
   const now = weekTimeBudgets(timeAvailable, user)
   const out: Partial<Record<CookingWeekday, DayTimeBudget>> = {}
   COOKING_WEEKDAYS.forEach((key, d) => {
-    const b = d === day ? budget : now[d]
-    if (b && b.minutes > 0) out[key] = { mode: b.mode, minutes: b.minutes }
+    const b = toDayTimeBudget(d === day ? budget : now[d])
+    if (b) out[key] = b
+  })
+  return out
+}
+
+/**
+ * What Mimo (or the sign-up's free text) says about the time, on top of what
+ * is saved (2026-12-15): only the days it names change, and in a day only
+ * the limit it names — «los jueves, una hora en total» keeps Thursday's
+ * «preparar». 0 takes a limit away (`{ activo: 0, total: 0 }` = no limit
+ * that day). The older shapes say one limit (a plain number, the total;
+ * `{ mode, minutes }`, that one), and with 0 they meant no limit that day.
+ */
+export function mergeTimeAvailable(stored: unknown, said: unknown): Partial<Record<CookingWeekday, DayTimeBudget>> {
+  const incoming = said && typeof said === 'object' && !Array.isArray(said) ? (said as Record<string, unknown>) : {}
+  const out: Partial<Record<CookingWeekday, DayTimeBudget>> = {}
+  COOKING_WEEKDAYS.forEach((key, d) => {
+    const now: { activo?: number; total?: number } = { ...(dayTimeBudget(stored, d) ?? {}) }
+    const raw = incoming[key]
+    const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as { mode?: unknown; minutes?: unknown; activo?: unknown; total?: unknown }) : null
+    if (typeof raw === 'number' || (r && ('mode' in r || 'minutes' in r))) {
+      // An older shape: one limit; 0 meant «no limit that day».
+      const minutes = typeof raw === 'number' ? raw : typeof r?.minutes === 'number' ? r.minutes : 0
+      if (minutes > 0) now[r?.mode === 'activo' ? 'activo' : 'total'] = minutes
+      else {
+        delete now.activo
+        delete now.total
+      }
+    } else if (r) {
+      if (typeof r.activo === 'number') now.activo = r.activo
+      if (typeof r.total === 'number') now.total = r.total
+    }
+    const b = toDayTimeBudget(now)
+    if (b) out[key] = b
   })
   return out
 }
@@ -193,14 +286,29 @@ export function recipeActiveMinutes(r: RecipeTimes): number | null {
 }
 
 /**
- * Does a recipe fit a day's limit? No limit → always. With a limit, the
- * recipe needs the time that limit is about (total or hands-on): a recipe
- * without it does not pass.
+ * Does a recipe fit a day's limits? No limit → always. With both, it keeps
+ * to both (2026-12-15). Each limit needs the time it is about (hands-on or
+ * total): a recipe without it does not pass.
  */
 export function fitsTimeBudget(r: RecipeTimes, budget: DayTimeBudget | null | undefined): boolean {
-  if (!budget || budget.minutes <= 0) return true
-  const minutes = budget.mode === 'activo' ? recipeActiveMinutes(r) : recipeTotalMinutes(r)
-  return minutes != null && minutes <= budget.minutes
+  if (!budget) return true
+  if (budget.activo && budget.activo > 0) {
+    const active = recipeActiveMinutes(r)
+    if (active == null || active > budget.activo) return false
+  }
+  if (budget.total && budget.total > 0) {
+    const total = recipeTotalMinutes(r)
+    if (total == null || total > budget.total) return false
+  }
+  return true
+}
+
+/** Both limits times `factor` (the matcher's «double the day's limit» before none). */
+export function scaleDayTimeBudget(b: DayTimeBudget, factor: number): DayTimeBudget {
+  const out: DayTimeBudget = {}
+  if (b.activo) out.activo = b.activo * factor
+  if (b.total) out.total = b.total * factor
+  return out
 }
 
 // ─── D-1028: 30 minutes of your time, at most ─────────────────────

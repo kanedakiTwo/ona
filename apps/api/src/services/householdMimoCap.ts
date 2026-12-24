@@ -68,6 +68,8 @@ export interface MimoCaps {
   householdEur: number | undefined
   /** The Mimo cap of the household's plan. */
   planEur: number
+  /** Correo comprobado: the person hasn't confirmed their email (Mimo's cap is `MIMO_UNCONFIRMED_CAP_EUR` at most). */
+  unconfirmed?: boolean
 }
 
 /**
@@ -79,7 +81,7 @@ export async function mimoCapsFor(userId: string | null | undefined, db: Db = de
   if (!userId) return { householdEur: undefined, planEur: planMimoCapEur(null) }
   try {
     const [row] = await db
-      .select({ cap: households.mimoCapEur, sub: latestPaidSub })
+      .select({ cap: households.mimoCapEur, sub: latestPaidSub, confirmedAt: users.emailConfirmedAt })
       .from(users)
       .innerJoin(households, eq(households.id, users.primaryHouseholdId))
       .where(eq(users.id, userId))
@@ -87,6 +89,8 @@ export async function mimoCapsFor(userId: string | null | undefined, db: Db = de
     return {
       householdEur: row?.cap != null && row.cap > 0 ? row.cap : undefined,
       planEur: planMimoCapEur(paidPlanOf(row?.sub, now)),
+      // Only a real null: a row read without the column counts as confirmed.
+      ...(row?.confirmedAt === null ? { unconfirmed: true } : {}),
     }
   } catch (err) {
     console.warn('[mimo-cap] household cap read failed, general caps apply:', (err as Error)?.message ?? err)

@@ -11,6 +11,7 @@ import { recordSkillUsage } from '../usageEvents.js'
 import { admitsNotDone, asksOnlyToKnow, claimsAction, lastUserText, partlyDoneNote, READ_ONLY_TOOLS, toolMadeChange, unconfirmedCalls, withoutUnbackedClaims } from './claims.js'
 import { ensureHealthDisclaimer, talksHealthEffects } from './healthGuard.js'
 import { withPromisedAppLink } from './promisedLink.js'
+import { keepSaidWithout } from './saidWithout.js'
 import { maybeAppendInviteOffer, recordInviteOfferAnswer } from '../inviteOffer.js'
 import { maybeAppendFamilyInviteOffer, recordFamilyInviteAnswer } from '../familyInviteMimo.js'
 import { maybeLeftoversQuestion, recordLeftoversAnswer } from '../leftoversQuestion.js'
@@ -563,7 +564,13 @@ export async function runToolLoop(params: {
         // PRO-1427: «no lo he podido hacer» only when a tool failed, saying what.
         return buildResponse(changed ? `${text}\n\n${partlyDoneNote(unconfirmed)}` : withoutUnbackedClaims(text, unconfirmed), executed, usage, flags)
       }
-      return buildResponse(text, executed, usage, flags)
+      // PRO-1537: «sin sal queda muy rica» and the recipe it just put in the menu has salt.
+      const kept = await keepSaidWithout(text, executed, params.ctx).catch((err) => {
+        console.warn('[assistant] said-without check failed (ignored):', err?.message ?? err)
+        return { text, fixed: false }
+      })
+      if (kept.fixed) flags.push('said_without_fixed')
+      return buildResponse(kept.text, executed, usage, flags)
     }
 
     console.log(`[assistant] round ${round}: ${toolUses.map((t) => t.name).join(', ')}`)

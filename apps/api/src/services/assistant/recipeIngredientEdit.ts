@@ -141,7 +141,7 @@ export function recipeQuantity(quantity: number, unit: string | null | undefined
 }
 
 /** Words of a name, without accents, case or a plural «s» («Patatas» → «patata»). */
-function nameWords(s: string): string[] {
+export function nameWords(s: string): string[] {
   return normalizeText(s)
     .split(/[^a-z0-9ñ]+/)
     .filter(Boolean)

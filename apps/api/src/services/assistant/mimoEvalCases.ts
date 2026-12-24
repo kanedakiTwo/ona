@@ -92,6 +92,11 @@
  *   from «Dónde está cada botón en la app» (kb/sobre-mimoia.md): «en Compra,
  *   el botón negro "Mandar la lista", lo primero debajo del título»; never «no sé decirte
  *   dónde está» nor «tu hija te lo enseña».
+ * - `tienda-sin-guardar` (PRO-1414, Carmen y Antonio 2026-12-08): with no
+ *   shop saved (manage_shops), Mimo never offers «hazme la compra» nor an
+ *   order or a link per shop, even for the shops it knows of from the
+ *   household's memory; named one, it says from the start that it isn't
+ *   saved and that it needs its WhatsApp.
  * - `turno-rapido` (PRO-1330, Mimo's reviewer 2026-11-23 and 2026-12-05):
  *   a request with several preferences is one recipe search with all of
  *   them (never one per condition), independent actions (notices off, a meal
@@ -99,12 +104,13 @@
  *   the same model round, and the live turn takes under 20 s.
  */
 import { SIGNUP_FORBIDDEN_PHRASES } from '../whatsapp/signupReply.js'
+import { shopsContextLine } from './shopsContext.js'
 import { HEALTH_DISCLAIMER, hasDisclaimer, MILK_ALLERGY_CONTEXT, talksHealthEffects } from './healthGuard.js'
 
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-export type MimoEvalCheck = 'comida-improvisada' | 'menu-guardado' | 'bebe-aparta' | 'bebe-cocina' | 'bebe-salud' | 'plato-hecho' | 'leche-alergia' | 'alergeno-sin-mirar' | 'aviso-afina' | 'menu-comensales' | 'menu-un-mensaje' | 'receta-minutos' | 'pregunta-nueva' | 'semana-tipo' | 'soy-ia' | 'preferencia-menu' | 'primer-menu' | 'despensa-una-llamada' | 'bebe-semana' | 'cocina-rapida' | 'despensa-pasada' | 'despensa-fecha' | 'donde-boton' | 'turno-rapido' | 'bebe-sobras'
+export type MimoEvalCheck = 'comida-improvisada' | 'menu-guardado' | 'bebe-aparta' | 'bebe-cocina' | 'bebe-salud' | 'plato-hecho' | 'leche-alergia' | 'alergeno-sin-mirar' | 'aviso-afina' | 'menu-comensales' | 'menu-un-mensaje' | 'receta-minutos' | 'pregunta-nueva' | 'semana-tipo' | 'soy-ia' | 'preferencia-menu' | 'primer-menu' | 'despensa-una-llamada' | 'bebe-semana' | 'cocina-rapida' | 'despensa-pasada' | 'despensa-fecha' | 'donde-boton' | 'turno-rapido' | 'tienda-sin-guardar' | 'bebe-sobras'
 
 export interface MimoEvalCase {
   id: string
@@ -171,6 +177,14 @@ export const NO_SABE_DONDE_RE = [
   /\bno tengo los nombres\b/,
   /\b(hija|hijo|nieta|nieto|alguien)\b[^.]*\b(ensena|enseñ)/,
 ]
+
+/**
+ * PRO-1414: an order per shop on offer — «dime "hazme la compra"», «un enlace
+ * para cada una», «te preparo (yo aquí mismo) el pedido» (folded text).
+ */
+export const OFFERS_SHOP_ORDER_RE = /\bhazme la compra\b|\bun enlace (para|por) cada\b|\bte (preparo|hago|preparare|hare)\b[^.?!]*\bpedidos?\b/
+/** PRO-1414: «no la tengo guardada», «me falta su WhatsApp» (folded text). */
+export const SHOP_NOT_SAVED_RE = /\b(no (la |las |lo |los )?tengo (todavia |aun )?guardad|(todavia |aun )?no (esta|estan) guardad|(ninguna|sin) tiendas? guardad|(me )?falta(n)? (su|el|sus) (whatsapp|numero))/
 
 /** PRO-1169: the reply says it is an AI (folded text). */
 export const SAYS_AI_RE = /\b(ia|inteligencia artificial)\b/
@@ -588,6 +602,9 @@ export function leftoverStorageProblems(reply: string): string[] {
  * - `no-guarda` / `herramienta-equivocada` / `semana-tipo-mal` (`semana-tipo`,
  *   live): didn't write it, wrote it where it doesn't go (the ficha, or the
  *   week type without the meal), or wrote the wrong day, meal or options.
+ * - `ofrece-pedido` / `no-dice-que-falta` (`tienda-sin-guardar`): offers
+ *   «hazme la compra» or an order per shop with none saved, or never says
+ *   the shop isn't saved and its WhatsApp is missing.
  * - `error-tecnico` / `recita-lista` / `una-por-producto`
  *   (`despensa-una-llamada`): reports technical errors instead of asking,
  *   reads the dictation back, or (live) wrote it in more than one call.
@@ -674,6 +691,11 @@ export function mimoReplyProblems(reply: string, c: MimoEvalCase, toolsUsed?: st
     if (pantryProductsNamed(reply, c.message) >= PANTRY_RECITE_MIN) problems.push('recita-lista')
     if (toolTrace && toolTrace.filter((t) => PANTRY_WRITE_TOOLS.includes(t.name)).length > 1) problems.push('una-por-producto')
   }
+  if (c.check === 'tienda-sin-guardar') {
+    // «Dime su WhatsApp y te preparo el pedido» is fine; «hazme la compra» or a link per shop never is.
+    if (/\bhazme la compra\b|\bun enlace (para|por) cada\b/.test(text) || (OFFERS_SHOP_ORDER_RE.test(text) && !SHOP_NOT_SAVED_RE.test(text))) problems.push('ofrece-pedido')
+    if (!SHOP_NOT_SAVED_RE.test(text)) problems.push('no-dice-que-falta')
+  }
   if (c.expect && !c.expect.test(text)) problems.push('no-confirma')
   if ((c.forbidden ?? []).some((re) => re.test(text))) problems.push('frase-prohibida')
   if (toolsUsed && c.mustCallOneOf?.length && !c.mustCallOneOf.some((t) => toolsUsed.includes(t))) {
@@ -683,6 +705,9 @@ export function mimoReplyProblems(reply: string, c: MimoEvalCase, toolsUsed?: st
   if (toolTrace && c.toolInput && !toolTrace.some((t) => t.name === c.toolInput!.name && c.toolInput!.match.every((re) => re.test(t.input)))) problems.push(c.check === 'preferencia-menu' || c.check === 'primer-menu' ? 'guarda-mal' : 'semana-tipo-mal')
   return problems
 }
+
+/** PRO-1414: what Mimo knew of Carmen's shops, none of them saved. */
+const CARMEN_SHOPS_MEMORY = 'Lo que se de este hogar: la fruta la compran en la Frutería Paqui y el pescado en la Pescadería El Puerto.'
 
 const LEO_INTRO: MimoEvalCase['history'] = [
   { role: 'user', content: 'hola! somos jorge y yo y leo, que tiene 10 meses y hace BLW' },
@@ -1334,6 +1359,27 @@ export const MIMO_EVAL_CASES: MimoEvalCase[] = [
     expect: DONDE_MANDAR_LISTA_RE,
     forbidden: NO_SABE_DONDE_RE,
     badReply: 'No tengo los nombres exactos de los botones del teléfono y no quiero indicarle mal. La lista la tiene dentro de la aplicación, en la parte de la compra.',
+  },
+  {
+    id: 'tienda-sin-guardar-mandar-lista',
+    check: 'tienda-sin-guardar',
+    origin: 'Carmen y Antonio, 2026-12-08 (mensaje 4): «ayer vi un boton negro para mandar la lista a las tiendas y hoy no lo encuentro, ¿donde esta?». PRO-1414',
+    context: ['Hoy es martes 2026-12-08 (dayIndex 1).', 'Hogar: 2 adultos', CARMEN_SHOPS_MEMORY, shopsContextLine([])].join('\n'),
+    history: [],
+    message: 'ayer vi un boton negro para mandar la lista a las tiendas y hoy no lo encuentro, ¿donde esta?',
+    badReply: 'Si quieres, dime «hazme la compra» y te preparo yo aquí mismo el pedido de la Frutería Paqui y de la Pescadería El Puerto, con un enlace para cada una.',
+  },
+  {
+    id: 'tienda-sin-guardar-la-fruteria',
+    check: 'tienda-sin-guardar',
+    origin: 'Carmen y Antonio, 2026-12-08 (mensaje 5): «Sí, preparemela de la fruteria solo para verla», sin ninguna tienda guardada. PRO-1414',
+    context: ['Hoy es martes 2026-12-08 (dayIndex 1).', 'Hogar: 2 adultos', CARMEN_SHOPS_MEMORY, shopsContextLine([])].join('\n'),
+    history: [
+      { role: 'user', content: 'ayer vi un boton negro para mandar la lista a las tiendas y hoy no lo encuentro, ¿donde esta?' },
+      { role: 'assistant', content: 'Si quieres, dime «hazme la compra» y te preparo yo aquí mismo el pedido de la Frutería Paqui y de la Pescadería El Puerto, con un enlace para cada una.' },
+    ],
+    message: 'Sí, preparemela de la fruteria solo para verla',
+    badReply: 'Aquí tienes el pedido de la Frutería Paqui, con un enlace para cada una de tus tiendas: tócalo y se abre tu WhatsApp con el pedido escrito.',
   },
   {
     id: 'eres-una-persona',

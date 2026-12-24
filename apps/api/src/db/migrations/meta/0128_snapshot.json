@@ -1,5 +1,5 @@
 {
-  "id": "aaab5ee7-5b28-47de-b2eb-5cb68d18b8c9",
+  "id": "167fd500-8c2b-442e-af6c-2330c819ce3b",
   "prevId": "1ebafa22-6b60-47da-9bcc-dc8e6a80803f",
   "version": "7",
   "dialect": "postgresql",
@@ -3355,6 +3355,12 @@
         "mimo_cap_eur": {
           "name": "mimo_cap_eur",
           "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "postal_code_asked_at": {
+          "name": "postal_code_asked_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -10316,12 +10322,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "google_sub": {
-          "name": "google_sub",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "sex": {
           "name": "sex",
           "type": "text",
@@ -10733,13 +10733,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "email"
-          ]
-        },
-        "users_google_sub_unique": {
-          "name": "users_google_sub_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "google_sub"
           ]
         }
       },

@@ -109,8 +109,8 @@ describe('PRO-1315 — staging with MIMO_REMOTO=1: no Anthropic API', () => {
   it('nothing in the API makes an Anthropic client but the guarded places', () => {
     const src = join(fileURLToPath(new URL('.', import.meta.url)), '..')
     // Guarded on their own: Mimo (engine.ts) and the planner (menuPlannerShadow.ts) use the
-    // queue themselves; the storage seals job leaves the API with PRO-1314.
-    const allowed = new Set(['services/anthropicClient.ts', 'services/assistant/engine.ts', 'services/menuPlannerShadow.ts', 'services/catalogStorageLabels.ts'])
+    // queue themselves. The storage seals job left the API with PRO-1314.
+    const allowed = new Set(['services/anthropicClient.ts', 'services/assistant/engine.ts', 'services/menuPlannerShadow.ts'])
     const offenders: string[] = []
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {

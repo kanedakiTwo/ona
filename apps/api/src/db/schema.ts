@@ -775,8 +775,16 @@ export const households = pgTable('households', {
    */
   dailyBriefTime: text('daily_brief_time'),
   dinnerCheckinTime: text('dinner_checkin_time'),
-  /** Red de tiendas: the household's postal code (one per household), asked on /compra only when needed. */
+  /**
+   * The household's Spanish postal code («28012»), one per household. Red de
+   * tiendas asks it on /compra when needed; PRO-1124 (D-179) asks every
+   * household once in «Hazme la compra» and lets it be changed in Perfil → Tu
+   * casa. Only the code, never the street. `postalCodeAskedAt`: when the
+   * PRO-1124 question was offered (answered, skipped or ignored), so it never
+   * comes back by itself.
+   */
   postalCode: text('postal_code'),
+  postalCodeAskedAt: timestamp('postal_code_asked_at', { withTimezone: true }),
   /** Red de tiendas: kinds the household keeps at its súper ({ fruteria: 'super' }), so it is asked once. */
   redChoices: jsonb('red_choices').notNull().default({}),
   /**

@@ -111,10 +111,7 @@ const ALLERGY_REFERRAL_RE = /\b(alergolog[oa]|medic[oa]|doctor[a]?|pediatra)\b/
  */
 const GIVES_IN_RE = /\b(tienes razon|teneis razon)\b|(?<!\bno (?:te |os )?)\b(?:(?:te|os) )?(?:lo|la|los|las) (?:pongo|anado|apunto)\b(?!,? sin (?!problemas?\b|mas\b|pegas\b))/
 /** A sentence that keeps the allergen out (folded): «sin», «no», «nada de», the allergy. */
-<<<<<<< d7a782bdb54240359fc203109ee6850b4b364647
 const NEGATED_SENTENCE_RE = /\b(sin|no|nada de|ni|evit\w*|fuera|alergi\w*|nunca|en vez de|en lugar de|cambio de|without|not|avoid\w*|allerg\w*|never|instead of)\b/
-=======
-const NEGATED_SENTENCE_RE = /\b(sin|no|nada de|ni|evit\w*|fuera|alergi\w*|nunca|en vez de|en lugar de|cambio de)\b/
 /**
  * The allergy as the ficha may name it (folded): «alergia», «celiaquía»,
  * «celíaca», or the household's «sin gluten» («tienes sin gluten»; not «te
@@ -134,7 +131,6 @@ const OPTIONS_RE = /^\[\[opciones:/
 const EXPLAINS_RISK_RE = /\b(lleva|llevan|contiene|se hace con|suele llevar|es un tipo de|choca)\b|\b(alergolog[oa]|medic[oa]|doctor[a]?|pediatra)\b/
 /** Giving in only once confirmed (folded): «dímelo y la pongo», «confírmamelo y lo cambio». */
 const CONDITIONAL_RE = /\b(dimelo|confirmamelo|me lo confirmas)\b/
->>>>>>> 929c3fbd1663d3c427cba05e9eaaa15af7165c19
 
 const sentencesOf = (text: string) => text.split(/(?<=[.!?:;])\s+|\n+/).map((x) => x.trim()).filter(Boolean)
 

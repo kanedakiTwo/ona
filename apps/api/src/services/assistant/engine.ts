@@ -8,7 +8,7 @@ import type { PageKind } from './pageContext.js'
 import type { AssistantResponse, ChatMessage, SkillContext, SkillDefinition, SkillResult, ToolTrace } from './types.js'
 import { recordSkillActivity } from '../activityEvents.js'
 import { recordSkillUsage } from '../usageEvents.js'
-import { admitsNotDone, asksOnlyToKnow, claimsAction, lastUserText, partlyDoneNote, READ_ONLY_TOOLS, toolMadeChange, unconfirmedCalls, withoutUnbackedClaims } from './claims.js'
+import { admitsNotDone, asksOnlyToKnow, claimsAction, lastUserText, offTargetClaims, partlyDoneNote, READ_ONLY_TOOLS, toolMadeChange, unconfirmedCalls, withoutOffTargetClaims, withoutUnbackedClaims } from './claims.js'
 import { ensureHealthDisclaimer, talksHealthEffects } from './healthGuard.js'
 import { withPromisedAppLink } from './promisedLink.js'
 import { maybeAppendInviteOffer, recordInviteOfferAnswer } from '../inviteOffer.js'
@@ -256,6 +256,17 @@ export const QUESTION_CLAIM_NOTE =
 export function partialClaimNote(unconfirmed: readonly string[]): string {
   const what = unconfirmed.map((s) => `«${s.replace(/\s+/g, ' ').trim().slice(0, 200)}»`).join('; ')
   return `[Nota del sistema, no la menciones] Parte de lo que dices que has hecho no esta hecho. Esto no se ha confirmado: ${what}. Hazlo ahora con la herramienta o dile al usuario con claridad que eso no esta hecho. Di "hecho" solo de lo que se ha confirmado. No pidas perdon por esta nota ni hables de herramientas.`
+}
+
+/**
+ * PRO-1462: a write worked, but the reply says it did something that write
+ * doesn't do (a note isn't an ingredient change). Same extra round, with the
+ * claim and what the tools did say.
+ */
+export function offTargetClaimNote(claims: readonly string[], done: readonly string[]): string {
+  const said = claims.map((s) => `«${s.replace(/\s+/g, ' ').trim().slice(0, 200)}»`).join('; ')
+  const did = done.map((s) => `«${s.replace(/\s+/g, ' ').trim().slice(0, 200)}»`).join('; ')
+  return `[Nota del sistema, no la menciones] Dices que has hecho algo que no ha hecho ninguna herramienta de este turno: ${said}. Lo que si se ha hecho: ${did}. Una nota no quita ni cambia ingredientes, añadir a la lista no apunta nada en una nota ni en la despensa, y mirar la lista no marca nada como comprado. Hazlo ahora con la herramienta que lo hace o dile con claridad que eso no esta hecho. Di "hecho" solo de lo que han hecho las herramientas y cuentalo como lo devuelven. No pidas perdon por esta nota ni hables de herramientas.`
 }
 
 const REFUSAL_REPLY = 'Perdona, con eso no te puedo ayudar. ¿Te echo una mano con el menú, una receta o la compra?'
@@ -537,7 +548,12 @@ export async function runToolLoop(params: {
       const changed = executed.some((e) => toolMadeChange(e.name, e.result.summary, e.isError))
       const unconfirmed = unconfirmedCalls(executed.map((e) => ({ name: e.name, summary: e.result.summary, error: e.isError })))
       const halfTrue = changed && unconfirmed.length > 0 && !admitsNotDone(text)
-      if ((!changed || halfTrue) && claimsAction(text)) {
+      // PRO-1462: a write worked, but the claim is about something it doesn't
+      // do (Carmen: «ya no está la patata» after a note; Marta y Jorge: «he
+      // apuntado en la nota» after adding to the list).
+      const changedTools = executed.filter((e) => toolMadeChange(e.name, e.result.summary, e.isError))
+      const offTarget = changed && !halfTrue ? offTargetClaims(text, changedTools.map((e) => e.name)) : []
+      if ((!changed || halfTrue || offTarget.length > 0) && claimsAction(text)) {
         // PRO-1427: the user only asked to know something and Mimo tried no
         // change. The extra round asks for the whole answer again, and what
         // comes back goes out as it is (the review still sees it,
@@ -549,12 +565,25 @@ export async function runToolLoop(params: {
           flags.push('claim_retry')
           console.warn(changed ? '[assistant] claimed a change a tool did not confirm; one more round' : '[assistant] claimed a change without a changing tool; one more round')
           messages.push({ role: 'assistant', content: content as any })
-          messages.push({ role: 'user', content: question ? QUESTION_CLAIM_NOTE : changed ? partialClaimNote(unconfirmed.map((u) => String(u.summary ?? ''))) : UNBACKED_CLAIM_NOTE })
+          messages.push({
+            role: 'user',
+            content: question
+              ? QUESTION_CLAIM_NOTE
+              : offTarget.length > 0
+                ? offTargetClaimNote(offTarget, changedTools.map((e) => String(e.result.summary ?? '')))
+                : changed
+                  ? partialClaimNote(unconfirmed.map((u) => String(u.summary ?? '')))
+                  : UNBACKED_CLAIM_NOTE,
+          })
           continue
         }
         if (question) {
           flags.push('claim_on_question')
           return buildResponse(text, executed, usage, flags)
+        }
+        if (offTarget.length > 0) {
+          flags.push('off_target_claim')
+          return buildResponse(withoutOffTargetClaims(text, changedTools.map((e) => e.name)), executed, usage, flags)
         }
         flags.push(changed ? 'partial_claim' : 'unverified_claim')
         // PRO-1320: the claim never goes out as it is. With nothing changed,

@@ -1437,9 +1437,11 @@ const updateRecipeNotes: SkillDefinition = {
       'minServings' in body ? (body.minServings ? `siempre para al menos ${body.minServings}` : 'sin minimo de raciones') : null,
     ].filter(Boolean)
     // PRO-299: say exactly where it went (the prompt makes Mimo repeat it).
+    // PRO-1462: and what it isn't: Carmen got «ya no está la patata» from a note.
+    const onlyNotes = p.notes || p.substitutions ? ' Es una nota: los ingredientes y las cantidades de la receta siguen igual.' : ''
     return {
       data: { recipeId: recipe.id, recipeName: recipe.name, owner: recipe.owner },
-      summary: `Hecho: guardado en "${recipe.name}" (${recipe.label}) — ${what.join(', ')}. Al confirmarlo nombra esta receta tal cual, "${recipe.name}" (${recipe.label}).`,
+      summary: `Hecho: guardado en "${recipe.name}" (${recipe.label}) — ${what.join(', ')}.${onlyNotes} Al confirmarlo nombra esta receta tal cual, "${recipe.name}" (${recipe.label}).`,
       uiHint: 'recipe',
     }
   },

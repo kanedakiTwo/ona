@@ -7,7 +7,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { CLAUDE_MODEL } from '../config/models.js'
 import { runToolLoop, MAX_TOOL_ROUNDS, ASSISTANT_MODEL, TRUNCATED_NOTE, UNBACKED_CLAIM_NOTE, QUESTION_CLAIM_NOTE, claimsAction, partialClaimNote, withLastMessageCached } from '../services/assistant/engine.js'
-import { asksOnlyToKnow, couldNotReply, lastUserText, NOT_DONE_REPLY, NOT_YET_DONE_REPLY, partlyDoneNote, PARTLY_DONE_NOTE, toolMadeChange, unconfirmedCalls, whatFailed, withoutUnbackedClaims } from '../services/assistant/claims.js'
+import { asksOnlyToKnow, claimTargets, couldNotReply, lastUserText, NOT_DONE_REPLY, NOT_YET_DONE_REPLY, partlyDoneNote, PARTLY_DONE_NOTE, toolMadeChange, unconfirmedCalls, offTargetClaims, whatFailed, withoutOffTargetClaims, withoutUnbackedClaims } from '../services/assistant/claims.js'
 import type { SkillDefinition } from '../services/assistant/types.js'
 
 const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
@@ -494,6 +494,83 @@ describe('withoutUnbackedClaims (PRO-1320)', () => {
     expect(claimsAction('La he pasado al lunes.')).toBe(true)
     expect(claimsAction('Ya está hecho.')).toBe(true)
     expect(claimsAction('He pasado por alto que Leo no come embutido, perdona.')).toBe(false)
+  })
+})
+
+// PRO-1462 (hogares de prueba, 2026-12-12 a 2026-12-24): «hecho» again. Ruiz
+// got «Arreglado» with only `get_shopping_list`; Carmen, «ya no está la
+// patata» after a note; Marta y Jorge, «he apuntado en la nota» after
+// `add_shopping_items`. A write that ran backs only what it does.
+describe('a «Hecho» says only what the tool did (PRO-1462)', () => {
+  const write = (name: string, summary: string): SkillDefinition => ({ ...skill(name, 'text'), handler: vi.fn(async () => ({ data: null, summary, uiHint: 'text' as const })) })
+  const NOTE_DONE = 'Hecho: guardado en "Crema de calabacín" (su receta) — nota. Es una nota: los ingredientes y las cantidades de la receta siguen igual.'
+
+  it('Ruiz: «Arreglado. En casa ya están la levadura química aparte…» with only get_shopping_list', async () => {
+    const claim = 'Arreglado. En casa ya están la levadura química aparte de la de panadería.'
+    expect(claimsAction(claim)).toBe(true)
+    expect(claimsAction('He tachado los 2 paquetes de pan de molde.')).toBe(true)
+    const f = fakeClient([tools({ id: 'l1', name: 'get_shopping_list' }), text(claim), text(claim)])
+    const r = await runToolLoop(base(f.client, [skill('get_shopping_list', 'text')]))
+    // The state it describes stays (it may be what the list says); «Arreglado» goes.
+    expect(r.message).toBe(`En casa ya están la levadura química aparte de la de panadería.\n\n${NOT_YET_DONE_REPLY}`)
+    expect(r.corrections).toEqual(['claim_retry', 'unverified_claim'])
+  })
+
+  it('Carmen: «ya no está la patata» after update_recipe_notes → one more round, and never goes out as it is', async () => {
+    const claim = 'Hecho: en su receta «Crema de calabacín» ya no está la patata. Lleva coliflor en su lugar. ¿Te paso los pasos?'
+    const f = fakeClient([tools({ id: 'n1', name: 'update_recipe_notes' }), text(claim), text(claim)])
+    const r = await runToolLoop(base(f.client, [write('update_recipe_notes', NOTE_DONE)]))
+    const note = JSON.stringify(f.calls[2].messages.at(-1))
+    expect(note).toContain('no ha hecho ninguna herramienta')
+    expect(note).toContain('ya no está la patata')
+    expect(note).toContain('los ingredientes y las cantidades de la receta siguen igual')
+    expect(r.message).toBe('¿Te paso los pasos?\n\nOjo: aún no he cambiado los ingredientes de la receta. ¿Lo hago ahora?')
+    expect(r.corrections).toEqual(['claim_retry', 'off_target_claim'])
+  })
+
+  it('Carmen, the extra round fixed: the note, said as a note, goes out as it is', async () => {
+    const claim = 'Hecho: en su receta «Crema de calabacín» ya no está la patata.'
+    const honest = 'He apuntado en la nota de «Crema de calabacín» que va con coliflor en vez de patata; los ingredientes siguen igual. ¿Quieres que los cambie?'
+    const f = fakeClient([tools({ id: 'n1', name: 'update_recipe_notes' }), text(claim), text(honest)])
+    const r = await runToolLoop(base(f.client, [write('update_recipe_notes', NOTE_DONE)]))
+    expect(r.message).toBe(honest)
+    expect(r.corrections).toEqual(['claim_retry'])
+  })
+
+  it('Carmen, with change_recipe_ingredients: the claim is backed', async () => {
+    const claim = 'Hecho: en su receta «Crema de calabacín» ya no está la patata. Lleva coliflor en su lugar.'
+    const f = fakeClient([tools({ id: 'c1', name: 'change_recipe_ingredients' }), text(claim)])
+    const r = await runToolLoop(base(f.client, [write('change_recipe_ingredients', 'Hecho: en "Crema de calabacín", patata → coliflor 75 g.')]))
+    expect(r.message).toBe(claim)
+    expect(r.corrections).toEqual([])
+  })
+
+  it('Marta y Jorge: «he apuntado en la nota…» with only add_shopping_items', async () => {
+    const claim = 'Hecho: he apuntado en la nota de «Patatas guisadas con pollo» (tu receta) cómo hacer la ración de Leo. También he añadido 2 calabacines a la lista.'
+    const f = fakeClient([tools({ id: 'a1', name: 'add_shopping_items' }), text(claim), text(claim)])
+    const r = await runToolLoop(base(f.client, [write('add_shopping_items', 'Hecho: añadido a la lista: calabacín (2).')]))
+    expect(r.message).toBe('También he añadido 2 calabacines a la lista.\n\nOjo: aún no he cambiado la nota. ¿Lo hago ahora?')
+    expect(r.corrections).toEqual(['claim_retry', 'off_target_claim'])
+  })
+
+  it('a «Hecho:» list: only the lines no tool backs go, and the header with them when none is left', () => {
+    expect(withoutOffTargetClaims('Hecho:\n- Nota en «Patatas guisadas»: la ración de Leo\n- Calabacín (2) a la lista', ['add_shopping_items']))
+      .toBe('Hecho:\n- Calabacín (2) a la lista\n\nOjo: aún no he cambiado la nota. ¿Lo hago ahora?')
+    expect(withoutOffTargetClaims('Hecho:\n- Marcados como comprados: arroz y alubias', ['update_memory']))
+      .toBe('Ojo: aún no he cambiado la lista de la compra. ¿Lo hago ahora?')
+  })
+
+  it('what each claim names and which tools back it', () => {
+    expect(claimTargets('En su receta ya no está la patata.')).toEqual(['ingredients'])
+    expect(claimTargets('He apuntado en la nota de la receta que va sin patata.')).toEqual(['note'])
+    expect(claimTargets('He descontado los ingredientes de la despensa.')).toEqual(['pantry'])
+    expect(claimTargets('Hecho, marcados como comprados: arroz, alubias.')).toEqual(['shopping'])
+    expect(claimTargets('He cambiado la cena del jueves por lentejas.')).toEqual([])
+    expect(offTargetClaims('Hecho: he descontado de la despensa el arroz y los huevos.', ['log_cooked'])).toEqual([])
+    expect(offTargetClaims('Hecho: he quitado el muslo de pollo de lo que tenéis en casa.', ['update_pantry'])).toEqual([])
+    expect(offTargetClaims('Hecho: he quitado la patata de los ingredientes.', ['update_recipe_notes'])).toEqual(['Hecho: he quitado la patata de los ingredientes.'])
+    // An honest «no lo he cambiado» isn't a claim to take back.
+    expect(offTargetClaims('La nota no la he guardado.', ['add_shopping_items'])).toEqual([])
   })
 })
 

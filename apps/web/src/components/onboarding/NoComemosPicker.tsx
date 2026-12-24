@@ -16,7 +16,9 @@
  * 3. «¿Y algo que no os guste nada?»: a box whose entries become tags with an
  *    «×», saved as dislikes with no permission. An allergen or a health word
  *    asks «¿Es alergia o intolerancia?» first; a diet marks its chip; a
- *    religious diet goes to halal (`dislikeKind`).
+ *    religious diet goes to halal (`dislikeKind`). It has the microphone of
+ *    «¿Qué soléis cocinar en casa?» (PRO-1506): «nada de coliflor» is the
+ *    tag «coliflor» (`saidDislikes`).
  */
 import { useEffect, useState, type KeyboardEvent } from "react"
 import { X } from "lucide-react"
@@ -34,7 +36,8 @@ import {
 } from "@ona/shared"
 import { cn } from "@/lib/utils"
 import { ConsentLine } from "@/components/ConsentLine"
-import { MAX_TAG, isOtherDiet, otherDiet, type NoComemosConsent, type NoComemosValue } from "@/lib/noComemos"
+import { DictateMic } from "./DictateMic"
+import { MAX_TAG, isOtherDiet, otherDiet, saidDislikes, type NoComemosConsent, type NoComemosValue } from "@/lib/noComemos"
 
 export { pendingDislike, restrictionsToSave, type NoComemosConsent, type NoComemosValue } from "@/lib/noComemos"
 
@@ -75,6 +78,8 @@ export function NoComemosPicker({
   const [dietOther, setDietOther] = useState("")
   /** «¿Es alergia o intolerancia?» about what was typed in the dislikes box. */
   const [asking, setAsking] = useState<{ text: string; preset: string | null } | null>(null)
+  /** The microphone of the dislikes box is recording or transcribing. */
+  const [micBusy, setMicBusy] = useState(false)
 
   function addAllergy(v: NoComemosValue, a: string): NoComemosValue {
     if (!consent.health) setHealthLine("open")
@@ -159,6 +164,30 @@ export function NoComemosPicker({
     return true
   }
 
+  /**
+   * What was said into the microphone, all at once (each tag as if typed):
+   * the first allergen asks, any other is left in the box to ask after it.
+   */
+  function addSaid(said: string) {
+    let v = value
+    let ask: { text: string; preset: string | null } | null = null
+    const later: string[] = []
+    for (const t of saidDislikes(said)) {
+      const kind = dislikeKind(t)
+      if (kind.kind === "diet" || kind.kind === "religion") {
+        const d = kind.kind === "diet" ? kind.diet : "halal"
+        if (d === "halal" && !consent.religion) setReligionLine("open")
+        if (!v.diets.includes(d)) v = { ...v, diets: [...v.diets, d] }
+      } else if (kind.kind === "allergy") {
+        if (ask || asking) later.push(t)
+        else ask = { text: t, preset: kind.preset }
+      } else if (!v.dislikes.includes(t)) v = { ...v, dislikes: [...v.dislikes, t] }
+    }
+    if (v !== value) onChange(v)
+    if (ask) setAsking(ask)
+    if (later.length) onTyped([typed.trim(), ...later].filter(Boolean).join(", "))
+  }
+
   function answerAsking(isAllergy: boolean) {
     if (!asking) return
     if (isAllergy) onChange(addAllergy(value, asking.preset ?? asking.text))
@@ -179,7 +208,8 @@ export function NoComemosPicker({
   const waiting =
     (healthLine === "open" && healthData && !consent.health) ||
     (religionLine === "open" && value.diets.includes("halal") && !consent.religion) ||
-    asking !== null
+    asking !== null ||
+    micBusy
   useEffect(() => onPendingChange?.(waiting), [waiting, onPendingChange])
   const otherAllergies = value.allergies.filter((a) => !ALLERGY_PRESETS.some((p) => p.value === a))
 
@@ -318,6 +348,7 @@ export function NoComemosPicker({
           className="h-9 min-w-[10rem] flex-1 bg-transparent px-1.5 text-[15px] text-ink placeholder:text-ink-light focus:outline-none"
         />
       </div>
+      <DictateMic onSaid={addSaid} onBusyChange={setMicBusy} label="Decir en voz alta lo que no os gusta" lineTestId="no-gusta-voice-line" />
       {asking && (
         <div role="group" aria-label="¿Es alergia o intolerancia?" data-testid="allergy-question" className="mt-3 rounded-2xl bg-cream-deep p-3.5">
           <p className="text-[14px] text-ink">

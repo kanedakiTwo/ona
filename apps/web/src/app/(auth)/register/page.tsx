@@ -18,6 +18,7 @@ import { FieldMark, RequiredNote } from "@/components/FieldLabel"
 import { useAuth } from "@/lib/auth"
 import { NEWSLETTER_OPT_IN_HINT, NEWSLETTER_OPT_IN_LABEL, suggestEmailFix } from "@ona/shared"
 import { signupAttributionForRegister } from "@/lib/signupAttribution"
+import { REGISTER_PASSWORD_HINT, registerErrorView, registerFieldErrors, type RegisterField, type RegisterFieldErrors } from "@/lib/registerErrors"
 
 const HERO_IMG = "https://images.unsplash.com/photo-1466637574441-749b8f19452f?w=1200&q=85&auto=format&fit=crop"
 
@@ -43,6 +44,19 @@ export default function RegisterPage() {
     if (user) router.replace(nextFromLocation() ?? reviewerHome(user.role) ?? "/menu")
   }, [isLoading, user, router])
   const [error, setError] = useState<string | null>(null)
+  // PRO-1505: what is wrong, in Spanish, under each field (checked before sending, and from a 400).
+  const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({})
+  // Once a field shows a message it follows what is typed («te faltan 2», then gone).
+  function recheck(field: RegisterField, value: string) {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev
+      const next = { ...prev }
+      const problem = registerFieldErrors({ username, email, password, [field]: value })[field]
+      if (problem) next[field] = problem
+      else delete next[field]
+      return next
+    })
+  }
   // Closed beta (PRO-27): no invitation → point to the waitlist.
   const [closedBeta, setClosedBeta] = useState(false)
   // PRO-1351: the email already has an account (only said past the beta gate) → a way in.
@@ -85,6 +99,10 @@ export default function RegisterPage() {
     setError(null)
     setClosedBeta(false)
     setEmailTaken(null)
+    const values = { username, email, password }
+    const problems = registerFieldErrors(values)
+    setFieldErrors(problems)
+    if (Object.keys(problems).length > 0) return
     setIsSubmitting(true)
     try {
       const next = nextFromLocation()
@@ -107,7 +125,9 @@ export default function RegisterPage() {
         setEmailTaken(err.message)
         return
       }
-      setError(err instanceof Error ? err.message : "Error al registrarse")
+      const view = registerErrorView(err, values)
+      setFieldErrors(view.fields)
+      setError(view.message)
     } finally {
       setIsSubmitting(false)
     }
@@ -150,7 +170,8 @@ export default function RegisterPage() {
         }
       />
 
-      <form onSubmit={handleSubmit} className="mt-7 flex flex-col gap-5">
+      {/* noValidate: the browser's own bubbles («Incluye un signo @…») are replaced by ours under each field. */}
+      <form onSubmit={handleSubmit} noValidate className="mt-7 flex flex-col gap-5">
         {closedBeta && (
           <div
             role="alert"
@@ -225,7 +246,17 @@ export default function RegisterPage() {
         {/* 23-nov: the email is what people type to log in, so it is the «username» the
             password manager saves with the password (with the nickname there, iPhone's
             Keychain never filled the login form). */}
-        <AuthField label="Tu nombre" value={username} onChange={setUsername} autoFocus autoComplete="nickname" />
+        <AuthField
+          label="Tu nombre"
+          value={username}
+          onChange={(v) => {
+            setUsername(v)
+            recheck("username", v)
+          }}
+          autoFocus
+          autoComplete="nickname"
+          error={fieldErrors.username}
+        />
 
         <AuthField
           label="Email"
@@ -235,6 +266,7 @@ export default function RegisterPage() {
             if (emailFixed) return
             setEmail(v)
             setEmailFix(null)
+            recheck("email", v)
           }}
           onBlur={() => {
             if (!emailFixed) setEmailFix(suggestEmailFix(email))
@@ -242,6 +274,7 @@ export default function RegisterPage() {
           autoComplete="username"
           readOnly={emailFixed}
           hint={emailFixed ? "Es el correo de tu invitación: no se puede cambiar." : undefined}
+          error={fieldErrors.email}
         />
         {emailFix && (
           <p data-testid="email-typo" className="-mt-3 text-[13px] text-ink-mid">
@@ -264,8 +297,13 @@ export default function RegisterPage() {
           label="Contraseña"
           type="password"
           value={password}
-          onChange={setPassword}
+          onChange={(v) => {
+            setPassword(v)
+            recheck("password", v)
+          }}
           autoComplete="new-password"
+          hint={REGISTER_PASSWORD_HINT}
+          error={fieldErrors.password}
         />
 
         {/* LOPDGDD art. 7: Mimoia is not for under-14s (PRO-23). */}

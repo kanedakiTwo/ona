@@ -50,6 +50,7 @@ import { syncPantryForLine } from '../shoppingPantrySync.js'
 import { madridToday, spoiledVerdict } from '../pantryFreshness.js'
 import { convert as convertUnits } from '../shoppingList.js'
 import { createDishRecipe, NEW_RECIPE_PROP, NOTE_THEN_RECIPE_HINT, type NewRecipeParam } from './dishRecipe.js'
+import { restrictionConflicts } from './restrictionConflicts.js'
 import { shopOrderSkills } from './shopOrderSkills.js'
 import { householdHabitsSkills } from './householdHabitsSkills.js'
 import { fichaSkills } from './fichaSkills.js'
@@ -67,7 +68,6 @@ import { recipeOfTheDaySkills } from './recipeOfTheDaySkills.js'
 import { visibleAuthorIds, visibleRecipeWhere } from '../recipeVisibility.js'
 import { householdNoteInline, householdNoteLines, loadHouseholdRecipeNotes, type HouseholdRecipeNote } from './householdRecipeNotes.js'
 import { loadMatchableRecipes } from '../matchableRecipes.js'
-import { unlistedDietMentions } from '../stepDietMentions.js'
 import { generationSkips, loadPreviousWeek, saveWeekRow, unskipDay, withoutPastMeals } from '../menuWeek.js'
 import { askedBeforeMenu, buttonAsksForWeek, claimMenuGeneration } from '../menuRequestGuard.js'
 import { loadCreatorFirstMenu } from '../creatorRecipes.js'
@@ -80,7 +80,7 @@ import { addPending, chatAllergyChannel } from '../chatAllergies.js'
 import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
 import { isCoeliacHousehold, lineNeedsGlutenFreeLabel, recipeDietNotices, type DietNoticeLine } from '../glutenFreeCharcuterie.js'
 import { isVegetarianHousehold, lineNeedsRennetNotice, rennetNotices } from '../animalRennetCheese.js'
-import { compileRestrictions, hasMilkAllergy, nameHasTerm, normalizeText, violatesRestrictions, type RestrictableRecipe } from '../dietaryRestrictions.js'
+import { compileRestrictions, hasMilkAllergy, nameHasTerm, normalizeText, violatesRestrictions } from '../dietaryRestrictions.js'
 import { addPantryForUser, deletePantryForUser, listPantryForUser, NoHouseholdError, patchPantryForUser, type AddPantryInput } from '../pantryStore.js'
 import { enqueuePrepAlertsForMenu } from '../notificationScheduler.js'
 import { NotARecipeError } from '../recipeUrlExtractor.js'
@@ -230,35 +230,6 @@ const RESTRICTIONS_SAID_PROP = {
   description:
     'Alergias, intolerancias o restricciones de salud que el usuario (o alguien de su casa) ha dicho en esta conversacion y que no estan guardadas, con sus palabras cortas: ["sin gluten"], ["frutos secos"], ["marisco"]. Se aplican solo a este menu y no se guardan. Si no ha dicho ninguna, omitelo.',
 } as const
-
-/** Which of the user's allergies / diets (not dislikes) a recipe breaks. */
-async function restrictionConflicts(ctx: SkillContext, recipeId: string): Promise<string[]> {
-  const { restrictions } = await restrictionsFor(ctx)
-  if (restrictions.length === 0) return []
-  const [row] = await ctx.db
-    .select({ name: recipes.name, allergens: recipes.allergens })
-    .from(recipes)
-    .where(eq(recipes.id, recipeId))
-    .limit(1)
-  const ings = await ctx.db
-    .select({ ingredientName: ingredients.name, allergenTags: ingredients.allergenTags, containsTags: ingredients.containsTags })
-    .from(recipeIngredients)
-    .innerJoin(ingredients, eq(recipeIngredients.ingredientId, ingredients.id))
-    .where(eq(recipeIngredients.recipeId, recipeId))
-  // PRO-346: what the steps name and the ingredients don't counts too.
-  const steps = await ctx.db
-    .select({ index: recipeSteps.index, text: recipeSteps.text })
-    .from(recipeSteps)
-    .where(eq(recipeSteps.recipeId, recipeId))
-  const stepTexts = [...(steps ?? [])].sort((a: any, b: any) => a.index - b.index).map((s: any) => s.text ?? '')
-  const ingredientRows = (ings ?? []) as RestrictableRecipe['ingredients']
-  const recipe: RestrictableRecipe = {
-    allergens: row?.allergens ?? [],
-    ingredients: ingredientRows,
-    stepMentions: unlistedDietMentions(stepTexts, ingredientRows.map((i) => i.ingredientName), row?.name),
-  }
-  return restrictions.filter((r) => violatesRestrictions(recipe, compileRestrictions([r])))
-}
 
 // ─── Skill definitions ─────────────────────────────────────
 
@@ -1795,6 +1766,15 @@ const swapMeal: SkillDefinition = {
         // PRO-74: with a `newRecipe`, the dish becomes a household recipe so
         // its ingredients reach the shopping list; the note is the fallback.
         const created = await createDishRecipe(userId, params.recipeName, params.newRecipe)
+        // PRO-1476: a recipe Mimo just created goes through the same check as a named one.
+        const createdConflicts = created && !params.confirmRestriction ? await restrictionConflicts(ctx, created.id) : []
+        if (created && createdConflicts.length > 0) {
+          return {
+            data: { recipeId: created.id, recipeName: created.name, conflicts: createdConflicts },
+            summary: `No he cambiado el menu: he guardado "${untrustedText(created.name, 80)}" como receta del hogar, pero no es compatible con sus restricciones (${createdConflicts.join(', ')}). Avisale y pregunta si aun asi la quiere; si lo confirma, vuelve a llamar a swap_meal con recipeId "${created.id}" y confirmRestriction: true.`,
+            uiHint: 'text',
+          }
+        }
         if (created) {
           days[dayIndex][meal] = slotWithDishes(days[dayIndex][meal], [{ kind: 'recipe', recipeId: created.id, recipeName: created.name }])
           const [updatedNew] = await db.update(menus).set({ days, skippedDays: unskipDay(menu.skippedDays, dayIndex) }).where(eq(menus.id, menu.id)).returning()

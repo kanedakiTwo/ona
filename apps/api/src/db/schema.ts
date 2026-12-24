@@ -484,6 +484,14 @@ export interface CatalogSourceInfo {
    * publishes it as soon as the photo is saved (if the rule still allows it).
    */
   publishWhenPhoto?: boolean
+  /**
+   * PRO-1312: the batch's ingredient lines that matched no catalogue
+   * ingredient (left out of the recipe; the audit holds it as
+   * «ingrediente sin emparejar» until the recipe's ingredients are fixed).
+   */
+  unmatchedIngredients?: string[]
+  /** PRO-1312: what the plated dish looks like, from the batch: the house photo uses it instead of asking the model. */
+  photoDescription?: string | null
   /** The catador's opinion, when the batch brought it (La mesa de la Yaya shows it, D-1045). */
   catador?: { verdict: string; why?: string | null } | null
   /** Why the «revisora» said no (La mesa de la Yaya, D-1045): what Cocina and the catador learn from. */
@@ -773,8 +781,16 @@ export const households = pgTable('households', {
    */
   dailyBriefTime: text('daily_brief_time'),
   dinnerCheckinTime: text('dinner_checkin_time'),
-  /** Red de tiendas: the household's postal code (one per household), asked on /compra only when needed. */
+  /**
+   * The household's Spanish postal code («28012»), one per household. Red de
+   * tiendas asks it on /compra when needed; PRO-1124 (D-179) asks every
+   * household once in «Hazme la compra» and lets it be changed in Perfil → Tu
+   * casa. Only the code, never the street. `postalCodeAskedAt`: when the
+   * PRO-1124 question was offered (answered, skipped or ignored), so it never
+   * comes back by itself.
+   */
   postalCode: text('postal_code'),
+  postalCodeAskedAt: timestamp('postal_code_asked_at', { withTimezone: true }),
   /** Red de tiendas: kinds the household keeps at its súper ({ fruteria: 'super' }), so it is asked once. */
   redChoices: jsonb('red_choices').notNull().default({}),
   /**

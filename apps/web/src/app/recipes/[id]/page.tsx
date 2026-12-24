@@ -130,8 +130,9 @@ export default function RecipeDetailPage() {
   const [invitedBy, setInvitedBy] = useState<string | null>(null)
   useEffect(() => {
     const code = normalizeReferralCode(new URLSearchParams(window.location.search).get("invita"))
-    // Only a household's share is remembered: a plain visit keeps attribution as before.
-    if (code) rememberSignupAttribution()
+    // A household's share or a campaign (a pin's ref, `utm_*`: D-1067) is
+    // remembered for the sign-up; a plain visit keeps what was saved.
+    rememberSignupAttribution()
     setInvitedBy(code)
   }, [])
 

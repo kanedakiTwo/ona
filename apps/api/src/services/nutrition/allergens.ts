@@ -11,8 +11,10 @@
  *     used by the seed script to pre-fill `ingredient.allergenTags` from
  *     a Spanish ingredient name. Case- and accent-insensitive.
  *
- *   - `effectiveAllergens(stored, ingredientNames)` — what the recipe ficha
- *     shows: stored union + name inference, additive.
+ *   - `effectiveAllergens(stored, ingredientNames, ingredientTags?)` — what
+ *     the recipe ficha shows: stored union + name inference, additive (but a
+ *     stored `lactosa` only a lactose-free dairy put there reads `leche`,
+ *     PRO-1538).
  *
  *   - `brandDependentAllergens(name)` / `recipeAllergenDoubts(stored, names)`
  *     — PRO-1407: what a bought ingredient may carry depending on the brand
@@ -26,6 +28,10 @@
 export const ALLERGEN_TAGS = [
   'gluten',
   'lactosa',
+  // PRO-1538: milk without lactose («leche sin lactosa», «queso rallado sin
+  // lactosa»). Still the EU allergen «leche» for the milk allergy (PRO-312),
+  // not lactose for «sin lactosa».
+  'leche',
   'huevo',
   'frutos_secos',
   'cacahuetes',
@@ -671,8 +677,52 @@ function inferAllergenTagsUncached(name: string): AllergenTag[] {
   if (hasAnyTerm(n, LUPIN_KEYWORDS)) tags.add('altramuces')
   for (const t of compoundPreparationTags(n)) tags.add(t)
   if (hasAnyTerm(n, SULFITE_KEYWORDS)) tags.add('sulfitos')
+  // PRO-1538: a dairy that says «sin lactosa» is milk, not lactose.
+  if (tags.has('lactosa') && saysLactoseFree(n)) {
+    tags.delete('lactosa')
+    tags.add('leche')
+  }
 
   return Array.from(tags).sort()
+}
+
+function saysLactoseFree(normalizedName: string): boolean {
+  return /\bsin lactosa\b/.test(normalizedName)
+}
+
+/**
+ * PRO-1538: an ingredient's stored tags as its name reads them today: a
+ * catalogue row «Leche sin lactosa» saved with `lactosa` (before the `leche`
+ * tag) carries `leche` instead. Any other row keeps its tags as stored.
+ */
+export function ingredientStoredTags(name: string, tags: readonly string[] | null | undefined): string[] {
+  const out = [...(tags ?? [])]
+  if (!out.includes('lactosa') || !inferAllergenTagsFromName(name).includes('leche')) return out
+  return [...new Set(out.map((t) => (t === 'lactosa' ? 'leche' : t)))]
+}
+
+/**
+ * PRO-1538: the stored recipe union as its ingredients read it today. A
+ * stored `lactosa` that only a lactose-free dairy put there («Leche sin
+ * lactosa» saved with `lactosa`) becomes `leche`. Needs every ingredient's
+ * stored tags (`null` counts as none): without them, or with any other ingredient that carries
+ * `lactosa` (by tag or by name), the union stays as stored.
+ */
+export function recipeStoredAllergens(
+  stored: readonly string[] | null | undefined,
+  ingredients?: ReadonlyArray<{ name: string; tags?: readonly string[] | null }>,
+): string[] {
+  const out = [...(stored ?? [])]
+  if (!ingredients || !out.includes('lactosa')) return out
+  let lactoseFree = false
+  for (const ing of ingredients) {
+    if (ing.tags === undefined) return out // not loaded: can't tell who put `lactosa` there
+    const fromName = inferAllergenTagsFromName(ing.name)
+    if (fromName.includes('lactosa') || ingredientStoredTags(ing.name, ing.tags).includes('lactosa')) return out
+    if (fromName.includes('leche')) lactoseFree = true
+  }
+  if (!lactoseFree) return out
+  return [...new Set(out.map((t) => (t === 'lactosa' ? 'leche' : t)))]
 }
 
 /**
@@ -688,9 +738,12 @@ function inferAllergenTagsUncached(name: string): AllergenTag[] {
 export function effectiveAllergens(
   stored: readonly string[] | null | undefined,
   ingredientNames: readonly string[],
+  /** PRO-1538: each ingredient's stored tags, same order as the names (`recipeStoredAllergens`). */
+  ingredientTags?: ReadonlyArray<readonly string[] | null | undefined>,
 ): AllergenTag[] {
   const seen = new Set<AllergenTag>()
-  for (const t of stored ?? []) if (ALLERGEN_TAG_SET.has(t)) seen.add(t as AllergenTag)
+  const ingredients = ingredientTags && ingredientNames.map((name, i) => ({ name, tags: ingredientTags[i] }))
+  for (const t of recipeStoredAllergens(stored, ingredients)) if (ALLERGEN_TAG_SET.has(t)) seen.add(t as AllergenTag)
   for (const name of ingredientNames) for (const t of inferAllergenTagsFromName(name)) seen.add(t)
   return Array.from(seen).sort()
 }
@@ -770,7 +823,12 @@ export function brandDependentAllergens(name: string): AllergenTag[] {
     const s = d.not ? stripPhrases(n, d.not) : n
     if (!d.terms.some((t) => nameHasTerm(s, t))) continue
     for (const t of d.tags) {
-      if (sure.has(t) || (DOUBT_FREE_FROM[t] ?? []).some((p) => n.includes(p))) continue
+      if (sure.has(t)) continue
+      if ((DOUBT_FREE_FROM[t] ?? []).some((p) => n.includes(p))) {
+        // PRO-1538: «chorizo sin lactosa» may still carry caseinate: milk, not lactose.
+        if (t === 'lactosa' && saysLactoseFree(n) && !n.includes('sin leche') && !sure.has('leche')) out.add('leche')
+        continue
+      }
       out.add(t)
     }
   }
@@ -788,8 +846,11 @@ export function brandDependentAllergens(name: string): AllergenTag[] {
 export function recipeAllergenDoubts(
   stored: readonly string[] | null | undefined,
   ingredientNames: readonly string[],
+  ingredientTags?: ReadonlyArray<readonly string[] | null | undefined>,
 ): AllergenTag[] {
-  const sure = new Set(effectiveAllergens(stored, ingredientNames))
+  const sure = new Set(effectiveAllergens(stored, ingredientNames, ingredientTags))
+  // Lactose is milk: a sure `lactosa` already says what a `leche` doubt would.
+  if (sure.has('lactosa')) sure.add('leche')
   const out = new Set<AllergenTag>()
   for (const name of ingredientNames) for (const t of brandDependentAllergens(name)) if (!sure.has(t)) out.add(t)
   return [...out].sort()

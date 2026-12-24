@@ -334,6 +334,8 @@ interface IngredientRow {
   recipeId: string
   ingredientId: string
   ingredientName: string
+  /** The catalogue row's stored tags (PRO-1538: `effectiveAllergens`). */
+  ingredientAllergenTags: string[] | null
   section: string | null
   quantity: number
   unit: string
@@ -420,9 +422,11 @@ function toDetailRecipe(
     equipment: row.equipment ?? [],
     // Stored union + what the ingredient names say today (PRO-61): fixes
     // stale unions like «Harina de fuerza» without gluten, with no DB write.
-    allergens: effectiveAllergens(row.allergens, ings.map((i) => i.ingredientName)),
+    // PRO-1538: with each row's stored tags, a `lactosa` only «Leche sin
+    // lactosa» put there reads `leche`.
+    allergens: effectiveAllergens(row.allergens, ings.map((i) => i.ingredientName), ings.map((i) => i.ingredientAllergenTags)),
     // PRO-1407: what depends on the brand («Revisa la etiqueta» on the ficha).
-    allergenDoubts: recipeAllergenDoubts(row.allergens, ings.map((i) => i.ingredientName)),
+    allergenDoubts: recipeAllergenDoubts(row.allergens, ings.map((i) => i.ingredientName), ings.map((i) => i.ingredientAllergenTags)),
     nutritionPerServing: row.nutritionPerServing ?? null,
     nutritionIncomplete: row.nutritionIncomplete === true,
     tags: publicTagsOf(row),
@@ -483,6 +487,7 @@ async function fetchIngredientsForRecipes(recipeIds: string[]): Promise<Ingredie
       recipeId: recipeIngredients.recipeId,
       ingredientId: recipeIngredients.ingredientId,
       ingredientName: ingredients.name,
+      ingredientAllergenTags: ingredients.allergenTags,
       section: recipeIngredients.section,
       quantity: recipeIngredients.quantity,
       unit: recipeIngredients.unit,

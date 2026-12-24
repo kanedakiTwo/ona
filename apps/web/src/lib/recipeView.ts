@@ -177,6 +177,7 @@ function formatNumber(n: number): string {
 export const ALLERGEN_LABELS: Record<string, string> = {
   gluten: "Gluten",
   lactosa: "Lactosa",
+  leche: "Leche", // PRO-1538: lactose-free dairy
   huevo: "Huevo",
   frutos_secos: "Frutos secos",
   cacahuetes: "Cacahuetes",

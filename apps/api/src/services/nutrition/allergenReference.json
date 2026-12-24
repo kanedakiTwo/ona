@@ -4,6 +4,7 @@
   "etiquetas": [
     "gluten",
     "lactosa",
+    "leche",
     "huevo",
     "frutos_secos",
     "cacahuetes",
@@ -165,11 +166,28 @@
     {
       "ingrediente": "leche sin lactosa",
       "alergenos": [
-        "lactosa"
+        "leche"
       ],
       "grupo": "Lácteos",
-      "por": "PRO-193, PRO-332 y Cocina 2026-11-12 (helados)",
-      "nota": "«Sin lactosa» sigue siendo leche: la proteína de la leche está."
+      "por": "PRO-193, PRO-332, PRO-1538 y Cocina 2026-11-12 (helados)",
+      "nota": "«Sin lactosa» sigue siendo leche: la proteína de la leche está (alergia a la leche), la lactosa no (PRO-1538)."
+    },
+    {
+      "ingrediente": "Queso rallado sin lactosa",
+      "alergenos": [
+        "leche"
+      ],
+      "grupo": "Lácteos",
+      "por": "PRO-1538 (hogares de prueba, la lasaña del recién llegado, 2026-12-24)"
+    },
+    {
+      "ingrediente": "bechamel sin lactosa",
+      "alergenos": [
+        "gluten",
+        "leche"
+      ],
+      "grupo": "Lácteos",
+      "por": "PRO-1538"
     },
     {
       "ingrediente": "yogur natural",
@@ -2052,8 +2070,9 @@
       "ingrediente": "chorizo oreado sin lactosa",
       "alergenos": [],
       "grupo": "Comprados hechos: según la marca (PRO-1407)",
-      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01); PRO-1538: sin lactosa puede llevar caseinato (leche)",
       "dudas": [
+        "leche",
         "soja",
         "sulfitos"
       ]

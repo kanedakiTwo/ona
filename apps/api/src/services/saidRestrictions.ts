@@ -31,6 +31,10 @@ const MAX_MESSAGES = 200
 const DIET_WORDS: Array<[RegExp, string]> = [
   [/\bsin gluten\b/, 'sin gluten'],
   [/\bsin lactosa\b/, 'sin lactosa'],
+  // PRO-1511: in English.
+  [/\bgluten[ -]free\b/, 'sin gluten'],
+  [/\blactose[ -]free\b/, 'sin lactosa'],
+  [/\bdairy[ -]free\b/, 'leche (alergia)'],
 ]
 
 /**

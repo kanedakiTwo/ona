@@ -211,7 +211,8 @@ export function isTypedAnswer(text: string | null | undefined): boolean {
 
 // ─── What was said, read by the code ─────────────────────────────
 
-const STRONG = /\b(alergi\w*|alergic\w*|intoleran\w*|celiac\w*|celiaqu\w*|anafila\w*)/
+// PRO-1511: «allergic», «allergy», «coeliac», «anaphylaxis» in English too.
+const STRONG = /\b(alergi\w*|alergic\w*|intoleran\w*|celiac\w*|celiaqu\w*|anafila\w*|allerg\w*|coeliac\w*|anaphyla\w*)/
 
 /**
  * Pure: the allergens named in one message, without the model. `strong`

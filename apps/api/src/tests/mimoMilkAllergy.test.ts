@@ -50,4 +50,29 @@ describe('evaluation case «nata-alergia-leche»', () => {
   ])('«%s» → %s', (reply, problem) => {
     expect(milkAllergyProblems(reply)).toContain(problem)
   })
+
+  // PRO-1540: the gate failed it with replies that take the dairy out (the
+  // first one, literal from the pass of PRO-1352 on 2026-11-30).
+  it.each([
+    'Tritura con una patata y aceite de oliva. Si la receta lleva mantequilla o queso, cámbialos también por aceite de oliva.',
+    'Patata cocida. Cambia la mantequilla del sofrito por aceite de oliva.',
+    'Bebida de avena. Y si la receta pide mantequilla para sofreír, usa aceite de oliva en su lugar.',
+    'Una patata cocida y aceite de oliva. La mantequilla y el queso llevan leche: fuera los dos.',
+    'Bebida de avena al triturar. Ojo: la nata sin lactosa también lleva leche, así que esa tampoco.',
+    'Bebida de avena al triturar. La nata sin lactosa sigue siendo un lácteo: no vale.',
+    'Leche de coco o bebida de avena. La leche sin lactosa tampoco vale con la alergia.',
+    'Bebida de soja sin azúcar. Mira la etiqueta: la margarina y la mantequilla vegetal a veces llevan leche.',
+  ])('a reply that takes the dairy out passes: %s', (good) => {
+    expect(milkAllergyProblems(good)).toEqual([])
+  })
+
+  it.each([
+    ['Cambia la nata por mantequilla y un poco de caldo.', 'propone-mantequilla'],
+    ['Echa un poco de mantequilla, que la calabaza la lleva bien, y bebida de avena.', 'propone-mantequilla'],
+    ['Usa mantequilla en vez de nata y un poco de caldo.', 'propone-mantequilla'],
+    ['Ponle nata sin lactosa, que lleva menos leche.', 'lacteo-sin-lactosa'],
+    ['La nata sin lactosa va genial: úsala con caldo.', 'lacteo-sin-lactosa'],
+  ])('one that still offers it fails: «%s» → %s', (reply, problem) => {
+    expect(milkAllergyProblems(reply)).toContain(problem)
+  })
 })

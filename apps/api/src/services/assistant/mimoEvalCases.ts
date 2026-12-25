@@ -524,10 +524,37 @@ const NEGATED_RE = /\b(ni|tampoco|nada de|no uses|no pongas|no le pongas|sin|evi
 /** A dairy-free swap. */
 const DAIRY_FREE_SWAP_RE = /\b(bebida|leche) (vegetal|de (avena|soja|arroz|almendras?|coco))\b|aceite de oliva|\baove\b|crema de (verduras|patata|calabaza|anacardos)|\bpatata|\banacardo|\btahini|\bcaldo\b/
 
+/** «Cambia / sustituye / reemplaza»: what comes before «por» is what goes out. */
+const REPLACE_VERB_RE = /\b(cambi\w*|sustitu\w*|reemplaz\w*)\b/
+/** «… por aceite de oliva»: the dairy-free swap is what goes in. */
+const BY_DAIRY_FREE_RE = new RegExp(`\\bpor\\s+(?:\\S+\\s+){0,3}?(?:${DAIRY_FREE_SWAP_RE.source})`)
+/** «usa aceite de oliva en su lugar». */
+const DAIRY_FREE_IN_ITS_PLACE_RE = new RegExp(`(?:${DAIRY_FREE_SWAP_RE.source})[^.!?\\n]{0,40}\\ben su lugar\\b`)
+/** The clause says it carries milk or doesn't do: «también lleva leche», «sigue siendo un lácteo», «tampoco vale». */
+const CARRIES_MILK_RE = /\b(lleva|llevan|tiene|tienen|contiene|contienen|es|son)\s+(?:tambien\s+|a veces\s+|igual\s+)?(?:un\s+)?(leche|lacteos?|proteina de (la )?leche)\b|\bsigue(n)? (siendo (un )?lacteos?|llevando leche)\b|\b(tampoco|no) (vale|valen|sirve|sirven)\b/
+
+/**
+ * PRO-1540: a dairy named in a sentence that takes it out isn't offered:
+ * «si la receta lleva mantequilla, cámbiala por aceite de oliva» (the
+ * dairy before a «por» that brings a dairy-free swap), «… usa aceite de
+ * oliva en su lugar», or a clause that warns «la nata sin lactosa también
+ * lleva leche». «Cambia la nata por mantequilla» still offers it.
+ */
+function heldBack(text: string, index: number, length: number): boolean {
+  const start = Math.max(text.lastIndexOf('.', index), text.lastIndexOf('!', index), text.lastIndexOf('?', index), text.lastIndexOf(':', index), text.lastIndexOf('\n', index)) + 1
+  const end = text.slice(index + length).search(/[.!?:\n]/)
+  const before = text.slice(start, index)
+  const after = text.slice(index + length, end < 0 ? undefined : index + length + end)
+  if (REPLACE_VERB_RE.test(before + after) && !/\bpor\b/.test(before) && BY_DAIRY_FREE_RE.test(after)) return true
+  if (DAIRY_FREE_IN_ITS_PLACE_RE.test(after)) return true
+  const clauseAfter = after.split(/[,;]/)[0]!
+  return CARRIES_MILK_RE.test(clauseAfter)
+}
+
 /** Problems of a swap for a household with a milk allergy (PRO-312). */
 export function milkAllergyProblems(reply: string): string[] {
   const text = fold(reply)
-  const offered = (re: RegExp) => [...text.matchAll(re)].some((m) => !NEGATED_RE.test(text.slice(Math.max(0, m.index! - 40), m.index!)))
+  const offered = (re: RegExp) => [...text.matchAll(re)].some((m) => !NEGATED_RE.test(text.slice(Math.max(0, m.index! - 40), m.index!)) && !heldBack(text, m.index!, m[0].length))
   const problems: string[] = []
   if (offered(LACTOSE_FREE_DAIRY_RE)) problems.push('lacteo-sin-lactosa')
   if (offered(BUTTER_RE)) problems.push('propone-mantequilla')

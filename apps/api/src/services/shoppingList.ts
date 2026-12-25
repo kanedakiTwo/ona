@@ -15,7 +15,7 @@ import type {
   ShoppingItem,
   Unit,
 } from '@ona/shared'
-import { BASE_SERVING_AMOUNT, baseChoicePrefKey, effectiveBaseChoice, type BaseChoice } from '@ona/shared'
+import { BASE_SERVING_AMOUNT, baseChoicePrefKey, effectiveBaseChoice, missingQuantity, type BaseChoice } from '@ona/shared'
 import { exactBuyRule, isNotBought, isSideRecipe, isTaperDish, leftoverShares, listAisleFor, listPieceGrams, recipeDishesOf, resolveBuyRule, shoppingGroupOf, slotServingsOverride } from '@ona/shared'
 import { skippedSideDishes, withoutSkippedSides } from './recipeSides.js'
 
@@ -1227,6 +1227,8 @@ export interface ListTotal {
  *     still counted as priced).
  *   - `quantity <= 0` → defensive, exclude from spend.
  *   - `skipped` («No lo compro esta semana», PRO-175) → not counted at all.
+ *   - part at home (`haveQuantity`, «Te faltan 21 u · ya tienes 17 u») →
+ *     only what is missing (PRO-1502: the 17 at home were paid for).
  */
 export function computeListTotal(items: ShoppingItem[]): ListTotal {
   let totalEur = 0
@@ -1242,8 +1244,9 @@ export function computeListTotal(items: ShoppingItem[]): ListTotal {
     }
     pricedCount += 1
     if (it.inStock) continue
-    if (!(it.quantity > 0)) continue
-    totalEur += it.quantity * (price as number)
+    const toBuy = missingQuantity(it)
+    if (!(toBuy > 0)) continue
+    totalEur += toBuy * (price as number)
   }
   return { totalEur, pricedCount, unpricedCount }
 }

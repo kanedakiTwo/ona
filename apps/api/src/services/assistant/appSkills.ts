@@ -35,6 +35,7 @@ import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
 import { createDishRecipe, NEW_RECIPE_PROP, NOTE_THEN_RECIPE_HINT } from './dishRecipe.js'
 import { restrictionConflicts } from './restrictionConflicts.js'
 import { repeatNote } from './weekRepeats.js'
+import { computeListTotal } from '../shoppingList.js'
 import { PROACTIVE_KINDS, PROACTIVE_LABELS, type ProactiveKind } from '../whatsapp/proactive.js'
 
 /**
@@ -800,7 +801,7 @@ const addFreezerDish: SkillDefinition = {
 // ─── Shopping list ───────────────────────────────────────────────
 
 type ListItem = Pick<ShoppingItem, 'id' | 'name'> &
-  Partial<Pick<ShoppingItem, 'ingredientId' | 'quantity' | 'unit' | 'aisle' | 'checked' | 'inStock' | 'kind' | 'haveQuantity' | 'skipped' | 'menuQuantity' | 'amountText' | 'manualParts' | 'manualExtra' | 'weeks'>>
+  Partial<Pick<ShoppingItem, 'ingredientId' | 'quantity' | 'unit' | 'aisle' | 'checked' | 'inStock' | 'kind' | 'haveQuantity' | 'skipped' | 'menuQuantity' | 'amountText' | 'manualParts' | 'manualExtra' | 'weeks' | 'pricePerUnit'>>
 interface ListDoc { id: string; items: ListItem[] }
 // The rolling list /shopping shows (today → next Sunday): menu items, staples
 // and manual items, with their checked / inStock state.
@@ -926,6 +927,42 @@ const lineWeeks = (i: ListItem): string[] =>
     .sort()
 
 /**
+ * What a line still asks each week once what is at home is taken off
+ * (PRO-1502): what the household has covers the first week first. Before, a
+ * line of both weeks said each week's whole amount, and for «la semana del 28»
+ * Mimo counted 38 eggs while the list said «Te faltan 21 u · ya tienes 17 u».
+ */
+export function weekNeeds(i: Pick<ListItem, 'weeks' | 'haveQuantity'>): Record<string, number> {
+  let have = i.haveQuantity && i.haveQuantity > 0 ? i.haveQuantity : 0
+  const out: Record<string, number> = {}
+  for (const w of lineWeeks(i as ListItem)) {
+    const need = i.weeks![w]
+    const covered = Math.min(have, need)
+    have -= covered
+    if (need - covered > 0) out[w] = need - covered
+  }
+  return out
+}
+
+const eur = (n: number) => `${n.toFixed(2).replace('.', ',')} €`
+
+/**
+ * The € of the list, as the total card of /shopping counts it
+ * (computeListTotal: quantity still missing × price, what is at home left
+ * out). With `wanted`, only that week's part. Null when no line has a price.
+ */
+export function listSpendLine(items: readonly ListItem[], wanted: string | null): string | null {
+  const active = items.filter((i) => !i.skipped && (!wanted || lineWeeks(i).length === 0 || lineWeeks(i).includes(wanted)))
+  const scoped = wanted
+    ? active.map((i) => (lineWeeks(i).length === 0 ? i : { ...i, quantity: weekNeeds(i)[wanted] ?? 0, haveQuantity: undefined }))
+    : active
+  const { totalEur, pricedCount, unpricedCount } = computeListTotal(scoped as ShoppingItem[])
+  if (pricedCount === 0) return null
+  const rest = unpricedCount ? `, ${unpricedCount} sin precio` : ''
+  return `Lo que tiene precio en la lista suma ${eur(totalEur)} (${pricedCount} con precio${rest}; lo que ya hay en casa no cuenta).`
+}
+
+/**
  * What get_shopping_list tells Mimo (PRO-1039): the same list /shopping shows,
  * every pending line (manual ones too: a cap of 60 left «Pan de barra ·
  * MANUAL» out), each under the week it's for, a line of both weeks with what
@@ -947,9 +984,12 @@ export function shoppingListSummary(items: readonly ListItem[], today: string, w
     skipped.length ? `Quitado de esta compra: ${names(skipped)}.` : '',
   ].filter(Boolean).join(' ')
   let missing = items.filter(pending).sort((a, b) => AISLES.indexOf(a.aisle ?? 'otros') - AISLES.indexOf(b.aisle ?? 'otros'))
-  if (wanted) missing = missing.filter((i) => lineWeeks(i).length === 0 || lineWeeks(i).includes(wanted))
+  // PRO-1502: a line whose part of that week is already at home is not to buy that week.
+  const coveredThatWeek = wanted ? missing.filter((i) => lineWeeks(i).includes(wanted) && !weekNeeds(i)[wanted]) : []
+  if (wanted) missing = missing.filter((i) => lineWeeks(i).length === 0 || !!weekNeeds(i)[wanted])
   const scope = wanted ? ` para ${weekName(wanted, thisMonday).toLowerCase()}` : ''
-  if (missing.length === 0) return `${wanted ? `No te falta nada${scope}.` : 'Ya lo tienes todo.'} ${extra}`.trim()
+  const covered = coveredThatWeek.length ? `Lo de esa semana ya lo tienes en casa: ${names(coveredThatWeek)}.` : ''
+  if (missing.length === 0) return [wanted ? `No te falta nada${scope}.` : 'Ya lo tienes todo.', covered, extra].filter(Boolean).join(' ')
 
   // Weeks in order, then the lines of both weeks, then the ones without a week.
   const groups = new Map<string, { order: string; labels: string[] }>()
@@ -959,11 +999,14 @@ export function shoppingListSummary(items: readonly ListItem[], today: string, w
   }
   for (const i of missing) {
     const ws = lineWeeks(i)
-    const amount = (w: string) => (i.unit ? formatQty(i.weeks![w], i.unit) : String(i.weeks![w]))
+    // What is still to buy each week, what is at home taken off (PRO-1502).
+    const needs = weekNeeds(i)
+    const amount = (w: string) => (i.unit ? formatQty(needs[w], i.unit) : String(needs[w]))
+    const toBuyIn = Object.keys(needs).sort()
     if (ws.length === 0) put('A mano o básicos (sin semana)', itemLabel(i), '9')
     else if (wanted) put(weekName(wanted, thisMonday), ws.length > 1 ? `${prettyName(i.name)} (${amount(wanted)}; la línea de /shopping junta las dos semanas: ${itemLabel(i)})` : itemLabel(i), wanted)
-    else if (ws.length === 1) put(weekName(ws[0], thisMonday), itemLabel(i), ws[0])
-    else put('Para las dos semanas', `${itemLabel(i)} [${ws.map((w) => `${amount(w)} ${weekName(w, thisMonday).toLowerCase()}`).join(', ')}]`, '8')
+    else if (ws.length === 1 || toBuyIn.length === 1) put(weekName(toBuyIn[0] ?? ws[0], thisMonday), itemLabel(i), toBuyIn[0] ?? ws[0])
+    else put('Para las dos semanas', `${itemLabel(i)} [${toBuyIn.map((w) => `${amount(w)} ${weekName(w, thisMonday).toLowerCase()}`).join(', ')}]`, '8')
   }
   const head = `Te faltan ${missing.length} cosas${scope}`
   const sorted = [...groups].sort(([, a], [, b]) => a.order.localeCompare(b.order))
@@ -971,13 +1014,13 @@ export function shoppingListSummary(items: readonly ListItem[], today: string, w
     sorted.length === 1 && !wanted
       ? `${head}: ${sorted[0][1].labels.join(', ')}.`
       : `${head}. ${sorted.map(([g, { labels }]) => `${g}: ${labels.join(', ')}.`).join(' ')}`
-  return `${body} ${extra}`.trim()
+  return [body, covered, listSpendLine(items, wanted), extra].filter(Boolean).join(' ')
 }
 
 const getShoppingList: SkillDefinition = {
   name: 'get_shopping_list',
   description:
-    'Lee la lista de la compra (la misma que /shopping: lo que pide el menu de hoy al domingo que viene, los basicos y lo añadido a mano) y dice que falta por comprar, cada cosa con su semana ("Esta semana", "La que viene", o las dos con lo de cada una), y los nombres de lo ya comprado y de lo que hay en casa. Con week, solo lo de esa semana (como los atajos de /shopping). Usala para "que me falta", "que tengo que comprar", "lee la lista", "que he comprado ya", "hazme la lista de la compra", "mandame la lista".',
+    'Lee la lista de la compra (la misma que /shopping: lo que pide el menu de hoy al domingo que viene, los basicos y lo añadido a mano) y dice que falta por comprar, cada cosa con su semana ("Esta semana", "La que viene", o las dos con lo de cada una), y los nombres de lo ya comprado y de lo que hay en casa. Con week, solo lo de esa semana (como los atajos de /shopping). Usala para "que me falta", "que tengo que comprar", "lee la lista", "que he comprado ya", "hazme la lista de la compra", "mandame la lista" y "cuanto me va a costar la compra": la cifra en euros sale de lo que falta, con las cantidades que faltan ("faltan 21 u; ya tienes 17 u" son 21), nunca de lo que hay en casa ni del menu entero; si trae lo que suma lo que tiene precio, usa esa cifra.',
   parameters: {
     type: 'object',
     properties: {

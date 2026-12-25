@@ -56,6 +56,14 @@ describe('computeListTotal', () => {
     expect(computeListTotal(items).totalEur).toBeCloseTo(2, 5)
   })
 
+  it('a line partly at home counts only what is missing (PRO-1502)', () => {
+    const items: ShoppingItem[] = [
+      item({ quantity: 38, haveQuantity: 17, pricePerUnit: 0.25 }), // 21 × 0,25 = 5,25
+      item({ quantity: 2, pricePerUnit: 1 }), // 2,00
+    ]
+    expect(computeListTotal(items).totalEur).toBeCloseTo(7.25, 5)
+  })
+
   it('handles 0-quantity and negative-quantity defensively (skips them)', () => {
     const items: ShoppingItem[] = [
       item({ quantity: 0, pricePerUnit: 5 }),

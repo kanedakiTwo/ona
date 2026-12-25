@@ -11,7 +11,8 @@ vi.mock('../services/recipeImport.js', () => ({
 }))
 // PRO-1476: the allergy check reads the DB (tested in assistant-skills.test.ts); none by default.
 vi.mock('../services/assistant/restrictionConflicts.js', () => ({ restrictionConflicts: vi.fn(async () => []) }))
-import { appSkills, bestMatch, shoppingListSummary, toBuyable, applyTemplateChange, normalize, findSameProduct, namesSameDish } from '../services/assistant/appSkills.js'
+import { computeListTotal } from '../services/shoppingList.js'
+import { appSkills, bestMatch, shoppingListSummary, weekNeeds, toBuyable, applyTemplateChange, normalize, findSameProduct, namesSameDish } from '../services/assistant/appSkills.js'
 import { sumDinersByRecipe, withLeftoverBatches } from '../services/shoppingList.js'
 import { MIMO_EVAL_CASES, mimoReplyProblems } from '../services/assistant/mimoEvalCases.js'
 import { toolMadeChange } from '../services/assistant/claims.js'
@@ -504,6 +505,51 @@ describe('shopping, pantry, staples', () => {
     const r = await get('add_shopping_items').handler({ items: [{ name: 'patatas' }] }, ctx(f.api))
     expect(writes(f.calls)).toEqual([{ method: 'PUT', path: '/shopping-list/L1/item/menu:ing-pat:g/edit', body: { skipped: false } }])
     expect(r.summary).toContain('vuelve a estar pendiente')
+  })
+
+  // PRO-1502 (Familia Ruiz, 2026-12-15 → 12-25): the figure counted the hake and the thighs already at home.
+  describe('the figure of the shopping leaves out what is at home (PRO-1502)', () => {
+    const TODAY = '2026-12-24' // Thursday: this week from the 21st, the next one from the 28th
+    const list: any[] = [
+      // Two ingredients of the menu at home: the hake whole, the thighs in part.
+      { id: 'm', ingredientId: 'ing-m', name: 'Merluza', quantity: 600, unit: 'g', aisle: 'proteinas', inStock: true, pricePerUnit: 0.014, weeks: { '2026-12-28': 600 } },
+      { id: 'p', ingredientId: 'ing-p', name: 'Muslos de pollo', quantity: 1000, unit: 'g', aisle: 'proteinas', haveQuantity: 800, haveSource: 'inStock', pricePerUnit: 0.006, weeks: { '2026-12-28': 1000 } },
+      { id: 'h', ingredientId: 'ing-h', name: 'Huevo', quantity: 38, unit: 'u', aisle: 'proteinas', haveQuantity: 17, haveSource: 'inStock', pricePerUnit: 0.25, weeks: { '2026-12-21': 10, '2026-12-28': 28 } },
+      { id: 't', ingredientId: 'ing-t', name: 'Tomate', quantity: 1000, unit: 'g', aisle: 'produce', pricePerUnit: 0.0025, weeks: { '2026-12-28': 1000 } },
+      { id: 'c', ingredientId: 'ing-c', name: 'Cebolla', quantity: 3, unit: 'u', aisle: 'produce', weeks: { '2026-12-28': 3 } },
+    ]
+
+    it('the € is the list total: what is at home does not count', () => {
+      const s = shoppingListSummary(list, TODAY)
+      // Thighs 200 g × 0,006 + eggs 21 × 0,25 + tomato 1000 g × 0,0025: 1,20 + 5,25 + 2,50.
+      expect(computeListTotal(list).totalEur).toBeCloseTo(8.95, 5)
+      expect(s).toContain('Lo que tiene precio en la lista suma 8,95 € (4 con precio, 1 sin precio; lo que ya hay en casa no cuenta).')
+      expect(s).toContain('Muslos de pollo (faltan 200 g; ya tienes 800 g)')
+      expect(s).toContain('En casa (1): Merluza.')
+      expect(s).not.toContain('Merluza (')
+    })
+
+    it('a line of both weeks says what is still to buy each week, the stock covering the first one first', () => {
+      expect(weekNeeds(list[2])).toEqual({ '2026-12-28': 21 })
+      expect(weekNeeds({ weeks: { a: 19, b: 25 }, haveQuantity: 10 })).toEqual({ a: 9, b: 25 })
+      const s = shoppingListSummary(list, TODAY)
+      expect(s).toContain('Huevo (faltan 21 unidades; ya tienes 17 unidades)')
+      expect(s).not.toContain('Para las dos semanas')
+      expect(s).not.toContain('28 unidades')
+    })
+
+    it('with week, the amount of that week less what is at home; a week already covered says so', () => {
+      const next = shoppingListSummary(list, TODAY, 'que_viene')
+      expect(next).toContain('Huevo (21 unidades; la línea de /shopping junta las dos semanas')
+      expect(next).not.toContain('Huevo (28 unidades')
+      expect(next).toContain('suma 8,95 €')
+      const now = shoppingListSummary(list, TODAY, 'esta')
+      expect(now).toBe('No te falta nada para esta semana. Lo de esa semana ya lo tienes en casa: Huevo. En casa (1): Merluza.')
+    })
+
+    it('no price on the list: no € said', () => {
+      expect(shoppingListSummary(list.map(({ pricePerUnit: _p, ...i }) => i), TODAY)).not.toContain('€')
+    })
   })
 
   // PRO-1039: what the test households saw on /shopping and Mimo didn't.

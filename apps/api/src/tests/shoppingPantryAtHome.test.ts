@@ -172,3 +172,33 @@ describe('withPantryAtHome (PRO-1265)', () => {
     expect(sameName('Tamari', 'Tamari sin gluten')).toBe(false)
   })
 })
+
+/**
+ * PRO-1400 (Familia Ruiz 2026-12-05): Mimo left the garlic and the eggs at the
+ * week's amount and the line still read «Te faltan 6 u · ya tienes 18» with 18
+ * cloves in the pantry. A line with the household's own amount shows that
+ * amount alone.
+ */
+describe('the household amount is one number (PRO-1400)', () => {
+  const pantry = [row('Ajo', 18, 'u', 'ajo'), row('Huevos', 10, 'u', 'huevo')]
+
+  it('no «ya tienes» from the pantry on a line with its own amount', () => {
+    const ajo = line('ajo', 7, 'u', { name: 'Ajo', menuQuantity: 24 })
+    const huevo = line('huevo', 31, 'u', { name: 'Huevo', menuQuantity: 41 })
+    expect(withPantryAtHome([ajo, huevo], pantry)).toEqual([ajo, huevo])
+  })
+
+  it('what the pantry said before the change goes away', () => {
+    const huevo = line('huevo', 31, 'u', { name: 'Huevo', menuQuantity: 41, haveQuantity: 10, haveSource: 'pantry' })
+    const [out] = withPantryAtHome([huevo], pantry)
+    expect(out).toMatchObject({ quantity: 31 })
+    expect(out.haveQuantity).toBeUndefined()
+    expect('pantryHave' in out).toBe(false)
+  })
+
+  it('the menu amount keeps the pantry «ya tienes»; a partial «en casa» the household marked stays', () => {
+    expect(withPantryAtHome([line('huevo', 41, 'u', { name: 'Huevo' })], pantry)[0]).toMatchObject({ haveQuantity: 10, haveSource: 'pantry' })
+    const marked = line('huevo', 31, 'u', { name: 'Huevo', menuQuantity: 41, haveQuantity: 10, haveSource: 'inStock' })
+    expect(withPantryAtHome([marked], pantry)[0]).toMatchObject({ haveQuantity: 10, haveSource: 'inStock' })
+  })
+})

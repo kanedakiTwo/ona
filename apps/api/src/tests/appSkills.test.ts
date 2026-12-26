@@ -586,7 +586,14 @@ describe('shopping, pantry, staples', () => {
         { id: 'm1', ingredientId: null, name: 'Yogures', quantity: 1, unit: 'u', kind: 'manual' },
       ],
     }
-    const f = fakeApi({ 'GET /shopping-list': list })
+    // The list takes the new amount, as the route does (PRO-1400: Mimo reads it back).
+    const f = fakeApi({
+      'GET /shopping-list': list,
+      'PUT /shopping-list/L1/item/*': (body: { quantity: number | null }) => {
+        if (body.quantity != null) Object.assign(list.items[0], { quantity: body.quantity, menuQuantity: 1000 })
+        return list
+      },
+    })
     const ok = await get('change_shopping_item_amount').handler({ name: 'patatas', quantity: 2, unit: 'kilos' }, ctx(f.api))
     await get('change_shopping_item_amount').handler({ name: 'yogures', quantity: 2, unit: 'paquetes' }, ctx(f.api))
     const ask = await get('change_shopping_item_amount').handler({ name: 'patata', quantity: 2, unit: 'bolsas' }, ctx(f.api))
@@ -598,6 +605,23 @@ describe('shopping, pantry, staples', () => {
     ])
     expect(ok.summary).toMatch(/^Hecho: Patata/)
     expect(ask.summary).toContain('la cantidad va en g')
+  })
+
+  it('change_shopping_item_amount says what the list shows after the change (PRO-1400)', async () => {
+    const huevo = { id: 'menu:huevo:u', ingredientId: 'huevo', name: 'Huevo', quantity: 41, unit: 'u', kind: 'menu' }
+    const reads = (after: Record<string, unknown>) => {
+      let n = 0
+      return fakeApi({ 'GET /shopping-list': () => ({ id: 'L1', items: [n++ === 0 ? huevo : { ...huevo, ...after }] }) })
+    }
+    const ok = reads({ quantity: 31, menuQuantity: 41 })
+    const r1 = await get('change_shopping_item_amount').handler({ name: 'huevos', quantity: 31 }, ctx(ok.api))
+    expect(ok.calls.filter((c) => c.method === 'GET')).toHaveLength(2)
+    expect(r1.summary).toBe('Hecho: Huevo, 31 unidades en la lista (el menú pedía 41 unidades).')
+    // The line didn't take it: Mimo is told what it shows, not «Hecho».
+    const off = reads({ quantity: 41, haveQuantity: 10 })
+    const r2 = await get('change_shopping_item_amount').handler({ name: 'huevos', quantity: 31 }, ctx(off.api))
+    expect(r2.summary).not.toMatch(/^Hecho/)
+    expect(r2.summary).toContain('Huevo (faltan 31 unidades; ya tienes 10 unidades)')
   })
 
   it('update_pantry adds to an existing row in the same unit, creates new ones, removes', async () => {

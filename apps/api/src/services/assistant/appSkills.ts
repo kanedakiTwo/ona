@@ -1126,7 +1126,7 @@ const removeShoppingItems: SkillDefinition = {
 const changeShoppingItemAmount: SkillDefinition = {
   name: 'change_shopping_item_amount',
   description:
-    'Cambia la cantidad que se compra de un producto de la lista ("de patatas pon 2 kilos", "los yogures, 8", "pañales, 2 paquetes"). En lo que viene del menu la cantidad va en la unidad de la linea (g, ml, unidades…); en lo añadido a mano vale cualquier cantidad ("2 paquetes"). Sin quantity vuelve a la cantidad del menu.',
+    'Cambia la cantidad que se compra de un producto de la lista ("de patatas pon 2 kilos", "los yogures, 8", "pañales, 2 paquetes"). En lo que viene del menu la cantidad va en la unidad de la linea (g, ml, unidades…); en lo añadido a mano vale cualquier cantidad ("2 paquetes"). Sin quantity vuelve a la cantidad del menu. Tambien para «deja solo lo de la semana que viene» o «pon solo 31 huevos»: la casilla de la lista enseña esa cantidad. Di la cantidad que devuelve, que es la que sale en la lista.',
   parameters: {
     type: 'object',
     properties: { name: { type: 'string' }, quantity: { type: 'number' }, unit: { type: 'string' } },
@@ -1155,7 +1155,13 @@ const changeShoppingItemAmount: SkillDefinition = {
       return text(`En ${name} la cantidad va en ${hit.unit === 'u' ? 'unidades' : hit.unit} (ahora ${formatQty(hit.quantity ?? 0, hit.unit ?? 'u')}). ¿Cuánto pongo?`)
     }
     await api(ctx)('PUT', `/shopping-list/${list.id}/item/${hit.id}/edit`, { quantity: b.quantity })
-    return { data: { listId: list.id }, summary: `Hecho: ${name}, ${formatQty(b.quantity, hit.unit)} (el menú pedía ${formatQty(hit.menuQuantity ?? hit.quantity ?? 0, hit.unit)}).`, uiHint: 'shopping_list' }
+    // PRO-1400: say what the list shows now, read back as the web reads it, never what was meant.
+    const after = (await currentList(ctx))?.items?.find((i) => i.id === hit.id)
+    const menuAsked = `el menú pedía ${formatQty(hit.menuQuantity ?? hit.quantity ?? 0, hit.unit)}`
+    if (after && (after.quantity !== b.quantity || (after.haveQuantity ?? 0) > 0)) {
+      return { data: { listId: list.id }, summary: `He pedido ${formatQty(b.quantity, hit.unit)} de ${name.toLowerCase()}, pero en la lista sale: ${itemLabel(after)} (${menuAsked}). Díselo así, sin decir que ha quedado en ${formatQty(b.quantity, hit.unit)}.`, uiHint: 'shopping_list' }
+    }
+    return { data: { listId: list.id }, summary: `Hecho: ${name}, ${formatQty(b.quantity, hit.unit)} en la lista (${menuAsked}).`, uiHint: 'shopping_list' }
   },
 }
 

@@ -41,6 +41,9 @@ export function withPantryAtHome(items: ShoppingItem[], pantry: PantryAmount[], 
     const partial = !it.inStock && it.haveSource === 'inStock' && (it.haveQuantity ?? 0) > 0
     if (it.inStock || partial) return markedAtHome(it, partial, pantryHas(it, pantry, convert))
     if (it.checked || it.skipped || it.kind === 'manual') return it
+    // PRO-1400: the household's own amount (set on the list or by Mimo) is what
+    // to buy; the pantry doesn't put a «ya tienes» on top of it.
+    if (it.menuQuantity != null) return it
     return fromPantry(it, pantryHas(it, pantry, convert))
   })
 }

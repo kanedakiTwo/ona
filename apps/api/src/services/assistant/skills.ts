@@ -90,7 +90,8 @@ import { HEALTH_CONSENT_SKILL_REPLY, RELIGION_CONSENT_SKILL_REPLY, WHATSAPP_HEAL
 import { divertDietFacts } from './dietFacts.js'
 import { saveOnboarding } from '../onboarding.js'
 import { signupTimeChoice } from '../onboardingPreferences.js'
-import { changeRecipeIngredients, cloneRecipeForUser } from './recipeIngredientEdit.js'
+import { changeRecipeIngredients, cloneRecipeForUser, replaceRecipeSteps } from './recipeIngredientEdit.js'
+import { stepNames } from './recipeStepRewrite.js'
 import { shopperInviteForSignUp } from '../shopperInvite.js'
 import { SHOPPERS, asksShopper, isShopper, shopperInvites } from '@ona/shared'
 import { evaluateAndSaveMenuFit, menuFitSummary } from '../menuFit.js'
@@ -3139,15 +3140,15 @@ const cookingStep: SkillDefinition = {
 /**
  * edit_recipe — author-only metadata edits via voice ("cambia el nombre de mi
  * tortilla a 'Tortilla de patatas Lacoma'", "mi receta de paella tarda 50
- * minutos en total"). For full edits (ingredients/steps), the skill responds
- * with a navigate hint to /recipes/<id>/edit so the realtime overlay can route
- * the user to the form. Voice does not attempt to rewrite the ingredient list
- * inline — too error-prone in audio-only context.
+ * minutos en total") and, in a household's own recipe, its steps, all of them
+ * (PRO-1464: «los pasos no los puedo reescribir yo» while the «sin sal» crema
+ * still said «salar»). Ingredients go through change_recipe_ingredients; with
+ * `openEditor` the skill responds with a navigate hint to /recipes/<id>/edit.
  */
 const editRecipe: SkillDefinition = {
   name: 'edit_recipe',
   description:
-    'Edita una receta del usuario. Sólo el autor puede editar (las recetas del catálogo de Mimoia, con authorId null, no son editables). Útil para cambios de nombre, tiempos, dificultad, notas y trucos por voz. Para cambiar cantidades o añadir, quitar o cambiar un ingrediente usa change_recipe_ingredients (también en recetas del catálogo: hace la copia del hogar); para reescribir los pasos, abre el editor.',
+    'Edita una receta del usuario. Sólo el autor puede editar (las recetas del catálogo de Mimoia, con authorId null, no son editables). Útil para cambios de nombre, tiempos, dificultad, notas, trucos y para reescribir los pasos (steps: todos los pasos, en orden, como deben quedar). Para cambiar cantidades o añadir, quitar o cambiar un ingrediente usa change_recipe_ingredients (también en recetas del catálogo: hace la copia del hogar, y su recipeId es el que editas luego aquí); lo que quita ya sale solo de los pasos.',
   parameters: {
     type: 'object',
     properties: {
@@ -3165,6 +3166,11 @@ const editRecipe: SkillDefinition = {
       difficulty: { type: 'string', description: 'easy | medium | hard' },
       notes: { type: 'string', description: 'Notas (texto libre)' },
       tips: { type: 'string', description: 'Trucos (texto libre)' },
+      steps: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Los pasos nuevos, todos y en orden (sustituyen a los de ahora), uno por elemento y sin numerar. Solo en recetas del hogar.',
+      },
       openEditor: {
         type: 'boolean',
         description: 'Si true, no aplica cambios y devuelve un hint para navegar al editor de ingredientes/pasos.',
@@ -3182,6 +3188,7 @@ const editRecipe: SkillDefinition = {
       difficulty?: string
       notes?: string
       tips?: string
+      steps?: unknown
       openEditor?: boolean
     },
     ctx: SkillContext,
@@ -3272,16 +3279,37 @@ const editRecipe: SkillDefinition = {
       updates.tips = params.tips.trim() || null
       changedFields.push('trucos')
     }
+    const newSteps = Array.isArray(params.steps)
+      ? params.steps
+          .filter((x): x is string => typeof x === 'string')
+          .map((x) => x.replace(/^\s*(?:paso\s*)?\d+\s*[.)\-:]\s*/i, '').trim())
+          .filter(Boolean)
+          .slice(0, 40)
+      : []
+    if (newSteps.length > 0) changedFields.push(`pasos (${newSteps.length})`)
 
     if (changedFields.length === 0) {
       return {
         data: { recipeId: target.id },
-        summary: `No he cambiado nada. Para editar "${target.name}" dime qué quieres cambiar (nombre, tiempo, dificultad, notas, trucos) o pídeme abrir el editor completo.`,
+        summary: `No he cambiado nada. Para editar "${target.name}" dime qué quieres cambiar (nombre, tiempo, dificultad, notas, trucos, pasos) o pídeme abrir el editor completo.`,
         uiHint: 'text',
       }
     }
 
     await db.update(recipes).set(updates).where(eq(recipes.id, target.id))
+    if (newSteps.length > 0) {
+      // Each step points at the ingredient lines it names (the cooking mode reads them).
+      const lines: Array<{ id: string; name: string }> = await db
+        .select({ id: recipeIngredients.id, name: ingredients.name })
+        .from(recipeIngredients)
+        .innerJoin(ingredients, eq(recipeIngredients.ingredientId, ingredients.id))
+        .where(eq(recipeIngredients.recipeId, target.id))
+      await replaceRecipeSteps(
+        db,
+        target.id,
+        newSteps.map((text) => ({ text, ingredientRefs: lines.filter((l) => stepNames(text, l.name)).map((l) => l.id) })),
+      )
+    }
     // «Semana tipo» (D-182): a new name may mean other dish types.
     if (updates.name !== undefined) await refreshRecipeDishTypes(db, target.id)
 

@@ -12,7 +12,9 @@
  * (the household's own copy, the one «Hacer mi versión» makes; an existing
  * copy is reused), the household's menus from this week on move to that copy,
  * and its nutrition per serving is recomputed. The list is built from the menu
- * on every `GET /shopping-list`, so it follows by itself.
+ * on every `GET /shopping-list`, so it follows by itself. What it removes (an
+ * ingredient, or the salt) comes out of the steps too, in the same turn
+ * (PRO-1464: the «sin sal» lubina still said «Salpimentar la lubina»).
  *
  * Spec: ../../../../../specs/advisor.md (Recipe skills)
  */
@@ -30,6 +32,7 @@ import { visibleAuthorIds, visibleRecipeWhere } from '../recipeVisibility.js'
 import { resolveScope, scopeWhere } from '../scopeResolver.js'
 import { madridWeekStart } from '../madridTime.js'
 import type { SkillContext, SkillDefinition, SkillResult } from './types.js'
+import { stepNames, stepsWithout } from './recipeStepRewrite.js'
 
 type Db = SkillContext['db']
 
@@ -127,6 +130,37 @@ export async function cloneRecipeForUser(db: Db, userId: string, sourceId: strin
       )
     }
     return inserted.id as string
+  })
+}
+
+type StepRow = { text: string; durationMin?: number | null; temperature?: number | null; technique?: string | null; ingredientRefs?: string[] | null }
+
+/**
+ * The recipe's steps, all of them, in this order (PRO-1464): the old rows go,
+ * these go in, numbered from where the recipe numbered them (0 or 1).
+ */
+export async function replaceRecipeSteps(db: Db, recipeId: string, steps: readonly StepRow[]): Promise<void> {
+  await db.transaction(async (tx: any) => {
+    const [first] = await tx
+      .select({ index: recipeSteps.index })
+      .from(recipeSteps)
+      .where(eq(recipeSteps.recipeId, recipeId))
+      .orderBy(asc(recipeSteps.index))
+      .limit(1)
+    const base = first?.index === 0 ? 0 : 1
+    await tx.delete(recipeSteps).where(eq(recipeSteps.recipeId, recipeId))
+    if (steps.length === 0) return
+    await tx.insert(recipeSteps).values(
+      steps.map((st, i) => ({
+        recipeId,
+        index: base + i,
+        text: st.text,
+        durationMin: st.durationMin ?? null,
+        temperature: st.temperature ?? null,
+        technique: st.technique ?? null,
+        ingredientRefs: st.ingredientRefs ?? [],
+      })),
+    )
   })
 }
 
@@ -263,7 +297,7 @@ async function findTarget(params: Params, ctx: SkillContext): Promise<Target | n
 export const changeRecipeIngredients: SkillDefinition = {
   name: 'change_recipe_ingredients',
   description:
-    'Cambia los ingredientes de una receta: la cantidad de uno, añadir uno nuevo, quitar uno, o cambiar uno por otro (quitar + añadir). Úsala siempre que la casa pida cambiar cuánto lleva una receta o añadirle algo ("en casa el puré lo hacemos con 1 kg de patata", "añade 300 g de pechuga al curry", "el revuelto para 1 con 2 huevos y 2 alcachofas", "caldo sin sal en vez del vino"); nunca lo apuntes solo en la nota. Si la receta es del catálogo de Mimoia o de otra persona, hace la copia del hogar, cambia esa copia y pasa el menú a usarla; la lista de la compra y la nutrición cuentan lo nuevo. Las cantidades son para las raciones de la receta (o para `servings` si lo das).',
+    'Cambia los ingredientes de una receta: la cantidad de uno, añadir uno nuevo, quitar uno, o cambiar uno por otro (quitar + añadir). Lo que quita (también la sal: "sin sal" es quitar "sal") sale a la vez de los pasos que lo nombran, y te dice cómo quedan; lo que añade no entra solo en los pasos: si hace falta decir cuándo se echa, reescribe los pasos con edit_recipe (steps) sobre la receta que te devuelve. Úsala siempre que la casa pida cambiar cuánto lleva una receta o añadirle algo ("en casa el puré lo hacemos con 1 kg de patata", "añade 300 g de pechuga al curry", "el revuelto para 1 con 2 huevos y 2 alcachofas", "caldo sin sal en vez del vino"); nunca lo apuntes solo en la nota. Si la receta es del catálogo de Mimoia o de otra persona, hace la copia del hogar, cambia esa copia y pasa el menú a usarla; la lista de la compra y la nutrición cuentan lo nuevo. Las cantidades son para las raciones de la receta (o para `servings` si lo das).',
   parameters: {
     type: 'object',
     properties: {
@@ -323,6 +357,18 @@ export const changeRecipeIngredients: SkillDefinition = {
       copied = !earlier
     }
 
+    const steps: Array<StepRow & { text: string }> = await db
+      .select({
+        text: recipeSteps.text,
+        durationMin: recipeSteps.durationMin,
+        temperature: recipeSteps.temperature,
+        technique: recipeSteps.technique,
+        ingredientRefs: recipeSteps.ingredientRefs,
+      })
+      .from(recipeSteps)
+      .where(eq(recipeSteps.recipeId, recipeId))
+      .orderBy(asc(recipeSteps.index))
+
     const lines: Array<{ id: string; ingredientId: string; name: string; quantity: number; unit: string; displayOrder: number }> = await db
       .select({
         id: recipeIngredients.id,
@@ -341,6 +387,8 @@ export const changeRecipeIngredients: SkillDefinition = {
     const notDone: string[] = []
     const touched = new Set<string>()
     const added: string[] = []
+    const removedNames: string[] = []
+    const removedLines = new Set<string>()
     let order = lines.reduce((m, l) => Math.max(m, l.displayOrder), -1)
 
     for (const c of changes) {
@@ -353,11 +401,19 @@ export const changeRecipeIngredients: SkillDefinition = {
       const line = hit?.line
       if (c.remove) {
         if (!line) {
-          notDone.push(`"${name}" (no está en la receta)`)
+          // Not a line but in the steps («salar», «salpimentar»): out of the steps.
+          if (steps.some((st) => stepNames(st.text, name))) {
+            removedNames.push(name)
+            done.push(`quitado ${name} de los pasos`)
+          } else {
+            notDone.push(`"${name}" (no está en la receta)`)
+          }
           continue
         }
         await db.delete(recipeIngredients).where(eq(recipeIngredients.id, line.id))
         touched.add(line.id)
+        removedNames.push(line.name)
+        removedLines.add(line.id)
         lines.splice(lines.indexOf(line), 1)
         done.push(`quitado ${line.name}`)
         continue
@@ -406,6 +462,20 @@ export const changeRecipeIngredients: SkillDefinition = {
       done.push(`raciones: ${fmtNum(servings)} (antes ${fmtNum(target.servings)}; lo demás escalado)`)
     }
 
+    // What came out of the ingredients comes out of the steps that name it.
+    let stepChanges: string[] = []
+    if (removedNames.length > 0 && steps.length > 0) {
+      const rewrite = stepsWithout(steps, removedNames, lines.map((l) => l.name))
+      stepChanges = rewrite.changes
+      if (stepChanges.length > 0 || removedLines.size > 0) {
+        await replaceRecipeSteps(
+          db,
+          recipeId,
+          rewrite.steps.map((st) => ({ ...st, ingredientRefs: (st.ingredientRefs ?? []).filter((id) => !removedLines.has(id)) })),
+        )
+      }
+    }
+
     if (done.length === 0) {
       return {
         data: { recipeId, copied },
@@ -432,9 +502,15 @@ export const changeRecipeIngredients: SkillDefinition = {
     const menuLine = menusMoved > 0 ? ' El menú ya usa esta versión.' : ''
     const kcal = nutrition ? ` Nutrición recalculada: ${Math.round(nutrition.kcalAfter)} kcal por ración.` : ''
     const missing = notDone.length ? ` Sin cambiar: ${notDone.join('; ')}.` : ''
+    const stepsLine = stepChanges.length
+      ? ` Pasos reescritos: ${stepChanges.join('; ')}. Si alguno ha quedado raro, reescríbelos con edit_recipe (steps).`
+      : ''
+    const addedLine = added.length && steps.length
+      ? ` Los pasos no dicen cuándo se echa lo añadido: si hace falta, reescríbelos con edit_recipe (recipeId ${recipeId}, steps).`
+      : ''
     return {
-      data: { recipeId, recipeName: target.name, copied, menusMoved, changed: done },
-      summary: `Hecho en los ingredientes de ${where}: ${done.join('; ')}.${menuLine} La lista de la compra y la nutrición ya cuentan lo nuevo.${kcal}${missing}`,
+      data: { recipeId, recipeName: target.name, copied, menusMoved, changed: done, steps: stepChanges },
+      summary: `Hecho en los ingredientes de ${where}: ${done.join('; ')}.${menuLine} La lista de la compra y la nutrición ya cuentan lo nuevo.${kcal}${stepsLine}${addedLine}${missing}`,
       uiHint: 'recipe',
     }
   },

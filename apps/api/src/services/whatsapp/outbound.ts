@@ -31,6 +31,8 @@ import {
   PROACTIVE_KINDS,
   BUTTONS_NEED_MIMO,
   withoutMimoButtonAvisos,
+  withCheckinButtons,
+  hasCheckinButtons,
   shoppingUseFrom,
   todayDinnerOf,
   type ShoppingUse,
@@ -83,7 +85,7 @@ export async function sendProactive(
   messages: OutboundMessage[],
   kind: string,
   now: Date = new Date(),
-  opts: { meta?: ReturnType<typeof guidedMeta>; templateKind?: string } = {},
+  opts: { meta?: ReturnType<typeof guidedMeta>; templateKind?: string; withCheckin?: boolean } = {},
 ): Promise<ChannelOutcome> {
   const meta = opts.meta
   // 19-nov: the pause question goes, outside the window, by its aviso's own template.
@@ -91,9 +93,15 @@ export async function sendProactive(
   if (delivery === 'skip') return { status: 'skipped', error: 'outside-24h-window' }
   try {
     if (delivery === 'session') {
+      // PRO-1484: inside the window the check-in (alone or in a moment) always carries its buttons.
+      const checkin = kind === 'dinner_checkin' || opts.withCheckin === true
+      const out =
+        checkin && !hasCheckinButtons(messages)
+          ? withCheckinButtons(messages, await languageForPhone(link.phone).catch((): Lang => 'es'))
+          : messages
       // PRO-1169: free-form, so the AI line goes in the message itself (a
       // template carries it in its footer, registered in Meta).
-      for (const m of withAiSignature(messages)) {
+      for (const m of withAiSignature(out)) {
         const wamid = await client.sendMessage(link.phone, m)
         void recordServiceMessageCost(link.userId)
         await store.insertOutbound({ phone: link.phone, userId: link.userId, kind, body: m.text, status: 'sent', wamid, meta })
@@ -554,7 +562,7 @@ interface AvisoSender {
   channel: 'whatsapp' | 'telegram'
   userId: string
   write: (spec: GuideSpec, fixed: string) => Promise<GuidedResult>
-  send: (messages: OutboundMessage[], kind: string, meta: ReturnType<typeof guidedMeta> | undefined) => Promise<ChannelOutcome>
+  send: (messages: OutboundMessage[], kind: string, meta: ReturnType<typeof guidedMeta> | undefined, withCheckin: boolean) => Promise<ChannelOutcome>
 }
 
 function whatsAppSender(link: LinkWithUser, now: Date): AvisoSender {
@@ -562,7 +570,7 @@ function whatsAppSender(link: LinkWithUser, now: Date): AvisoSender {
     channel: 'whatsapp',
     userId: link.userId,
     write: (spec, fixed) => writeGuided(link, spec, fixed, now),
-    send: (messages, kind, meta) => sendProactive(link, messages, kind, now, { meta }),
+    send: (messages, kind, meta, withCheckin) => sendProactive(link, messages, kind, now, { meta, withCheckin }),
   }
 }
 
@@ -607,7 +615,7 @@ async function sendMoment(sender: AvisoSender, planned: PlannedMessage[], isoDat
       meta ??= guidedMeta(w)
     }
     const merged = mergeMessages(written)
-    const outcome = await sender.send(merged, plan.send[0].kind, meta)
+    const outcome = await sender.send(merged, plan.send[0].kind, meta, plan.send.some((p) => p.kind === 'dinner_checkin'))
     // PRO-234 (D-080): WhatsApp couldn't (outside the 24 h window without a
     // template, or a Meta error) — or Telegram failed — → the same merged
     // message as a phone notification, once a day per kind. Still ONE

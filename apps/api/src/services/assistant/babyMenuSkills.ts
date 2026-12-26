@@ -15,11 +15,12 @@
  * and Legal review the list and the wording afterwards.
  */
 import { and, desc, eq, inArray } from 'drizzle-orm'
-import { recipeDishesOf, type DayMenu, type Dish } from '@ona/shared'
+import { mayBeUnderOneYear, recipeDishesOf, type DayMenu, type Dish } from '@ona/shared'
 import { ingredients, menus, recipeIngredients, recipes, recipeSteps } from '../../db/schema.js'
 import { resolveScope, scopeWhere } from '../scopeResolver.js'
 import { fillRecipeNames } from '../menuNames.js'
 import { madridWeekStart } from '../madridTime.js'
+import { loadHouseholdFicha } from '../profile/reader.js'
 import { DAY_PROP, dateLabel, isMenuDayError, menuDayOf, resolveMenuDay } from './menuDay.js'
 import type { SkillContext, SkillDefinition, SkillResult } from './types.js'
 
@@ -144,6 +145,50 @@ function weekOf(params: { day?: unknown; nextWeek?: unknown }): string | { error
     return isMenuDayError(t) ? t : t.weekStart
   }
   return madridWeekStart(new Date(), params?.nextWeek === true ? 1 : 0)
+}
+
+/** Pure: «Leo», «Leo y Ana», «Leo, Ana y Pablo». */
+function namesList(names: string[]): string {
+  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`
+}
+
+/**
+ * Pure (PRO-1545): the line a menu tool adds when a dish with honey goes to a
+ * household with a baby under 1, so Mimo can't leave it out however it was
+ * asked («sin rollos»). The dish stays for everyone else. Empty otherwise.
+ */
+export function babyNoHoneyLine(babies: string[], flags: BabyFlag[]): string {
+  if (babies.length === 0 || !flags.some((f) => f.kind === 'miel')) return ''
+  const whose = babies.length === 1 ? `La racion de ${babies[0]}` : `Las raciones de ${namesList(babies)}`
+  return ` ${whose}, sin miel: apartala antes de echar la miel; el plato sigue igual para el resto. Diselo asi en tu respuesta, aunque te pidan ir al grano.`
+}
+
+/**
+ * PRO-1545: `babyNoHoneyLine` for a dish just put on the menu (add_dish,
+ * swap_meal): the babies under 1 of the ficha (months unknown counts) and
+ * the dish's ingredients, name and steps, or only its name for a note.
+ * Never breaks the tool: on any failure, nothing.
+ */
+export async function babyNoHoneyNote(ctx: SkillContext, dish: { recipeId?: string; name: string }): Promise<string> {
+  if (!ctx.db) return ''
+  try {
+    const ficha = await loadHouseholdFicha(ctx.userId, { db: ctx.db })
+    const babies = (ficha?.persons ?? []).filter(mayBeUnderOneYear).map((p) => p.alias)
+    if (babies.length === 0) return ''
+    let input: BabyRecipeInput = { name: dish.name, ingredientNames: [], stepTexts: [] }
+    if (dish.recipeId) {
+      const ingRows: any[] = await ctx.db
+        .select({ name: ingredients.name })
+        .from(recipeIngredients)
+        .innerJoin(ingredients, eq(recipeIngredients.ingredientId, ingredients.id))
+        .where(eq(recipeIngredients.recipeId, dish.recipeId))
+      const stepRows: any[] = await ctx.db.select({ text: recipeSteps.text }).from(recipeSteps).where(eq(recipeSteps.recipeId, dish.recipeId))
+      input = { name: dish.name, ingredientNames: (ingRows ?? []).map((x) => x.name), stepTexts: (stepRows ?? []).map((x) => x.text ?? '') }
+    }
+    return babyNoHoneyLine(babies, babyFlagsOf(input))
+  } catch {
+    return ''
+  }
 }
 
 export const checkMenuForBabySkill: SkillDefinition = {

@@ -121,12 +121,14 @@ export function hasMilkAllergy(restrictions: readonly string[] | null | undefine
   return (restrictions ?? []).some((r) => typeof r === 'string' && MILK_ALLERGY_KEYS.has(restrictionKey(r)))
 }
 
+// PRO-1548: «carne picada mixta» is beef and pork (the butcher's default,
+// `buy/rules.ts`), so «sin cerdo» takes it out too, not only halal.
 const PORK_TERMS = [
   'cerdo', 'jamon', 'chorizo', 'panceta', 'pancetta', 'bacon', 'beicon', 'tocino', 'lomo', 'salchichon', 'fuet',
   'sobrasada', 'morcilla', 'butifarra', 'lacon', 'cochinillo', 'secreto iberico', 'presa iberica',
   'pluma iberica', 'manteca de cerdo', 'costilla de cerdo', 'costillas de cerdo', 'carrillada', 'mortadela',
   'chistorra', 'longaniza', 'torrezno', 'chicharron', 'codillo', 'papada', 'careta', 'guanciale', 'lardo',
-  'prosciutto', 'salami', 'espinazo',
+  'prosciutto', 'salami', 'espinazo', 'picada mixta', 'carne picada de cerdo y ternera',
 ]
 
 // Halal (2026-10-25, Miguel: «que la app sea utilizable por musulmanes»).
@@ -138,7 +140,6 @@ const PORK_TERMS = [
 // (the shop order asks for it, `shopOrders/message.ts`).
 const HARAM_TERMS = [
   ...PORK_TERMS, 'jabali', 'sangre', 'gelatina', 'manteca', 'salchicha', 'frankfurt', 'pepperoni', 'embutido',
-  'picada mixta', 'carne picada de cerdo y ternera',
 ]
 
 const NOT_HARAM = [

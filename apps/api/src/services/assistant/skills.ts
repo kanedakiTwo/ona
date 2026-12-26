@@ -413,7 +413,7 @@ const fmtNutrient = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '?')
  * rounded, the rest with one decimal). With an ingredient that couldn't be
  * counted, or no figures at all, the ficha says «Aún no podemos calcular la
  * nutrición de esta receta», and so does this line. Dani y Sara asked for the
- * protein of each táper of their arroz ×8 (the ficha: «PROTEÍNAS 37.8 g») and
+ * protein of each táper of their arroz ×8 (the ficha: «PROTEÍNAS 42.1 g») and
  * Mimo said the recipe didn't have it; another day it gave 264 kcal of a
  * salteado whose ficha had no figures (2026-12-11 to 2026-12-14).
  */

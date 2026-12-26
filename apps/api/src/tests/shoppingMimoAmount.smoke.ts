@@ -31,18 +31,21 @@ describe('the list shows the amount Mimo says it leaves (PRO-1400)', () => {
       d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7))
       await api('POST', '/menu/generate', { userId: USER_ID, weekStart: d.toISOString().slice(0, 10) })
       const list = await api('GET', '/shopping-list')
-      // The last one, away from the lines other smokes touch.
+      // The last one, away from the lines other smokes touch. The smoke user's
+      // list is small and other smokes have been at it: any line to buy with
+      // an amount that halves will do.
       const line = [...(list?.items ?? [])]
         .reverse()
-        .find(
-          (i: any) =>
-            i.ingredientId && i.kind !== 'manual' && i.kind !== 'staple' && !i.skipped && !i.checked && !i.inStock && i.menuQuantity == null &&
-            ((i.unit === 'u' && i.quantity >= 3) || (i.unit === 'g' && i.quantity >= 300)),
-        )
-      expect(line, 'a menu line in u or g to change').toBeTruthy()
-      const step = line.unit === 'u' ? 1 : 100
-      const unitWord = line.unit === 'u' ? 'unidades' : 'g'
-      const target = line.quantity - step
+        .find((i: any) => i.ingredientId && i.kind !== 'manual' && i.kind !== 'staple' && !i.skipped && !i.checked && !i.inStock && i.quantity >= 2)
+      expect(line, 'a menu line to change').toBeTruthy()
+      // Back to the menu's amount if another smoke left its own.
+      if (line.menuQuantity != null) {
+        await api('PUT', `/shopping-list/${list.id}/item/${encodeURIComponent(line.id)}/edit`, { quantity: null })
+        line.quantity = line.menuQuantity
+      }
+      const target = Math.floor(line.quantity / 2)
+      const step = line.quantity - target
+      const unitWord = line.unit === 'u' ? 'unidades' : line.unit
       const lineNow = async () => (await api('GET', '/shopping-list')).items.find((i: any) => i.id === line.id)
 
       // Some of it at home, as Ruiz's eggs and garlic: the line says «ya tienes».

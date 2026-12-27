@@ -66,30 +66,38 @@ const fold = (t: string) => t.trim().toLowerCase().normalize('NFD').replace(/[\u
 /** «vegetariano», «Vegana», «sin alcohol»: a diet that needs no permission. */
 export function isNoConsentDiet(restriction: string): boolean {
   const t = fold(restriction)
-  return /^vegetarian[oa]s?$/.test(t) || /^vegan[oa]s?$/.test(t) || t === 'sin alcohol'
+  // PRO-1511: «vegan», «vegetarian», «alcohol free» in English too.
+  return /^vegetarian([oa]s?|s)?$/.test(t) || /^vegan([oa]s?|s)?$/.test(t) || t === 'sin alcohol' || /^(no alcohol|alcohol[ -]free)$/.test(t)
 }
 
-const RELIGION_WORDS = /\b(halal|kosher|musulman\w*|religion|religios\w*|creencias?)\b/
+const RELIGION_WORDS = /\b(halal|kosher|musulman\w*|religion|religios\w*|creencias?|muslims?|religious|islam\w*)\b/
 const DIET_OF: Array<[RegExp, (typeof NO_CONSENT_DIETS)[number]]> = [
   [/^(somos |soy )?(dieta )?vegan[oa]s?$/, 'vegano'],
   [/^(somos |soy )?(dieta )?vegetarian[oa]s?$/, 'vegetariano'],
   [/^(sin|nada de|no comemos|no como) carne ni pescado$/, 'vegetariano'],
   [/^(sin |nada de |no bebemos |no tomamos )?alcohol$/, 'sin alcohol'],
+  // PRO-1511: in English.
+  [/^(we ?'?re |we are |i ?'?m |i am )?(a )?vegans?$/, 'vegano'],
+  [/^(we ?'?re |we are |i ?'?m |i am )?(a )?vegetarians?$/, 'vegetariano'],
+  [/^(no meat or fish|no meat and no fish)$/, 'vegetariano'],
+  [/^(no alcohol|alcohol[ -]free|we don ?'?t drink( alcohol)?)$/, 'sin alcohol'],
 ]
 /** Health words that are not a food: they go to the allergies line, never to the dislikes. */
-const HEALTH_WORDS = /\b(alergi\w*|alergic\w*|intoleran\w*|celiac\w*|diabet\w*|embaraz\w*|medicacion|medicamento\w*)\b/
+const HEALTH_WORDS = /\b(alergi\w*|alergic\w*|intoleran\w*|celiac\w*|diabet\w*|embaraz\w*|medicacion|medicamento\w*|allerg\w*|coeliac\w*|pregnan\w*|medication)\b/
 /** The 14 allergens of the label (Reg. 1169/2011, annex II) and their usual words. */
 const ALLERGEN_PRESET: Array<[RegExp, string | null]> = [
-  [/\b(gluten|trigo)\b/, 'sin gluten'],
-  [/\blactosa\b/, 'sin lactosa'],
-  [/\b(leche|lacteos?)\b/, 'leche (alergia)'],
-  [/\bhuevos?\b/, 'huevo'],
-  [/\b(frutos? secos?|nuez|nueces|almendras?|avellanas?|pistachos?|anacardos?)\b/, 'frutos secos'],
-  [/\b(cacahuetes?|mani)\b/, 'cacahuetes'],
-  [/\b(mariscos?|gambas?|langostinos?|crustaceos?|moluscos?|mejillon(es)?|almejas?|calamar(es)?|pulpo)\b/, 'marisco'],
-  [/\bpescados?\b/, 'pescado'],
-  [/\bsoja\b/, 'soja'],
-  [/\b(apio|mostaza|sesamo|sulfitos?|altramuz|altramuces)\b/, null],
+  [/\b(gluten|trigo|wheat)\b/, 'sin gluten'],
+  [/\b(lactosa|lactose)\b/, 'sin lactosa'],
+  // PRO-1511: «milk», «dairy» are the milk allergy (PRO-312), not «sin lactosa».
+  [/\b(leche|lacteos?|milk|dairy)\b/, 'leche (alergia)'],
+  [/\b(huevos?|eggs?)\b/, 'huevo'],
+  [/\b(frutos? secos?|nuez|nueces|almendras?|avellanas?|pistachos?|anacardos?|(tree )?nuts?|walnuts?|almonds?|hazelnuts?|pistachios?|cashews?|pecans?)\b/, 'frutos secos'],
+  [/\b(cacahuetes?|mani|peanuts?)\b/, 'cacahuetes'],
+  [/\b(mariscos?|gambas?|langostinos?|crustaceos?|moluscos?|mejillon(es)?|almejas?|calamar(es)?|pulpo|shellfish|seafood|prawns?|shrimps?|crustaceans?|molluscs?|mollusks?|mussels?|clams?|squid|octopus|lobsters?|crabs?)\b/, 'marisco'],
+  [/\b(pescados?|fish)\b/, 'pescado'],
+  // Not «soy» alone: Spanish «I am».
+  [/\b(soja|soya|soybeans?)\b/, 'soja'],
+  [/\b(apio|mostaza|sesamo|sulfitos?|altramuz|altramuces|celery|mustard|sesame|sulphites?|sulfites?|lupins?)\b/, null],
 ]
 
 export type DislikeKind =

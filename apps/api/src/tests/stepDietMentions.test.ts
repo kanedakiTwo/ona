@@ -73,6 +73,20 @@ describe('unlistedDietMentions', () => {
     for (const s of none) expect(terms([s], ['tomate', 'aceitunas', 'mantequilla', 'leche de coco', 'patata']), s).toEqual([])
   })
 
+  it('PRO-1476: «sin restos de pan normal» keeps bread away, it is not an ingredient', () => {
+    const names = ['Pechuga de pollo', 'Panko sin gluten', 'Harina de arroz o de maíz (sin gluten)', 'Huevo']
+    const none = [
+      'Limpia bien la sartén y la tabla, sin restos de pan normal.',
+      'Usa una superficie libre de trazas de trigo.',
+      'Que no quede nada: sin ningún resto de harina normal.',
+    ]
+    for (const s of none) expect(terms([s], names), s).toEqual([])
+    expect(stepMentionAllergens(unlistedDietMentions([none[0]], names))).toEqual([])
+    // Bread the step does use still counts.
+    expect(terms(['Sirve con pan normal.'], names)).toEqual(['pan'])
+    expect(terms(['Sin prisa, pasa el pollo por harina de trigo.'], names)).toEqual(['trigo'])
+  })
+
   it('the rest of the specific meats still count with another meat listed (a pork-free home)', () => {
     expect(terms(['Añade el chorizo.'], ['pollo'])).toEqual(['chorizo'])
   })

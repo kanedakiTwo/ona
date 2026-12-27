@@ -2,7 +2,7 @@
  * «¿Hay algo que no coméis?» of the sign-up: what the screen saves (pure, so
  * the API tests check it; the screen is components/onboarding/NoComemosPicker).
  */
-import { HOUSEHOLD_DIETS, dislikeKind, isNoConsentDiet } from "@ona/shared"
+import { HOUSEHOLD_DIETS, dislikeKind, isNoConsentDiet, saysNone } from "@ona/shared"
 
 export interface NoComemosValue {
   diets: string[]
@@ -58,4 +58,31 @@ export function pendingDislike(typed: string): { add: string | null; asks: boole
   if (!t) return { add: null, asks: false }
   const kind = dislikeKind(t)
   return kind.kind === "dislike" ? { add: t, asks: false } : { add: null, asks: true }
+}
+
+/** «nada de», «no nos gusta», «odiamos»…: how a dictated dislike starts. */
+const SAID_LEAD =
+  /^(y |pues |a ver,? |bueno,? )?(nada de(l)?|no (nos|me|les|le) gusta(n)?( nada)?( mucho)?( de)?|odiamos|odio|no (comemos|como|soportamos|soporto|tragamos|trago)|sin)\s+/
+const SAID_ARTICLE = /^(el|la|los|las|lo|de|del)\s+/
+
+/**
+ * Pure (PRO-1506): what was said into the microphone of «¿Y algo que no os
+ * guste nada?», as its tags. «Nada de coliflor ni de hígado» is «coliflor»
+ * and «hígado»; «nada» is none. A diet said whole («nada de carne ni
+ * pescado») stays one, so the screen marks its chip.
+ */
+export function saidDislikes(said: string): string[] {
+  const clean = (t: string) => t.trim().toLowerCase().replace(/^[¡¿]+/, "").replace(/[.!?,;:]+$/, "").trim()
+  const whole = clean(said)
+  if (!whole || saysNone(whole)) return []
+  const wholeKind = dislikeKind(whole)
+  if (wholeKind.kind === "diet" || wholeKind.kind === "religion") return [whole.slice(0, MAX_TAG)]
+  const out: string[] = []
+  for (const part of whole.split(/\s*[,;.]\s*|\s+(?:y|e|ni|o)\s+/)) {
+    let t = clean(part)
+    for (let i = 0; i < 3; i++) t = t.replace(SAID_LEAD, "").replace(SAID_ARTICLE, "")
+    t = t.slice(0, MAX_TAG).trim()
+    if (t && t !== "nada" && !out.includes(t)) out.push(t)
+  }
+  return out
 }

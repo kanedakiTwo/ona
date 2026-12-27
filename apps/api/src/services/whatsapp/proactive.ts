@@ -737,23 +737,51 @@ export function anyProactiveWindow(
  * texts are joined, and the first one with buttons keeps them, with its
  * text last so the question sits right above its buttons. Only when that
  * would pass WhatsApp's 1,024-character limit for a message with buttons
- * do the buttons go in a second message.
+ * do the buttons go in a second message. PRO-1484: a later part with
+ * buttons of its own (the check-in after «hora de cocinar») never loses
+ * them: it goes right after, as it is.
  */
 export const MERGED_BUTTON_BODY_MAX = 1024
 export function mergeMessages(parts: ReadonlyArray<readonly OutboundMessage[]>): OutboundMessage[] {
   if (parts.length === 1) return [...parts[0]]
   const texts: string[] = []
   let withButtons: Extract<OutboundMessage, { type: 'buttons' }> | null = null
+  const laterButtons: OutboundMessage[] = []
   for (const msgs of parts) {
     for (const m of msgs) {
-      if (m.type === 'buttons' && !withButtons) withButtons = m
-      else if (m.type === 'text' || m.type === 'buttons') texts.push(m.text)
+      if (m.type === 'buttons') {
+        if (!withButtons) withButtons = m
+        else laterButtons.push(m)
+      } else if (m.type === 'text') texts.push(m.text)
     }
   }
   if (!withButtons) return [{ type: 'text', text: texts.join('\n\n') }]
   const body = [...texts, withButtons.text].join('\n\n')
-  if (body.length <= MERGED_BUTTON_BODY_MAX) return [{ ...withButtons, text: body }]
-  return [{ type: 'text', text: texts.join('\n\n') }, withButtons]
+  if (body.length <= MERGED_BUTTON_BODY_MAX) return [{ ...withButtons, text: body }, ...laterButtons]
+  return [{ type: 'text', text: texts.join('\n\n') }, withButtons, ...laterButtons]
+}
+
+/**
+ * PRO-1484 (reviewer, `aviso.dinner_checkin.toque_sin_botones`): the
+ * check-in invites a tap («basta un toque»), so it never goes out without
+ * its buttons. Missing, they go on its last message (a text that fits) or
+ * in one of their own, under a short question. Pure.
+ */
+export function withCheckinButtons(messages: OutboundMessage[], lang: Lang = 'es'): OutboundMessage[] {
+  if (hasCheckinButtons(messages)) return messages
+  const [withButtons] = localizeButtons([{ type: 'buttons', text: '', buttons: CHECKIN_BUTTONS.map((b) => ({ ...b })) }], lang)
+  const buttons = withButtons.type === 'buttons' ? withButtons.buttons : []
+  const last = messages.at(-1)
+  if (last?.type === 'text' && last.text.trim() && last.text.length <= MERGED_BUTTON_BODY_MAX) {
+    return [...messages.slice(0, -1), { type: 'buttons', text: last.text, buttons }]
+  }
+  const question = lang === 'en' ? "How did tonight's dinner go?" : '¿Qué tal ha salido hoy la cena?'
+  return [...messages, { type: 'buttons', text: question, buttons }]
+}
+
+const CHECKIN_BUTTON_IDS: ReadonlySet<string> = new Set(CHECKIN_BUTTONS.map((b) => b.id))
+export function hasCheckinButtons(messages: readonly OutboundMessage[]): boolean {
+  return messages.some((m) => m.type === 'buttons' && m.buttons.some((b) => CHECKIN_BUTTON_IDS.has(b.id)))
 }
 
 /** Swap the text of a planned message for the guided one (buttons stay as they are). */

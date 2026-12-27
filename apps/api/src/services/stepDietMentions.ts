@@ -21,7 +21,8 @@
  *     «pechuga», «lomo», «huesos», «albóndigas») are covered by any listed
  *     member of their family — the diet doesn't change;
  *   - «clara», «yema» are covered by a listed egg;
- *   - never after «sin» («sin hueso», «sin gluten»);
+ *   - never after «sin» («sin hueso», «sin gluten»), «sin restos de», «libre
+ *     de (trazas de)» («sin restos de pan normal», PRO-1476);
  *   - a cut or «carne» followed by «de» lets the next word speak
  *     («lomos de merluza», «la carne del tomate», «huesos de aceituna»);
  *   - «nuez moscada» is a spice; «leche de coco / avena / arroz» isn't dairy;
@@ -173,6 +174,12 @@ const NOUN_CUES = new Set([
 ])
 const PLANT_MILK = new Set(['coco', 'avena', 'arroz', 'almendra', 'almendras', 'soja', 'avellana', 'avellanas', 'anacardo', 'anacardos'])
 const WITHOUT_FILLER = new Set(['el', 'la', 'los', 'las', 'su', 'sus'])
+/** «sin restos de», «libre de trazas de»: what's kept away, not an ingredient (PRO-1476). */
+const TRACE_FILLER = new Set([
+  'de', 'del', 'el', 'la', 'los', 'las', 'ningun', 'ninguna', 'nada',
+  'resto', 'restos', 'rastro', 'rastros', 'traza', 'trazas', 'miga', 'migas',
+])
+const FREE_OF = new Set(['sin', 'libre', 'libres'])
 
 /** Lowercase, no accents, ñ → n, [a-z0-9] runs. */
 export function dietWords(text: string): string[] {
@@ -214,6 +221,12 @@ function readsAsFood(term: Term, w: readonly string[], i: number, listedWords: r
   const next = w[i + term.words.length] ?? ''
   const after = w[i + term.words.length + 1] ?? ''
   if (prev === 'sin' || (WITHOUT_FILLER.has(prev) && w[i - 2] === 'sin')) return false
+  // PRO-1476: «sin restos de pan normal», «libre de trazas de trigo».
+  if (prev === 'de' || prev === 'del') {
+    let j = i - 1
+    while (j >= 0 && j >= i - 5 && TRACE_FILLER.has(w[j])) j--
+    if (j >= 0 && j < i - 1 && FREE_OF.has(w[j])) return false
+  }
   if (term.cue && !NOUN_CUES.has(prev) && !/^\d+$/.test(prev)) return false
   if (term.cue && (prev === 'y' || prev === 'e') && isAdjective(w[i - 2] ?? '')) return false
   const head = term.words[0]

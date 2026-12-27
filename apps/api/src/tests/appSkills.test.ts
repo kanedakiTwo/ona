@@ -613,6 +613,39 @@ describe('shopping, pantry, staples', () => {
     ])
   })
 
+  // PRO-1446: «apunta 1 kg de sal y levadura química» put 1000 g on «Salsa de tomate» and joined the yeasts (Ruiz, 2026-12-11 → 12-27).
+  it('update_pantry: sal, levadura química and tomates never add to another row', async () => {
+    const pantry = [
+      { id: 'p1', name: 'Salsa de tomate', quantity: 1125, unit: 'g' },
+      { id: 'p2', name: 'Salsa de soja', quantity: 250, unit: 'ml' },
+      { id: 'p3', name: 'Levadura', quantity: 25, unit: 'g' },
+      { id: 'p4', name: 'Tomate triturado', quantity: 900, unit: 'g' },
+      { id: 'p5', name: 'Carne picada de pollo', quantity: 500, unit: 'g', location: 'congelador' },
+    ]
+    const f = fakeApi({ 'GET /pantry': pantry, 'POST /pantry': (body: any) => ({ id: `n-${body.name}`, name: body.name, quantity: body.quantity ?? 0, unit: body.unit ?? 'u' }) })
+    const r = await get('update_pantry').handler(
+      { action: 'add', items: [{ name: 'sal', quantity: 1, unit: 'kg' }, { name: 'levadura química' }, { name: 'tomates', quantity: 4, location: 'nevera' }, { name: 'pechuga de pollo', quantity: 600, unit: 'g', location: 'nevera' }] },
+      ctx(f.api),
+    )
+    expect(writes(f.calls)).toEqual([
+      { method: 'POST', path: '/pantry', body: { name: 'sal', quantity: 1000, unit: 'g' } },
+      { method: 'POST', path: '/pantry', body: { name: 'levadura química' } },
+      { method: 'POST', path: '/pantry', body: { name: 'tomates', quantity: 4, unit: 'u', location: 'nevera' } },
+      { method: 'POST', path: '/pantry', body: { name: 'pechuga de pollo', quantity: 600, unit: 'g', location: 'nevera' } },
+    ])
+    expect(r.data).toEqual({ added: 4, removed: 0, doubts: [] })
+    // The same product still adds up; removing or moving may use fewer words.
+    const g = fakeApi({ 'GET /pantry': pantry.map((x) => ({ ...x })) })
+    await get('update_pantry').handler({ action: 'add', name: 'levadura', quantity: 10, unit: 'g' }, ctx(g.api))
+    await get('update_pantry').handler({ action: 'set', name: 'carne picada', location: 'nevera' }, ctx(g.api))
+    const which = await get('update_pantry').handler({ action: 'remove', name: 'salsa' }, ctx(g.api))
+    expect(writes(g.calls)).toEqual([
+      { method: 'PATCH', path: '/pantry/p3', body: { quantity: 35, unit: 'g' } },
+      { method: 'PATCH', path: '/pantry/p5', body: { location: 'nevera' } },
+    ])
+    expect(which.summary).toContain('Salsa de tomate, Salsa de soja')
+  })
+
   // PRO-1294: a household dictated its pantry and Mimo called update_pantry 70 times (206 s, 0,53 €).
   it('update_pantry takes 40 products in one call; the one it cannot place is a doubt, not an error', async () => {
     const names = Array.from({ length: 38 }, (_, i) => `producto ${String.fromCharCode(97 + (i % 26))}${i}`)

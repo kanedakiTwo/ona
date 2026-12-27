@@ -905,6 +905,27 @@ export function findListLine<T extends Pick<ListItem, 'name'>>(
 }
 
 /** «Hay varias: Leche entera, Leche de coco. ¿Cuál?» */
+/**
+ * PRO-1446: the pantry row a product is, to add to it or change it: the same
+ * name (singular or plural; «sin» and «con» count), never one that only shares
+ * a word or a beginning. bestMatch took «sal» for «Salsa de tomate» (1125 g →
+ * 2125 g), «levadura química» for «Levadura» and «tomates» for «Tomate
+ * triturado» (Ruiz, 2026-12-11 → 12-27). With `wide` (to remove it or move
+ * it), otherwise the only row with every word asked, as findListLine.
+ */
+export function findPantryProduct<T extends { name: string }>(
+  rows: readonly T[],
+  name: string,
+  wide = false,
+): { line: T } | { ambiguous: T[] } | null {
+  const q = lineWords(name)
+  if (q.length === 0 || !q[0]) return null
+  const full = normalize(name)
+  const same = rows.find((r) => normalize(r.name) === full) ?? rows.find((r) => sameWords(lineWords(r.name), q))
+  if (same) return { line: same }
+  return wide ? findListLine(rows, name) : null
+}
+
 export const whichLine = (asked: string, lines: Array<Pick<ListItem, 'name'>>) =>
   `Hay varias líneas con "${asked}": ${lines.slice(0, 6).map((l) => capitalize(prettyName(l.name))).join(', ')}. ¿Cuál?`
 
@@ -1250,11 +1271,15 @@ type PantryChange = { action?: string; name?: string; quantity?: number; unit?: 
 /** One product of update_pantry against the rows read once; keeps `rows` up to date for the next one. */
 async function applyPantryChange(p: PantryChange, rows: PantryRow[], ctx: SkillContext): Promise<{ ok: boolean; line: string; location?: string; removed?: boolean }> {
   const name = String(p.name ?? '').trim()
-  const hit = bestMatch(rows, name, (r) => r.name)
   const b = toBuyable(p.quantity, p.unit)
   const exp = typeof p.expiresAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.expiresAt) ? p.expiresAt : undefined
   // PRO-228: where it is; a move restarts its date in the new place.
   const location = p.location && PANTRY_LOCATIONS.includes(p.location) ? p.location : undefined
+  // PRO-1446: an amount goes only to the same product; removing or moving one may use fewer words («quita el pollo»).
+  const move = p.action === 'set' && b.quantity == null && !b.unit && !exp && !!location
+  const found = findPantryProduct(rows, name, p.action === 'remove' || move)
+  if (found && 'ambiguous' in found) return { ok: false, line: `${whichLine(name, found.ambiguous)} No he cambiado nada.` }
+  const hit = found?.line ?? null
   if (p.action === 'remove') {
     if (!hit) return { ok: false, line: `"${name}" no estaba en la despensa.` }
     await api(ctx)('DELETE', `/pantry/${hit.id}`)

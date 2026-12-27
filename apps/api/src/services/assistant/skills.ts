@@ -44,7 +44,7 @@ import { menuHistoryLine, menuHistoryWeek } from './menuHistory.js'
 import { slotWithDishes } from '../menuDishes.js'
 import { addDays, madridParts, madridWeekStart } from '../madridTime.js'
 import { DAY_PROP, dateLabel, isMenuDayError, menuDayOf, resolveMenuDay, type MenuDay } from './menuDay.js'
-import { appSkills, bestMatch, dishNoteText, markEatenAsNote, PANTRY_BATCH_MAX, pantryBatchSummary, pantryNameOk, searchWords, toBuyable } from './appSkills.js'
+import { appSkills, bestMatch, dishNoteText, findPantryProduct, markEatenAsNote, PANTRY_BATCH_MAX, pantryBatchSummary, pantryNameOk, searchWords, toBuyable } from './appSkills.js'
 import { setHaveAtHome, type ConvertQty } from '../shoppingItemState.js'
 import { syncPantryForLine } from '../shoppingPantrySync.js'
 import { madridToday, spoiledVerdict } from '../pantryFreshness.js'
@@ -80,7 +80,7 @@ import { addPending, chatAllergyChannel } from '../chatAllergies.js'
 import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
 import { isCoeliacHousehold, lineNeedsGlutenFreeLabel, recipeDietNotices, type DietNoticeLine } from '../glutenFreeCharcuterie.js'
 import { isVegetarianHousehold, lineNeedsRennetNotice, rennetNotices } from '../animalRennetCheese.js'
-import { compileRestrictions, hasMilkAllergy, nameHasTerm, normalizeText, violatesRestrictions } from '../dietaryRestrictions.js'
+import { compileRestrictions, hasMilkAllergy, normalizeText, violatesRestrictions } from '../dietaryRestrictions.js'
 import { addPantryForUser, deletePantryForUser, listPantryForUser, NoHouseholdError, patchPantryForUser, type AddPantryInput } from '../pantryStore.js'
 import { enqueuePrepAlertsForMenu } from '../notificationScheduler.js'
 import { NotARecipeError } from '../recipeUrlExtractor.js'
@@ -2283,14 +2283,14 @@ const getPantryStock: SkillDefinition = {
 }
 
 // 2. ── mark_in_stock ────────────────────────────────────────
-function findPantryRow<T extends { name: string }>(rows: T[], query: string): T | null {
-  const q = normalizeText(query)
-  if (!q) return null
-  return (
-    rows.find((r) => normalizeText(r.name) === q) ??
-    rows.find((r) => nameHasTerm(normalizeText(r.name), q) || nameHasTerm(q, normalizeText(r.name))) ??
-    null
-  )
+/**
+ * The pantry row of what was said: the same product to note it or change its
+ * amount or place (PRO-1446: «tomates» put 4 u on «Salsa de tomate»); to take
+ * it out, also the only row with every word asked.
+ */
+function findPantryRow<T extends { name: string }>(rows: T[], query: string, removing = false): T | null {
+  const found = findPantryProduct(rows, query, removing)
+  return found && 'line' in found ? found.line : null
 }
 
 /**
@@ -2342,7 +2342,7 @@ async function markOneInStock(params: StockParams, ctx: SkillContext, state: Sto
   const { list, items, pantry } = state
   // A menu line before a manual one with the same name (PRO-1265: «arroz» twice in «Ya en casa»).
   const item = list ? (findShoppingItem(items.filter((i) => i?.kind !== 'manual'), params.ingredient) ?? findShoppingItem(items, params.ingredient)) : null
-  const pantryHit = findPantryRow(pantry, params.ingredient)
+  const pantryHit = findPantryRow(pantry, params.ingredient, params.inStock === false)
   const current = item ? Boolean(item.inStock) : Boolean(pantryHit)
   const next = params.inStock != null ? !!params.inStock : !current
 

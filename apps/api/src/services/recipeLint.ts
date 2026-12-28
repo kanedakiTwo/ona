@@ -305,6 +305,18 @@ function stepMentionsIngredient(
       if (isFuzzyMatch(textTokens[i], a) && isFuzzyMatch(textTokens[i + 1], b)) return true
     }
   }
+
+  // PRO-1543: «lomos de merluza sin piel» with «quita las espinas a la
+  // merluza», «salsa de soja» with «un chorrito de soja», «pasta de tomate»
+  // with «el tomate concentrado»: the word after «de» says what it is.
+  const de = cat.words.findIndex((w) => w === 'de' || w === 'del')
+  const what = de > 0 ? cat.words[de + 1] : undefined
+  if (what && isContentToken(what)) {
+    const whatStem = stem(what)
+    for (let i = 0; i < textTokens.length; i++) {
+      if (isFuzzyMatch(textTokens[i], what) || isFuzzyMatch(textStems[i], whatStem)) return true
+    }
+  }
   return false
 }
 
@@ -456,6 +468,19 @@ function qualifiesListedIngredient(w: string[], i: number, lex: RecipeLexicon): 
   return i >= 2 && (prep === 'de' || prep === 'del') && hasSameWord(lex.heads, w[i - 2])
 }
 
+/**
+ * PRO-1543: «el tomate triturado, sin azúcar y sin sal», «sin la piel», «sin
+ * restos de pan»: what the step keeps out isn't an ingredient it uses.
+ */
+const WITHOUT_FILLER = new Set(['el', 'la', 'los', 'las', 'su', 'sus', 'nada', 'de', 'del', 'restos', 'rastro', 'trazas'])
+function keptOut(w: string[], i: number): boolean {
+  for (let j = i - 1; j >= 0 && j >= i - 4; j--) {
+    if (w[j] === 'sin') return true
+    if (!WITHOUT_FILLER.has(w[j])) return false
+  }
+  return false
+}
+
 /** Does the step (its words) name this catalog ingredient, read strictly? */
 function mentionsUnlistedIngredient(w: string[], cat: IndexedCatalogRow, lex: RecipeLexicon): boolean {
   const n = cat.words
@@ -465,6 +490,7 @@ function mentionsUnlistedIngredient(w: string[], cat: IndexedCatalogRow, lex: Re
       if (!sameWord(w[i + k], n[k])) continue outer
     }
     if (qualifiesListedIngredient(w, i, lex)) continue
+    if (keptOut(w, i)) continue
     if (n.length > 1 || readsAsIngredient(n[0], w, i)) return true
   }
   return false
@@ -500,6 +526,28 @@ function explainedByRecipe(cat: IndexedCatalogRow, lex: RecipeLexicon): boolean 
   }
   const members = FAMILY_MEMBERS[cat.normName]
   return !!members && members.some(m => hasSameWord(lex.words, m))
+}
+
+/**
+ * PRO-1543 (the quinoa bowl, 2026-12-25): «Prepara la salsa teriyaki
+ * mezclando la soja, la miel y el jengibre» makes the sauce from listed
+ * ingredients; it isn't one to buy, in that step or the ones after.
+ */
+const MADE_IN_RECIPE = new Set(['salsa', 'alino', 'vinagreta', 'marinada', 'adobo', 'mayonesa', 'alioli', 'pesto', 'glaseado'])
+/** «prepara / haz / mezcla / bate…», and «mezclando / batiendo…» after the name. */
+const MAKING_RE = /^(prepar|mezcl|haz$|hac|bat|emulsion|combin|junt|tritur|elabor)/
+const MAKING_GERUND_RE = /^(mezcl|bat|emulsion|combin|junt|tritur)iendo$|^(mezcl|emulsion|combin|junt|tritur)ando$/
+function madeInStep(w: string[], cat: IndexedCatalogRow): boolean {
+  const n = cat.words
+  if (!MADE_IN_RECIPE.has(n[0])) return false
+  outer: for (let i = 0; i + n.length <= w.length; i++) {
+    for (let k = 0; k < n.length; k++) {
+      if (!sameWord(w[i + k], n[k])) continue outer
+    }
+    if (w.slice(Math.max(0, i - 3), i).some((x) => MAKING_RE.test(x))) return true
+    if (MAKING_GERUND_RE.test(w[i + n.length] ?? '')) return true
+  }
+  return false
 }
 
 /** Spanish stop words / articles / prepositions that can't be a head noun. */
@@ -621,6 +669,7 @@ export function lintRecipe(recipe: RecipeInput, opts: LintOptions): LintResult {
   // pull in every "aceite de X"). Error when one is not in this recipe (by
   // ingredientId), not in step.ingredientRefs (row id → catalog id) and not
   // accounted for by the recipe's own names.
+  const madeSoFar = new Set<string>()
   steps.forEach((step, i) => {
     const data = stepData[i]
     if (!data) return
@@ -634,6 +683,11 @@ export function lintRecipe(recipe: RecipeInput, opts: LintOptions): LintResult {
       if (refsCatalogIds.has(cat.row.id)) continue
       if (!mentionsUnlistedIngredient(data.words, cat, lexicon)) continue
       if (explainedByRecipe(cat, lexicon)) continue
+      if (madeSoFar.has(cat.row.id)) continue
+      if (madeInStep(data.words, cat)) {
+        madeSoFar.add(cat.row.id)
+        continue
+      }
       errors.push({
         code: 'STEP_INGREDIENT_NOT_LISTED',
         message: `El paso ${i + 1} menciona "${cat.row.name}" pero no aparece en los ingredientes ni está vinculado.`,
@@ -721,7 +775,8 @@ export function lintRecipe(recipe: RecipeInput, opts: LintOptions): LintResult {
           const label = cat?.name ?? `ingrediente #${i + 1}`
           errors.push({
             code: 'QUANTITY_OUT_OF_RANGE',
-            message: `La cantidad de "${label}" (${perServing.toFixed(0)} ${ing.unit} por ración${medium < 1 ? ', lo que absorbe la fritura' : ''}) está fuera del rango razonable (${min}-${max} ${ing.unit}).`,
+            // PRO-1543: «rango razonable» read as «lo he roto» (Carmen, 2026-12-28).
+            message: `Hay ${perServing.toFixed(0)} ${ing.unit} de "${label}" por ración${medium < 1 ? ' (lo que absorbe la fritura)' : ''} y lo normal es entre ${min} y ${max} ${ing.unit}: revisa la cantidad; si es la que quieres, está bien así.`,
             path: `ingredients[${i}]`,
           })
         }

@@ -891,7 +891,7 @@ export async function generateMenu(
   // PRO-1262 · What the household does by hand, on the drawn week: its share
   // of chosen recipes (`menuFavoriteShare.ts`) and, when it cooks in batches,
   // the batch of Sunday with its leftovers (`menuBatchWeek.ts`). Never on a
-  // locked slot, the week type's preset or táper slots, nor with «mis favoritas».
+  // locked slot, the week type's preset or táper slots; the share not with «mis favoritas».
   const byId = byIdAll
   const notDrawn = (dayIndex: number, meal: string) => !!presets[String(dayIndex)]?.[meal] || plan.tapers.some((t) => t.dayIndex === dayIndex && t.meal === meal)
   // 2026-12-01: `budgetExempt` keeps a dish out of the day's time limit (since 2026-12-11 only the batch's,
@@ -965,8 +965,10 @@ export async function generateMenu(
     const fridgeDays = byId.get(recipeId)?.fridgeDays
     return fridgeDays == null || fridgeDays >= days
   }
+  // PRO-1347: with «mis favoritas» too (the week used to come with the lote cooked on Monday):
+  // their dishes dated to the batch, never swapped (one that wouldn't keep is cooked its day).
   const withBatch = (days: DayMenu[]) =>
-    !batchCooking || onlyFavoriteIds
+    !batchCooking
       ? days
       : applyBatchWeek(days, {
           weekStart,
@@ -977,7 +979,7 @@ export async function generateMenu(
           keeps: keepsFor,
           // A3 (2026-12-01): never dated before today (nor the sign-up day); the substitute from the repertoire first.
           notBefore: madridToday(),
-          replace: (dayIndex, meal, dish, keepDays, used) =>
+          replace: onlyFavoriteIds ? undefined : (dayIndex, meal, dish, keepDays, used) =>
             (withRepertoire
               ? pickFrom(repertoirePool.filter((r) => keepsFor(r.id, keepDays) && !(weekendOnly.has(r.id) && dayIndex < 5)), repertoireIds, true, { budgetExempt: repertoireIds, variety: 'prefer' })(dayIndex, meal, dish, days, used)
               : null) ?? pickFrom(drawPool.filter((r) => keepsFor(r.id, keepDays)))(dayIndex, meal, dish, days, used),

@@ -32,7 +32,7 @@ async function loadMenu(ctx: SkillContext, weekStart: string): Promise<MenuDoc |
 export const setBatchDay: SkillDefinition = {
   name: 'set_batch_day',
   description:
-    'Dia de lote (batch cooking): el hogar cocina un dia platos de los dias siguientes ("el domingo hacemos batch del chili de lunes a jueves", "el arroz del viernes lo hago en el lote del domingo y lo congelo"). Marca cada plato del menu (dishes: su dia y comida; si hay sobras planificadas, solo el primer dia, las sobras van con el) como cocinado en el lote de batchDay: ese dia el menu enseña «Cocinas hoy: … ×N (para lunes a jueves)» y esas comidas salen como taper. La lista de la compra no cambia (se compra igual). El lote va de 1 a 6 dias antes de cada comida (la semana de antes cuenta). remove=true lo quita: vuelven a cocinarse su dia. No escribas notas para esto.',
+    'Dia de lote (batch cooking): el hogar cocina un dia platos de los dias siguientes ("el domingo hacemos batch del chili de lunes a jueves", "el arroz del viernes lo hago en el lote del domingo y lo congelo"). Marca cada plato del menu (dishes: su dia y comida; si hay sobras planificadas, solo el primer dia, las sobras van con el) como cocinado en el lote de batchDay: ese dia el menu enseña «Cocinas hoy: … ×N (para lunes a jueves)» y esas comidas salen como taper. La lista de la compra no cambia (se compra igual). El lote va de 1 a 6 dias antes de cada comida (la semana de antes cuenta). remove=true lo quita: vuelven a cocinarse su dia. No escribas notas para esto. Si dicen «el domingo toca batch» y les pones o cambias el menu de esos dias, marcalo tambien, sin preguntar: un plato que cambias en un dia del lote sigue en el lote.',
   parameters: {
     type: 'object',
     properties: {

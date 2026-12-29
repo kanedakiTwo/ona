@@ -65,13 +65,13 @@ const FIELD_FALLBACK: Record<RegisterField, string> = {
   password: "Revisa la contraseña: así no nos vale.",
 }
 
-const NETWORK = "No hemos podido conectar con Mimoia. Mira que tengas internet y vuelve a intentarlo."
-const SERVER = "Algo ha fallado de nuestro lado. Vuelve a intentarlo en un momento."
+export const NETWORK = "No hemos podido conectar con Mimoia. Mira que tengas internet y vuelve a intentarlo."
+export const SERVER = "Algo ha fallado de nuestro lado. Vuelve a intentarlo en un momento."
 const AGE = "Para usar Mimoia tienes que tener 14 años o más."
 const GENERIC = "No hemos podido crear tu cuenta. Revisa los datos y vuelve a intentarlo."
 
 /** English texts that must never reach the screen. */
-function looksInternal(message: string): boolean {
+export function looksInternal(message: string): boolean {
   return /^(validation failed|request failed|internal server error|failed to fetch|load failed|networkerror)/i.test(message.trim())
 }
 

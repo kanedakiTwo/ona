@@ -106,6 +106,7 @@ import {
   NO_OTHER_FITS,
   notHomeLabel,
   plateSheetOptions,
+  sameRecipeName,
   swapNoticeLine,
   swappedRecipe,
   vetoNoticeLabel,
@@ -316,12 +317,14 @@ export function MealOptionsSheets({
    * and the lock as it was: choosing by hand locks) and «Que <old> no vuelva
    * esta semana» (the veto alone; the meal already has another dish).
    */
-  const announceSwap = (now: { recipeId: string; recipeName: string } | null) => {
+  const announceSwap = (now: { recipeId: string; recipeName: string; mine?: boolean } | null) => {
     const before = isSingleRecipe ? first : null
     if (!before?.recipeName || !now || now.recipeId === before.recipeId) return
     const wasLocked = ctx.isLocked
     const oldName = before.recipeName
-    showMenuNotice(swapNoticeLine(now.recipeName, oldName), [
+    // PRO-1571: your version for the original (same name) — no veto, it would read as banning the dish.
+    const sameDish = sameRecipeName(now.recipeName, oldName)
+    showMenuNotice(swapNoticeLine(now.recipeName, oldName, now.mine), [
       {
         label: "Deshacer",
         onClick: () => {
@@ -330,7 +333,7 @@ export function MealOptionsSheets({
           if (!wasLocked) handlers.setLocked?.(false)
         },
       },
-      ...(handlers.vetoWeek
+      ...(handlers.vetoWeek && !sameDish
         ? [
             {
               label: vetoNoticeLabel(oldName),
@@ -722,7 +725,7 @@ export function MealOptionsSheets({
               onPick={(picked) => {
                 handlers.pickRecipe(picked.id)
                 close()
-                announceSwap({ recipeId: picked.id, recipeName: picked.name })
+                announceSwap({ recipeId: picked.id, recipeName: picked.name, mine: !!picked.authorId })
               }}
               onUseText={(text) => {
                 handlers.replaceWithNote(text)

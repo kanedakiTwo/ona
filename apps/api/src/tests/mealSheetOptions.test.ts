@@ -27,6 +27,7 @@ import {
   notHomeLabel,
   plateSheetOptions,
   regenerateMealBody,
+  sameRecipeName,
   swapNoticeLine,
   swappedRecipe,
   vetoNoticeLabel,
@@ -158,6 +159,17 @@ describe('los textos de la hoja de un plato', () => {
   it('el aviso tras cambiar: «Cambiado: … en lugar de ….» y el veto con el nombre del de antes', () => {
     expect(swapNoticeLine('Crema de calabaza', 'Lentejas con verduras')).toBe('Cambiado: Crema de calabaza en lugar de Lentejas con verduras.')
     expect(vetoNoticeLabel('Lentejas con verduras')).toBe('Que Lentejas con verduras no vuelva esta semana')
+  })
+
+  it('PRO-1571: con el mismo nombre, el aviso distingue tu versión de la original y no ofrece el veto', () => {
+    const tortilla = 'Tortilla de champiñones y cebolla'
+    expect(swapNoticeLine(tortilla, tortilla, true)).toBe(`Cambiado: tu versión de ${tortilla} en lugar de la original.`)
+    expect(swapNoticeLine(tortilla, 'tortilla de champinones  y cebolla')).toBe(`Cambiado: tu versión de ${tortilla} en lugar de la original.`)
+    expect(swapNoticeLine(tortilla, tortilla, false)).toBe(`Cambiado: la original de ${tortilla} en lugar de tu versión.`)
+    expect(sameRecipeName('Tortilla', 'Crema')).toBe(false)
+    const sheet = read('components/menu/MealOptions.tsx')
+    expect(sheet).toMatch(/handlers\.vetoWeek && !sameDish/)
+    expect(sheet).toMatch(/mine: !!picked\.authorId/)
   })
 
   it('swappedRecipe lee la receta nueva de la respuesta; sin días (sin conexión) o sin receta, nada', () => {

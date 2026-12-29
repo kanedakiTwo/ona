@@ -66,9 +66,9 @@ test('saving your version of Wednesday’s recipe asks and puts it on the menu',
   await expect(save).toBeEnabled({ timeout: 20_000 })
   await save.click()
   // A step naming something unlisted asks first (PRO-1116): save as it is.
-  const asIs = page.getByRole('button', { name: 'Guardar así' })
+  const asIs = page.getByRole('button', { name: 'Guardar así' }).first()
   const question = page.getByTestId('copy-menu-question')
-  await expect(asIs.or(question)).toBeVisible({ timeout: 20_000 })
+  await expect(asIs.or(question).first()).toBeVisible({ timeout: 20_000 })
   if (await asIs.isVisible()) await asIs.click()
 
   await expect(question).toBeVisible({ timeout: 20_000 })
@@ -88,7 +88,7 @@ test('saving your version of Wednesday’s recipe asks and puts it on the menu',
   await page.goto(`/recipes/${copyId}/edit`)
   await expect(save).toBeEnabled({ timeout: 20_000 })
   await save.click()
-  await expect(asIs.or(page.getByTestId('recipe-hero-edit'))).toBeVisible({ timeout: 20_000 })
+  await expect(asIs.or(page.getByTestId('recipe-hero-edit')).first()).toBeVisible({ timeout: 20_000 })
   if (await asIs.isVisible()) await asIs.click()
   await expect(page).toHaveURL(new RegExp(`/recipes/${copyId}$`), { timeout: 20_000 })
   await expect(page.getByTestId('copy-menu-question')).toHaveCount(0)

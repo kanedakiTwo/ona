@@ -9,6 +9,7 @@ import { ArrowRight } from "lucide-react"
 import { Accent, AUTH_PILL, AuthError, AuthField, AuthFooterLink, AuthHeading, AuthShell } from "@/components/auth/AuthShell"
 import { RequiredNote } from "@/components/FieldLabel"
 import { useAuth } from "@/lib/auth"
+import { loginErrorMessage } from "@/lib/loginErrors"
 
 const HERO_IMG = "https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=1200&q=85&auto=format&fit=crop"
 
@@ -30,7 +31,7 @@ export default function LoginPage() {
       const role = (await login(username, password))?.role
       router.push(landingAfterLogin(nextFromLocation(), role))
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al iniciar sesión")
+      setError(loginErrorMessage(err))
     } finally {
       setIsSubmitting(false)
     }

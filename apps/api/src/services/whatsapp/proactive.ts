@@ -392,13 +392,15 @@ export function dinnerCheckinGuide(name: string): GuideSpec {
     facts: [
       `Cena de hoy en el menú: ${name}`,
       ...agreementFacts([name]),
-      'Una sola pregunta, con un único «?»: qué tal salió hoy esa cena. Los botones de debajo dicen si gustó, si no, o si no la hicieron: no preguntes nada más.',
-      'Habla de «la cena» (el botón dice «No la hice»), con el nombre del plato al lado.',
-      // PRO-1337 (D-1029): the dish by its name, and it ends in that one question (a tap answers it).
-      'Termina con esa pregunta; si cabe (y el último no lo dijo), di que basta un toque.',
+      'Una sola pregunta, con un único «?»: qué tal salió hoy esa cena. Las respuestas, aparte, dicen si gustó, si no, o si no la hicieron: no preguntes nada más.',
+      'Habla de «la cena» (una respuesta es «No la hice»), con el nombre del plato al lado.',
+      // PRO-1337 (D-1029): the dish by its name, and it ends in that one question.
+      'Termina con esa pregunta.',
+      // PRO-1565 (reviewer, `toque_sin_botones`): outside the 24 h window the answers may be template text.
+      'Nunca digas que se responde tocando, pulsando o con un botón, ni que hay algo «abajo» (nada de «basta un toque» ni «pulsa abajo»).',
       // PRO-1327: no reason for asking («para apuntarlo»): the question is enough.
       'No expliques para qué preguntas (nada de «para dejarlo apuntado» ni «para anotarlo»).',
-      `Botones debajo: «${CHECKIN_BUTTONS[0].title}» / «${CHECKIN_BUTTONS[1].title}» / «${CHECKIN_BUTTONS[2].title}»`,
+      `Respuestas, aparte: «${CHECKIN_BUTTONS[0].title}» / «${CHECKIN_BUTTONS[1].title}» / «${CHECKIN_BUTTONS[2].title}»`,
     ],
     required: [name],
     dishes: [name],
@@ -410,7 +412,8 @@ export function formatDinnerCheckin(name: string, lang: Lang = 'es'): OutboundMe
     type: 'buttons',
     // PRO-1337 (D-1029): the dish, and it ends in the one question the buttons answer.
     // PRO-1327: without «lo apunto» (the writer copied it from here, day after day).
-    text: lang === 'en' ? `Just one tap: how did tonight's dinner go (*${name}*)?` : `Basta un toque: ¿qué tal ha salido hoy la cena (*${name}*)?`,
+    // PRO-1565: without «basta un toque» either (the template may carry no buttons).
+    text: lang === 'en' ? `How did tonight's dinner go (*${name}*)?` : `¿Qué tal ha salido hoy la cena (*${name}*)?`,
     buttons: CHECKIN_BUTTONS.map((b) => ({ ...b })),
   }
 }
@@ -763,7 +766,7 @@ export function mergeMessages(parts: ReadonlyArray<readonly OutboundMessage[]>):
 
 /**
  * PRO-1484 (reviewer, `aviso.dinner_checkin.toque_sin_botones`): the
- * check-in invites a tap («basta un toque»), so it never goes out without
+ * check-in is answered by a tap, so it never goes out without
  * its buttons. Missing, they go on its last message (a text that fits) or
  * in one of their own, under a short question. Pure.
  */

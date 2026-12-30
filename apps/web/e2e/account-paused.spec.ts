@@ -68,7 +68,7 @@ test('trial over: «Estás en el plan Gratis» on /menu, Mimo rests, «Elegir pl
   // Legal's pre-contract line right above the button (launch review E-153 §B1).
   const legal = page.getByTestId('subscribe-legal')
   await expect(legal).toHaveText(
-    'Al suscribirte aceptas los Términos y la Privacidad. No hay permanencia: cancelas cuando quieras en dos clics. Tienes 14 días para desistir sin dar razones y, como no se cobra nada hasta el 16 de febrero de 2027, cancelar antes no te cuesta nada.',
+    'Al suscribirte aceptas los Términos y la Privacidad. No hay permanencia: cancelas cuando quieras desde Perfil → Suscripción, sin llamar y sin dar motivos. Tienes 14 días para desistir sin dar razones y, como no se cobra nada hasta el 16 de febrero de 2027, cancelar antes no te cuesta nada.',
   )
   await expect(legal.getByRole('link', { name: 'Términos' })).toHaveAttribute('href', '/terminos')
   await expect(legal.getByRole('link', { name: 'Privacidad' })).toHaveAttribute('href', '/privacidad')

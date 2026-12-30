@@ -17,6 +17,7 @@ import { maybeLeftoversQuestion, recordLeftoversAnswer } from '../leftoversQuest
 import { surveyedThisWeek } from '../surveyCap.js'
 import { recordQuestionAnswer } from '../whatsapp/oneOffQuestion.js'
 import { maybeSeanEllisQuestion, recordSeanEllisReply } from '../seanEllisSurvey.js'
+import { prepareThreeFoodsTurn, threeFoodsDeps, withThreeFoodsOffer, withTurnNote } from './threeFoodsOffer.js'
 import {
   EMPTY_USAGE,
   addAnthropicUsage,
@@ -99,13 +100,19 @@ export async function chat(
   // on the first turn after a restart as on every other one).
   const [userContext] = await Promise.all([loadUserContext(userId, db), knowledgeBaseReady])
 
+  // PRO-1449 (D-1074): «estoy embarazada» → the one-time offer of the three
+  // foods, with Legal's text; the «sí» right after it saves them (the chat's
+  // allergy path). The turn's note goes only to the model.
+  const allergyCtx = { userId, db, channel: mode, surface: opts.surface }
+  const threeFoods = opts.onboarding === true ? null : await prepareThreeFoodsTurn(userId, message, history, threeFoodsDeps(allergyCtx))
+
   // 2–4. System, tools and messages (see buildChatRequest). PRO-1291: every
   // tool and every rule on every turn, as before PRO-392: picking them per
   // turn changed the start of the request and the cache never held.
   const { system, tools: allTools, messages } = buildChatRequest({
     userContext,
     history,
-    message,
+    message: withTurnNote(message, threeFoods?.note ?? null),
     images: opts.images ?? [],
     now: new Date(),
     mode,
@@ -147,6 +154,9 @@ export async function chat(
     },
     onToolStart: opts.onToolStart,
   })
+
+  // PRO-1449: the offer always goes, in Legal's words, even if the model left it out.
+  if (threeFoods?.offer) result.message = ensureHealthDisclaimer(withThreeFoodsOffer(result.message))
 
   // 6. After the first resolved week, once, an invite line at the end of
   // this reply (a reply, so on WhatsApp always inside the 24 h window). The

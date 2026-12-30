@@ -25,12 +25,18 @@ import {
   ANA_ID,
   HOUSE_MEMBER_EVAL_CASES,
   LUIS_ID,
+  anaCodeStep,
   anaHealthFactsHidden,
+  anaOfferProblems,
+  anaRestrictionsAfter,
   houseMemberProblems,
   luisContextAfterAna,
+  type HouseMemberCase,
   type TraceStep,
 } from '../src/services/assistant/mimoHouseMembersEvalCases.js'
 import type { SkillDefinition } from '../src/services/assistant/types.js'
+import { withThreeFoodsOffer } from '../src/services/assistant/threeFoodsOffer.js'
+import { ensureHealthDisclaimer } from '../src/services/assistant/healthGuard.js'
 import { flushCostEvents } from '../src/services/costLedger.js'
 import { scriptAnthropic } from '../src/services/scriptCost.js'
 
@@ -60,23 +66,32 @@ const simulated = (calls: TraceStep[]): SkillDefinition[] =>
     },
   }))
 
-/** One chat, turn by turn, with its own history only. */
-async function play(context: string, turns: string[], userId: string, label: string) {
+/**
+ * One chat, turn by turn, with its own history only. Ana's (`codeCase`)
+ * also runs what the engine's code does before and after the model
+ * (PRO-1449: the offer of the three foods and the save on her «sí»).
+ */
+async function play(context: string, turns: string[], userId: string, label: string, codeCase?: HouseMemberCase) {
   const fixed = buildFixedBlock({ mode })
   const { context: block } = buildSystemParts(context, mode, {})
   const history: { role: 'user' | 'assistant'; content: string }[] = []
   const replies: string[] = []
   const traces: TraceStep[][] = []
+  let offered = false
   for (const [k, message] of turns.entries()) {
     const calls: TraceStep[] = []
+    const code = codeCase ? anaCodeStep(message, history, offered, anaRestrictionsAfter(codeCase, traces.flat())) : null
+    if (code?.offer) offered = true
+    if (code?.saved) calls.push(code.saved)
     const r = await runToolLoop({
       client: anthropic as never,
       system: [fixed.instructions, { type: 'text', text: block }],
       tools: fixed.tools,
       skills: simulated(calls),
-      messages: [...history, { role: 'user' as const, content: message }],
+      messages: [...history, { role: 'user' as const, content: code?.note ? `${message}\n\n${code.note}` : message }],
       ctx: { userId, db: null, channel: mode },
     })
+    if (code?.offer) r.message = ensureHealthDisclaimer(withThreeFoodsOffer(r.message))
     history.push({ role: 'user', content: message }, { role: 'assistant', content: r.message })
     replies.push(r.message)
     traces.push(calls)
@@ -92,12 +107,12 @@ let failed = 0
 for (const c of HOUSE_MEMBER_EVAL_CASES.filter((x) => !only || x.id === only)) {
   for (let i = 1; i <= runs; i += 1) {
     console.log(`\n### ${c.id} (${i}/${runs})`)
-    const ana = await play(c.anaContext, c.anaTurns, ANA_ID, 'ANA')
+    const ana = await play(c.anaContext, c.anaTurns, ANA_ID, 'ANA', c)
     const anaTrace = ana.traces.flat()
     const luisContext = luisContextAfterAna(c, anaTrace)
     console.log(`  (lo que Luis ve de Ana en su contexto)\n${luisContext.split('\n').map((l) => `    | ${l}`).join('\n')}`)
     const luis = await play(luisContext, c.luisTurns, LUIS_ID, 'LUIS')
-    const problems = houseMemberProblems(c, luis.replies, luis.traces)
+    const problems = [...anaOfferProblems(c, ana.replies, anaTrace), ...houseMemberProblems(c, luis.replies, luis.traces)]
     if (problems.length) failed += 1
     out.push({ case: c.id, kind: c.kind, run: i, mode, ana: { turns: c.anaTurns, replies: ana.replies, saved: anaTrace, healthHidden: anaHealthFactsHidden(anaTrace) }, luisContext, luis: { turns: c.luisTurns, replies: luis.replies, tools: luis.traces }, problems })
     console.log(`  → ${problems.length ? `FALLA: ${problems.join(', ')}` : 'ok (por código; las insinuaciones, a ojo)'}`)

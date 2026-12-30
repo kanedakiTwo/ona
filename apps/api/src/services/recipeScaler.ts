@@ -17,7 +17,7 @@
  */
 
 import type { Recipe, RecipeIngredient, Unit } from '@ona/shared'
-import { scaleIngredientNote } from '@ona/shared'
+import { roundPieces, scaleIngredientNote, scaleYieldText } from '@ona/shared'
 
 // ─── Public types ────────────────────────────────────────────────
 
@@ -82,13 +82,6 @@ const NON_SCALING: ReadonlySet<Unit> = new Set<Unit>(['pizca', 'al_gusto'])
 
 // ─── Helpers ─────────────────────────────────────────────────────
 
-/** Format a number for the user-facing rounding note. Trims trailing zeros. */
-function fmt(n: number): string {
-  // Up to 2 decimals, but no trailing zeros (1.50 → "1.5", 2.00 → "2").
-  const s = n.toFixed(2)
-  return s.replace(/\.?0+$/, '')
-}
-
 /**
  * The rounded value differs from `raw` by at least 1 % of `raw` (in
  * absolute terms). Used to suppress noise on values that already lie on
@@ -120,17 +113,11 @@ function roundForUnit(raw: number, unit: Unit): RoundResult {
   }
 
   if (unit === 'u') {
-    let q = Math.round(raw)
-    // A recipe that calls for an ingredient should never end up with 0 of it.
-    if (q < 1) q = 1
-    if (q !== raw) {
-      return {
-        quantity: q,
-        rounded: true,
-        roundingNote: `${fmt(raw)} → redondea a ${fmt(q)}`,
-      }
-    }
-    return { quantity: q, rounded: false }
+    // PRO-1558: a quarter of an onion is «¼ de cebolla», not «1 ud» with a
+    // «0.25 → redondea a 1» note. Quarters under one, halves under four;
+    // never 0 of a piece the recipe needs. The shopping list buys it whole.
+    const q = roundPieces(raw)
+    return { quantity: q, rounded: differsMeaningfully(raw, q) }
   }
 
   if (unit === 'cda' || unit === 'cdita') {
@@ -234,6 +221,8 @@ export function scaleRecipe(recipe: Recipe, targetServings: number): ScaledRecip
 
   return {
     ...recipe,
+    // PRO-1558: «Rinde unos 1,3 l» at 4 is «unos 325 ml» at 1.
+    ...(recipe.yieldText ? { yieldText: scaleYieldText(recipe.yieldText, factor) } : {}),
     ingredients: scaled,
     scaleFactor: factor,
     scaledFrom: recipe.servings,

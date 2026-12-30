@@ -316,6 +316,27 @@ const SEAFOOD_TERMS = [
   'quisquilla', 'camaron', 'zamburina', 'erizo', 'surimi', 'chopito', 'puntilla',
 ]
 
+/**
+ * PRO-1449 (D-1074): the three foods of the pregnancy offer, as cooking
+ * rules. Raw-milk cheese: the cheeses usually made with it (a false
+ * positive costs a recipe). Cured sausage: not the cooked ones (york,
+ * pavo, mortadela, salchichas). Raw fish: sushi, ceviche, tartar,
+ * marinated anchovies.
+ */
+const RAW_MILK_CHEESE_TERMS = [
+  'leche cruda', 'brie', 'camembert', 'roquefort', 'cabrales', 'gorgonzola', 'torta del casar', 'queso azul',
+  'queso de cabrales', 'idiazabal', 'reblochon', 'queso de tetilla curado',
+]
+const CURED_SAUSAGE_TERMS = [
+  'embutido', 'jamon', 'chorizo', 'salchichon', 'fuet', 'longaniza', 'sobrasada', 'cecina', 'lomo embuchado',
+  'salami', 'pepperoni', 'prosciutto', 'speck', 'cabanossi', 'kabanos',
+]
+const NOT_CURED = [/(^|[^a-z0-9])jamon (de )?(york|cocido|dulce)/g, /(^|[^a-z0-9])jamoncitos?/g]
+const RAW_FISH_TERMS = [
+  'pescado crudo', 'sushi', 'sashimi', 'nigiri', 'maki', 'uramaki', 'poke', 'ceviche', 'cebiche', 'tiradito', 'tartar',
+  'carpaccio de salmon', 'carpaccio de atun', 'carpaccio de bacalao', 'boquerones en vinagre', 'salmon marinado', 'gravlax',
+]
+
 function group(key: string, terms: readonly string[], unless?: readonly RegExp[]): FoodGroup {
   return { key, terms, ...(unless ? { unless } : {}) }
 }
@@ -332,6 +353,9 @@ const FOOD_CATEGORIES: Record<string, Omit<FoodGroup, 'key'>> = (() => {
   const fish = { terms: FISH_TERMS.filter((t) => !SEAFOOD_TERMS.includes(t)) }
   const meat = { terms: MEAT_TERMS, unless: [...NOT_HARAM, ...NOT_RED_MEAT] }
   const cured = { terms: CURED_MEAT_TERMS }
+  const rawMilkCheese = { terms: RAW_MILK_CHEESE_TERMS }
+  const curedSausage = { terms: CURED_SAUSAGE_TERMS, unless: NOT_CURED }
+  const rawFish = { terms: RAW_FISH_TERMS }
   return {
     embutido: cured, embutidos: cured, fiambre: cured, fiambres: cured, 'embutidos y fiambres': cured,
     'embutido y fiambre': cured, 'carne procesada': cured, 'carnes procesadas': cured, charcuteria: cured,
@@ -344,6 +368,9 @@ const FOOD_CATEGORIES: Record<string, Omit<FoodGroup, 'key'>> = (() => {
     marisco: seafood, mariscos: seafood,
     pescado: fish, pescados: fish,
     carne: meat, carnes: meat,
+    'queso de leche cruda': rawMilkCheese, 'quesos de leche cruda': rawMilkCheese,
+    'embutido curado': curedSausage, 'embutidos curados': curedSausage,
+    'pescado crudo': rawFish, 'pescados crudos': rawFish,
   }
 })()
 

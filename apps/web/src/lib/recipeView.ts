@@ -4,7 +4,7 @@
  * (scaling, lint, nutrition) lives in the API layer.
  */
 
-import { householdToDiners, workTimeLabel } from "@ona/shared"
+import { formatPieces, householdToDiners, ingredientDisplayName, pieceFractionLabel, workTimeLabel } from "@ona/shared"
 import type { RecipeIngredient, Unit, HouseholdSize, Meal, Difficulty } from "@ona/shared"
 import { DIFFICULTY_LABELS, MEAL_LABELS } from "./labels"
 
@@ -160,10 +160,23 @@ export function formatQuantity(quantity: number, unit: Unit): string {
 
   const q = formatNumber(quantity)
   if (unit === "g" || unit === "ml") return `${q} ${unit}`
-  if (unit === "u") return `${q} ${quantity === 1 ? "ud" : "uds"}`
+  // PRO-1558: pieces in kitchen fractions («½ ud», «1½ uds»), never «0.5 uds».
+  if (unit === "u") return `${formatPieces(quantity)} ${quantity <= 1 ? "ud" : "uds"}`
   if (unit === "cda") return `${q} ${quantity === 1 ? "cda" : "cdas"}`
   if (unit === "cdita") return `${q} ${quantity === 1 ? "cdita" : "cditas"}`
   return `${q} ${unit}`
+}
+
+/**
+ * The amount of an ingredient row: under one piece it says what it is
+ * («¼ de cebolla», «½ diente de ajo», PRO-1558); otherwise `formatQuantity`.
+ */
+export function formatIngredientQuantity(quantity: number, unit: Unit, name?: string | null): string {
+  if (unit === "u" && name) {
+    const label = pieceFractionLabel(quantity, ingredientDisplayName(name))
+    if (label) return label
+  }
+  return formatQuantity(quantity, unit)
 }
 
 function formatNumber(n: number): string {

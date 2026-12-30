@@ -296,7 +296,12 @@ export function unlistedDietMentions(
         }
         if (!readsAsFood(term, w, i, listedWords)) continue
         seen.add(key)
-        out.push({ step, term: key, category: term.category, said: asWritten.slice(i, i + term.words.length).join(' ') })
+        // PRO-1574: «leche sin lactosa» is milk, not lactose (PRO-1538): the
+        // term keeps it, so its allergens read `leche`.
+        const end = i + term.words.length
+        const lactoseFree = term.category === 'lacteos' && w[end] === 'sin' && w[end + 1] === 'lactosa'
+        const len = term.words.length + (lactoseFree ? 2 : 0)
+        out.push({ step, term: lactoseFree ? `${key} sin lactosa` : key, category: term.category, said: asWritten.slice(i, i + len).join(' ') })
         break
       }
     }

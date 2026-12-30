@@ -9,6 +9,7 @@ import type { ExtractedRecipe, Ingredient, Recipe, SeasonalProduceCount } from "
 export type CreateRecipeInput = z.infer<typeof createRecipeSchema>
 
 import { buildQueryString, type RecipeFilters } from "@/lib/recipeQuery"
+import type { MenuSlotRef } from "@/lib/copyInMenu"
 
 export function useRecipes(filters?: RecipeFilters, opts?: { keepPrevious?: boolean; enabled?: boolean }) {
   return useQuery<Recipe[]>({
@@ -132,6 +133,37 @@ export function useCopyRecipe() {
       api.post<Recipe>(`/recipes/${sourceId}/copy`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+    },
+  })
+}
+
+/** The meals of the household's menus from this week on that still have the original of your copy (PRO-1571). */
+export interface OriginalOnMenu {
+  originalId: string
+  originalName: string
+  slots: MenuSlotRef[]
+}
+
+/**
+ * «¿La pongo en tu menú del miércoles?» (PRO-1571): where the original of your
+ * copy («Hacer mi versión») is on the menu. The server answers 404 when the
+ * recipe isn't a copy of yours: `fetchOriginalOnMenu` gives null then.
+ */
+export async function fetchOriginalOnMenu(recipeId: string): Promise<OriginalOnMenu | null> {
+  try {
+    return await api.get<OriginalOnMenu>(`/recipes/${recipeId}/original-on-menu`)
+  } catch {
+    return null
+  }
+}
+
+/** The household's menus from this week on move from the original to your copy, as with Mimo (PRO-1571). */
+export function useCopyInMenu() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (recipeId: string) => api.post<{ slots: MenuSlotRef[] }>(`/recipes/${recipeId}/use-in-menu`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["menu"] })
     },
   })
 }

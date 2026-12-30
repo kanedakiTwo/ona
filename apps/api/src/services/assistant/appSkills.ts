@@ -27,6 +27,8 @@ import {
 } from '@ona/shared'
 import type { SkillContext, SkillDefinition, SkillResult } from './types.js'
 import { appApiFor, AppApiError, type AppApi } from './appApi.js'
+import { householdDinersOf, rationsWith, servingsForRations } from './mealServings.js'
+import type { DayMenu } from '@ona/shared'
 import { addDays, madridParts, madridWeekStart, mondayOf } from '../madridTime.js'
 import { DAY_PROP, dateLabel, isMenuDayError, menuDayOf, resolveMenuDay, type MenuDay } from './menuDay.js'
 import { env } from '../../config/env.js'
@@ -444,11 +446,15 @@ const removeDish: SkillDefinition = {
 const setMealServings: SkillDefinition = {
   name: 'set_meal_servings',
   description:
-    'Cambia cuantos comensales hay en una comida concreta (ej. "el viernes somos 6 a cenar"). Ajusta las cantidades de la lista de la compra. servings null vuelve al valor por defecto del hogar.',
+    'Cambia cuantos comensales hay en una comida concreta (ej. "el viernes somos 6 a cenar"). Ajusta las cantidades de la lista de la compra. servings null vuelve al valor por defecto del hogar. Si dice raciones en total contando los taperes o las sobras de esa comida ("ponla para 2 raciones, una es el taper de mañana"), pasa rations (2) y no servings: los taperes ya suman su racion. Dile las raciones en total que te devuelvo.',
   parameters: {
     type: 'object',
-    properties: { ...dayMealProps, servings: { type: ['number', 'null'], description: 'Numero de comensales, o null' } },
-    required: ['meal', 'servings'],
+    properties: {
+      ...dayMealProps,
+      servings: { type: ['number', 'null'], description: 'Numero de comensales de esa comida, o null' },
+      rations: { type: 'number', description: 'Raciones en total que se cocinan, con sus taperes y sobras; en vez de servings' },
+    },
+    required: ['meal'],
   },
   async handler(p, ctx) {
     const t = target(p.day, p.dayIndex, p.nextWeek)
@@ -457,12 +463,32 @@ const setMealServings: SkillDefinition = {
     if (bad) return text(bad)
     const menu = await loadMenu(ctx, t.weekStart)
     if (!menu) return NO_MENU(t.weekStart)
-    await api(ctx)('PATCH', slotPath(menu.id, t.dayIndex, p.meal), { servings: p.servings ?? null })
+    const days = menu.days as unknown as DayMenu[]
+    const household = await householdDinersOf(ctx)
+    const rations = typeof p.rations === 'number' && p.rations >= 1 ? Math.round(p.rations) : null
+    if (rations == null && p.servings === undefined) return text('Falta servings (comensales, o null) o rations (raciones en total); no he cambiado nada.')
+    let servings: number | null = p.servings ?? null
+    if (rations != null) {
+      const found = servingsForRations(days, t.dayIndex, p.meal, rations, household)
+      if ('min' in found) {
+        return text(
+          `No he cambiado nada: de ${where(t, p.meal)} salen ya sus taperes y sobras, y como minimo son ${found.min} raciones en total. Si quiere ${rations}, quita antes un taper o unas sobras.`,
+        )
+      }
+      servings = found.servings
+    }
+    await api(ctx)('PATCH', slotPath(menu.id, t.dayIndex, p.meal), { servings })
+    // PRO-1525: say the rations the recipe opens at, tápers and leftovers included.
+    const diners = servings ?? household
+    const total = rationsWith(days, t.dayIndex, p.meal, servings, household)
+    const extra = total > diners ? `; con sus taperes y sobras, se cocinan ${total} raciones en total (${diners} para ese dia y ${total - diners} para guardar)` : ''
     return menuDone(
-      p.servings == null
-        ? `Hecho: ${where(t, p.meal)} vuelve a los comensales por defecto.`
-        : `Hecho: ${where(t, p.meal)} queda para ${p.servings} personas.`,
-      changed(t, p.meal, { servings: p.servings ?? null }),
+      rations != null
+        ? `Hecho: ${where(t, p.meal)} queda en ${total} raciones en total${total > diners ? `: ${diners} para ese dia y ${total - diners} para taperes y sobras` : ''}.`
+        : servings == null
+          ? `Hecho: ${where(t, p.meal)} vuelve a los comensales por defecto${extra}.`
+          : `Hecho: ${where(t, p.meal)} queda para ${servings} personas${extra}.`,
+      changed(t, p.meal, { servings, rations: total }),
     )
   },
 }

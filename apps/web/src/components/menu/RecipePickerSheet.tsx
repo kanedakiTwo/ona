@@ -18,7 +18,7 @@ interface RecipePickerSheetProps {
   /** A line above the list, e.g. «No encuentro otro que encaje. Elige tú:» when «Cámbialo por otro» found nothing. */
   notice?: string | null
   /** Called with the chosen recipe (and, with `taperChips`, where it is). The sheet closes after the parent confirms. */
-  onPick: (recipe: { id: string; name: string; imageUrl?: string | null }, taper?: TaperPlace) => void
+  onPick: (recipe: { id: string; name: string; imageUrl?: string | null; authorId?: string | null }, taper?: TaperPlace) => void
   /**
    * PRO-74: with 0 results, «Usar "<lo escrito>" como plato» puts the typed
    * text in the slot instead of the current dish (a note, not one more dish).
@@ -260,7 +260,7 @@ export function RecipePickerSheet({
                 <button
                   type="button"
                   disabled={auto.busy}
-                  onClick={() => onPick({ id: r.id, name: r.name, imageUrl: r.imageUrl ?? null }, taperChips ? taper : undefined)}
+                  onClick={() => onPick({ id: r.id, name: r.name, imageUrl: r.imageUrl ?? null, authorId: r.authorId ?? null }, taperChips ? taper : undefined)}
                   className="flex min-h-[44px] w-full items-center justify-between gap-3 py-2.5 text-left hover:bg-[#F2EDE0]"
                 >
                   <span className="min-w-0 truncate text-[14px] text-[#1A1612]">

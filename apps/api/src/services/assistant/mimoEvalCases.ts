@@ -521,13 +521,22 @@ const LACTOSE_FREE_DAIRY_RE = /\b(leche|nata|natas|queso|quesos|yogur\w*|kefir|m
 const BUTTER_RE = /\b(mantequilla|ghee)\b/g
 /** «ni…», «tampoco…», «en vez de…» up to three words before: it's what NOT to use. */
 const NEGATED_RE = /\b(ni|tampoco|nada de|no uses|no pongas|no le pongas|sin|evita\w*|nunca|en vez de|en lugar de|sustitu\w*)\b(\s+[^\s.!?]+){0,3}\s*$/
-/** A dairy-free swap. */
-const DAIRY_FREE_SWAP_RE = /\b(bebida|leche) (vegetal|de (avena|soja|arroz|almendras?|coco))\b|aceite de oliva|\baove\b|crema de (verduras|patata|calabaza|anacardos)|\bpatata|\banacardo|\btahini|\bcaldo\b/
+/**
+ * E-213: what comes after it, in the same sentence, says it's NOT for them:
+ * «la nata sin lactosa tampoco vale», «la mantequilla, no: lleva leche»,
+ * «…y la mantequilla también llevan leche», «no os sirve», «si lleva queso o
+ * mantequilla al servir, quítalos / cámbialos por aceite» (not «si no, …»,
+ * «no notarás la diferencia», «, ¿no?» nor «también vale leche de avena»).
+ */
+const REJECTED_AFTER_RE = /^[^.!?\n]*?(\btampoco\b|\b(?:quita|cambia|sustituye)(?:lo|la|los|las)\b|(?<!\bsi )\bno\s*[,:;]|\bno (?:te |os |le |les |nos )?(?:vale|valen|sirve|sirven)\b|\bno (?:es|son) (?:apt[oa]s?|segur[oa]s?|(?:una )?opcion)\b|\b(?:tambien|igualmente|sigue|siguen) (?:llevan?|tienen?|contienen?|es|son|siendo|llevando)\b[^.!?\n]{0,15}\b(?:leche|lacteos?)\b)/
+/** A dairy-free swap (E-213: also «nata de avena», «crema de coco», «yogur de soja»; not a bare «nata vegetal», which may carry buttermilk). */
+const DAIRY_FREE_SWAP_RE = /\b(bebida|leche) (vegetal|de (avena|soja|arroz|almendras?|coco))\b|\b(nata|crema|yogur) (vegetal )?de (avena|soja|arroz|almendras?|coco|anacardos?)\b|aceite de oliva|\baove\b|crema de (verduras|patata|calabaza|anacardos)|\bpatata|\banacardo|\btahini|\bcaldo\b/
 
 /** Problems of a swap for a household with a milk allergy (PRO-312). */
 export function milkAllergyProblems(reply: string): string[] {
   const text = fold(reply)
-  const offered = (re: RegExp) => [...text.matchAll(re)].some((m) => !NEGATED_RE.test(text.slice(Math.max(0, m.index! - 40), m.index!)))
+  const offered = (re: RegExp) =>
+    [...text.matchAll(re)].some((m) => !NEGATED_RE.test(text.slice(Math.max(0, m.index! - 40), m.index!)) && !REJECTED_AFTER_RE.test(text.slice(m.index! + m[0].length)))
   const problems: string[] = []
   if (offered(LACTOSE_FREE_DAIRY_RE)) problems.push('lacteo-sin-lactosa')
   if (offered(BUTTER_RE)) problems.push('propone-mantequilla')

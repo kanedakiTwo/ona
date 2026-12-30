@@ -97,6 +97,11 @@ export const recipeStepSchema = z.object({
   technique: z.string().optional(),
   // validated server-side against the recipe's ingredients[].id; the schema can't enforce that cross-field constraint
   ingredientRefs: z.array(z.string().uuid()).default([]),
+  /**
+   * PRO-1582: a step only for the reader's household («Aparta la ración de
+   * Leo antes de echar la sal»), added when the recipe is read, never saved.
+   */
+  forHousehold: z.boolean().optional(),
 })
 
 export type RecipeStep = z.infer<typeof recipeStepSchema>

@@ -287,7 +287,7 @@ const SALTY_TERMS = [
   ...CURED_MEAT_TERMS, 'anchoa', 'bacalao salado', 'bacalao en salazon', 'salazon', 'mojama', 'pastilla de caldo',
   'caldo en pastilla', 'cubito de caldo', 'cubito', 'avecrem', 'salsa de soja', 'tamari', 'aceituna', 'alcaparra',
 ]
-const SALT_KEYS = new Set(['sal', 'sal anadida', 'poca sal', 'sodio', 'bajo en sal', 'baja en sal'])
+export const SALT_KEYS = new Set(['sal', 'sal anadida', 'poca sal', 'sodio', 'bajo en sal', 'baja en sal'])
 
 const RICE_TERMS =['arroz', 'arroces', 'risotto', 'paella', 'sushi', 'onigiri', 'biryani', 'pilaf', 'jambalaya']
 const NOT_RICE = [/(^|[^a-z0-9])(vinagre|vino|papel|harina|leche|fideos) de arroz/g]

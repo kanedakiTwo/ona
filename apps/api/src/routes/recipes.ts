@@ -120,6 +120,8 @@ import { TIMES_ESTIMATED_TAG } from '../services/householdRecipeTimes.js'
 import { requireSpendCapacity } from '../middleware/spendCap.js'
 import { requireRecipeId, resolveRecipeRef } from '../middleware/recipeId.js'
 import { ingredientIdsNamed, loadSeasonalProduce, madridMonth } from '../services/seasonalProduce.js'
+import { babiesWithoutSalt, withBabySaltStep } from '../services/babySaltStep.js'
+import { loadHouseholdFicha } from '../services/profile/reader.js'
 
 const router = Router()
 
@@ -824,6 +826,9 @@ router.get('/recipes/:id', resolveRecipeRef(), optionalAuthMiddleware, async (re
         ...rennetNotices(lines, isVegetarianHousehold(restrictions)),
       ]
       if (notices.length > 0) recipe.dietNotices = notices
+      // PRO-1582: a baby «sin sal» at home → «Aparta la ración de Leo» before the first salt.
+      const babies = babiesWithoutSalt(await loadHouseholdFicha(req.userId).catch(() => null), restrictions)
+      if (babies.length > 0) recipe.steps = withBabySaltStep(recipe.steps, babies)
     }
 
     const servingsParam = req.query.servings

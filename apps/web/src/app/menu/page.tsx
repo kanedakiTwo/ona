@@ -641,6 +641,8 @@ export default function MenuPage() {
         [{ weekStart, days }, nextMenu ? { weekStart: nextMenu.weekStart, days: (nextMenu.days ?? []) as DayMenu[] } : null],
         defaultDiners,
       ) : []
+  // PRO-1347: a batch day is «Día de lote», not «Según tu semana: comida fuera y cena fuera».
+  const batchDay = batchItems.length > 0
   const banned = !isPastWeek && menu ? menu.bannedRecipeIds ?? [] : []
 
   // Reenfoque (2026-12-11): «Hoy» without dishes says when the first one comes (and goes there).
@@ -1000,6 +1002,7 @@ export default function MenuPage() {
             onAddFreezer={addFreezerDish}
             weekTypeLink={!isPastWeek}
             dayTop={<BatchCookCard items={batchItems} isToday={selectedDay === todayIndex} dayName={weekdayNameOfIso(selectedDate)} compact />}
+            batchDay={batchDay}
             footer={extras}
           />
         ) : (
@@ -1113,11 +1116,11 @@ export default function MenuPage() {
           />
         ) : (
           <>
-            <WeekTypeDayLine weekStart={weekStart} day={selectedDay} className="mx-5 -mt-1 mb-1" />
+            {!batchDay && <WeekTypeDayLine weekStart={weekStart} day={selectedDay} className="mx-5 -mt-1 mb-1" />}
             <DayMeals
               featured={featured}
               rest={rest}
-              absent={{ meals: absentMeals(days, selectedDay, skippedDays), ...absentFor(selectedDay) }}
+              absent={{ meals: batchDay ? [] : absentMeals(days, selectedDay, skippedDays), ...absentFor(selectedDay) }}
               slotProps={slotPropsFor(selectedDay)}
               readOnly={isPastWeek}
               isToday={selectedDay === todayIndex}

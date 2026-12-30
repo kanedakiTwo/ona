@@ -24,7 +24,7 @@ import { currentMenuFit, evaluateAndSaveMenuFit } from '../services/menuFit.js'
 import { findRecipeForSlot, normaliseEquipment, relaxedFind, withWorkCapFallback, type RecipeWithIngredients } from '../services/recipeMatcher.js'
 import { findForCourse } from '../services/courseAwareMatcher.js'
 import { loadHouseholdRatingSets, withHouseholdRatings } from '../services/householdRatings.js'
-import { addDish, removeDishAt, patchDish, reorderDish, coursesFor, moveSlotInWeek, isLeftoverSource } from '../services/menuDishes.js'
+import { addDish, removeDishAt, patchDish, reorderDish, coursesFor, moveSlotInWeek, isLeftoverSource, keepBatchOf } from '../services/menuDishes.js'
 import { getMemoryForUser } from '../services/userMemoryStore.js'
 import { loadFichaMenuConstraints, withFichaFilters } from '../services/profile/reader.js'
 import { generateAndSaveMenu } from '../services/menuGenerate.js'
@@ -632,12 +632,13 @@ router.put('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =>
       // A ficha's fixed dish written as a note (PRO-1141) gives way to the chosen recipe.
       const replaced: Dish[] = slot.dishes.filter((dish) => !(dish.kind === 'note' && isFixedDish(dish))).map((dish) => {
         if (dish.kind !== 'recipe') return dish
-        return {
+        // PRO-1347: a dish of the batch gives its place, not the batch.
+        return keepBatchOf(dish, {
           kind: 'recipe',
           recipeId: chosen.id,
           recipeName: chosen.name,
           course: (chosen.course as any) ?? null,
-        } satisfies RecipeDish
+        } satisfies RecipeDish)
       })
       const newDishes: Dish[] = replaced.some((d) => d.kind === 'recipe')
         ? replaced
@@ -703,7 +704,7 @@ router.put('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =>
           res.status(409).json({ error: `No hay ninguna receta de «${label}» que encaje con esta comida.`, code: 'NO_RECIPE_OF_TYPE' })
           return
         }
-        newDishes[i] = { kind: 'recipe', recipeId: picked.id, recipeName: picked.name, course: picked.course ?? null }
+        newDishes[i] = keepBatchOf(dish, { kind: 'recipe', recipeId: picked.id, recipeName: picked.name, course: picked.course ?? null })
         continue
       }
       const type = await weekTypeDishTypeAt(menu.userId, menu.weekStart, dayIndex, meal, i)
@@ -711,13 +712,13 @@ router.put('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =>
       // Never the dish it has now (2026-12-03: «Que elija Mimoia» sometimes gave the same one back).
       const picked = pickForSlot(pick, currentCourse, (p) => poolForSwap(p, type, [dish.recipeId]))
       if (!picked) continue  // keep the old recipe if no candidate
-      newDishes[i] = {
+      newDishes[i] = keepBatchOf(dish, {
         kind: 'recipe',
         recipeId: picked.id,
         recipeName: picked.name,
         course: picked.course ?? null,
         ...fromWeekTypeOf(type, picked),
-      }
+      })
     }
 
     days[dayIndex][meal] = { ...slot, dishes: newDishes }
@@ -1852,7 +1853,7 @@ router.post('/menu/:menuId/day/:day/meal/:meal/dish/:position/regenerate', async
         .limit(1)
       if (!chosen) { res.status(404).json({ error: 'Recipe not found' }); return }
       const next = [...slot.dishes]
-      next[position] = { kind: 'recipe', recipeId: chosen.id, recipeName: chosen.name, course: (chosen.course as RecipeDish['course']) ?? dish.course ?? null }
+      next[position] = keepBatchOf(dish, { kind: 'recipe', recipeId: chosen.id, recipeName: chosen.name, course: (chosen.course as RecipeDish['course']) ?? dish.course ?? null })
       days[day][meal] = { ...slot, dishes: next }
       await db.update(menus).set({ days: days as any, locked: withLock(menu.locked as LockedSlots, day, meal, true) }).where(eq(menus.id, menuId))
       await recordMenuEdits(req, menu, slotDiff(day, meal, [dish], [next[position]]))
@@ -1901,13 +1902,13 @@ router.post('/menu/:menuId/day/:day/meal/:meal/dish/:position/regenerate', async
       res.status(409).json({ error: 'No candidates for this course right now' }); return
     }
     const next = [...slot.dishes]
-    next[position] = {
+    next[position] = keepBatchOf(dish, {
       kind: 'recipe',
       recipeId: picked.id,
       recipeName: picked.name,
       course: picked.course ?? null,
       ...fromWeekTypeOf(typeRegen, picked),
-    }
+    })
     days[day][meal] = { ...slot, dishes: next }
     await db.update(menus).set({ days: days as any }).where(eq(menus.id, menuId))
     await recordMenuEdits(req, menu, slotDiff(day, meal, [dish], [next[position]]))

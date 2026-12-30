@@ -21,6 +21,7 @@ import {
 } from '../services/cookLogStore.js'
 import {
   decrementPantryForRecipe,
+  menuMealCook,
   resolveCookScale,
 } from '../services/pantryStore.js'
 import { getPrimaryHouseholdId } from '../services/scopeResolver.js'
@@ -41,7 +42,8 @@ const recordSchema = z.object({
   notes: z.string().max(500).optional().nullable(),
   cookedAt: z.string().datetime().optional(),
   /** Portions actually cooked. Drives the pantry auto-decrement scale.
-   *  If absent, we decrement the full recipe (servings = recipe.servings). */
+   *  If absent: the menu meal's rations when menuId + dayIndex + meal are
+   *  given (PRO-1550), else the full recipe (servings = recipe.servings). */
   servings: z.number().positive().max(24).optional().nullable(),
 })
 
@@ -70,8 +72,17 @@ router.post('/cook-logs', async (req: AuthRequest, res) => {
     try {
       const householdId = await getPrimaryHouseholdId(req.userId!)
       if (householdId) {
-        const scale = await resolveCookScale(parsed.data.recipeId, parsed.data.servings ?? null)
-        pantry = await decrementPantryForRecipe(householdId, parsed.data.recipeId, scale)
+        // PRO-1550: a meal of the menu cooks its rations; a leftover or a táper cooks nothing.
+        const { menuId, dayIndex, meal, recipeId } = parsed.data
+        const fromMenu =
+          menuId && typeof dayIndex === 'number' && meal
+            ? await menuMealCook(householdId, req.userId!, { menuId, dayIndex, meal, recipeId })
+            : null
+        if (fromMenu?.reheated) pantry = { updatedRowIds: [], skipped: [] }
+        else {
+          const scale = await resolveCookScale(recipeId, parsed.data.servings ?? fromMenu?.servings ?? null)
+          pantry = await decrementPantryForRecipe(householdId, recipeId, scale)
+        }
       }
     } catch (e) {
       console.error('[cook-logs] pantry auto-decrement failed (continuing):', e)

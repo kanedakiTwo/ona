@@ -8,19 +8,20 @@
  *
  * Scope: household-shared (one truth per household). Any member can edit.
  *
- * v1 rule on unit conversion: we only deduct when the pantry row's unit
- * matches the recipe ingredient's unit exactly. Cross-unit math via
- * `density` / `unitWeight` lands in a follow-up — the no-op is silent so
- * the cook-log flow never fails, but the result returns a `skipped[]`
- * array the UI can surface.
+ * Units (PRO-1550): the recipe's amount is converted to the pantry row's
+ * unit (kg / l, and g ↔ ml ↔ u ↔ spoons through `density` / `unitWeight`);
+ * what doesn't convert is a silent no-op so the cook-log flow never fails,
+ * listed in the result's `skipped[]`.
  */
 
-import { and, eq, isNotNull, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { db as defaultDb } from '../db/connection.js'
-import { pantryItems, recipeIngredients, recipes, ingredients } from '../db/schema.js'
+import { pantryItems, recipeIngredients, recipes, ingredients, menus, users } from '../db/schema.js'
 import { getPrimaryHouseholdId } from './scopeResolver.js'
-import type { BuyableUnit, PantryLocation } from '@ona/shared'
-import { isPantryLocation } from '@ona/shared'
+import { convert as convertUnits } from './shoppingList.js'
+import { sameName } from './shoppingPantry.js'
+import type { BuyableUnit, DayMenu, PantryLocation } from '@ona/shared'
+import { batchServingsOf, isPantryLocation, isTaperDish } from '@ona/shared'
 
 type Db = typeof defaultDb
 
@@ -282,16 +283,97 @@ export interface DecrementSummary {
   skipped: Array<{ ingredientName: string; reason: string }>
 }
 
+/** One ingredient line of the cooked recipe, with what converts its unit. */
+export interface CookedIngredient {
+  ingredientId: string
+  ingredientName: string
+  quantity: number
+  unit: string
+  density?: number | null
+  unitWeight?: number | null
+}
+
+/** A pantry row as the cook-time deduction sees it. */
+export interface PantryStock {
+  id: string
+  ingredientId: string | null
+  name: string
+  quantity: number
+  unit: string
+}
+
+/** «Tomate triturado (bote 800 g)» → «Tomate triturado»: the name without what Mimo kept in brackets. */
+const bareName = (name: string) => name.replace(/\s*\([^)]*\)\s*$/, '').trim()
+
+/**
+ * The pantry row an ingredient of the recipe comes out of (PRO-1550): the row
+ * of that catalogue ingredient, else a row written by hand with its name
+ * («Huevos» for «Huevo»; what Mimo writes down has no catalogue link).
+ */
+export function pantryRowForIngredient<T extends PantryStock>(ing: Pick<CookedIngredient, 'ingredientId' | 'ingredientName'>, rows: T[]): T | undefined {
+  return (
+    rows.find((r) => r.ingredientId === ing.ingredientId) ??
+    rows.find((r) => r.ingredientId == null && sameName(bareName(r.name), ing.ingredientName))
+  )
+}
+
+/**
+ * `quantity` of `unit` (the recipe's) in the pantry row's unit, or null when
+ * it doesn't compare. «kg» and «l» rows count in g / ml; g ↔ ml ↔ u ↔ spoons
+ * go through the ingredient's density and unit weight, like the list does.
+ */
+export function amountInPantryUnit(quantity: number, unit: string, pantryUnit: string, ing: Pick<CookedIngredient, 'density' | 'unitWeight'> = {}): number | null {
+  const to = pantryUnit === 'kg' ? 'g' : pantryUnit === 'l' ? 'ml' : pantryUnit
+  const buyable = new Set(['g', 'ml', 'u', 'cda', 'cdita'])
+  if (!buyable.has(unit) || !buyable.has(to)) return null
+  const q = convertUnits(quantity, unit as BuyableUnit, to as BuyableUnit, ing.density, ing.unitWeight)
+  if (q == null) return null
+  return pantryUnit === 'kg' || pantryUnit === 'l' ? q / 1000 : q
+}
+
+/**
+ * Pure (PRO-1550): what cooking `ings` × `scaleFactor` leaves in each pantry
+ * row. Only the rows of the recipe's ingredients change, each by the recipe's
+ * amount in its own unit (2200 g of tomate triturado and 500 g in the recipe
+ * → 1700 g); an ingredient listed twice (two sections) takes both amounts.
+ * Before, only rows linked to the catalogue in the recipe's exact unit were
+ * touched, so huevos, ajo or aceite written by hand stayed as they were.
+ */
+export function planPantryDeduct(
+  ings: CookedIngredient[],
+  rows: PantryStock[],
+  scaleFactor: number,
+): { next: Map<string, number>; skipped: DecrementSummary['skipped'] } {
+  const next = new Map<string, number>()
+  const skipped: DecrementSummary['skipped'] = []
+  if (!(scaleFactor > 0)) return { next, skipped }
+  for (const ing of ings) {
+    const row = pantryRowForIngredient(ing, rows)
+    if (!row) {
+      skipped.push({ ingredientName: ing.ingredientName, reason: 'not in pantry' })
+      continue
+    }
+    const current = next.get(row.id) ?? row.quantity
+    const deduct = amountInPantryUnit(ing.quantity * scaleFactor, ing.unit, row.unit, ing)
+    if (deduct == null) {
+      skipped.push({ ingredientName: ing.ingredientName, reason: `unidad ${ing.unit} no coincide con la despensa (${row.unit})` })
+      continue
+    }
+    const result = applyPantryDeduct({ quantity: current, unit: row.unit }, { quantity: deduct, unit: row.unit })
+    if (!result.changed) {
+      skipped.push({ ingredientName: ing.ingredientName, reason: result.reason ?? 'no-op' })
+      continue
+    }
+    next.set(row.id, result.newQuantity)
+  }
+  return { next, skipped }
+}
+
 /**
  * Walk every ingredient on `recipeId`, scaled by `scaleFactor` (servings the
- * household actually cooked / recipe.servings), and deduct from any
- * matching pantry row. Idempotent at the database layer (each call deducts
- * once), so the caller — `POST /cook-logs` — should invoke this exactly
- * once per insert.
- *
- * Match strategy: pantry row's `ingredient_id` must match the recipe
- * ingredient's `ingredient_id`. Free-text pantry rows are skipped. Unit
- * must match exactly (no conversion in v1).
+ * household actually cooked / recipe.servings), and deduct from its pantry
+ * row (`planPantryDeduct`). Each call deducts once, so the caller —
+ * `POST /cook-logs` — should invoke this exactly once per insert.
  */
 export async function decrementPantryForRecipe(
   householdId: string,
@@ -301,14 +383,14 @@ export async function decrementPantryForRecipe(
 ): Promise<DecrementSummary> {
   if (scaleFactor <= 0) return { updatedRowIds: [], skipped: [] }
 
-  // Load all ingredients on the recipe + every relevant pantry row in one
-  // pair of round-trips. We index pantry by ingredientId for the match.
   const ings = await db
     .select({
       ingredientId: recipeIngredients.ingredientId,
       ingredientName: ingredients.name,
       quantity: recipeIngredients.quantity,
       unit: recipeIngredients.unit,
+      density: ingredients.density,
+      unitWeight: ingredients.unitWeight,
     })
     .from(recipeIngredients)
     .innerJoin(ingredients, eq(ingredients.id, recipeIngredients.ingredientId))
@@ -317,42 +399,58 @@ export async function decrementPantryForRecipe(
   if (ings.length === 0) return { updatedRowIds: [], skipped: [] }
 
   const pantryRows = await db
-    .select()
+    .select({
+      id: pantryItems.id,
+      ingredientId: pantryItems.ingredientId,
+      name: pantryItems.name,
+      quantity: pantryItems.quantity,
+      unit: pantryItems.unit,
+    })
     .from(pantryItems)
-    .where(
-      and(eq(pantryItems.householdId, householdId), isNotNull(pantryItems.ingredientId)),
-    )
-  const byIngredient = new Map<string, typeof pantryRows[number]>()
-  for (const r of pantryRows) {
-    if (r.ingredientId) byIngredient.set(r.ingredientId, r)
-  }
+    .where(eq(pantryItems.householdId, householdId))
 
-  const updatedRowIds: string[] = []
-  const skipped: DecrementSummary['skipped'] = []
-
-  for (const ing of ings) {
-    const pantryRow = byIngredient.get(ing.ingredientId)
-    if (!pantryRow) {
-      skipped.push({ ingredientName: ing.ingredientName, reason: 'not in pantry' })
-      continue
-    }
-    const deductQty = ing.quantity * scaleFactor
-    const result = applyPantryDeduct(
-      { quantity: pantryRow.quantity, unit: pantryRow.unit },
-      { quantity: deductQty, unit: ing.unit },
-    )
-    if (!result.changed) {
-      skipped.push({ ingredientName: ing.ingredientName, reason: result.reason ?? 'no-op' })
-      continue
-    }
+  const { next, skipped } = planPantryDeduct(ings, pantryRows, scaleFactor)
+  for (const [id, quantity] of next) {
     await db
       .update(pantryItems)
-      .set({ quantity: result.newQuantity, lastUpdatedAt: new Date() })
-      .where(eq(pantryItems.id, pantryRow.id))
-    updatedRowIds.push(pantryRow.id)
+      .set({ quantity, lastUpdatedAt: new Date() })
+      .where(and(eq(pantryItems.id, id), eq(pantryItems.householdId, householdId)))
   }
+  return { updatedRowIds: [...next.keys()], skipped }
+}
 
-  return { updatedRowIds, skipped }
+/**
+ * PRO-1550: the rations a cooked menu meal was made for, as the menu shows
+ * them (its diners plus the tápers and leftovers it feeds, `batchServingsOf`),
+ * when the cook comes from a meal of the menu and says no servings (the web's
+ * «Ya la hemos hecho», Mimo's `log_cooked` with day and meal). Before, those
+ * deducted the recipe as written (croquetas for 8 eaten by 4: all the jamón).
+ * `reheated` when that meal's dish is a leftover or a táper: nothing was
+ * cooked, so nothing comes out of the pantry. Null when the menu or the meal
+ * isn't the household's.
+ */
+export async function menuMealCook(
+  householdId: string,
+  userId: string,
+  slot: { menuId: string; dayIndex: number; meal: string; recipeId: string },
+  db: Db = defaultDb,
+): Promise<{ servings: number; reheated: boolean } | null> {
+  const [menu] = await db
+    .select({ days: menus.days, householdId: menus.householdId, userId: menus.userId })
+    .from(menus)
+    .where(eq(menus.id, slot.menuId))
+    .limit(1)
+  if (!menu || (menu.householdId ? menu.householdId !== householdId : menu.userId !== userId)) return null
+  const days = (Array.isArray(menu.days) ? menu.days : []) as DayMenu[]
+  const dishes = days[slot.dayIndex]?.[slot.meal as keyof DayMenu]?.dishes ?? []
+  const dish = dishes.find((d) => d.kind === 'recipe' && d.recipeId === slot.recipeId)
+  if (!dish) return null
+  const [u] = await db.select({ adults: users.adults, kidsCount: users.kidsCount }).from(users).where(eq(users.id, userId)).limit(1)
+  const household = Math.max(1, (u?.adults ?? 0) + (u?.kidsCount ?? 0) || 2)
+  return {
+    servings: batchServingsOf(days, slot.dayIndex, slot.meal, household),
+    reheated: isTaperDish(dish) || (dish.kind === 'recipe' && dish.variant === 'leftover'),
+  }
 }
 
 /**

@@ -1283,6 +1283,18 @@ async function applyPantryChange(p: PantryChange, rows: PantryRow[], ctx: SkillC
   const location = p.location && PANTRY_LOCATIONS.includes(p.location) ? p.location : undefined
   if (p.action === 'remove') {
     if (!hit) return { ok: false, line: `"${name}" no estaba en la despensa.` }
+    // PRO-1550 (Familia Ruiz): «quita los 500 g de tomate de la comida» took
+    // the whole 2,2 kg out of the house. With an amount, only that comes out.
+    if (b.quantity != null) {
+      const used = b.unit === hit.unit ? b.quantity : (b.unit === 'g' && hit.unit === 'kg') || (b.unit === 'ml' && hit.unit === 'l') ? b.quantity / 1000 : null
+      if (used == null) return { ok: false, line: `"${hit.name}" está apuntado en ${hit.unit} y no he podido restar ${p.quantity}${p.unit ? ` ${p.unit}` : ''}; no he cambiado nada.` }
+      const left = Math.round((hit.quantity - used) * 1000) / 1000
+      if (left > 0) {
+        await api(ctx)('PATCH', `/pantry/${hit.id}`, { quantity: left })
+        hit.quantity = left
+        return { ok: true, removed: true, line: `Hecho: quedan ${left} ${hit.unit} de "${hit.name}" en la despensa.` }
+      }
+    }
     await api(ctx)('DELETE', `/pantry/${hit.id}`)
     if (rows.includes(hit)) rows.splice(rows.indexOf(hit), 1)
     return { ok: true, removed: true, line: `Hecho: "${hit.name}" fuera de la despensa.` }
@@ -1314,7 +1326,7 @@ async function applyPantryChange(p: PantryChange, rows: PantryRow[], ctx: SkillC
 const updatePantry: SkillDefinition = {
   name: 'update_pantry',
   description:
-    'Actualiza la despensa real: action add ("he comprado 1 kg de arroz"), set (fija la cantidad), remove ("se acabo el aceite"). expiresAt opcional YYYY-MM-DD. location: donde esta (nevera, congelador o despensa), p. ej. "he congelado 4 pechugas" → congelador; con set y solo location lo cambia de sitio. Varios productos ("tengo en la nevera leche, huevos, yogures…", la despensa dictada) van en UNA sola llamada con items (hasta 100), nunca una llamada por producto; cada item hereda action y location si no los lleva. Devuelve cuantos ha apuntado y las dudas: lo que no ha reconocido se lo preguntas al usuario.',
+    'Actualiza la despensa real: action add ("he comprado 1 kg de arroz"), set (fija la cantidad), remove ("se acabo el aceite"; con quantity solo resta esa cantidad: "he usado 500 g de tomate"). Un plato cocinado o comido no va aqui: es log_cooked, que descuenta lo de la receta. expiresAt opcional YYYY-MM-DD. location: donde esta (nevera, congelador o despensa), p. ej. "he congelado 4 pechugas" → congelador; con set y solo location lo cambia de sitio. Varios productos ("tengo en la nevera leche, huevos, yogures…", la despensa dictada) van en UNA sola llamada con items (hasta 100), nunca una llamada por producto; cada item hereda action y location si no los lleva. Devuelve cuantos ha apuntado y las dudas: lo que no ha reconocido se lo preguntas al usuario.',
   parameters: {
     type: 'object',
     properties: {
@@ -1378,7 +1390,7 @@ const updatePantry: SkillDefinition = {
 const logCooked: SkillDefinition = {
   name: 'log_cooked',
   description:
-    'Apunta que el usuario ha cocinado una receta ("hoy he hecho la lasaña", "la cena de ayer la hice"). Descuenta ingredientes de la despensa. Pasa day (o dayIndex) + meal si se refiere a una comida del menu, o recipeName.',
+    'Apunta que el usuario ha cocinado una receta ("hoy he hecho la lasaña", "la cena de ayer la hice", "quita de casa lo de la comida"). Descuenta de la despensa solo lo que lleva la receta, por las raciones de esa comida; nunca lo hagas a mano con update_pantry. Pasa day (o dayIndex) + meal si se refiere a una comida del menu, o recipeName.',
   parameters: {
     type: 'object',
     properties: {

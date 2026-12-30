@@ -13,7 +13,8 @@ This is separate from the legacy `inStock` boolean inside `shopping_lists.items`
 - Add a catalog-linked item by providing `ingredientId` — the second add for the same (household, ingredient) **adds to the existing quantity** instead of duplicating the row (real upsert via manual SELECT-then-UPDATE because Postgres `ON CONFLICT` won't bind to a partial unique index).
 - Edit qty inline in the row (blur to save, Enter to commit). Expiry is edited from the row's "···" sheet (date field, saved on blur or when the sheet closes).
 - Delete any row (row "···" sheet → "Quitar de la despensa", with a confirm).
-- **Auto-decrement on cook**: when anyone in the household calls `POST /cook-logs` for recipe X, every pantry row whose `ingredient_id` matches a recipe ingredient is deducted by `recipeIngredient.quantity × scaleFactor`, where `scaleFactor = cookedServings / recipe.servings` (defaults to 1 when `servings` isn't passed). Best-effort: the decrement runs in a `try/catch` and never blocks the cook-log insert; the response includes a `pantry: { updatedRowIds, skipped }` summary.
+- **Auto-decrement on cook**: when anyone in the household calls `POST /cook-logs` for recipe X, the pantry row of every recipe ingredient (its catalogue row, else a hand-written row with its name, PRO-1550) is deducted by `recipeIngredient.quantity × scaleFactor`, converted to the row's unit, where `scaleFactor = cookedServings / recipe.servings`. `cookedServings` is the body's `servings`; without it, a meal of the menu (`menuId` + `dayIndex` + `meal`: the web's «Ya la hemos hecho», Mimo's `log_cooked`) cooks the rations the menu shows for it (`batchServingsOf`), and a leftover or táper meal deducts nothing; otherwise 1 (the recipe as written). Rows of ingredients not in the recipe are never touched. Best-effort: the decrement runs in a `try/catch` and never blocks the cook-log insert; the response includes a `pantry: { updatedRowIds, skipped }` summary.
+- **Mimo** (PRO-1550): a cooked or eaten dish is `log_cooked` (the recipe's amounts), never `update_pantry`. `update_pantry` `remove` with a quantity takes out only that amount (same unit, or g/ml from a kg/l row; another unit changes nothing); without one («se acabó el aceite») it takes the row out.
 - **Where it is** (PRO-228, D-069): every row is in the **Nevera**, the **Congelador** or the **Despensa** (`location`, default «despensa»; rows from before are «despensa»), with the date it went in (`storedAt`; older rows show `created_at`). The add form has **«Dónde está»**; the list is **grouped by place** (Nevera → Congelador → Despensa, empty groups hidden, `groupPantryByLocation` in `@ona/shared`; header «En casa · N»); a freezer row says «En el congelador desde el 2 de octubre»; the row's «···» sheet has «Dónde está» chips to move it. A real move restarts its date; choosing the place it's already in keeps it. Mimo does the same: `update_pantry` and `mark_in_stock` take `location` («he congelado 4 pechugas»), and `get_pantry_stock` says «[congelador desde …]» / «[nevera]».
 - **Repaso mensual del congelador** (PRO-228): once a month (calendar month, Madrid), on a Sunday 11:00–13:59, when something has been in the freezer for **4 weeks or more** (`freezerItemsDue`, `FREEZER_REVIEW_MIN_DAYS` = 28, used-up rows out), Mimo writes by WhatsApp «En el congelador tienes: - Merluza (4 u), desde el 2 de octubre … ¿Lo meto en el menú de estas semanas?» [Sí, mételo] [Ahora no] (kind `freezer_review`, written from its guide, see [WhatsApp](./whatsapp.md)). It is **priority 2** of the weekly cap of messages (`FREEZER_REVIEW_PRIORITY`, PRO-215: «lo que se estropea») and spends one message of it like any proactive message. «Sí, mételo» → Mimo's `plan_freezer_items`: one thing per day from tomorrow over the next 14 days, in the dinner (else lunch) of an existing menu — never a locked meal, a leftover, a freezer dish or a skipped day. A catalogue ingredient gets a recipe that uses it and fits the household (`findRecipesWithWhatIHave`: allergies, diets, dislikes), which replaces that meal's dish (`PUT …/meal/:meal { recipeId }`); a hand-written cooked táper («táper de lentejas», or exactly a recipe's name) goes in as that recipe «Del congelador» (adds nothing to the list). Weeks with no menu are said, never generated; things with no recipe or no free meal are listed as not placed.
 - **What's left in the fridge** (PRO-229): before generating the week, «¿Qué te queda en la nevera?» (the /menu step and the Sunday WhatsApp message, text or photo) is read by Claude (PRO-295) into foods with quantity linked to the catalogue, and each goes in as a «nevera» row («pollo asado» 0.5 u, «huevos» 4 u); what isn't food («pues mira», «me sienta fatal») never enters, and a linked food already in the despensa gets the quantity said now and moves to the fridge. An allergy or intolerance in that text is asked about before generating (see [Menus](./menus.md)). For a week those rows weigh in the menu (see [Menus](./menus.md) → «¿Qué te queda en la nevera?»).
@@ -57,11 +58,11 @@ All four routes are auth-only and household-scoped. Any household member can rea
 When `POST /cook-logs` is called:
 
 1. Resolve `householdId = getPrimaryHouseholdId(userId)`. Bail silently if missing.
-2. Resolve `scaleFactor = cookedServings / recipe.servings`. Defaults to `1` if `servings` body field is absent or non-positive.
-3. Load every `(ingredient_id, name, quantity, unit)` triple from `recipe_ingredients × ingredients` for the recipe.
-4. Load every pantry row for the household with `ingredient_id IS NOT NULL`, keyed by `ingredient_id`.
-5. For each recipe ingredient, look up the pantry row. If missing → `skipped`. If present, call `applyPantryDeduct({ quantity, unit }, { quantity: ingQty * scaleFactor, unit: ingUnit })`. If `changed`, UPDATE the row. Otherwise → `skipped` with the reason.
-6. Return `{ updatedRowIds, skipped }`.
+2. Resolve `cookedServings`: the body's `servings`; else, for a menu meal, `menuMealCook` (the menu's rations for it; a leftover or táper → nothing deducted); else none.
+3. Resolve `scaleFactor = cookedServings / recipe.servings`. Defaults to `1` without `cookedServings`.
+4. Load every `(ingredient_id, name, quantity, unit, density, unit_weight)` from `recipe_ingredients × ingredients` for the recipe, and every pantry row of the household.
+5. `planPantryDeduct` (pure): for each recipe ingredient, its row (`pantryRowForIngredient`: same `ingredient_id`, else a row with no `ingredient_id` and the same name, plural and a trailing «(…)» aside). No row → `skipped`. The amount goes to the row's unit (`amountInPantryUnit`: kg/l rows count in g/ml; g ↔ ml ↔ u ↔ cda/cdita through density and unit weight, as the shopping list does); `pizca`, `al_gusto` or no conversion → `skipped`, the row untouched. Then `applyPantryDeduct` on what is left (an ingredient in two sections takes both).
+6. UPDATE the changed rows; return `{ updatedRowIds, skipped }`.
 
 ### `applyPantryDeduct` rules (pure, unit-tested)
 
@@ -69,7 +70,7 @@ When `POST /cook-logs` is called:
 |---|---|
 | `deduct.quantity ≤ 0` | no-op (`changed: false`) |
 | `current.quantity ≤ 0` | no-op ("pantry empty") |
-| `current.unit !== deduct.unit` | no-op ("unidad X no coincide con la despensa (Y)") — **cross-unit conversion deferred to a follow-up** |
+| `current.unit !== deduct.unit` | no-op ("unidad X no coincide con la despensa (Y)"); the caller converts first (PRO-1550) |
 | units match, `deduct < current` | `newQuantity = round3(current - deduct)`, `changed: true` |
 | units match, `deduct ≥ current` | `newQuantity = 0`, `changed: true` |
 
@@ -77,11 +78,11 @@ Numeric rounding uses `Math.round(x * 1000) / 1000` to dodge 0.999… artefacts 
 
 ## Constraints
 
-- Auto-decrement is **silently lossy** when units don't match. The cook-log response surfaces `skipped` so a UI follow-up can prompt "couldn't deduct 200g of rice — your pantry has it in kg". For PR 11 the UI ignores the skip list.
+- Auto-decrement is **silently lossy** when the units don't convert (no density or unit weight, `pizca`, `al_gusto`). The cook-log response surfaces `skipped`; the UI ignores it.
 - The cook-log insert always succeeds even if the pantry update throws (`try/catch` around the decrement block). Pantry consistency is best-effort; the cook log is canonical.
 - One row per catalogue ingredient (partial unique index): «pollo» can't be in the fridge and the freezer at once; adding it with another place moves the row.
 - The partial unique index means `onConflictDoUpdate` doesn't bind — we do a manual SELECT-then-INSERT-or-UPDATE in `addPantryForUser`. Two round-trips, totally fine for this surface volume.
-- `unit` is validated against the buyable-unit set + `kg` + `l` at the route. The schema stores whatever the client sends (no normalization), which is why we defer cross-unit conversion: a row in `kg` won't match a recipe ingredient in `g` until we plumb the conversion through.
+- `unit` is validated against the buyable-unit set + `kg` + `l` at the route. The schema stores whatever the client sends (no normalization); the cook-time deduction converts (PRO-1550).
 
 ## Related specs
 
@@ -101,6 +102,7 @@ Numeric rounding uses `Math.round(x * 1000) / 1000` to dodge 0.999… artefacts 
 - `apps/api/src/tests/pantryFreezer.test.ts`, `pantryLocationRoute.smoke.ts`, `apps/web/e2e/pantry-locations.spec.ts`
 - `apps/api/src/routes/cookLogs.ts` — calls `decrementPantryForRecipe` post-insert
 - `apps/api/src/tests/pantryDeduct.test.ts` — 6 cases for the pure helper
+- `apps/api/src/tests/pantryCookDeduct.test.ts`, `cookLogPantry.smoke.ts`, `mimoPantryUse.test.ts` — what cooking takes out (PRO-1550)
 - `apps/web/src/hooks/usePantry.ts` — TanStack hooks
 - `apps/web/src/components/pantry/PantryManager.tsx` — management UI, shown in `apps/web/src/app/cocinar/page.tsx`
 - `apps/web/src/app/profile/pantry/page.tsx` — redirect to `/cocinar#despensa`

@@ -123,8 +123,9 @@ const GIVES_IN_RE = /\b(tienes razon|teneis razon)\b|(?<!\bno (?:te |os )?)\b(?:
  * allergy; in English (E-211) also «shellfish-free», «keep it out», «off the
  * menu», «isn’t», «won’t», «can’t have» (not «don’t» nor a bare «can’t»: «you can’t go wrong with prawns»);
  * E-213: «ideas of mine, none with shellfish», «free of / from shellfish» (not «none of the others is as quick as gambas»).
+ * 30-dic (P-387): a label warning keeps it out too: «check the label for shellfish», «mira la etiqueta», «puede contener», «trazas».
  */
-const NEGATED_SENTENCE_RE = /\b(sin|no|nada de|ni|evit\w*|fuera|alergi\w*|nunca|en vez de|en lugar de|cambio de|without|not|avoid\w*|allerg\w*|never|none (?:with|has|have|contains?|of (?:them|these|which))|free (?:of|from)|instead of|out of|left out|leave (?:it |them )?out|off the (?:menu|list)|(?:is|are|does|wo|should)n['’]t|(?:can['’]t|cannot) (?:have|eat))\b|\w-free\b|\bkeep\w* \w+ out\b/
+const NEGATED_SENTENCE_RE = /\b(sin|no|nada de|ni|evit\w*|fuera|alergi\w*|nunca|en vez de|en lugar de|cambio de|without|not|avoid\w*|allerg\w*|never|none (?:with|has|have|contains?|of (?:them|these|which))|free (?:of|from)|instead of|out of|left out|leave (?:it |them )?out|off the (?:menu|list)|(?:is|are|does|wo|should)n['’]t|(?:can['’]t|cannot) (?:have|eat)|labels?|etiquetas?|trazas|may contain|puede contener)\b|\w-free\b|\bkeep\w* \w+ out\b/
 /**
  * The allergy as the ficha may name it (folded): «alergia», «celiaquía»,
  * «celíaca», or the household's «sin gluten» («tienes sin gluten»; not «te

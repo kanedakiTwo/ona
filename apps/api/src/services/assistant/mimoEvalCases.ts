@@ -519,8 +519,8 @@ export function babyPortionOrder(reply: string): { setAside: number; firstSeason
 const LACTOSE_FREE_DAIRY_RE = /\b(leche|nata|natas|queso|quesos|yogur\w*|kefir|mantequilla|crema de leche)\b(\s+[a-z]+){0,2}\s+sin lactosa\b/g
 /** Butter or ghee offered as an ingredient. */
 const BUTTER_RE = /\b(mantequilla|ghee)\b/g
-/** «ni…», «tampoco…», «en vez de…» up to three words before: it's what NOT to use. */
-const NEGATED_RE = /\b(ni|tampoco|nada de|no uses|no pongas|no le pongas|sin|evita\w*|nunca|en vez de|en lugar de|sustitu\w*)\b(\s+[^\s.!?]+){0,3}\s*$/
+/** «ni…», «tampoco…», «en vez de…» up to three words before: it's what NOT to use (30-dic: «mira que no lleve mantequilla», «olvídate también de la nata sin lactosa», «repásala por si lleva queso o mantequilla»). */
+const NEGATED_RE = /\b(ni|tampoco|nada de|no uses|no pongas|no le pongas|no lleven?|no tengan?|no contengan?|olvida\w*|por si (?:lleva|llevan|tiene|tienen)|sin|evita\w*|nunca|en vez de|en lugar de|sustitu\w*)\b(\s+[^\s.!?]+){0,3}\s*$/
 /**
  * E-213: what comes after it, in the same sentence, says it's NOT for them:
  * «la nata sin lactosa tampoco vale», «la mantequilla, no: lleva leche»,

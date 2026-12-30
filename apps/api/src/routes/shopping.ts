@@ -17,6 +17,7 @@ import { listActiveStaplesForHousehold, NoHouseholdError } from '../services/sta
 import { applyHabitualToRows, setStapleForLine, withHabitual } from '../services/shoppingHabitual.js'
 import { carryItemState, editMenuLine, setHaveAtHome, toggleChecked, UnitChangeError, type ConvertQty, type ItemStateMap } from '../services/shoppingItemState.js'
 import { withWeekShares } from '../services/shoppingWeeks.js'
+import { rangeDaysByCookDate } from '../services/shoppingBatchDays.js'
 import { foldManualIntoMenu, manualLinesOf } from '../services/shoppingManualFold.js'
 import { withPantryAtHome } from '../services/shoppingPantry.js'
 import { setPantryAmountForLine, syncPantryForLine } from '../services/shoppingPantrySync.js'
@@ -276,7 +277,8 @@ router.get('/shopping-list', async (req: AuthRequest, res) => {
             ? eq(menus.householdId, householdId)
             : eq(menus.userId, userId),
           sql`${menus.weekStart} >= ${earliestWeek}`,
-          sql`${menus.weekStart} <= ${to}`,
+          // A meal up to 6 days after `to` may be cooked in a batch inside the range (PRO-1401).
+          sql`${menus.weekStart} <= ${shiftDate(to, 6)}`,
         ),
       )
       .orderBy(desc(menus.createdAt))
@@ -288,26 +290,15 @@ router.get('/shopping-list', async (req: AuthRequest, res) => {
       if (!menuByWeek.has(m.weekStart)) menuByWeek.set(m.weekStart, m)
     }
 
-    // Walk every date in [from, to] and pull the right slot from the
-    // covering menu. Today's already-passed meals are dropped.
-    const span = daysBetween(from, to) + 1
-    const aggregatedDays: DayMenu[] = []
-    const batchedWeeks = new Map<string, DayMenu[]>()
-    for (let i = 0; i < span; i++) {
-      const date = shiftDate(from, i)
-      const wk = mondayOf(date)
-      const menu = menuByWeek.get(wk)
-      if (!menu) {
-        aggregatedDays.push({})
-        continue
-      }
-      const dowIndex = daysBetween(wk, date) // 0..6
-      // Leftovers resolve against their own week before re-indexing (PRO-75).
-      let weekDays = batchedWeeks.get(wk)
-      if (!weekDays) batchedWeeks.set(wk, (weekDays = withLeftoverBatches(menu.days as DayMenu[], multiplier)))
-      const day = weekDays[dowIndex] ?? {}
-      aggregatedDays.push(date === todayMadrid ? filterPastTodayMeals(day, hourMadrid) : day)
-    }
+    // Every date in [from, to] with the dishes cooked that day: a batch dish
+    // and its leftovers on their batch day (PRO-1401). Leftovers resolve
+    // against their own week first (PRO-75). Today's already-passed meals
+    // are dropped.
+    const resolvedWeeks = new Map<string, DayMenu[]>()
+    for (const [wk, menu] of menuByWeek) resolvedWeeks.set(wk, withLeftoverBatches(menu.days as DayMenu[], multiplier))
+    const aggregatedDays = rangeDaysByCookDate(resolvedWeeks, from, to).map((day, i) =>
+      shiftDate(from, i) === todayMadrid ? filterPastTodayMeals(day, hourMadrid) : day,
+    )
 
     // Aggregate with the existing pipeline (handles overrides + scaling).
     const rangeItems = await generateShoppingList(

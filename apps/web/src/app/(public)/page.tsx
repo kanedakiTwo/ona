@@ -40,6 +40,7 @@ export default function LandingPage() {
 
   return (
     <div className="bg-[#FAF6EE] text-[#1A1612] grain-subtle">
+      <AccountDeletedNotice />
       <Hero />
       <Marquee />
       <Problem />
@@ -50,6 +51,48 @@ export default function LandingPage() {
       <Counter />
       {registration === "open" ? null : <WaitlistSection />}
       <FinalCTA />
+    </div>
+  )
+}
+
+/**
+ * After «Borrar definitivamente» the web lands on `/?cuenta=borrada`
+ * (DeleteAccountCard): say it's done and what went (PRO-1563). Pinned to
+ * the bottom, as the fixed navbar covers the top.
+ */
+function AccountDeletedNotice() {
+  const [show, setShow] = useState(false)
+
+  useEffect(() => {
+    setShow(new URLSearchParams(window.location.search).get("cuenta") === "borrada")
+  }, [])
+
+  if (!show) return null
+  return (
+    <div
+      role="status"
+      data-testid="account-deleted-notice"
+      className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-[560px] rounded-2xl border border-[#1A1612]/10 bg-[#F1E6D2] px-5 py-4 shadow-lg"
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-[15px] font-semibold">Tu cuenta está borrada.</p>
+          <p className="mt-1 text-[14px] leading-snug text-[#1A1612]/75">
+            Hemos borrado tu perfil, tus menús, tu memoria, tus recetas propias y tu historial de WhatsApp. Gracias por
+            haber probado Mimoia.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setShow(false)
+            window.history.replaceState(null, "", "/")
+          }}
+          className="inline-flex min-h-[44px] shrink-0 items-center px-2 text-[13px] underline underline-offset-4"
+        >
+          Cerrar
+        </button>
+      </div>
     </div>
   )
 }

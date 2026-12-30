@@ -772,6 +772,7 @@ export {
   memoryKeyIsHouseholdLevel,
 } from './types/householdProfile.js'
 export { scaleIngredientNote, noteStartsWithCount, noteStartsWithNumber, formatHalves } from './utils/ingredientNote.js'
+export { roundPieces, formatPieces, pieceFractionLabel, scaleYieldText } from './utils/pieceAmount.js'
 export type { FixedMeal, FixedMealItem, FixedMealType, FixedItemUnit } from './types/fixedMeals.js'
 export {
   FIXED_MEALS,

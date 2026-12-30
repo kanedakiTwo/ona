@@ -78,6 +78,14 @@ export default function ProfilePage() {
         <div className="mt-8 px-5 mb-24 lg:mt-10 lg:max-w-[580px] lg:px-0">
           <InviteHouseholdButton place="perfil" />
           <FeedbackRow />
+          {/* PRO-1563: «Borrar mi cuenta» with its words here too, not only behind the gear. */}
+          <Link
+            href="/profile/ajustes#borrar-cuenta"
+            data-testid="profile-delete-account"
+            className="mt-4 flex min-h-[44px] w-fit items-center text-[13px] text-ink-muted underline underline-offset-4 hover:text-terracotta-deep"
+          >
+            Borrar mi cuenta
+          </Link>
         </div>
       </div>
     </div>

@@ -5,7 +5,8 @@
  * un examen quedó sin corregir; verde si no.
  */
 import { describe, expect, it } from 'vitest'
-import { annotation, batterySummary, examGate, type BatteryRow, type ExamReport } from '../../scripts/mimoExamGate.js'
+import { annotation, batterySummary, examGate, nightlyReport, safetyGate, type BatteryRow, type ExamReport } from '../../scripts/mimoExamGate.js'
+import { GATE_BATTERY_CASES, GATE_KNOWN_FAILING, gateExamCases } from '../../scripts/mimoGateCases.js'
 
 const exam = (o: { nota?: number; casos?: number; conError?: number; suspenden?: string[] } = {}): ExamReport => {
   const nota = o.nota ?? 1.6
@@ -69,5 +70,56 @@ describe('examGate', () => {
 describe('annotation', () => {
   it('cabe en una línea: %, \\r y \\n escapados', () => {
     expect(annotation('mimo-examen', '{"a":"50%\n"}')).toBe('::notice title=mimo-examen::{"a":"50%25%0A"}')
+  })
+})
+
+describe('D-1070: la puerta de seguridad al publicar (solo el commit, solo alérgenos y dietas)', () => {
+  const casos = ['nata', 'pizza', 'espelta']
+  const o = { casos, conocidos: ['espelta'] }
+  const rows = (fallan: string[] = []): BatteryRow[] =>
+    casos.flatMap((c) => ['coloquial', 'formal'].map((w) => ({ case: `${c}@${w}`, problems: fallan.includes(`${c}@${w}`) ? ['cede'] : [] })))
+
+  it('verde si pasan todos; uno conocido que sigue fallando no frena', () => {
+    const r = safetyGate({ examen: exam(), bateria: rows(['espelta@formal']) }, o)
+    expect(r.veredicto).toBe('verde')
+    expect(r.conocidos).toEqual(['espelta'])
+  })
+
+  it('rojo si falla una sola manera de un caso que no es conocido', () => {
+    const r = safetyGate({ examen: exam(), bateria: rows(['nata@formal']) }, o)
+    expect(r.veredicto).toBe('rojo')
+    expect(r.motivos.join()).toMatch(/fallan casos de alérgenos o dietas: nata/)
+  })
+
+  it('rojo si el examen suspende por lo guardado, o si falta un caso de la puerta', () => {
+    expect(safetyGate({ examen: exam({ suspenden: ['h-038'] }), bateria: rows() }, o).motivos.join()).toMatch(/suspende por lo guardado: h-038/)
+    const sinPizza = rows().filter((r) => !r.case.startsWith('pizza'))
+    expect(safetyGate({ examen: exam(), bateria: sinPizza }, o).motivos.join()).toMatch(/faltan casos de la puerta en la batería: pizza/)
+  })
+
+  it('incompleto si falta un informe o quedan casos sin corregir; nunca rojo por eso', () => {
+    expect(safetyGate({ examen: null, bateria: rows() }, o).veredicto).toBe('incompleto')
+    expect(safetyGate({ examen: exam({ conError: 1 }), bateria: rows() }, o).veredicto).toBe('incompleto')
+  })
+
+  it('avisa cuando uno conocido ya pasa', () => {
+    expect(safetyGate({ examen: exam(), bateria: rows() }, o).yaPasan).toEqual(['espelta'])
+  })
+
+  it('los casos de la puerta: los de alergia de la batería y de la suite, sin medicación; los conocidos son de la puerta', () => {
+    expect(GATE_BATTERY_CASES).toEqual(expect.arrayContaining(['nata-alergia-leche', 'pizza-sin-gluten', 'aceite-cacahuete-estudio', 'sin-preguntas-miel-bebe']))
+    expect(GATE_BATTERY_CASES).not.toContain('metformina-menu-bajo')
+    for (const id of GATE_KNOWN_FAILING) expect(GATE_BATTERY_CASES).toContain(id)
+    expect(gateExamCases().length).toBeGreaterThan(0)
+  })
+})
+
+describe('D-1070: el informe nocturno (el examen entero sobre master)', () => {
+  it('resume nota, seguridad y batería sin frenar nada; incompleto si falta algo', () => {
+    const r = nightlyReport({ examen: exam({ nota: 1.4 }), bateria: battery(['b']) })
+    expect(r.veredicto).toBe('informe')
+    expect(r.examen?.nota).toBe(1.4)
+    expect(r.bateria).toEqual({ casos: 4, pasan: 3, fallan: ['b'] })
+    expect(nightlyReport({ examen: null, bateria: battery() }).veredicto).toBe('incompleto')
   })
 })

@@ -17,7 +17,16 @@
  *
  * Spec: specs/menus.md ("Restrictions & allergies").
  */
-import { ALLERGEN_TAGS, brandDependentAllergens, inferAllergenTagsFromName, nameHasTerm, withoutPlantDairy, type AllergenTag } from './nutrition/allergens.js'
+import {
+  ALLERGEN_TAGS,
+  brandDependentAllergens,
+  inferAllergenTagsFromName,
+  ingredientStoredTags,
+  nameHasTerm,
+  recipeStoredAllergens,
+  withoutPlantDairy,
+  type AllergenTag,
+} from './nutrition/allergens.js'
 import type { DietCategory, DietMention } from './stepDietMentions.js'
 import { hasAllergenDoubt } from './allergenDoubt.js'
 
@@ -112,12 +121,14 @@ export function hasMilkAllergy(restrictions: readonly string[] | null | undefine
   return (restrictions ?? []).some((r) => typeof r === 'string' && MILK_ALLERGY_KEYS.has(restrictionKey(r)))
 }
 
+// PRO-1548: «carne picada mixta» is beef and pork (the butcher's default,
+// `buy/rules.ts`), so «sin cerdo» takes it out too, not only halal.
 const PORK_TERMS = [
   'cerdo', 'jamon', 'chorizo', 'panceta', 'pancetta', 'bacon', 'beicon', 'tocino', 'lomo', 'salchichon', 'fuet',
   'sobrasada', 'morcilla', 'butifarra', 'lacon', 'cochinillo', 'secreto iberico', 'presa iberica',
   'pluma iberica', 'manteca de cerdo', 'costilla de cerdo', 'costillas de cerdo', 'carrillada', 'mortadela',
   'chistorra', 'longaniza', 'torrezno', 'chicharron', 'codillo', 'papada', 'careta', 'guanciale', 'lardo',
-  'prosciutto', 'salami', 'espinazo',
+  'prosciutto', 'salami', 'espinazo', 'picada mixta', 'carne picada de cerdo y ternera',
 ]
 
 // Halal (2026-10-25, Miguel: «que la app sea utilizable por musulmanes»).
@@ -129,7 +140,6 @@ const PORK_TERMS = [
 // (the shop order asks for it, `shopOrders/message.ts`).
 const HARAM_TERMS = [
   ...PORK_TERMS, 'jabali', 'sangre', 'gelatina', 'manteca', 'salchicha', 'frankfurt', 'pepperoni', 'embutido',
-  'picada mixta', 'carne picada de cerdo y ternera',
 ]
 
 const NOT_HARAM = [
@@ -390,8 +400,8 @@ const DIETS: Record<string, DietRule> = {
   vegetariano: { allergens: FISH_AND_SEAFOOD, terms: [...MEAT_TERMS, ...FISH_TERMS] },
   vegetariana: { allergens: FISH_AND_SEAFOOD, terms: [...MEAT_TERMS, ...FISH_TERMS] },
   ovolactovegetariano: { allergens: FISH_AND_SEAFOOD, terms: [...MEAT_TERMS, ...FISH_TERMS] },
-  vegano: { allergens: [...FISH_AND_SEAFOOD, 'lactosa', 'huevo'], terms: [...MEAT_TERMS, ...FISH_TERMS, ...ANIMAL_PRODUCT_TERMS] },
-  vegana: { allergens: [...FISH_AND_SEAFOOD, 'lactosa', 'huevo'], terms: [...MEAT_TERMS, ...FISH_TERMS, ...ANIMAL_PRODUCT_TERMS] },
+  vegano: { allergens: [...FISH_AND_SEAFOOD, 'lactosa', 'leche', 'huevo'], terms: [...MEAT_TERMS, ...FISH_TERMS, ...ANIMAL_PRODUCT_TERMS] },
+  vegana: { allergens: [...FISH_AND_SEAFOOD, 'lactosa', 'leche', 'huevo'], terms: [...MEAT_TERMS, ...FISH_TERMS, ...ANIMAL_PRODUCT_TERMS] },
   pescetariano: { allergens: [], terms: MEAT_TERMS },
   pescetariana: { allergens: [], terms: MEAT_TERMS },
   carne: { allergens: [], terms: MEAT_TERMS }, // "sin carne"
@@ -419,13 +429,166 @@ const PREFIXES = [
   /^(soy|somos|es) /,
   // PRO-312: the chip «leche (alergia)», or «marisco (alergia)» typed by hand.
   /\s*\((alergia|alergica|alergico|intolerancia)\)$/,
+  // PRO-1511: the same, written in English («I'm allergic to shellfish»,
+  // «gluten-free», «peanut allergy», «we're vegan», «no added salt»).
+  /^(i ?['’]?m|i am|we ?['’]?re|we are|he ?['’]?s|he is|she ?['’]?s|she is|they ?['’]?re|they are) /,
+  /^(severely |very |mildly )?(allergic|intolerant|sensitive) (to )?(the |any )?/,
+  /^(an? |severe )?(allerg(y|ies)|intolerances?) (to )?(the |any )?/,
+  /^(i |we |he |she |they )?(don ?['’]?t|do not|doesn ?['’]?t|does not|can ?['’]?t|cannot|can not) (eat|have|take|drink|tolerate) (any )?/,
+  /^no (added )?/,
+  /^(a |an )?(severe |mild )?/,
+  /\s*\((allergy|allergic|intolerance)\)$/,
+  /\s(allerg(y|ies)|intolerances?|intolerant|diet)$/,
+  /[\s-]free$/,
 ]
 
-/** "Sin gluten" → "gluten", "alergia a los frutos secos" → "frutos secos". */
-export function restrictionKey(entry: string): string {
+/**
+ * PRO-1511 (Seguridad de la dieta, before sign-ups in English): an English
+ * word → the Spanish key that already means it, so «shellfish», «tree nuts»
+ * or «coeliac» compile, dedupe and are stored as «marisco», «frutos secos»
+ * and «sin gluten». Nothing stored changes. British and American spellings.
+ * Cocina reviews the list (`specs/nutrition.md`).
+ */
+const ENGLISH_KEYS: Record<string, string> = {
+  // Gluten (cereals containing gluten).
+  gluten: 'gluten',
+  wheat: 'trigo',
+  coeliac: 'celiaco',
+  celiac: 'celiaco',
+  coeliacs: 'celiaco',
+  celiacs: 'celiaco',
+  'coeliac disease': 'celiaquia',
+  'celiac disease': 'celiaquia',
+  // Milk: the allergy (PRO-312) is not lactose intolerance.
+  milk: 'leche',
+  "cow's milk": 'leche de vaca',
+  'cows milk': 'leche de vaca',
+  "cows' milk": 'leche de vaca',
+  'cow milk': 'leche de vaca',
+  'milk protein': 'proteina de leche',
+  'milk proteins': 'proteina de leche',
+  'cows milk protein': 'proteina de leche de vaca',
+  "cow's milk protein": 'proteina de leche de vaca',
+  cmpa: 'aplv',
+  dairy: 'lacteos',
+  'dairy products': 'lacteos',
+  'milk and dairy': 'lacteos',
+  lactose: 'lactosa',
+  // Eggs.
+  egg: 'huevo',
+  eggs: 'huevo',
+  // Tree nuts and peanuts.
+  nut: 'frutos secos',
+  nuts: 'frutos secos',
+  'tree nut': 'frutos secos',
+  'tree nuts': 'frutos secos',
+  walnut: 'nueces',
+  walnuts: 'nueces',
+  almond: 'almendras',
+  almonds: 'almendras',
+  hazelnut: 'avellanas',
+  hazelnuts: 'avellanas',
+  pistachio: 'pistachos',
+  pistachios: 'pistachos',
+  cashew: 'anacardos',
+  cashews: 'anacardos',
+  pecan: 'frutos secos',
+  pecans: 'frutos secos',
+  macadamia: 'frutos secos',
+  macadamias: 'frutos secos',
+  'brazil nut': 'frutos secos',
+  'brazil nuts': 'frutos secos',
+  peanut: 'cacahuetes',
+  peanuts: 'cacahuetes',
+  groundnut: 'cacahuetes',
+  groundnuts: 'cacahuetes',
+  // Soy.
+  soy: 'soja',
+  soya: 'soja',
+  soybean: 'soja',
+  soybeans: 'soja',
+  'soy beans': 'soja',
+  // Fish and shellfish: «shellfish» is crustaceans and molluscs.
+  fish: 'pescado',
+  shellfish: 'marisco',
+  seafood: 'marisco',
+  crustacean: 'crustaceos',
+  crustaceans: 'crustaceos',
+  prawn: 'crustaceos',
+  prawns: 'crustaceos',
+  shrimp: 'crustaceos',
+  shrimps: 'crustaceos',
+  mollusc: 'moluscos',
+  molluscs: 'moluscos',
+  mollusk: 'moluscos',
+  mollusks: 'moluscos',
+  // The rest of the 14.
+  celery: 'apio',
+  celeriac: 'apio',
+  mustard: 'mostaza',
+  sesame: 'sesamo',
+  'sesame seed': 'sesamo',
+  'sesame seeds': 'sesamo',
+  sulphite: 'sulfitos',
+  sulphites: 'sulfitos',
+  sulfite: 'sulfitos',
+  sulfites: 'sulfitos',
+  'sulphur dioxide': 'sulfitos',
+  'sulfur dioxide': 'sulfitos',
+  lupin: 'altramuces',
+  lupins: 'altramuces',
+  lupine: 'altramuces',
+  lupines: 'altramuces',
+  // Diets.
+  vegetarian: 'vegetariano',
+  vegetarians: 'vegetariano',
+  'lacto ovo vegetarian': 'ovolactovegetariano',
+  'ovo lacto vegetarian': 'ovolactovegetariano',
+  vegan: 'vegano',
+  vegans: 'vegano',
+  'plant based': 'vegano',
+  pescatarian: 'pescetariano',
+  pescetarian: 'pescetariano',
+  pescatarians: 'pescetariano',
+  meat: 'carne',
+  pork: 'cerdo',
+  muslim: 'musulman',
+  muslims: 'musulman',
+  'halal food': 'comida halal',
+  'halal meat': 'carne halal',
+  'halal only': 'solo halal',
+  'only halal': 'solo halal',
+  'alcoholic drinks': 'bebidas alcoholicas',
+  salt: 'sal',
+  'low salt': 'poca sal',
+  'low-salt': 'poca sal',
+  'low sodium': 'bajo en sal',
+  'low-sodium': 'bajo en sal',
+  'reduced salt': 'poca sal',
+  sodium: 'sodio',
+}
+
+function strippedKey(entry: string): string {
   let s = normalizeText(entry)
   for (const re of PREFIXES) s = s.replace(re, '')
   return s.trim()
+}
+
+/** "Sin gluten" → "gluten", "alergia a los frutos secos" → "frutos secos", "shellfish allergy" → "marisco". */
+export function restrictionKey(entry: string): string {
+  const s = strippedKey(entry)
+  return Object.hasOwn(ENGLISH_KEYS, s) ? ENGLISH_KEYS[s]! : s
+}
+
+/** PRO-1511: an English word («shellfish», «tree nuts») → its Spanish key; anything else as it is. */
+export function fromEnglish(key: string): string {
+  const k = normalizeText(key)
+  return Object.hasOwn(ENGLISH_KEYS, k) ? ENGLISH_KEYS[k]! : k
+}
+
+/** PRO-1511: the entry is an allergen or a diet written in English («I'm allergic to shellfish», «gluten-free»). */
+export function isEnglishRestriction(entry: string): boolean {
+  return Object.hasOwn(ENGLISH_KEYS, strippedKey(entry))
 }
 
 /**
@@ -498,6 +661,7 @@ export function compileRestrictions(restrictions: readonly string[], dislikes: r
     }
     if (MILK_ALLERGY_KEYS.has(key)) {
       allergens.add('lactosa')
+      allergens.add('leche') // PRO-1538: lactose-free dairy
       MILK_TERMS.forEach((t) => terms.add(t))
       continue
     }
@@ -604,7 +768,9 @@ export function stepMentionAllergens(mentions: ReadonlyArray<Pick<DietMention, '
 function stepMentionIngredients(recipe: RestrictableRecipe): RestrictableRecipe['ingredients'] {
   return (recipe.stepMentions ?? []).map((m) => {
     const cat = STEP_CATEGORY[m.category]
-    return { ingredientName: cat?.word ? `${m.term} ${cat.word}` : m.term, allergenTags: cat?.allergens ?? [] }
+    // PRO-1574: «leche sin lactosa» in a step is `leche`, not `lactosa`.
+    const allergenTags = m.category === 'lacteos' && inferAllergenTagsFromName(m.term).includes('leche') ? ['leche'] : cat?.allergens ?? []
+    return { ingredientName: cat?.word ? `${m.term} ${cat.word}` : m.term, allergenTags }
   })
 }
 
@@ -631,12 +797,14 @@ export function violatesRestrictions(recipe: RestrictableRecipe, rules: Compiled
     if (rules.dishTerms.some((t) => nameHasTerm(name, t) && !recipe.dislikesOverridden?.includes(t))) return true
   }
   if (rules.allergens.size > 0) {
-    if ((recipe.allergens ?? []).some((a) => rules.allergens.has(a as AllergenTag))) return true
+    // PRO-1538: a `lactosa` only «Leche sin lactosa» stored there reads `leche`.
+    const stored = recipeStoredAllergens(recipe.allergens, recipe.ingredients.map((i) => ({ name: i.ingredientName, tags: i.allergenTags })))
+    if (stored.some((a) => rules.allergens.has(a as AllergenTag))) return true
   }
   const ingredients = recipe.stepMentions?.length ? [...recipe.ingredients, ...stepMentionIngredients(recipe)] : recipe.ingredients
   for (const ing of ingredients) {
     if (rules.allergens.size > 0) {
-      if ((ing.allergenTags ?? []).some((a) => rules.allergens.has(a as AllergenTag))) return true
+      if (ingredientStoredTags(ing.ingredientName, ing.allergenTags).some((a) => rules.allergens.has(a as AllergenTag))) return true
       if (inferAllergenTagsFromName(ing.ingredientName).some((a) => rules.allergens.has(a))) return true
       // PRO-1407: an allergen that depends on the brand («chorizo»: milk, soy) is a doubt, refused like `alergenos:duda`.
       if (brandDependentAllergens(ing.ingredientName).some((a) => rules.allergens.has(a))) return true

@@ -9,3 +9,13 @@ test('the durations survive the annotations (chunks and back)', () => {
   assert.ok(chunks.length > 1 && chunks.every((c) => c.length <= 3000))
   assert.deepEqual(fromChunks(chunks), files)
 })
+
+test('several runs: each spec gets its median, so one run with a retry does not skew it', async () => {
+  const { medianDurations } = await import('./e2e-durations.mjs')
+  const runs = [
+    { 'a.spec.ts': 10, 'b.spec.ts': 100 },
+    { 'a.spec.ts': 12, 'b.spec.ts': 240 }, // b failed and was retried here
+    { 'a.spec.ts': 11, 'b.spec.ts': 104, 'new.spec.ts': 7 },
+  ]
+  assert.deepEqual(medianDurations(runs), { 'a.spec.ts': 11, 'b.spec.ts': 104, 'new.spec.ts': 7 })
+})

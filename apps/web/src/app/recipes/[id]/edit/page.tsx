@@ -6,6 +6,7 @@ import { useLeave } from "@/hooks/useBack"
 import { Camera, Sparkles, Trash2 } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import {
+  fetchOriginalOnMenu,
   useRecipe,
   useRegenerateRecipeImage,
   useUpdateRecipe,
@@ -34,6 +35,8 @@ import {
 } from "@/components/recipes/form/RecipeFormUI"
 import { FieldLabel, RequiredNote } from "@/components/FieldLabel"
 import { LintFailureError } from "@/lib/api"
+import { CopyInMenuQuestion } from "@/components/recipes/CopyInMenuQuestion"
+import type { MenuSlotRef } from "@/lib/copyInMenu"
 import { DietQuestions, dietQuestionsOf, withIngredientLine, type DietQuestion } from "@/components/recipes/form/DietQuestions"
 import { createRecipeSchema, formatIngredientText, moreTimePayload, splitSteps, COURSES, COURSE_LABELS } from "@ona/shared"
 import type { Course, CreateRecipeInput, Difficulty, Meal, RecipeStep, Season } from "@ona/shared"
@@ -149,6 +152,8 @@ export default function EditRecipePage() {
   // PRO-1116: a finding never stops the save (it stays on the recipe as
   // «Revisa»); only the diet asks first, like on /recipes/new.
   const [dietQuestions, setDietQuestions] = useState<DietQuestion[]>([])
+  // PRO-1571: your version saved while the menu still has the original → «¿La pongo en tu menú…?».
+  const [menuQuestion, setMenuQuestion] = useState<{ recipeId: string; slots: MenuSlotRef[] } | null>(null)
 
   function addDietLine(q: DietQuestion) {
     setIngredientText((t) => withIngredientLine(t, q.term))
@@ -404,7 +409,13 @@ export default function EditRecipePage() {
     // (`internalTags: []`, `equipment: []`…) would wipe what the form doesn't
     // show. What it leaves out the server keeps (PRO-1259).
     updateRecipe.mutate({ ...(payload as CreateRecipeInput), force: true, askDiet: !asIs }, {
-      onSuccess: (updated) => {
+      onSuccess: async (updated) => {
+        // Your copy of a recipe on the menu («Hacer mi versión»): ask before leaving.
+        const onMenu = updated.authorId === user?.id ? await fetchOriginalOnMenu(updated.id) : null
+        if (onMenu && onMenu.slots.length > 0) {
+          setMenuQuestion({ recipeId: updated.id, slots: onMenu.slots })
+          return
+        }
         leave(`/recipes/${updated.id}`)
       },
       onError: (err) => {
@@ -800,6 +811,13 @@ export default function EditRecipePage() {
           />
         </form>
       </div>
+      {menuQuestion && (
+        <CopyInMenuQuestion
+          recipeId={menuQuestion.recipeId}
+          slots={menuQuestion.slots}
+          onDone={() => leave(`/recipes/${menuQuestion.recipeId}`)}
+        />
+      )}
     </div>
   )
 }

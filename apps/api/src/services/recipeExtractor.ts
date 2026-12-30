@@ -4,7 +4,7 @@ import { ingredients } from '../db/schema.js'
 import { pickNutritionCandidate, suggestIngredient } from './ingredientAutoCreate.js'
 import { tokenSetMatch } from './ingredientTokenMatch.js'
 import { disambiguateIngredients } from './ingredientMatcherLLM.js'
-import { inferAllergenTagsFromName } from './nutrition/allergens.js'
+import { inferAllergenTagsFromName, normalize } from './nutrition/allergens.js'
 import type {
   ExtractedRecipe,
   ExtractedIngredient,
@@ -176,6 +176,31 @@ export async function autoCreateMissingIngredient(
   }
 }
 
+/** Allergen words a «sin …» in an ingredient name can drop (PRO-1476). */
+const FREE_FROM_WORDS = new Set([
+  'gluten', 'tacc', 'lactosa', 'leche', 'lacteos', 'huevo', 'soja', 'lecitina', 'sulfitos', 'frutos', 'cacahuete',
+  'cacahuetes', 'sesamo', 'mostaza', 'apio', 'marisco', 'pescado', 'altramuces',
+])
+
+/**
+ * PRO-1476: a match never drops nor adds a «sin gluten» (or any allergen
+ * «sin …»): «Panko sin gluten» is not the catalogue's «Panko», whose tags
+ * carry gluten into the recipe, and «panko» is not «Panko sin gluten». Both
+ * names must say the same; otherwise the name goes on to the next stage and,
+ * at the end, to auto-create, which reads its allergens from the name.
+ */
+export function keepsFreeFrom(extractedName: string, catalogName: string): boolean {
+  const said = (s: string) => {
+    const w = normalize(s).split(/[^a-z0-9]+/).filter(Boolean)
+    const out: string[] = []
+    for (let i = 0; i + 1 < w.length; i++) if (w[i] === 'sin' && FREE_FROM_WORDS.has(w[i + 1])) out.push(w[i + 1])
+    return out
+  }
+  const a = new Set(said(extractedName))
+  const b = new Set(said(catalogName))
+  return a.size === b.size && [...a].every((x) => b.has(x))
+}
+
 /**
  * Resolve raw extracted ingredient names to the catalog. Three-stage cascade,
  * each stage is the previous one's fallback:
@@ -245,7 +270,7 @@ export async function matchIngredients(
 
     const verdict = tokenSetMatch(ext.name, allIngredients)
     let resolved: { id: string; name: string } | null = null
-    if (verdict.kind !== 'no-match') {
+    if (verdict.kind !== 'no-match' && keepsFreeFrom(ext.name, verdict.catalog.name)) {
       resolved = { id: verdict.catalog.id, name: verdict.catalog.name }
     }
     pending.push({ ext, quantity, resolved })
@@ -265,7 +290,7 @@ export async function matchIngredients(
     for (const row of pending) {
       if (row.resolved != null) continue
       const v = verdicts.get(row.ext.name)
-      if (v && v.kind === 'alias') {
+      if (v && v.kind === 'alias' && keepsFreeFrom(row.ext.name, v.ingredientName)) {
         row.resolved = { id: v.ingredientId, name: v.ingredientName }
       }
     }

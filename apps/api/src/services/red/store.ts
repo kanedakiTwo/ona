@@ -191,7 +191,8 @@ export async function forgetSuperChoice(householdId: string, kind: RedKind, db: 
  */
 export async function setHouseholdPostalCode(householdId: string, postalCode: string, db: Db = defaultDb): Promise<void> {
   await db.transaction(async (tx) => {
-    await tx.update(households).set({ postalCode }).where(eq(households.id, householdId))
+    // Saved here counts as PRO-1124's question answered too (services/postalCode.ts).
+    await tx.update(households).set({ postalCode, postalCodeAskedAt: sql`COALESCE(${households.postalCodeAskedAt}, now())` }).where(eq(households.id, householdId))
     const copies = await tx.select().from(householdShops).where(and(eq(householdShops.householdId, householdId), eq(householdShops.origin, 'red')))
     if (!copies.length) return
     const red = await activeRedShops(tx)

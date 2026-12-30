@@ -1,0 +1,85 @@
+name: Mimo exam (entero)
+
+# D-1070 (Miguel, 23-dic): el examen fijo entero (scripts/mimoExam.ts) y la
+# batería entera (scripts/evalHealthAnswers.ts) ya no frenan una publicación
+# (eso es mimo-exam.yml, solo alérgenos y dietas): son el informe nocturno de
+# la calidad de Mimo sobre master. Una pasada del commit que se sube, por la
+# suscripción («Mimo remoto» en la base de staging: contesta la oficina). El
+# resumen (scripts/mimoExamGate.ts --informe), en una anotación `mimo-examen`
+# que la oficina lee sin credencial y guarda en ona-hq data/mimo/examen/;
+# Producto compara una noche con la anterior y crea tareas cuando algo empeora.
+# Antes (PRO-1487, D-1062) era la puerta, con master y el commit comparados.
+on:
+  # La oficina sube master a claude/hq-examen/completo/<id de la acción> con su
+  # clave de despliegue y borra la rama al acabar. ci.yml salta claude/hq-examen/**.
+  push:
+    branches: ['claude/hq-examen/completo/**']
+
+# Uno a la vez, y sin hacer esperar a la puerta (mimo-exam.yml, otro grupo).
+concurrency:
+  group: mimo-exam-completo
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  PNPM_VERSION: '10.33.0'
+
+jobs:
+  informe:
+    name: Informe de Mimo
+    runs-on: ubuntu-latest
+    # Unas 210–280 rondas el examen y otras tantas la batería, de 10 s a 1 min cada una.
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared package
+        run: pnpm --filter @ona/shared build
+
+      - name: Examen fijo
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/informes"
+          pnpm --filter @ona/api exec tsx scripts/mimoExam.ts --remoto --concurrencia=2 --out="$RUNNER_TEMP/informes/examen.json" || true
+
+      - name: Batería
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: |
+          f="$RUNNER_TEMP/informes/bateria.json"
+          for intento in 1 2; do
+            pnpm --filter @ona/api exec tsx scripts/evalHealthAnswers.ts --remoto --out="$f" || true
+            if [ -s "$f" ]; then break; fi
+            echo "::warning title=Batería::sin informe en el intento $intento"
+          done
+
+      - name: Informe
+        if: always()
+        run: |
+          d="$RUNNER_TEMP/informes"
+          pnpm --filter @ona/api exec tsx scripts/mimoExamGate.ts --informe \
+            --examen="$d/examen.json" --bateria="$d/bateria.json" --out="$d/informe.json"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: informes
+          path: ${{ runner.temp }}/informes/
+          if-no-files-found: ignore
+          retention-days: 90

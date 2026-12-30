@@ -27,7 +27,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { Loader2, Mic, Square } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import {
   type RepertoireAnswer,
   type RepertoireCard,
@@ -35,9 +35,6 @@ import {
   type RepertoireSource,
   type RepertoireStatus,
 } from "@ona/shared"
-import { api, ApiError } from "@/lib/api"
-import { cn } from "@/lib/utils"
-import { recorderSupported, useRecorder } from "@/hooks/useRecorder"
 import { REPERTOIRE_RECORDER } from "@/lib/repertoireVoice"
 import {
   REPERTOIRE_STATUS_KEY,
@@ -46,6 +43,7 @@ import {
   postRepertoireDismiss,
 } from "@/hooks/useRepertoire"
 import { Accent, OnboardingHeader } from "@/components/onboarding/OnboardingShell"
+import { DictateMic } from "@/components/onboarding/DictateMic"
 import { trackUsage } from "@/lib/usageEvents"
 import { TasteSwiper } from "./TasteSwiper"
 
@@ -127,47 +125,10 @@ export function RepertoireIntake({
   }
 
   // ─── Voice ───────────────────────────
-  const recorder = useRecorder(REPERTOIRE_RECORDER)
-  const [canRecord, setCanRecord] = useState(false)
-  useEffect(() => setCanRecord(recorderSupported()), [])
-  const [transcribing, setTranscribing] = useState(false)
-  const [voiceOff, setVoiceOff] = useState(false)
-  const [voiceLine, setVoiceLine] = useState("")
-
-  async function toggleMic() {
-    if (recorder.recording) return recorder.stop()
-    if (transcribing) return
-    setVoiceLine("")
-    usedVoice.current = true
-    const blob = await recorder.start()
-    if (!blob) {
-      const micError = recorder.lastError()
-      if (micError) setVoiceLine(micError)
-      return
-    }
-    setTranscribing(true)
-    try {
-      const form = new FormData()
-      form.append("audio", blob, blob.type.includes("mp4") ? "voz.m4a" : "voz.webm")
-      const { text: said } = await api.upload<{ text: string }>("/stt", form)
-      if (said?.trim()) setText((t) => joinSaid(t, said))
-      else setVoiceLine("No te he oído bien. Prueba otra vez o escríbelo.")
-    } catch (err) {
-      // No voice on their plan (402) or none at all (503): text only, softly.
-      if (err instanceof ApiError && (err.status === 402 || err.status === 503)) {
-        setVoiceOff(true)
-        setVoiceLine("Ahora mismo no puedo escucharte: escríbelo, que también vale.")
-      } else {
-        setVoiceLine("No te he entendido. Prueba otra vez o escríbelo.")
-      }
-    } finally {
-      setTranscribing(false)
-    }
-  }
+  const [micBusy, setMicBusy] = useState(false)
 
   // ─── Flow ────────────────────────────
   function finish(end: RepertoireIntakeEnd) {
-    recorder.cancel()
     qc.setQueryData<RepertoireStatus>(REPERTOIRE_STATUS_KEY, (old) =>
       old ? { ...old, more: false, ...(end === "hecho" ? { done: true } : more ? {} : { dismissed: true }) } : old,
     )
@@ -186,7 +147,6 @@ export function RepertoireIntake({
 
   function afterSay(said = text) {
     trackSaid("siguiente")
-    recorder.cancel()
     if (alta?.cardsDone) return alta.onSaid()
     deck.current = postRepertoireDeck(said, source).catch(() => null)
     alta?.onSaid()
@@ -237,7 +197,6 @@ export function RepertoireIntake({
     )
   }
 
-  const listening = recorder.recording
   return (
     <div className="flex flex-1 flex-col px-4 lg:px-0" data-testid="repertoire-say">
       <div className="flex-1 pb-8 pt-6 lg:pt-10">
@@ -271,40 +230,16 @@ export function RepertoireIntake({
             ? "No hace falta que me cuentes alergias ni temas de salud: eso ya lo hemos apuntado antes."
             : "No hace falta que me cuentes alergias ni temas de salud: eso va en tu perfil."}
         </p>
-        {canRecord && !voiceOff && (
-          <div className="mt-3 flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => void toggleMic()}
-              disabled={transcribing}
-              aria-label={listening ? "Parar de grabar" : "Decirlo en voz alta"}
-              className={cn(
-                "relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-60",
-                listening ? "bg-terracotta text-cream" : "border border-border bg-paper text-ink hover:border-ink",
-              )}
-            >
-              {listening && (
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-0 rounded-full border-2 border-terracotta"
-                  style={{ transform: `scale(${1 + recorder.level * 0.5})`, opacity: 0.5 }}
-                />
-              )}
-              {transcribing ? <Loader2 size={20} className="animate-spin" /> : listening ? <Square size={16} fill="currentColor" /> : <Mic size={20} />}
-            </button>
-            <span className="text-[14px] text-ink-mid" aria-live="polite">
-              {transcribing ? "Un momento…" : listening ? "Te escucho. Pulsa para terminar." : "O dímelo en voz alta"}
-            </span>
-          </div>
-        )}
-        {voiceLine && (
-          <p role="status" className="mt-2 text-[13px] leading-snug text-ink-muted" data-testid="repertoire-voice-line">
-            {voiceLine}
-          </p>
-        )}
+        <DictateMic
+          recorder={REPERTOIRE_RECORDER}
+          onStart={() => (usedVoice.current = true)}
+          onSaid={(said) => setText((t) => joinSaid(t, said))}
+          onBusyChange={setMicBusy}
+          lineTestId="repertoire-voice-line"
+        />
       </div>
       <div className={BAR}>
-        <button type="button" onClick={() => afterSay()} disabled={listening || transcribing} className={PILL}>
+        <button type="button" onClick={() => afterSay()} disabled={micBusy} className={PILL}>
           Siguiente
         </button>
         <button

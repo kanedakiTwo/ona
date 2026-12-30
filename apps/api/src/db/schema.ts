@@ -24,6 +24,8 @@ export const users = pgTable('users', {
   username: text('username').unique().notNull(),
   email: text('email').unique().notNull(),
   passwordHash: text('password_hash').notNull(),
+  /** «Continuar con Google» (PRO-1503): Google's stable id (`sub`) of the account joined to it. */
+  googleSub: text('google_sub').unique(),
   // Physical profile
   sex: text('sex'),
   age: integer('age'),

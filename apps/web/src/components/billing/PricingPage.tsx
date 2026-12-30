@@ -5,8 +5,6 @@ import Link from "next/link"
 import { SignupCtaLink } from "@/components/shared/SignupCta"
 import { Check, Minus } from "lucide-react"
 import {
-  BETA_FIRST_CHARGE_LABEL,
-  LAUNCH_DATE_LABEL,
   FREE_PLAN,
   MIMO_PLAN_CREDITS,
   formatMimoCredits,
@@ -34,8 +32,8 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "¿Cuándo se cobra?",
-    // Reenfoque (2026-12-11): true before and after the launch, with no «Abrimos el…».
-    a: `Desde que te registras tienes 14 días gratis con todo, sin tarjeta, y pagas solo si eliges un plan. Si tu casa entró en la beta, sus 14 días de prueba empiezan el ${LAUNCH_DATE_LABEL}: si lo dejas pagado, el primer cobro es el ${BETA_FIRST_CHARGE_LABEL}. Nunca cobramos antes de 15 días desde que dejas la tarjeta, y hasta entonces puedes cancelar sin pagar nada.`,
+    // 30-dic: the beta dates (15 and 29-dic) are gone; this holds for anyone who signs up now.
+    a: `Desde que te registras tienes 14 días gratis con todo, sin tarjeta, y pagas solo si eliges un plan. Nunca cobramos antes de 15 días desde que dejas la tarjeta, y hasta entonces puedes cancelar sin pagar nada.`,
   },
   {
     q: "¿Puedo cambiar de plan o cancelar?",
@@ -135,10 +133,9 @@ export function PricingPage() {
             todo para comer bien cada semana. Plus es lo mismo, con más créditos de Mimo cada mes. Y con Gratis lo haces tú:
             tu menú de la semana y la lista, en la web.
           </p>
-          {/* Reenfoque (2026-12-11): no beta text that stops being true on launch day; this holds before and after. */}
+          {/* 30-dic: no beta dates, they had passed (visitors from the press). */}
           <p className="mt-4 max-w-2xl text-[14px] leading-relaxed text-[#7A7066]" data-testid="pricing-trial">
-            14 días gratis con todo, sin tarjeta. Si tu casa entró en la beta, su prueba empieza el {LAUNCH_DATE_LABEL} y,
-            si lo dejas pagado, no se cobra nada hasta el {BETA_FIRST_CHARGE_LABEL}.
+            14 días gratis con todo, sin tarjeta, y pagas solo si eliges un plan.
           </p>
 
           {billing.data?.founder?.household && (

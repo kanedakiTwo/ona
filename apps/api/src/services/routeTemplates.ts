@@ -84,6 +84,8 @@ export const API_ROUTE_TEMPLATES: readonly string[] = [
   '/auth/confirm-email',
   '/auth/confirm-email/resend',
   '/auth/forgot',
+  '/auth/google',
+  '/auth/providers',
   '/auth/reset',
   '/billing',
   '/billing/checkout',

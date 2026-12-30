@@ -69,7 +69,7 @@ describe('billing copy (E-153 §2 and §B1)', () => {
   it('the line above «Suscribirme» names the terms, no lock-in and the 14 days to withdraw', () => {
     const text = flat(read('app/profile/suscripcion/page.tsx'))
     expect(text).toContain('data-testid="subscribe-legal"')
-    expect(text).toContain('No hay permanencia: cancelas cuando quieras en dos clics. Tienes 14 días para desistir sin dar razones')
+    expect(text).toContain('No hay permanencia: cancelas cuando quieras desde Perfil → Suscripción, sin llamar y sin dar motivos. Tienes 14 días para desistir sin dar razones')
     expect(text.indexOf('data-testid="subscribe-legal"')).toBeLessThan(text.indexOf('data-testid="subscribe-cta"'))
   })
 

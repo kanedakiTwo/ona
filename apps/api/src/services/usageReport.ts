@@ -585,6 +585,8 @@ export function buildHouseholdSystems(active: Iterable<string>, last: readonly H
 
 /** The PRO-120 events whose props are broken down in `breakdown` (`cards` is a number, summed apart), plus PRO-1024's. */
 export const BREAKDOWN_EVENTS = [
+  // PRO-1503: sign-ups by `method` (password / google) and `access`.
+  'signup_completed',
   // Correo comprobado (specs/auth.md): by `via` (email / whatsapp).
   'email_confirmed',
   // PRO-313: avisos sent by Telegram, by `kind`; the switch by `on` / `via`; linking by `avisos`.

@@ -32,6 +32,19 @@ describe('auth route smoke', () => {
     expect(r.status).toBe(401)
   })
 
+  it.skipIf(!reachable)('without GOOGLE_CLIENT_ID there is no Google button and /auth/google is off (PRO-1503)', async () => {
+    const providers = await fetch(`${API_URL}/auth/providers`)
+    expect(providers.status).toBe(200)
+    expect(await providers.json()).toEqual({ google: null })
+    const r = await fetch(`${API_URL}/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: 'x'.repeat(40) }),
+    })
+    expect(r.status).toBe(404)
+    expect((await r.json()).code).toBe('GOOGLE_DISABLED')
+  })
+
   it.skipIf(!reachable)('POST /register rejects a duplicate username', async () => {
     if (!USER_ID) return // smoke runner didn't pre-register one — skip
     const u = `dup_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`

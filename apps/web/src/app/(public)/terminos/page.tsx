@@ -139,7 +139,7 @@ export default function TerminosPage() {
           <p data-testid="terms-renewal">
             La suscripción no tiene permanencia: dura hasta que la canceles y se renueva sola cada mes o cada
             año, según el periodo que elegiste. Si no la cancelas, se cobra la renovación con el precio de tu
-            plan. Puedes cancelarla cuando quieras, en dos clics, desde Perfil → Suscripción → «Gestionar mi
+            plan. Puedes cancelarla cuando quieras desde Perfil → Suscripción → «Gestionar mi
             suscripción» (o desde tu cuenta de Link), sin llamar y sin dar motivos. Sigues con tu plan hasta el
             final del periodo ya pagado, no se vuelve a cobrar y después pasas al plan Gratis. Antes del primer
             cobro y antes de cada renovación anual te avisamos por email al menos 15 días antes, con la fecha,

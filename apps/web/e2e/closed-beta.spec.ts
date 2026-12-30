@@ -10,9 +10,11 @@
  */
 
 import { test, expect, type Page } from '@playwright/test'
+import { LAUNCH_DATE } from '@ona/shared'
 import { completeOnboarding, fillUntilEnabled, freshCreds, submitRegisterForm, uniqueId, type TestCreds } from './_helpers'
 
 const API_URL = process.env.API_URL ?? 'http://localhost:8765'
+const MAIL_URL = process.env.E2E_MAIL_URL
 const admin = () => ({ Authorization: `Bearer ${process.env.E2E_ADMIN_TOKEN}` })
 
 test.skip(!process.env.E2E_CAMPAIGN_CODE, 'needs the closed-beta API (REGISTRATION_MODE=invite + ADMIN_EMAILS), see global-setup.ts')
@@ -90,8 +92,22 @@ test('campaign link: /i/<code> → account counted under its campaign', async ({
 
   await page.goto(`/i/${campaign.code}`)
   await expect(page).toHaveURL(new RegExp(`/register\\?campana=${campaign.code}`))
-  await submitRegisterBare(page)
+  const creds = await submitRegisterBare(page)
   await expect(page).toHaveURL(/\/onboarding|\/menu/, { timeout: 20_000 })
+
+  // PRO-1554: the welcome of a campaign sign-up (specs/email.md): the beta's before
+  // launch day, the general one from launch day on, like any other closed-beta way in.
+  if (MAIL_URL) {
+    const beta = Date.now() < Date.parse(`${LAUNCH_DATE}T00:00:00+01:00`)
+    const subject = beta ? 'Ya estás dentro de Mimoia' : 'Te doy la bienvenida a Mimoia'
+    const mails = async (): Promise<Array<{ subject: string; text: string }>> =>
+      (await page.request.get(`${MAIL_URL}/__messages?to=${encodeURIComponent(creds.email)}`)).json()
+    await expect.poll(async () => (await mails()).map((m) => m.subject), { timeout: 15_000 }).toContain(subject)
+    const welcome = (await mails()).find((m) => m.subject === subject)!
+    if (beta) expect(welcome.text).toContain('Estamos en beta')
+    else expect(welcome.text).not.toContain('Estamos en beta')
+  }
+
   await completeOnboarding(page) // activity in the signup week
 
   const metrics = await (await page.request.get(`${API_URL}/admin/metrics?weeks=2`, { headers: admin() })).json()

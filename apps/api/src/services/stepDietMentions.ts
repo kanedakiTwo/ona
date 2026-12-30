@@ -35,6 +35,9 @@
  *     carne» taken out of a listed aubergine or tomato is its flesh («saca la
  *     carne con una cuchara»), «el hueso» of a listed peach or olive is its
  *     stone, unless the word goes on as meat («la carne picada»);
+ *   - PRO-1543 (Carmen's sea bass, 2026-12-25): with fish or shellfish listed,
+ *     «hasta que la carne se separe», «cuando la carne esté opaca» is the
+ *     fish's flesh telling it's done, not meat («dora la carne» still counts);
  *   - the dish the title is made of isn't an unlisted ingredient: «forma las
  *     galletas» in «Galletas de tahini» (flour listed), «forma las
  *     hamburguesas» in «Hamburguesas de garbanzos» (chickpeas listed).
@@ -153,6 +156,17 @@ const STONE_FRUIT = [
 const PART_OF: Record<string, readonly string[]> = { carne: FLESHY, hueso: STONE_FRUIT }
 /** Word starts of «sacar», «vaciar», «extraer», «raspar», «retirar», «quitar», «separar», «recoger», «desechar». */
 const TAKE_OUT = ['sac', 'vaci', 'extra', 'rasp', 'retir', 'quit', 'separ', 'recog', 'desech']
+/**
+ * PRO-1543: «hasta que la carne se separe / esté opaca / quede blanca»: how
+ * a listed fish or shellfish looks when done. The word after «carne», or
+ * «que» / «cuando» just before its article.
+ */
+const DONENESS_AFTER = new Set([
+  'se', 'este', 'esta', 'esten', 'estan', 'quede', 'queda', 'empiece', 'empieza', 'pierda', 'cambie', 'tome',
+  'tenga', 'sea', 'vuelva', 'pase', 'ya',
+])
+const DONENESS_BEFORE = new Set(['que', 'cuando'])
+const SEA_FOOD = [...FISH, ...FISH_CUE, ...SHELLFISH, 'pescado', 'marisco', 'choco']
 /** «la carne picada» is meat whatever else is listed. */
 const MEAT_AFTER = new Set(['picada', 'picado', 'molida', 'molido', 'magra', 'guisada', 'roja', 'blanca', 'adobada', 'marinada'])
 /** Dishes made in the recipe: a word of the title, not a bought ingredient. */
@@ -236,6 +250,10 @@ function readsAsFood(term: Term, w: readonly string[], i: number, listedWords: r
     const named = head === 'hueso' && w.some((x) => inWords(produce, x))
     if (takenOut || named) return false
   }
+  if (head === 'carne' && !MEAT_AFTER.has(next) && SEA_FOOD.some((x) => x.split(' ').every((y) => inWords(listedWords, y)))) {
+    const before = WITHOUT_FILLER.has(prev) ? w[i - 2] ?? '' : prev
+    if (DONENESS_AFTER.has(next) || DONENESS_BEFORE.has(before)) return false
+  }
   if (head === 'nuez' && next === 'moscada') return false
   // A size, not the food: «bolas del tamaño de una nuez», «como un huevo»,
   // «una nuez de mantequilla».
@@ -278,7 +296,12 @@ export function unlistedDietMentions(
         }
         if (!readsAsFood(term, w, i, listedWords)) continue
         seen.add(key)
-        out.push({ step, term: key, category: term.category, said: asWritten.slice(i, i + term.words.length).join(' ') })
+        // PRO-1574: «leche sin lactosa» is milk, not lactose (PRO-1538): the
+        // term keeps it, so its allergens read `leche`.
+        const end = i + term.words.length
+        const lactoseFree = term.category === 'lacteos' && w[end] === 'sin' && w[end + 1] === 'lactosa'
+        const len = term.words.length + (lactoseFree ? 2 : 0)
+        out.push({ step, term: lactoseFree ? `${key} sin lactosa` : key, category: term.category, said: asWritten.slice(i, i + len).join(' ') })
         break
       }
     }

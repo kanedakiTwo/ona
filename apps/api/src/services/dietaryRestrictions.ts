@@ -768,7 +768,9 @@ export function stepMentionAllergens(mentions: ReadonlyArray<Pick<DietMention, '
 function stepMentionIngredients(recipe: RestrictableRecipe): RestrictableRecipe['ingredients'] {
   return (recipe.stepMentions ?? []).map((m) => {
     const cat = STEP_CATEGORY[m.category]
-    return { ingredientName: cat?.word ? `${m.term} ${cat.word}` : m.term, allergenTags: cat?.allergens ?? [] }
+    // PRO-1574: «leche sin lactosa» in a step is `leche`, not `lactosa`.
+    const allergenTags = m.category === 'lacteos' && inferAllergenTagsFromName(m.term).includes('leche') ? ['leche'] : cat?.allergens ?? []
+    return { ingredientName: cat?.word ? `${m.term} ${cat.word}` : m.term, allergenTags }
   })
 }
 

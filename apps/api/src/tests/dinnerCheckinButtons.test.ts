@@ -1,6 +1,6 @@
 /**
  * PRO-1484 (reviewer, `aviso.dinner_checkin.toque_sin_botones`): the dinner
- * check-in invites a tap («basta un toque»), so inside the 24 h window it
+ * check-in is answered by a tap, so inside the 24 h window it
  * never goes out without its buttons — alone or merged in one moment with
  * another aviso that has buttons of its own.
  */
@@ -36,7 +36,7 @@ const PHONE = '34600001484'
 const link = { userId: 'u1', phone: PHONE, lastInboundAt: new Date(NOW.getTime() - 2 * 60 * 60 * 1000) } as LinkWithUser
 const CHECKIN_IDS = CHECKIN_BUTTONS.map((b) => b.id)
 const idsOf = (m: OutboundMessage) => (m.type === 'buttons' ? m.buttons.map((b) => b.id) : [])
-const written = '¿Qué tal ha salido hoy la cena (*Lentejas*)? Basta un toque abajo.'
+const written = '¿Qué tal ha salido hoy la cena (*Lentejas*)? Cuéntame.'
 
 /** The check-in as it left: some message with its three buttons. */
 function checkinButtonsSent(): string[] {

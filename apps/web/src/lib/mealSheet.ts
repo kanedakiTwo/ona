@@ -193,9 +193,25 @@ export function notHomeLabel(meal: string): string {
   return "Hoy no comemos en casa"
 }
 
-/** «Cambiado: Crema de calabaza en lugar de Lentejas con verduras.» */
-export function swapNoticeLine(now: string, before: string): string {
+/**
+ * «Cambiado: Crema de calabaza en lugar de Lentejas con verduras.» Con el mismo
+ * nombre es tu versión de la receta («Hacer mi versión») en lugar de la
+ * original (PRO-1571: «Tortilla en lugar de Tortilla» asustaba); `nowIsMine`
+ * false, al revés.
+ */
+export function swapNoticeLine(now: string, before: string, nowIsMine?: boolean): string {
+  if (sameRecipeName(now, before)) {
+    return nowIsMine === false
+      ? `Cambiado: la original de ${now} en lugar de tu versión.`
+      : `Cambiado: tu versión de ${now} en lugar de la original.`
+  }
   return `Cambiado: ${now} en lugar de ${before}.`
+}
+
+/** Mismo nombre sin mayúsculas, acentos ni espacios de más: tu versión y la original. */
+export function sameRecipeName(a: string, b: string): boolean {
+  const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim()
+  return norm(a) === norm(b)
 }
 
 /** «Que Lentejas con verduras no vuelva esta semana» (el veto, desde el aviso). */

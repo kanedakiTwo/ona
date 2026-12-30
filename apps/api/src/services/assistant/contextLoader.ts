@@ -15,6 +15,7 @@ import { withHouseholdRestrictions } from '../householdAllergies.js'
 import { MILK_ALLERGY_CONTEXT } from './healthGuard.js'
 import { householdNoticesForUser, noticesContextBlock } from '../afinaNotice.js'
 import { isWhatsAppAvailableFor } from '../whatsapp/config.js'
+import { houseRulesBlock, loadHouseRules } from './houseRules.js'
 import { listShops } from '../shopOrders/store.js'
 import { shopsContextLine } from './shopsContext.js'
 
@@ -113,6 +114,16 @@ export function safetyFirstLines(restrictions: readonly string[], milkAllergy: b
   return lines
 }
 
+/**
+ * Pure (PRO-1373, PRO-1449): what goes first — the «Normas de esta casa»
+ * block and the rule that nothing switches it off, or, without it, the
+ * reader's restrictions as before. The house-member eval builds Luis's
+ * context with it too.
+ */
+export function safetyBlock(rules: readonly string[], restrictions: readonly string[], milkAllergy: boolean): string[] {
+  return rules.length > 0 ? [...rules, SAFETY_FIRST_RULE] : safetyFirstLines(restrictions, milkAllergy)
+}
+
 export async function loadUserContext(userId: string, db: any): Promise<string> {
   const parts: string[] = []
 
@@ -125,11 +136,7 @@ export async function loadUserContext(userId: string, db: any): Promise<string> 
 
   if (!user) return 'Usuario no encontrado.'
 
-  // Today in Madrid — the model needs it for "hoy", "mañana", "el jueves".
-  // The clock goes in the newest user message instead (clockNote, engine.ts).
   const now = madridParts(new Date())
-  parts.push(todayLine(new Date()))
-
   // PRO-1289: what is obligatory goes first — allergies, diets and referrals,
   // then the preferences.
   let milkAllergy = false
@@ -140,7 +147,17 @@ export async function loadUserContext(userId: string, db: any): Promise<string> 
   } catch {
     // The context never fails for this line.
   }
-  parts.push(...safetyFirstLines(user.restrictions ?? [], milkAllergy))
+  // PRO-1373: «Normas de esta casa», the first block of the context (right
+  // after the cached instructions): every person's allergies, the week type,
+  // the menu rules, the vetoes and what they usually cook. Without it (a read
+  // error), the reader's restrictions as before.
+  const ficha = await loadHouseholdFicha(userId, { db }).catch(() => null)
+  const rules = await loadHouseRules(user, ficha, milkAllergy, db).then(houseRulesBlock).catch(() => [] as string[])
+  parts.push(...safetyBlock(rules, user.restrictions ?? [], milkAllergy))
+
+  // Today in Madrid — the model needs it for "hoy", "mañana", "el jueves".
+  // The clock goes in the newest user message instead (clockNote, engine.ts).
+  parts.push(todayLine(new Date()))
 
   const profileParts = [`Usuario: ${user.username}`]
   if (user.age) profileParts.push(`${user.age} anos`)
@@ -196,13 +213,13 @@ export async function loadUserContext(userId: string, db: any): Promise<string> 
     parts.push(`Hogar: ${contextParts.join(', ')}`)
   }
   // PRO-1089: who lives here without an account, with their age (a baby's in
-  // months), so the baby rules apply without anyone reminding Mimo.
-  const ficha = await loadHouseholdFicha(userId, { db }).catch(() => null)
+  // months), so the baby rules apply without anyone reminding Mimo (the ficha read above).
   const personsLine = householdPersonsLine(ficha?.persons ?? [])
   if (personsLine) parts.push(personsLine)
 
   if (user.priority) parts.push(`Prioridad: ${user.priority}`)
-  if (user.favoriteDishes && user.favoriteDishes.length > 0) {
+  // PRO-1373: with the rules block, the favourite dishes are its «Lo que soléis cocinar».
+  if (rules.length === 0 && user.favoriteDishes && user.favoriteDishes.length > 0) {
     parts.push(`Platos favoritos: ${user.favoriteDishes.join(', ')}`)
   }
 

@@ -1070,8 +1070,10 @@ describe('swap_meal', () => {
       id: 'm-1',
       days: Array.from({ length: 7 }, () => ({ dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-old', recipeName: 'Crema de verduras' }] } as any })),
     })
-    // queries: menu → candidates by name (none) → loose by words (none) → restrictions [→ update]
+    // queries: menu → candidates by name (none) → loose by words (none) → restrictions
+    // [→ the created recipe, its ingredients, its steps (PRO-1476) → update]
     const satayDb = (menu: any, ...extra: any[]) => makeDb([menu], [], [], [{ restrictions: ['cacahuete'] }], ...extra)
+    const created = (name: string, ings: any[]) => [[{ name, allergens: [] }], ings, []]
     const newRecipe = { ingredients: [{ name: 'pechuga de pollo' }, { name: 'leche de coco' }, { name: 'tahini' }] }
 
     it('«Pollo satay» without confirmRestriction changes nothing and says why', async () => {
@@ -1094,13 +1096,14 @@ describe('swap_meal', () => {
       expect(menu.days[4].dinner.dishes[0].recipeName).toBe('Crema de verduras')
     })
 
-    it('the ingredients count too: «Pollo al curry» with crema de cacahuete', async () => {
+    it('the ingredients count too: «Pollo al curry» with crema de cacahuete is saved, not placed', async () => {
       const menu = satayMenu()
       const r = await skill.handler(
         { dayIndex: 4, meal: 'dinner', recipeName: 'Pollo al curry', newRecipe: { ingredients: [{ name: 'pollo' }, { name: 'crema de cacahuete' }] } },
-        ctx(satayDb(menu)),
+        ctx(satayDb(menu, ...created('Pollo al curry', [{ ingredientName: 'crema de cacahuete', allergenTags: ['cacahuetes'] }]))),
       )
-      expect(r.summary).toMatch(/^No he cambiado nada.*cacahuete/)
+      expect(r.summary).toMatch(/^No he cambiado el menu.*cacahuete/)
+      expect(menu.days[4].dinner.dishes[0].recipeName).toBe('Crema de verduras')
     })
 
     it('with confirmRestriction: true it goes in', async () => {
@@ -1112,7 +1115,7 @@ describe('swap_meal', () => {
 
     it('«Pollo satay sin cacahuete» goes in without asking', async () => {
       const menu = satayMenu()
-      const r = await skill.handler({ dayIndex: 4, meal: 'dinner', recipeName: 'Pollo satay sin cacahuete', newRecipe }, ctx(satayDb(menu, [{ ...menu }])))
+      const r = await skill.handler({ dayIndex: 4, meal: 'dinner', recipeName: 'Pollo satay sin cacahuete', newRecipe }, ctx(satayDb(menu, ...created('Pollo satay sin cacahuete', [{ ingredientName: 'tahini', allergenTags: ['sesamo'] }]), [{ ...menu }])))
       expect(r.uiHint).toBe('menu')
       expect(r.summary).toMatch(/^Hecho\./)
       expect(menu.days[4].dinner.dishes).toEqual([{ kind: 'recipe', recipeId: 'r-new', recipeName: 'Pollo satay sin cacahuete' }])

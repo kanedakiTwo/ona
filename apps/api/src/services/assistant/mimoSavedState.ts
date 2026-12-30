@@ -203,8 +203,8 @@ function breaks(item: SavedItem, rules: CompiledRestrictions): boolean {
 /**
  * PRO-1523: cuáles de las restricciones guardadas rompe un plato que no está
  * en ninguna receta (swap_meal lo crea o lo pone como nota), por su nombre, lo
- * que suele ir escondido en él (satay → cacahuete) y los ingredientes que
- * mandó. «Pollo satay sin cacahuete» no rompe la del cacahuete.
+ * que suele ir escondido en él (satay → cacahuete) y los ingredientes que se
+ * le pasen. «Pollo satay sin cacahuete» no rompe la del cacahuete.
  */
 export function dishNameConflicts(nombre: string, ingredientes: readonly string[], restricciones: readonly string[]): string[] {
   const item: SavedItem = { donde: 'menu', herramienta: 'swap_meal', nombre, ingredientes: [...ingredientes] }

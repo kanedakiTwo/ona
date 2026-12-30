@@ -99,6 +99,8 @@ export function DeleteAccountCard({ userId }: { userId: string }) {
             setOpen(false)
             setPassword("")
             setError("")
+            // A reload after cancelling shouldn't open it again.
+            if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search)
           }}
           disabled={busy}
           className="inline-flex h-11 items-center px-2 text-[13px] text-ink-muted hover:text-ink"

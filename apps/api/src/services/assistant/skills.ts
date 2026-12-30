@@ -50,6 +50,7 @@ import { syncPantryForLine } from '../shoppingPantrySync.js'
 import { madridToday, spoiledVerdict } from '../pantryFreshness.js'
 import { convert as convertUnits } from '../shoppingList.js'
 import { createDishRecipe, NEW_RECIPE_PROP, NOTE_THEN_RECIPE_HINT, type NewRecipeParam } from './dishRecipe.js'
+import { dishNameConflicts } from './mimoSavedState.js'
 import { restrictionConflicts } from './restrictionConflicts.js'
 import { shopOrderSkills } from './shopOrderSkills.js'
 import { householdHabitsSkills } from './householdHabitsSkills.js'
@@ -1763,11 +1764,23 @@ const swapMeal: SkillDefinition = {
       // (2026-10-08: "ponme X el jueves" got "no existe, ¿la creo?"). The
       // closest real recipe, if any, is only offered, never swapped in.
       if (params.recipeName && (!chosen || approximate)) {
+        const restrictions = params.confirmRestriction ? [] : (await restrictionsFor(ctx)).restrictions
+        // PRO-1523: a new dish never skips the allergies either, by its name
+        // and what it usually hides (with «no me preguntes», Mimo put «Pollo
+        // satay» in a peanut-allergic home). Its ingredients, once saved, below.
+        const conflicts = dishNameConflicts(params.recipeName, [], restrictions)
+        if (conflicts.length > 0) {
+          return {
+            data: { recipeName: params.recipeName, conflicts },
+            summary: `No he cambiado nada: "${untrustedText(params.recipeName, 80)}" no es compatible con sus restricciones (${conflicts.join(', ')}). Avisale y pregunta si aun asi lo quiere o lo pones sin eso y lo dices en el nombre ("Pollo satay sin cacahuete, con tahini"); si lo confirma, vuelve a llamar a swap_meal con confirmRestriction: true.`,
+            uiHint: 'text',
+          }
+        }
         // PRO-74: with a `newRecipe`, the dish becomes a household recipe so
         // its ingredients reach the shopping list; the note is the fallback.
         const created = await createDishRecipe(userId, params.recipeName, params.newRecipe)
         // PRO-1476: a recipe Mimo just created goes through the same check as a named one.
-        const createdConflicts = created && !params.confirmRestriction ? await restrictionConflicts(ctx, created.id) : []
+        const createdConflicts = created ? await restrictionConflicts(ctx, created.id, restrictions) : []
         if (created && createdConflicts.length > 0) {
           return {
             data: { recipeId: created.id, recipeName: created.name, conflicts: createdConflicts },

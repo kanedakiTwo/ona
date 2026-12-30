@@ -12,8 +12,9 @@ import { unlistedDietMentions } from '../stepDietMentions.js'
 import { loadUserRestrictions } from '../withWhatIHave.js'
 import type { SkillContext } from './types.js'
 
-export async function restrictionConflicts(ctx: SkillContext, recipeId: string): Promise<string[]> {
-  const { restrictions } = await loadUserRestrictions(ctx.userId, ctx.db)
+/** `restrictions`, if the caller already loaded them (swap_meal, PRO-1523). */
+export async function restrictionConflicts(ctx: SkillContext, recipeId: string, loaded?: readonly string[]): Promise<string[]> {
+  const restrictions = loaded ?? (await loadUserRestrictions(ctx.userId, ctx.db)).restrictions
   if (restrictions.length === 0) return []
   const [row] = await ctx.db
     .select({ name: recipes.name, allergens: recipes.allergens })

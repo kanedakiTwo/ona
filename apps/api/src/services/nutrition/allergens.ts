@@ -61,16 +61,20 @@ const ALLERGEN_TAG_SET: ReadonlySet<string> = new Set(ALLERGEN_TAGS)
  *
  * Tags not in `ALLERGEN_TAGS` are dropped silently — keeps callers from
  * leaking stray strings into the recipe payload.
+ *
+ * PRO-1574: with the row's `name`, its tags as the name reads them today
+ * (`ingredientStoredTags`): a «Queso rallado sin lactosa» saved with
+ * `lactosa` before PRO-1538 adds `leche` to the recipe Mimo creates with it.
  */
 export function allergenUnion(
   ingredients: Array<{ ingredientId: string }>,
-  catalog: Map<string, { allergenTags?: string[] | null }>,
+  catalog: Map<string, { allergenTags?: string[] | null; name?: string }>,
 ): AllergenTag[] {
   const seen = new Set<AllergenTag>()
   for (const ing of ingredients) {
     const entry = catalog.get(ing.ingredientId)
     if (!entry) continue
-    const tags = entry.allergenTags
+    const tags = entry.name ? ingredientStoredTags(entry.name, entry.allergenTags) : entry.allergenTags
     if (!tags || tags.length === 0) continue
     for (const tag of tags) {
       if (ALLERGEN_TAG_SET.has(tag)) {

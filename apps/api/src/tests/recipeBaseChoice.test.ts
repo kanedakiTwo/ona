@@ -256,11 +256,12 @@ const ING = [{ name: 'tomate triturado', qty: 1600, unit: 'g' }]
 
 describe('the batch file: «empieza», «soloCasera», «siNoLaHaces»', () => {
   it('accepts them and carries them to the drafts', () => {
-    const file = [
+    // PRO-1312: a batch without `reescrita: true` is refused.
+    const file = { reescrita: true, recipes: [
       { name: 'Salsa de tomate', tags: ['base'], ingredients: ING, steps: ['Cocer.'], siNoLaHaces: { producto: 'tomate frito', etiqueta: 'tomate primero' } },
       { name: 'Sofrito oscuro', tags: ['base'], soloCasera: true, ingredients: ING, steps: ['Pochar.'] },
       { name: 'Albóndigas', ingredients: ING, steps: ['Guisar.'], bases: [{ name: 'Salsa de tomate', servings: 4, empieza: 'la compro' }, { name: 'Sofrito oscuro', servings: 1, empieza: 'la hago' }] },
-    ]
+    ] }
     expect(checkCocinaBatch(file).ok).toBe(true)
     const [salsa, sofrito, albondigas] = draftsFromCocinaJson(file, { origin: 'cocina' })
     expect(salsa.bought).toEqual({ product: 'tomate frito', label: 'tomate primero', unit: 'g' })
@@ -269,10 +270,10 @@ describe('the batch file: «empieza», «soloCasera», «siNoLaHaces»', () => {
   })
 
   it('a «solo casera» base takes neither «Si no la haces» nor a «la compro» link', () => {
-    const bad = checkCocinaBatch([
+    const bad = checkCocinaBatch({ reescrita: true, recipes: [
       { name: 'Sofrito oscuro', soloCasera: true, siNoLaHaces: { producto: 'sofrito' }, ingredients: ING, steps: ['Pochar.'] },
       { name: 'Arroz negro', ingredients: ING, steps: ['Cocer.'], bases: [{ name: 'Sofrito oscuro', servings: 1, empieza: 'la compro' }] },
-    ])
+    ] })
     expect(bad.ok).toBe(false)
     const problems = !bad.ok ? bad.problems.join('\n') : ''
     expect(problems).toContain('solo casera')
@@ -280,8 +281,9 @@ describe('the batch file: «empieza», «soloCasera», «siNoLaHaces»', () => {
   })
 
   it('an unknown «empieza» is said in words', () => {
-    const bad = checkCocinaBatch([{ name: 'Albóndigas', ingredients: ING, steps: ['Guisar.'], bases: [{ name: 'Salsa', servings: 4, empieza: 'comprada' }] }])
+    const bad = checkCocinaBatch({ reescrita: true, recipes: [{ name: 'Albóndigas', ingredients: ING, steps: ['Guisar.'], bases: [{ name: 'Salsa', servings: 4, empieza: 'comprada' }] }] })
     expect(bad.ok).toBe(false)
+    expect(!bad.ok ? bad.problems.join('\n') : '').toContain('empieza')
   })
 
   it('the import saves «Si no la haces» as a catalogue product and the link\'s start; an unknown product rejects the base', async () => {

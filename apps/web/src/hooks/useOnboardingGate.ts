@@ -26,6 +26,7 @@ import { useRouter } from "next/navigation"
 import { useQuery, type QueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { REVISION_LAUNCH_KEY, reviewerHome, revisionOnLaunch } from "@/lib/mesa"
 import { useSlowLoad } from "@/components/profile/SubLoadError"
 
 interface OnboardingStatus {
@@ -57,11 +58,22 @@ export function useOnboardingGate(): "ok" | "checking" {
   const fresh = !knownDone && status.isFetchedAfterMount ? status.data : undefined
   const required = fresh?.onboardingRequired === true
   const { slow } = useSlowLoad(Boolean(user) && !knownDone && !fresh && !status.isError)
+  // The revisora with a household (17-dic): her icon opens /menu; the first time each launch, her review.
+  useEffect(() => {
+    if (!user) return
+    let launched = true
+    try {
+      launched = sessionStorage.getItem(REVISION_LAUNCH_KEY) === "1"
+      sessionStorage.setItem(REVISION_LAUNCH_KEY, "1")
+    } catch {}
+    if (revisionOnLaunch(user.role, launched)) router.replace("/mesa")
+  }, [user, router])
   useEffect(() => {
     if (!fresh) return
-    if (fresh.onboardingRequired) router.replace("/onboarding")
+    // A revisora without a household sign-up (La mesa de la Yaya): her icon opens /menu, her app is /mesa.
+    if (fresh.onboardingRequired) router.replace(reviewerHome(user?.role) ?? "/onboarding")
     else if (fresh.onboardingDone) updateUser({ onboardingDone: true })
-  }, [fresh, router, updateUser])
+  }, [fresh, router, updateUser, user?.role])
 
   if (isLoading || !user) return "checking"
   if (knownDone || status.isError) return "ok"

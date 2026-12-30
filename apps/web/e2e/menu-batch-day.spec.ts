@@ -2,7 +2,7 @@
  * PRO-1046 · El lote del domingo sale el domingo, no el lunes (Dani y Sara,
  * 2026-10-25): their Sunday showed «Día marcado sin cocinar» and the bowl ×8
  * sat on Monday as a dish to cook. Now, with a Sunday batch:
- *   - Monday's lunch → «Más opciones» → «Ya está hecho / táper» → «Lo cocino
+ *   - Monday's lunch → «Más» (since 2026-12-11) → «Lo cocino
  *     en el lote del domingo»: Monday shows «Táper del lote del domingo», no
  *     «Empezar a cocinar»; Tuesday to Thursday stay its leftovers;
  *   - the Sunday before (today, pinned), even marked «sin cocinar», shows
@@ -55,15 +55,16 @@ test('a Sunday batch: Sunday says «Cocinas hoy … ×N (para lunes a jueves)» 
     expect(lo.ok(), `leftover on day ${day}: ${lo.status()}`).toBeTruthy()
   }
 
-  // Monday: «Lo cocino en el lote del domingo».
+  // Monday: «Lo cocino en el lote del domingo». Not in the meal sheet since
+  // 2026-12-12 (Mimo's `set_batch_day` does it): the same PATCH the web sent.
+  const position = menu.days[0].lunch.dishes.findIndex((d: { kind: string }) => d.kind === 'recipe')
+  const batchPath = `${API}/menu/${menu.id}/day/0/meal/lunch/dish/${position}`
   await page.goto(`/menu?week=${nextWeek}`)
   const hero = page.getByTestId('menu-hero')
   await expect(hero).toBeVisible({ timeout: 20_000 })
   await expect(hero.getByRole('link', { name: /empezar a cocinar/i })).toBeVisible()
-  await hero.getByRole('button', { name: /^Más opciones de comida/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^Más opciones$/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^Ya está hecho/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^Lo cocino en el lote del domingo/ }).click()
+  expect((await page.request.patch(batchPath, { headers, data: { batchDate: sundayIso } })).ok()).toBeTruthy()
+  await page.reload()
 
   await expect(hero.getByTestId('batch-taper')).toHaveText(/táper del lote del domingo/i, { timeout: 10_000 })
   await expect(hero.getByRole('link', { name: /empezar a cocinar/i })).toHaveCount(0)
@@ -89,12 +90,9 @@ test('a Sunday batch: Sunday says «Cocinas hoy … ×N (para lunes a jueves)» 
   await expect(page.getByText('Día marcado sin cocinar.')).toBeVisible()
 
   // «Lo cocino su día» undoes it: Sunday has nothing to cook again.
+  expect((await page.request.patch(batchPath, { headers, data: { batchDate: null } })).ok()).toBeTruthy()
   await page.goto(`/menu?week=${nextWeek}`)
   await expect(hero).toBeVisible({ timeout: 20_000 })
-  await hero.getByRole('button', { name: /^Más opciones de comida/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^Más opciones$/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^Ya está hecho/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^Lo cocino su día/ }).click()
   await expect(hero.getByRole('link', { name: /empezar a cocinar/i })).toBeVisible({ timeout: 10_000 })
   await page.goto('/menu')
   await expect(page.getByText('Día marcado sin cocinar.')).toBeVisible({ timeout: 20_000 })

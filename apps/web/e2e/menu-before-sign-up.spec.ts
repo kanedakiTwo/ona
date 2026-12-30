@@ -6,7 +6,7 @@
  * finishing it keeps Mimo's menu (no second one generated on top). 390×844.
  */
 import { test, expect } from '@playwright/test'
-import { e2eInvite, uniqueId } from './_helpers'
+import { e2eInvite, finishAlta, uniqueId } from './_helpers'
 import { madridWeekStart } from './_clock'
 
 const API = process.env.API_URL ?? 'http://localhost:8765'
@@ -63,23 +63,19 @@ test('menu made by Mimo → /menu shows it, the sign-up offered apart with 1 adu
   })
   await card.getByRole('link', { name: 'Terminar el alta' }).click()
   await expect(page).toHaveURL(/\/onboarding/)
-  const web = page.getByRole('button', { name: /prefiero la web/i })
   const household = page.getByRole('heading', { name: /cuántos coméis en casa/i })
-  await expect(web.or(household)).toBeVisible({ timeout: 15_000 })
-  if (await web.isVisible()) await web.click()
+  await expect(household).toBeVisible({ timeout: 15_000 })
   await expect(household).toBeVisible()
   const counters = page.locator('[aria-live="polite"]')
   await expect(counters.nth(0)).toHaveText('1')
   await expect(counters.nth(1)).toHaveText('0')
 
   // Finishing it lands on Mimo's menu, not a new one, and the card is gone.
-  const next = page.getByRole('button', { name: /siguiente/i })
+  const next = page.getByRole('button', { name: /^siguiente$/i })
   await next.click()
-  await page.getByRole('button', { name: /^cocino una o dos veces/i }).click()
-  await page.getByRole('button', { name: /^rápido/i }).click() // same screen since 2026-12-11
+  await page.getByTestId('onboarding-cooking-batch').getByRole('button', { name: 'Sí, cocino de una vez' }).click()
   await next.click()
-  await page.getByRole('button', { name: /empezar/i }).click() // no restrictions
-  await expect(page).toHaveURL(/\/menu/, { timeout: 30_000 })
+  await finishAlta(page) // no restrictions
   await expect(page.getByTestId('pending-sign-up')).toHaveCount(0)
   expect(generated).toEqual([])
   const after = await (await page.request.get(`${API}/menu/${user.id}/${weekStart}`, { headers })).json()

@@ -9,8 +9,8 @@
  *   POST /admin/catalog-drafts/:id/discard      Miguel's «no»: it never goes out
  *   POST /admin/catalog-drafts/:id/restore      the verdict taken back
  *   POST /admin/catalog-batches/:batch/publish  what the rule allows in the batch (`publish --batch=…`)
- *   PATCH /admin/catalog-recipes/:id/source     { sourceUrl?, credit? } → the link to the original and the
- *                                               credit line of a catalogue recipe (draft or published)
+ *   PATCH /admin/catalog-recipes/:id/source     { sourceUrl?, credit?, creatorRef? } → the link to the original, the
+ *                                               credit line and the creator (PRO-1194) of a catalogue recipe (draft or published)
  *   PATCH /admin/catalog-recipes/:id            { ingredients?, steps?, allergens?, prepTime?, cookTime?,
  *                                               activeTime?, tags?, moreTime?, acceptMentions?, reason? } → a catalogue recipe
  *                                               fixed (PRO-1290); 409 when the allergen audit holds it
@@ -24,11 +24,11 @@
  */
 import express, { Router, type ErrorRequestHandler, type RequestHandler, type Response } from 'express'
 import { z } from 'zod'
-import { CATALOG_BATCH_ID_RE, UNITS, catalogImportRequestSchema, checkCocinaBatch, type CatalogDraftsView, type CatalogImportRequest } from '@ona/shared'
+import { CATALOG_BATCH_ID_RE, UNITS, catalogImportRequestSchema, checkCocinaBatch, isCreatorRef, type CatalogDraftsView, type CatalogImportRequest } from '@ona/shared'
 import { env } from '../config/env.js'
 import { authMiddleware, requireAdmin, type AuthRequest } from '../middleware/auth.js'
 import { record } from '../services/auditLog.js'
-import { draftsFromCocinaJson, importCatalogBatch } from '../services/catalogImport.js'
+import { draftsFromCocinaJson, importCatalogBatch, noHouseRewrite } from '../services/catalogImport.js'
 import { editCatalogRecipe, type CatalogRecipeEditResult, type CatalogRecipePatch } from '../services/catalogRecipeEdit.js'
 import { ALLERGEN_TAGS } from '../services/nutrition/allergens.js'
 import { createDbCatalogImportDeps } from '../services/catalogImportDb.js'
@@ -53,7 +53,6 @@ import {
   type CatalogSourceResult,
   type DraftActionResult,
 } from '../services/catalogReview.js'
-import { createAnthropicRewriter } from '../services/catalogRewriter.js'
 import { wakeCatalogPhotos } from '../services/catalogPhotos.js'
 
 export interface CatalogReviewDeps {
@@ -83,7 +82,8 @@ function defaultRunner(): CatalogImportRunner {
     store: jobStore,
     runImport: async (drafts, batch, onOutcome) => {
       const log = (line: string) => console.log(`[catalog-import ${batch}] ${line}`)
-      const deps = createDbCatalogImportDeps(createAnthropicRewriter(), log)
+      // PRO-1312: only rewritten batches get here (the schema refuses the rest); nothing asks the model.
+      const deps = createDbCatalogImportDeps(noHouseRewrite, log)
       return importCatalogBatch(drafts, batch, {
         ...deps,
         onOutcome: async (outcome, done, total) => {
@@ -110,9 +110,11 @@ const sourcePatchSchema = z
   .object({
     sourceUrl: z.string().trim().max(500).url().refine((u) => /^https?:\/\//i.test(u), 'Solo enlaces http(s).').nullable().optional(),
     credit: z.string().trim().max(300).nullable().optional(),
+    // PRO-1194: the creator's link (`cr-<alias>`) this recipe is from.
+    creatorRef: z.string().trim().toLowerCase().refine(isCreatorRef, 'El enlace de la creadora es cr-<alias> (minúsculas, números, - o _).').nullable().optional(),
   })
   .strict()
-  .refine((b) => b.sourceUrl !== undefined || b.credit !== undefined, 'Manda el enlace (sourceUrl), el crédito (credit) o los dos.')
+  .refine((b) => b.sourceUrl !== undefined || b.credit !== undefined || b.creatorRef !== undefined, 'Manda el enlace (sourceUrl), el crédito (credit), la creadora (creatorRef) o varios.')
 
 const minutes = z.number().int().min(0).max(2880).nullable().optional()
 const optionalText = (max: number) => z.string().trim().max(max).nullable().optional()
@@ -297,7 +299,7 @@ export function createCatalogReviewRouter(overrides: Partial<CatalogReviewDeps> 
     try {
       const r = await d.updateSource(String(req.params.id), body.data, req.userId!)
       if (!r.ok) return void res.status(404).json(NOT_CATALOGUE)
-      res.json({ id: r.id, name: r.name, sourceUrl: r.sourceUrl, sourceCredit: r.sourceCredit })
+      res.json({ id: r.id, name: r.name, sourceUrl: r.sourceUrl, sourceCredit: r.sourceCredit, creatorRef: r.creatorRef })
     } catch (err) {
       fail(res, 'catalog source', err)
     }

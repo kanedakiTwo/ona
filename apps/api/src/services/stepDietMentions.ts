@@ -21,7 +21,8 @@
  *     «pechuga», «lomo», «huesos», «albóndigas») are covered by any listed
  *     member of their family — the diet doesn't change;
  *   - «clara», «yema» are covered by a listed egg;
- *   - never after «sin» («sin hueso», «sin gluten»);
+ *   - never after «sin» («sin hueso», «sin gluten»), «sin restos de», «libre
+ *     de (trazas de)» («sin restos de pan normal», PRO-1476);
  *   - a cut or «carne» followed by «de» lets the next word speak
  *     («lomos de merluza», «la carne del tomate», «huesos de aceituna»);
  *   - «nuez moscada» is a spice; «leche de coco / avena / arroz» isn't dairy;
@@ -34,6 +35,9 @@
  *     carne» taken out of a listed aubergine or tomato is its flesh («saca la
  *     carne con una cuchara»), «el hueso» of a listed peach or olive is its
  *     stone, unless the word goes on as meat («la carne picada»);
+ *   - PRO-1543 (Carmen's sea bass, 2026-12-25): with fish or shellfish listed,
+ *     «hasta que la carne se separe», «cuando la carne esté opaca» is the
+ *     fish's flesh telling it's done, not meat («dora la carne» still counts);
  *   - the dish the title is made of isn't an unlisted ingredient: «forma las
  *     galletas» in «Galletas de tahini» (flour listed), «forma las
  *     hamburguesas» in «Hamburguesas de garbanzos» (chickpeas listed).
@@ -66,6 +70,8 @@ export interface DietMention {
   /** The term as it is listed here, normalized («chorizo», «huesos» → «hueso»). */
   term: string
   category: DietCategory
+  /** PRO-1116: the words as the step says them («gambas», «salmón»), lowercase. */
+  said: string
 }
 
 interface Term {
@@ -150,6 +156,17 @@ const STONE_FRUIT = [
 const PART_OF: Record<string, readonly string[]> = { carne: FLESHY, hueso: STONE_FRUIT }
 /** Word starts of «sacar», «vaciar», «extraer», «raspar», «retirar», «quitar», «separar», «recoger», «desechar». */
 const TAKE_OUT = ['sac', 'vaci', 'extra', 'rasp', 'retir', 'quit', 'separ', 'recog', 'desech']
+/**
+ * PRO-1543: «hasta que la carne se separe / esté opaca / quede blanca»: how
+ * a listed fish or shellfish looks when done. The word after «carne», or
+ * «que» / «cuando» just before its article.
+ */
+const DONENESS_AFTER = new Set([
+  'se', 'este', 'esta', 'esten', 'estan', 'quede', 'queda', 'empiece', 'empieza', 'pierda', 'cambie', 'tome',
+  'tenga', 'sea', 'vuelva', 'pase', 'ya',
+])
+const DONENESS_BEFORE = new Set(['que', 'cuando'])
+const SEA_FOOD = [...FISH, ...FISH_CUE, ...SHELLFISH, 'pescado', 'marisco', 'choco']
 /** «la carne picada» is meat whatever else is listed. */
 const MEAT_AFTER = new Set(['picada', 'picado', 'molida', 'molido', 'magra', 'guisada', 'roja', 'blanca', 'adobada', 'marinada'])
 /** Dishes made in the recipe: a word of the title, not a bought ingredient. */
@@ -171,6 +188,12 @@ const NOUN_CUES = new Set([
 ])
 const PLANT_MILK = new Set(['coco', 'avena', 'arroz', 'almendra', 'almendras', 'soja', 'avellana', 'avellanas', 'anacardo', 'anacardos'])
 const WITHOUT_FILLER = new Set(['el', 'la', 'los', 'las', 'su', 'sus'])
+/** «sin restos de», «libre de trazas de»: what's kept away, not an ingredient (PRO-1476). */
+const TRACE_FILLER = new Set([
+  'de', 'del', 'el', 'la', 'los', 'las', 'ningun', 'ninguna', 'nada',
+  'resto', 'restos', 'rastro', 'rastros', 'traza', 'trazas', 'miga', 'migas',
+])
+const FREE_OF = new Set(['sin', 'libre', 'libres'])
 
 /** Lowercase, no accents, ñ → n, [a-z0-9] runs. */
 export function dietWords(text: string): string[] {
@@ -212,6 +235,12 @@ function readsAsFood(term: Term, w: readonly string[], i: number, listedWords: r
   const next = w[i + term.words.length] ?? ''
   const after = w[i + term.words.length + 1] ?? ''
   if (prev === 'sin' || (WITHOUT_FILLER.has(prev) && w[i - 2] === 'sin')) return false
+  // PRO-1476: «sin restos de pan normal», «libre de trazas de trigo».
+  if (prev === 'de' || prev === 'del') {
+    let j = i - 1
+    while (j >= 0 && j >= i - 5 && TRACE_FILLER.has(w[j])) j--
+    if (j >= 0 && j < i - 1 && FREE_OF.has(w[j])) return false
+  }
   if (term.cue && !NOUN_CUES.has(prev) && !/^\d+$/.test(prev)) return false
   if (term.cue && (prev === 'y' || prev === 'e') && isAdjective(w[i - 2] ?? '')) return false
   const head = term.words[0]
@@ -220,6 +249,10 @@ function readsAsFood(term: Term, w: readonly string[], i: number, listedWords: r
     const takenOut = w.slice(Math.max(0, i - 3), i).some((x) => TAKE_OUT.some((v) => x.startsWith(v)))
     const named = head === 'hueso' && w.some((x) => inWords(produce, x))
     if (takenOut || named) return false
+  }
+  if (head === 'carne' && !MEAT_AFTER.has(next) && SEA_FOOD.some((x) => x.split(' ').every((y) => inWords(listedWords, y)))) {
+    const before = WITHOUT_FILLER.has(prev) ? w[i - 2] ?? '' : prev
+    if (DONENESS_AFTER.has(next) || DONENESS_BEFORE.has(before)) return false
   }
   if (head === 'nuez' && next === 'moscada') return false
   // A size, not the food: «bolas del tamaño de una nuez», «como un huevo»,
@@ -248,6 +281,7 @@ export function unlistedDietMentions(
   const out: DietMention[] = []
   steps.forEach((text, step) => {
     const w = dietWords(text ?? '')
+    const asWritten = writtenWords(text ?? '', w.length)
     const seen = new Set<string>()
     for (const term of TERMS) {
       const key = term.words.join(' ')
@@ -262,12 +296,26 @@ export function unlistedDietMentions(
         }
         if (!readsAsFood(term, w, i, listedWords)) continue
         seen.add(key)
-        out.push({ step, term: key, category: term.category })
+        // PRO-1574: «leche sin lactosa» is milk, not lactose (PRO-1538): the
+        // term keeps it, so its allergens read `leche`.
+        const end = i + term.words.length
+        const lactoseFree = term.category === 'lacteos' && w[end] === 'sin' && w[end + 1] === 'lactosa'
+        const len = term.words.length + (lactoseFree ? 2 : 0)
+        out.push({ step, term: lactoseFree ? `${key} sin lactosa` : key, category: term.category, said: asWritten.slice(i, i + len).join(' ') })
         break
       }
     }
   })
   return out
+}
+
+/**
+ * The step's words with their accents, lowercase, aligned with `dietWords`
+ * (same count); when they don't line up, the plain ones.
+ */
+function writtenWords(text: string, count: number): string[] {
+  const out = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  return out.length === count ? out : dietWords(text)
 }
 
 /**

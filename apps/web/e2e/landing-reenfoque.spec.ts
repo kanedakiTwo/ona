@@ -38,6 +38,7 @@ test('landing: the new headline fits at 390 px and the retired lines are gone', 
   await expect(page.getByRole('heading', { name: /No te falta saber cocinar\.\s*Te falta alguien que lo piense\./ })).toBeVisible()
   await expect(page.getByRole('heading', { name: /Empieza por lo vuestro\.\s*Y cada semana suma algo\./ })).toBeAttached()
   await expect(page.getByText('Las ocho y media, todos con hambre y nada pensado.')).toBeAttached()
+  await expect(page.getByText(/Te lo pregunta Mimoia al darte de alta, en dos minutos\.$/)).toBeAttached()
 
   for (const old of [
     'Lo cansado',
@@ -47,6 +48,8 @@ test('landing: the new headline fits at 390 px and the retired lines are gone', 
     'parte divertida de cocinar',
     'Cocinar debería ser divertido',
     'va a ser un refugio',
+    // Sign-up only on the web (2026-12-11): «Cómo funciona» doesn't offer WhatsApp for it.
+    'Por la app o por WhatsApp',
   ]) {
     await expect(page.locator('body')).not.toContainText(old)
   }

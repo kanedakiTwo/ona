@@ -9,6 +9,7 @@ import type { ExtractedRecipe, Ingredient, Recipe, SeasonalProduceCount } from "
 export type CreateRecipeInput = z.infer<typeof createRecipeSchema>
 
 import { buildQueryString, type RecipeFilters } from "@/lib/recipeQuery"
+import type { MenuSlotRef } from "@/lib/copyInMenu"
 
 export function useRecipes(filters?: RecipeFilters, opts?: { keepPrevious?: boolean; enabled?: boolean }) {
   return useQuery<Recipe[]>({
@@ -49,25 +50,48 @@ export function useRecipesWithWhatIHave(ingredientIds: string[]) {
   })
 }
 
+const RECIPE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 /**
  * Fetch a single recipe. When `servings` is supplied (and positive), the
  * API scales the response per Task 11; the cache key includes `servings`
  * so changing the scaler triggers a refetch.
+ *
+ * `ref` is the recipe's id or the address with its name
+ * (`lentejas-estofadas-454474e2`, @ona/shared `recipePath`). A name address
+ * is resolved once to the full id (that GET also fills the cache), so the
+ * page and every update keyed by the id (heart, notes, photos, sides) share
+ * one cache entry.
  */
-export function useRecipe(id: string | undefined, servings?: number) {
+export function useRecipe(ref: string | undefined, servings?: number) {
+  const queryClient = useQueryClient()
   const hasServings = servings != null && Number.isFinite(servings) && servings > 0
   const qs = hasServings ? `?servings=${servings}` : ""
-  return useQuery<Recipe>({
+  const isId = !!ref && RECIPE_UUID.test(ref)
+  const resolved = useQuery<string>({
+    queryKey: ["recipe-ref", ref],
+    queryFn: async () => {
+      const recipe = await api.get<Recipe>(`/recipes/${encodeURIComponent(ref ?? "")}`)
+      queryClient.setQueryData(["recipe", recipe.id, null], recipe)
+      return recipe.id
+    },
+    enabled: !!ref && !isId,
+    staleTime: Infinity,
+  })
+  const id = isId ? ref : resolved.data
+  const query = useQuery<Recipe>({
     queryKey: ["recipe", id, hasServings ? servings : null],
     queryFn: () => api.get(`/recipes/${id}${qs}`),
     enabled: !!id,
   })
+  if (!ref || id) return query
+  return { ...query, isLoading: resolved.isLoading, isError: resolved.isError, error: resolved.error } as typeof query
 }
 
 export interface CreateRecipeResponse extends Recipe {
   /**
-   * Soft-lint warnings surfaced by the server when `force: true` was sent.
-   * Empty on a strict-validated create. The detail page can render these as
+   * Soft-lint warnings surfaced by the server when `force: true` was sent
+   * (always, from the form: PRO-1116). They stay on the recipe as `reviewNotes`. The detail page can render these as
    * advisory notes.
    */
   warnings?: Array<{ code: string; message: string; path?: string }>
@@ -77,12 +101,14 @@ export function useCreateRecipe() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (recipe: CreateRecipeInput & { force?: boolean; ownPhoto?: boolean }) => {
-      const { force, ownPhoto, ...payload } = recipe
+    mutationFn: (recipe: CreateRecipeInput & { force?: boolean; askDiet?: boolean; ownPhoto?: boolean }) => {
+      const { force, askDiet, ownPhoto, ...payload } = recipe
       // `ownPhoto`: the form uploads the user's photo right after — the API
       // then skips the AI photo (PRO-145).
       const params = new URLSearchParams()
       if (force) params.set("force", "1")
+      // PRO-1116: ask first about meat, fish or an allergen a step names unlisted.
+      if (askDiet) params.set("askDiet", "1")
       if (ownPhoto) params.set("ownPhoto", "1")
       const qs = params.toString()
       const url = qs ? `/recipes?${qs}` : "/recipes"
@@ -111,6 +137,37 @@ export function useCopyRecipe() {
   })
 }
 
+/** The meals of the household's menus from this week on that still have the original of your copy (PRO-1571). */
+export interface OriginalOnMenu {
+  originalId: string
+  originalName: string
+  slots: MenuSlotRef[]
+}
+
+/**
+ * «¿La pongo en tu menú del miércoles?» (PRO-1571): where the original of your
+ * copy («Hacer mi versión») is on the menu. The server answers 404 when the
+ * recipe isn't a copy of yours: `fetchOriginalOnMenu` gives null then.
+ */
+export async function fetchOriginalOnMenu(recipeId: string): Promise<OriginalOnMenu | null> {
+  try {
+    return await api.get<OriginalOnMenu>(`/recipes/${recipeId}/original-on-menu`)
+  } catch {
+    return null
+  }
+}
+
+/** The household's menus from this week on move from the original to your copy, as with Mimo (PRO-1571). */
+export function useCopyInMenu() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (recipeId: string) => api.post<{ slots: MenuSlotRef[] }>(`/recipes/${recipeId}/use-in-menu`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["menu"] })
+    },
+  })
+}
+
 /**
  * Update an existing recipe (author-only on the server). PUT requires a
  * COMPLETE payload — name, servings, meals, ingredients, steps — so the
@@ -119,12 +176,17 @@ export function useCopyRecipe() {
 export function useUpdateRecipe(id: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (recipe: CreateRecipeInput & { force?: boolean }) => {
+    mutationFn: (recipe: CreateRecipeInput & { force?: boolean; askDiet?: boolean }) => {
       if (!id) throw new Error("recipe id is required to update")
-      const { force, ...payload } = recipe
+      const { force, askDiet, ...payload } = recipe
       // Mirror the create flow: `?force=1` downgrades lint errors to soft
-      // warnings on the server so the user can save imperfect recipes.
-      const url = force ? `/recipes/${id}?force=1` : `/recipes/${id}`
+      // warnings on the server so the user can save imperfect recipes;
+      // `askDiet=1` asks first about the diet (PRO-1116).
+      const params = new URLSearchParams()
+      if (force) params.set("force", "1")
+      if (askDiet) params.set("askDiet", "1")
+      const qs = params.toString()
+      const url = qs ? `/recipes/${id}?${qs}` : `/recipes/${id}`
       return api.put<Recipe>(url, payload)
     },
     // Awaited so the recipe is refetched before the caller navigates back to

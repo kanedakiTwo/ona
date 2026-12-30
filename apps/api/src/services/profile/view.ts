@@ -285,13 +285,13 @@ export function peopleView(
   viewerId: string,
   viewerRole: string,
   members: Array<{ userId: string; name: string }>,
-  persons: Array<{ id: string; alias: string; ageBand: string }>,
+  persons: Array<{ id: string; alias: string; ageBand: string; ageMonths?: number | null }>,
 ): FichaPersonView[] {
   const out: FichaPersonView[] = [{ key: 'casa', kind: 'household', label: 'La casa', ageBand: null, isViewer: false, canEdit: false }]
   const me = members.find((m) => m.userId === viewerId)
   if (me) out.push({ key: `u:${me.userId}`, kind: 'user', label: 'Tú', ageBand: null, isViewer: true, canEdit: false })
   for (const m of members) if (m.userId !== viewerId) out.push({ key: `u:${m.userId}`, kind: 'user', label: m.name, ageBand: null, isViewer: false, canEdit: false })
-  for (const p of persons) out.push({ key: `p:${p.id}`, kind: 'person', label: cap(p.alias), ageBand: p.ageBand, isViewer: false, canEdit: viewerRole !== 'child' })
+  for (const p of persons) out.push({ key: `p:${p.id}`, kind: 'person', label: cap(p.alias), ageBand: p.ageBand, ageMonths: p.ageMonths ?? null, isViewer: false, canEdit: viewerRole !== 'child' })
   return out
 }
 

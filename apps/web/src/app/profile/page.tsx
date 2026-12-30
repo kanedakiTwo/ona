@@ -18,7 +18,7 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
-import { ChevronRight, Settings } from 'lucide-react'
+import { ChevronRight, MessageSquareHeart, Settings } from 'lucide-react'
 import { InviteHouseholdButton } from '@/components/referrals/InviteHouseholdButton'
 import { DISPLAY_UI } from '@/components/recipes/RecipeCard'
 import { FoundingBadge } from '@/components/profile/FoundingBadge'
@@ -36,6 +36,7 @@ import { useFicha } from '@/hooks/useFicha'
 import { useHouseholdPeople } from '@/hooks/useHouseholdPeople'
 import { useWhatsAppStatus } from '@/hooks/useWhatsApp'
 import { useAuth } from '@/lib/auth'
+import { FEEDBACK_INVITE, FEEDBACK_LABEL } from '@/lib/feedbackInvite'
 import { api, type ApiError } from '@/lib/api'
 import { factsCountLabel, portraitOpening, recentlyLearnt, visibleQuestion } from '@/lib/ficha'
 import { dislikesOfHouse, listLine, timeLine } from '@/lib/profileSummary'
@@ -76,6 +77,7 @@ export default function ProfilePage() {
         {/* PRO-163: another household, not someone of this one (that's «Invitar» in «Quién come»). */}
         <div className="mt-8 px-5 mb-24 lg:mt-10 lg:max-w-[580px] lg:px-0">
           <InviteHouseholdButton place="perfil" />
+          <FeedbackRow />
         </div>
       </div>
     </div>
@@ -166,6 +168,25 @@ function LearntStrip() {
         </button>
       </div>
     </section>
+  )
+}
+
+/**
+ * «Danos tu opinión» on a phone (2026-12-11, specs/feedback.md): the floating
+ * pill is gone; the desktop sidebar has its own item. Mimo opens and asks.
+ */
+function FeedbackRow() {
+  const mimo = useMimo()
+  return (
+    <button
+      type="button"
+      onClick={() => mimo.open({ say: FEEDBACK_INVITE })}
+      data-testid="profile-feedback"
+      className="mt-4 inline-flex min-h-[44px] items-center gap-2 text-[14px] font-semibold text-ink hover:underline md:hidden"
+    >
+      <MessageSquareHeart size={17} strokeWidth={1.9} aria-hidden="true" className="text-terracotta" />
+      {FEEDBACK_LABEL}
+    </button>
   )
 }
 

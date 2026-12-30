@@ -8,7 +8,7 @@
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { FIXED_BLOCK_CACHE, buildChatRequest, buildFixedBlock, runToolLoop } from '../services/assistant/engine.js'
-import { knowledgeBaseReady } from '../services/assistant/systemPrompt.js'
+import { ASK_FIRST_RULE, knowledgeBaseReady } from '../services/assistant/systemPrompt.js'
 import { todayLine } from '../services/assistant/contextLoader.js'
 import { noticesContextBlock } from '../services/afinaNotice.js'
 import { addAnthropicUsage, EMPTY_USAGE, usageCostUsd } from '../services/advisorBudget.js'
@@ -74,7 +74,7 @@ describe('the fixed block is identical byte for byte between two turns of a hous
   it('the household goes in the second system block, after the breakpoint', () => {
     const req = secondTurn('whatsapp')
     expect(req.system).toHaveLength(2)
-    expect(req.system[1]).toEqual({ type: 'text', text: `Datos del usuario:\n${household(AT_2014, 'Tortilla de patatas')}` })
+    expect(req.system[1]).toEqual({ type: 'text', text: `${ASK_FIRST_RULE.slice(2)}\n\nDatos del usuario:\n${household(AT_2014, 'Tortilla de patatas')}` })
   })
 
   it('caches tools and instructions for an hour, before the 5-minute breakpoints, 4 at most', () => {

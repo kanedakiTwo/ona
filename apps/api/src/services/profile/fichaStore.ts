@@ -14,6 +14,8 @@ import {
   canSeeProfileFact,
   canWriteProfileFact,
   householdPersonSchema,
+  ageMonthsOf,
+  birthMonthFor,
   isHealthProfileFactType,
   memoryKeyIsHouseholdLevel,
   type FichaAskView,
@@ -141,7 +143,7 @@ export async function loadFichaView(userId: string, opts: { db?: Db; now?: Date 
   return {
     householdId: reader.householdId,
     portrait: portrait?.portrait?.trim() ? { text: portrait.portrait.trim(), updatedAt: portrait.generatedAt.toISOString() } : null,
-    people: peopleView(userId, reader.role, members, persons),
+    people: peopleView(userId, reader.role, members, persons.map((p) => personOut(p, now))),
     facts: factViews,
     question: q ? { id: q.id, question: q.question, subjectKey: q.subjectUserId ? `u:${q.subjectUserId}` : q.subjectPersonId ? `p:${q.subjectPersonId}` : 'casa', factId: factForQuestion?.id ?? null } : null,
     recent,
@@ -412,34 +414,60 @@ export async function setLearningPaused(userId: string, paused: boolean, opts: {
 }
 
 /** People without an account (alias + age band; a minor only with a generic alias). */
-export async function addPerson(userId: string, input: { alias: string; ageBand: string }, opts: { db?: Db } = {}) {
+export interface PersonInput {
+  alias: string
+  ageBand: string
+  /** PRO-1089: aged 0 to 2, «10 meses». Null clears it; left out keeps what there was. */
+  ageMonths?: number | null
+}
+
+/** A person as the API returns them: `ageMonths` from the stored birth month (PRO-1089). */
+export function personOut(p: { id: string; alias: string; ageBand: string; birthMonth?: string | null }, now: Date = new Date()) {
+  return { id: p.id, alias: p.alias, ageBand: p.ageBand, ageMonths: p.ageBand === '0-2' ? ageMonthsOf(p.birthMonth, now) : null }
+}
+
+function parsePerson(input: PersonInput) {
+  const parsed = householdPersonSchema.safeParse({ alias: input.alias, ageBand: input.ageBand, ...(input.ageMonths !== undefined ? { ageMonths: input.ageMonths } : {}) })
+  if (!parsed.success) throw new FichaError(422, 'INVALID_PERSON', parsed.error.issues[0]?.message ?? 'Datos no válidos')
+  return parsed.data
+}
+
+/** What a change row keeps of a person: the alias, the age band and the months, if any. */
+const changeOf = (p: { alias: string; ageBand: string; ageMonths: number | null }) => ({ alias: p.alias, ageBand: p.ageBand, ...(p.ageMonths != null ? { ageMonths: p.ageMonths } : {}) })
+
+export async function addPerson(userId: string, input: PersonInput, opts: { db?: Db; now?: Date; reason?: string; origin?: 'user' | 'onboarding' | 'ai_realtime' } = {}) {
   const db = opts.db ?? defaultDb
+  const now = opts.now ?? new Date()
   const reader = await fichaReader(userId, db)
   if (!reader) throw new FichaError(404, 'NO_HOUSEHOLD', 'Sin hogar')
   if (reader.role === 'child') throw new FichaError(403, 'CHILD', 'Las personas de la casa las cambian los adultos')
-  const parsed = householdPersonSchema.safeParse({ alias: input.alias, ageBand: input.ageBand })
-  if (!parsed.success) throw new FichaError(422, 'INVALID_PERSON', parsed.error.issues[0]?.message ?? 'Datos no válidos')
+  const data = parsePerson(input)
+  const birthMonth = data.ageBand === '0-2' && data.ageMonths != null ? birthMonthFor(data.ageMonths, now) : null
   return db.transaction(async (tx) => {
-    const [p] = await tx.insert(householdPersons).values({ householdId: reader.householdId, alias: parsed.data.alias, ageBand: parsed.data.ageBand }).returning()
-    await tx.insert(profileChanges).values({ householdId: reader.householdId, action: 'person_added', before: null, after: { alias: p.alias, ageBand: p.ageBand }, reason: 'Lo añadió en su ficha', origin: 'user', actorUserId: userId })
-    return { id: p.id, alias: p.alias, ageBand: p.ageBand }
+    const [p] = await tx.insert(householdPersons).values({ householdId: reader.householdId, alias: data.alias, ageBand: data.ageBand, birthMonth }).returning()
+    const out = personOut(p, now)
+    await tx.insert(profileChanges).values({ householdId: reader.householdId, action: 'person_added', before: null, after: changeOf(out), reason: opts.reason ?? 'Lo añadió en su ficha', origin: opts.origin ?? 'user', actorUserId: userId })
+    return out
   })
 }
 
-export async function updatePerson(userId: string, personId: string, input: { alias: string; ageBand: string }, opts: { db?: Db } = {}) {
+export async function updatePerson(userId: string, personId: string, input: PersonInput, opts: { db?: Db; now?: Date; reason?: string; origin?: 'user' | 'onboarding' | 'ai_realtime' } = {}) {
   const db = opts.db ?? defaultDb
+  const now = opts.now ?? new Date()
   const reader = await fichaReader(userId, db)
   if (!reader) throw new FichaError(404, 'NO_HOUSEHOLD', 'Sin hogar')
   if (reader.role === 'child') throw new FichaError(403, 'CHILD', 'Las personas de la casa las cambian los adultos')
-  const parsed = householdPersonSchema.safeParse({ alias: input.alias, ageBand: input.ageBand })
-  if (!parsed.success) throw new FichaError(422, 'INVALID_PERSON', parsed.error.issues[0]?.message ?? 'Datos no válidos')
+  const data = parsePerson(input)
   const [before] = await db.select().from(householdPersons).where(and(eq(householdPersons.id, personId), eq(householdPersons.householdId, reader.householdId))).limit(1)
   if (!before) throw new FichaError(404, 'NOT_FOUND', 'No está en tu casa')
+  // Months left out keep the birth month (only while still 0 to 2).
+  const birthMonth = data.ageBand !== '0-2' ? null : data.ageMonths === undefined ? before.birthMonth : data.ageMonths === null ? null : birthMonthFor(data.ageMonths, now)
+  const out = personOut({ id: personId, alias: data.alias, ageBand: data.ageBand, birthMonth }, now)
   await db.transaction(async (tx) => {
-    await tx.update(householdPersons).set({ alias: parsed.data.alias, ageBand: parsed.data.ageBand, updatedAt: new Date() }).where(eq(householdPersons.id, personId))
-    await tx.insert(profileChanges).values({ householdId: reader.householdId, action: 'person_updated', before: { alias: before.alias, ageBand: before.ageBand }, after: { alias: parsed.data.alias, ageBand: parsed.data.ageBand }, reason: 'Lo cambió en su ficha', origin: 'user', actorUserId: userId })
+    await tx.update(householdPersons).set({ alias: data.alias, ageBand: data.ageBand, birthMonth, updatedAt: now }).where(eq(householdPersons.id, personId))
+    await tx.insert(profileChanges).values({ householdId: reader.householdId, action: 'person_updated', before: changeOf(personOut(before, now)), after: changeOf(out), reason: opts.reason ?? 'Lo cambió en su ficha', origin: opts.origin ?? 'user', actorUserId: userId })
   })
-  return { id: personId, alias: parsed.data.alias, ageBand: parsed.data.ageBand }
+  return out
 }
 
 /** «Quitar de la casa»: the person and what the ficha knew about them (cascade). */
@@ -481,7 +509,7 @@ export async function exportFicha(userId: string, opts: { db?: Db; now?: Date } 
     about: 'Todo lo que Mimoia sabe de ti y de tu casa (la salud de otras personas de la casa no va aquí).',
     householdId: reader.householdId,
     portrait: portrait ? { text: portrait.portrait, version: portrait.version, generatedAt: portrait.generatedAt.toISOString() } : null,
-    peopleWithoutAccount: persons.map((p) => ({ id: p.id, alias: p.alias, ageBand: p.ageBand })),
+    peopleWithoutAccount: persons.map((p) => personOut(p, now)),
     facts: facts.map((f) => ({
       id: f.id, about: f.subjectUserId ? (f.subjectUserId === userId ? 'tú' : 'otra persona de la casa') : f.subjectPersonId ? `persona sin cuenta ${f.subjectPersonId}` : 'la casa',
       type: f.type, value: f.value, origin: f.origin, confidence: f.confidence, evidence: f.evidence, validUntil: f.validUntil?.toISOString() ?? null,

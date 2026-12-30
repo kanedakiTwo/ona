@@ -34,6 +34,8 @@ async function register(i: number) {
   const u = `${tag}${i}`
   const reg = await call('POST', '/register', undefined, { username: u, email: `${u}@test.local`, password: 'e2epass123', ageConfirmed: true })
   expect(reg.status, JSON.stringify(reg.body)).toBe(201)
+  // Correo comprobado: the month's cap notices are a confirmed account's (the unconfirmed one: emailConfirmation.test.ts).
+  await db.update(users).set({ emailConfirmedAt: new Date() }).where(eq(users.id, reg.body.user.id))
   return { id: reg.body.user.id as string, token: reg.body.token as string }
 }
 

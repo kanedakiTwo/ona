@@ -6,7 +6,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test'
-import { completeOnboarding, menuWithRecipesOn, registerFreshUser } from './_helpers'
+import { completeOnboarding, menuWithRecipesOn, registerFreshUser, chooseOtherRecipe } from './_helpers'
 import { madridTodayIdx, pinClock } from './_clock'
 
 const API = process.env.API_URL ?? 'http://localhost:8765'
@@ -38,7 +38,7 @@ test('«Elegir otra receta» → «Usar "<lo escrito>" como plato» replaces the
   const hero = page.getByTestId('menu-hero')
   await expect(hero).toBeVisible({ timeout: 20_000 })
   await hero.getByRole('button', { name: /más opciones/i }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^elegir yo$/i }).click()
+  await chooseOtherRecipe(page)
 
   const text = 'Pizza casera de la abuela Rosi'
   await page.getByPlaceholder('Buscar receta…').fill(text)

@@ -109,6 +109,20 @@ export function fatigueAnswerOf(replyId: string | null | undefined): { kind: Fat
   return { kind: m[2] as FatigueKind | 'todos', keep: m[1] === 'si' }
 }
 
+/**
+ * PRO-1435: the line added to the answer of an aviso's button (the dinner
+ * check-in, «Lo hago») when the avisos were paused by silence: that answer
+ * already lifted the pause (`avisosPaused`), and Mimo says so.
+ */
+export function avisosResumedLine(lang: Lang): string {
+  return lang === 'en' ? "Since you've answered, my reminders are back on." : 'Como me has contestado, vuelvo a mandarte mis avisos.'
+}
+
+/** PRO-1435: were the avisos paused before the message `wamid` came in (that message aside)? */
+export function avisosPausedBefore(rows: ReadonlyArray<ActivityRow & { wamid?: string | null }>, wamid: string): boolean {
+  return avisosPaused(rows.filter((r) => r.wamid !== wamid))
+}
+
 export function fatigueConfirmation(keep: boolean, lang: Lang): string {
   if (lang === 'en') return keep ? "Done, I'll keep sending them." : "Got it, no more of those reminders. You can switch them back on in Profile → Notifications."
   return keep ? 'Hecho, te sigo avisando.' : 'Vale, no te mando más esos avisos. Si cambias de idea, los activas en Perfil → Avisos.'

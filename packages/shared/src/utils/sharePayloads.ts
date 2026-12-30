@@ -1,3 +1,4 @@
+import { recipePath } from './recipePath.js'
 import { BRAND_NAME } from '../constants/brand.js'
 
 /**
@@ -53,7 +54,7 @@ export function recipeSharePayload(recipe: ShareableRecipe, origin: string, invi
     // a sign-up from it counts for the household.
     return {
       title: recipe.name,
-      url: `${base}/recipes/${recipe.id}?ref=receta${inviteCode ? `&invita=${inviteCode}` : ''}`,
+      url: `${base}${recipePath(recipe)}?ref=receta${inviteCode ? `&invita=${inviteCode}` : ''}`,
     }
   }
   // Private recipes have no public page: share the recipe itself as text.

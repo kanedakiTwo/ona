@@ -8,7 +8,7 @@
  */
 
 import { test, expect } from '@playwright/test'
-import { answerShopper, registerFreshUser, completeOnboarding } from './_helpers'
+import { registerFreshUser, completeOnboarding, walkAltaToRestrictions } from './_helpers'
 
 test('register → onboarding → menu', async ({ page }) => {
   await registerFreshUser(page)
@@ -25,7 +25,7 @@ test('register → onboarding → menu', async ({ page }) => {
 })
 
 test('the onboarding answers produce a real first menu (not an empty week)', async ({ page }) => {
-  // Sign-up, five answers and the first real menu, then the wait for /menu:
+  // Sign-up, its answers and the first real menu, then the wait for /menu:
   // on a slow runner the first menu can take longer than 30 s (E-161).
   test.slow()
   await registerFreshUser(page)
@@ -36,18 +36,15 @@ test('the onboarding answers produce a real first menu (not an empty week)', asy
     if (req.method() === 'POST' && req.url().endsWith('/menu/generate')) generates.push(req.postData() ?? '')
   })
 
-  const next = page.getByRole('button', { name: /siguiente/i })
-  await next.click() // 2 adults (default)
-  await answerShopper(page) // PRO-383
-  // «¿Cómo cocináis en casa?» (PRO-217): how they organise and the time, one screen.
-  await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  // Same screen since 2026-12-11: the weekday time.
-  await page.getByRole('button', { name: /sin prisa/i }).click()
-  await next.click()
-  // Restrictions are health data: the separate consent box comes first (PRO-21).
-  await page.getByRole('checkbox', { name: /datos de salud/i }).check()
-  await page.getByRole('button', { name: /sin gluten/i }).click()
-  await page.getByRole('button', { name: /empezar/i }).click()
+  await walkAltaToRestrictions(page)
+  // An allergy is health data: its permission line first (RGPD art. 9).
+  await page.getByRole('button', { name: 'Gluten', exact: true }).click()
+  await page.getByTestId('health-consent-line').getByRole('button', { name: 'Sí, doy mi permiso' }).click()
+  await page.getByRole('button', { name: /^empezar$/i }).click()
+  // The wait: «Preparando tu menú» and what was understood, then «Ver mi menú».
+  const wait = page.getByTestId('onboarding-wait')
+  await expect(wait.getByTestId('understood-line')).toContainText(['Sin gluten'])
+  await wait.getByRole('button', { name: 'Ver mi menú' }).click({ timeout: 60_000 })
 
   await expect(page).toHaveURL(/\/menu/, { timeout: 60_000 })
   // The first generate is a real one (no `empty`), sent before landing.
@@ -68,14 +65,8 @@ test('reaching /menu before finishing the sign-up: after it, /menu stays (no bou
   await page.goto('/menu')
   await expect(page).toHaveURL(/\/onboarding/, { timeout: 20_000 })
 
-  const next = page.getByRole('button', { name: /siguiente/i })
-  await next.click()
-  await answerShopper(page) // PRO-383: two adults (the default)
-  await page.getByRole('button', { name: /^cocino cada día/i }).click()
-  // Same screen since 2026-12-11: the weekday time.
-  await page.getByRole('button', { name: /sin prisa/i }).click()
-  await next.click()
-  await page.getByRole('button', { name: /empezar/i }).click()
+  await walkAltaToRestrictions(page)
+  await page.getByRole('button', { name: /^empezar$/i }).click()
 
   await expect(page).toHaveURL(/\/menu/, { timeout: 60_000 })
   const seen: string[] = []

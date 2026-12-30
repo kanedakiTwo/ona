@@ -34,12 +34,16 @@ export type UsageScreen =
   | "recetarios"
   | "tiendas"
 export type RecipeViewFrom = "menu" | "catalogo" | "mimo" | "lista" | "otro"
-export type OnboardingStep = "afina" | "canal" | "hogar" | "quien_compra" | "invitar" | "frecuencia" | "cocina" | "tiempo" | "dieta" | "prioridad"
+export type OnboardingStep = "afina" | "canal" | "hogar" | "quien_compra" | "invitar" | "frecuencia" | "cocina" | "tiempo" | "dieta" | "prioridad" | "platos"
 
-/** The web sign-up's numbered steps (OnboardingFlow 1…8; 2 and 6 not asked since 2026-11-03, 7 and 8 PRO-383, lib/onboardingSteps.ts). */
-const NUMBERED_STEPS: OnboardingStep[] = ["hogar", "frecuencia", "cocina", "tiempo", "dieta", "prioridad", "quien_compra", "invitar"]
+/**
+ * The web sign-up's numbered steps (OnboardingFlow 1…10, lib/onboardingSteps.ts).
+ * Asked since 2026-12-11: 1 hogar, 4 cocina, 5 dieta, 9 platos, 10 afina (the
+ * cards). 2, 3, 6, 7 and 8 are gone; their names stay for older windows.
+ */
+const NUMBERED_STEPS: OnboardingStep[] = ["hogar", "frecuencia", "tiempo", "cocina", "dieta", "prioridad", "quien_compra", "invitar", "platos", "afina"]
 
-/** Pure: the step name of onboarding step 1…8. */
+/** Pure: the step name of onboarding step 1…10. */
 export function onboardingStepKey(step: number): OnboardingStep | null {
   return NUMBERED_STEPS[step - 1] ?? null
 }

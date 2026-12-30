@@ -23,15 +23,19 @@ import {
   type WeekTypeDays,
   type AlertsOverview,
   type ShoppingItem,
+  listBuyAs,
 } from '@ona/shared'
 import type { SkillContext, SkillDefinition, SkillResult } from './types.js'
 import { appApiFor, AppApiError, type AppApi } from './appApi.js'
+import { householdDinersOf, rationsWith, servingsForRations } from './mealServings.js'
+import type { DayMenu } from '@ona/shared'
 import { addDays, madridParts, madridWeekStart, mondayOf } from '../madridTime.js'
 import { DAY_PROP, dateLabel, isMenuDayError, menuDayOf, resolveMenuDay, type MenuDay } from './menuDay.js'
 import { env } from '../../config/env.js'
 import { HEALTH_CONSENT_SKILL_REPLY, RELIGION_CONSENT_SKILL_REPLY, saidAllergyReply, whatsappHealthReply } from '../healthConsent.js'
 import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
 import { createDishRecipe, NEW_RECIPE_PROP, NOTE_THEN_RECIPE_HINT } from './dishRecipe.js'
+import { restrictionConflicts } from './restrictionConflicts.js'
 import { repeatNote } from './weekRepeats.js'
 import { compileRestrictions, violatesRestrictions } from '../dietaryRestrictions.js'
 import { withHouseholdRestrictions } from '../householdAllergies.js'
@@ -341,13 +345,31 @@ const setDaySkipped: SkillDefinition = {
   },
 }
 
+/** add_dish with a recipe that breaks an allergy or diet: nothing added, the model asks first (PRO-1476). */
+function restricted(recipe: { id: string; name: string }, conflicts: string[], created: boolean): SkillResult {
+  return {
+    data: { recipeId: recipe.id, recipeName: recipe.name, conflicts },
+    summary: `No he añadido nada: ${created ? `he guardado "${recipe.name}" como receta del hogar, pero ` : `"${recipe.name}" `}no es compatible con sus restricciones (${conflicts.join(', ')}). Avisale y pregunta si aun asi lo quiere; si lo confirma, vuelve a llamar a add_dish con recipeId "${recipe.id}" y confirmRestriction: true.`,
+    uiHint: 'text',
+  }
+}
+
 const addDish: SkillDefinition = {
   name: 'add_dish',
   description:
     'Añade un plato mas a una comida sin quitar los que ya hay (ej. "añade una ensalada a la comida del lunes"). Con recipeName busca esa receta en sus recetas y el catalogo; si no existe y mandas newRecipe (version sencilla estimada), la crea como receta del hogar y la añade, para que sus ingredientes lleguen a la lista de la compra; sin newRecipe, lo añade como nota con su nombre y te dice lo mas parecido que hay. Sin nombre añade uno aleatorio compatible.',
   parameters: {
     type: 'object',
-    properties: { ...dayMealProps, recipeName: { type: 'string' }, recipeId: { type: 'string' }, newRecipe: NEW_RECIPE_PROP },
+    properties: {
+      ...dayMealProps,
+      recipeName: { type: 'string' },
+      recipeId: { type: 'string' },
+      newRecipe: NEW_RECIPE_PROP,
+      confirmRestriction: {
+        type: 'boolean',
+        description: 'Solo true si el usuario ya ha confirmado que quiere ese plato aunque choque con su alergia/dieta (la herramienta te lo habrá avisado).',
+      },
+    },
     required: ['meal'],
   },
   async handler(p, ctx) {
@@ -366,6 +388,9 @@ const addDish: SkillDefinition = {
     if (!p.recipeId && (!recipe || ('approximate' in recipe && recipe.approximate))) {
       // PRO-74: a household recipe (ingredients reach the list); note as fallback.
       const created = await createDishRecipe(ctx.userId, p.recipeName, p.newRecipe)
+      // PRO-1476: a recipe Mimo just created goes through the same check as a named one.
+      const createdConflicts = created && !p.confirmRestriction ? await restrictionConflicts(ctx, created.id) : []
+      if (created && createdConflicts.length > 0) return restricted(created, createdConflicts, true)
       if (created) {
         // A note left by an earlier call for the same dish is replaced, not doubled.
         const dishes = menu.days[t.dayIndex]?.[p.meal]?.dishes ?? []
@@ -386,6 +411,9 @@ const addDish: SkillDefinition = {
       )
     }
     if (!recipe) return text(`No encontre la receta "${p.recipeId}"; no he añadido nada.`)
+    // Allergies / diet are never skipped silently (as swap_meal): only with the user's confirmation.
+    const conflicts = p.confirmRestriction ? [] : await restrictionConflicts(ctx, recipe.id)
+    if (conflicts.length > 0) return restricted(recipe, conflicts, false)
     await api(ctx)('POST', `${path}/dish`, { kind: 'recipe', recipeId: recipe.id })
     return menuDone(
       `Hecho: he añadido "${recipe.name}" a ${where(t, p.meal)}.${reactivatedNote(menu, t)}${repeatNote(menu.days, t.weekStart, t.dayIndex, p.meal, { recipeId: recipe.id, name: recipe.name })}`,
@@ -420,11 +448,15 @@ const removeDish: SkillDefinition = {
 const setMealServings: SkillDefinition = {
   name: 'set_meal_servings',
   description:
-    'Cambia cuantos comensales hay en una comida concreta (ej. "el viernes somos 6 a cenar"). Ajusta las cantidades de la lista de la compra. servings null vuelve al valor por defecto del hogar.',
+    'Cambia cuantos comensales hay en una comida concreta (ej. "el viernes somos 6 a cenar"). Ajusta las cantidades de la lista de la compra. servings null vuelve al valor por defecto del hogar. Si dice raciones en total contando los taperes o las sobras de esa comida ("ponla para 2 raciones, una es el taper de mañana"), pasa rations (2) y no servings: los taperes ya suman su racion. Dile las raciones en total que te devuelvo.',
   parameters: {
     type: 'object',
-    properties: { ...dayMealProps, servings: { type: ['number', 'null'], description: 'Numero de comensales, o null' } },
-    required: ['meal', 'servings'],
+    properties: {
+      ...dayMealProps,
+      servings: { type: ['number', 'null'], description: 'Numero de comensales de esa comida, o null' },
+      rations: { type: 'number', description: 'Raciones en total que se cocinan, con sus taperes y sobras; en vez de servings' },
+    },
+    required: ['meal'],
   },
   async handler(p, ctx) {
     const t = target(p.day, p.dayIndex, p.nextWeek)
@@ -433,12 +465,32 @@ const setMealServings: SkillDefinition = {
     if (bad) return text(bad)
     const menu = await loadMenu(ctx, t.weekStart)
     if (!menu) return NO_MENU(t.weekStart)
-    await api(ctx)('PATCH', slotPath(menu.id, t.dayIndex, p.meal), { servings: p.servings ?? null })
+    const days = menu.days as unknown as DayMenu[]
+    const household = await householdDinersOf(ctx)
+    const rations = typeof p.rations === 'number' && p.rations >= 1 ? Math.round(p.rations) : null
+    if (rations == null && p.servings === undefined) return text('Falta servings (comensales, o null) o rations (raciones en total); no he cambiado nada.')
+    let servings: number | null = p.servings ?? null
+    if (rations != null) {
+      const found = servingsForRations(days, t.dayIndex, p.meal, rations, household)
+      if ('min' in found) {
+        return text(
+          `No he cambiado nada: de ${where(t, p.meal)} salen ya sus taperes y sobras, y como minimo son ${found.min} raciones en total. Si quiere ${rations}, quita antes un taper o unas sobras.`,
+        )
+      }
+      servings = found.servings
+    }
+    await api(ctx)('PATCH', slotPath(menu.id, t.dayIndex, p.meal), { servings })
+    // PRO-1525: say the rations the recipe opens at, tápers and leftovers included.
+    const diners = servings ?? household
+    const total = rationsWith(days, t.dayIndex, p.meal, servings, household)
+    const extra = total > diners ? `; con sus taperes y sobras, se cocinan ${total} raciones en total (${diners} para ese dia y ${total - diners} para guardar)` : ''
     return menuDone(
-      p.servings == null
-        ? `Hecho: ${where(t, p.meal)} vuelve a los comensales por defecto.`
-        : `Hecho: ${where(t, p.meal)} queda para ${p.servings} personas.`,
-      changed(t, p.meal, { servings: p.servings ?? null }),
+      rations != null
+        ? `Hecho: ${where(t, p.meal)} queda en ${total} raciones en total${total > diners ? `: ${diners} para ese dia y ${total - diners} para taperes y sobras` : ''}.`
+        : servings == null
+          ? `Hecho: ${where(t, p.meal)} vuelve a los comensales por defecto${extra}.`
+          : `Hecho: ${where(t, p.meal)} queda para ${servings} personas${extra}.`,
+      changed(t, p.meal, { servings, rations: total }),
     )
   },
 }
@@ -776,7 +828,7 @@ const addFreezerDish: SkillDefinition = {
 // ─── Shopping list ───────────────────────────────────────────────
 
 type ListItem = Pick<ShoppingItem, 'id' | 'name'> &
-  Partial<Pick<ShoppingItem, 'ingredientId' | 'quantity' | 'unit' | 'aisle' | 'checked' | 'inStock' | 'kind' | 'haveQuantity' | 'skipped' | 'menuQuantity' | 'amountText' | 'weeks'>>
+  Partial<Pick<ShoppingItem, 'ingredientId' | 'quantity' | 'unit' | 'aisle' | 'checked' | 'inStock' | 'kind' | 'haveQuantity' | 'skipped' | 'menuQuantity' | 'amountText' | 'manualParts' | 'manualExtra' | 'weeks'>>
 interface ListDoc { id: string; items: ListItem[] }
 // The rolling list /shopping shows (today → next Sunday): menu items, staples
 // and manual items, with their checked / inStock state.
@@ -788,13 +840,23 @@ const fromMenu = (i: ListItem) => i.kind !== 'manual' && i.kind !== 'staple' && 
 
 /** "Tomate (1 kg)", "Huevos (12 unidades)", "Leche" (1 unidad says nothing). */
 export function itemLabel(i: ListItem): string {
+  // PRO-1092: a hand line joined into this one is said, so Mimo knows where it went.
+  if (i.manualParts?.length) {
+    const label = itemLabel({ ...i, manualParts: undefined, manualExtra: undefined })
+    return i.manualExtra ? `${label} + ${i.manualExtra} (apuntado a mano)` : `${label} (incluye lo apuntado a mano)`
+  }
   const name = prettyName(i.name)
   if (i.amountText) return `${name} (${i.amountText})`
   // Part of it already bought or at home for an earlier menu (PRO-199): say only the rest.
   if (i.quantity && i.unit && i.haveQuantity && i.haveQuantity > 0) {
     return `${name} (faltan ${formatQty(Math.max(0, i.quantity - i.haveQuantity), i.unit)}; ya tienes ${formatQty(i.haveQuantity, i.unit)})`
   }
-  if (!i.quantity || !i.unit || (i.unit === 'u' && i.quantity === 1)) return name
+  // PRO-1307: «1 unidad» was left out, so Mimo read «brócoli, puerro» with no amount.
+  // Only a line typed by hand (no amount is stored as 1 u) goes without one.
+  if (!i.quantity || !i.unit || (!i.ingredientId && i.unit === 'u' && i.quantity === 1)) return name
+  // Garlic in heads, mushrooms in trays (PRO-1307): «Ajo (4 cabezas, 35 dientes)».
+  const buyAs = i.ingredientId ? listBuyAs(i.name, i.quantity, i.unit) : null
+  if (buyAs) return `${name} (${buyAs.pieces}, ${buyAs.counted ?? formatQty(i.quantity, i.unit)})`
   return `${name} (${formatQty(i.quantity, i.unit)})`
 }
 

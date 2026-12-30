@@ -4,6 +4,7 @@
   "etiquetas": [
     "gluten",
     "lactosa",
+    "leche",
     "huevo",
     "frutos_secos",
     "cacahuetes",
@@ -165,11 +166,28 @@
     {
       "ingrediente": "leche sin lactosa",
       "alergenos": [
-        "lactosa"
+        "leche"
       ],
       "grupo": "Lácteos",
-      "por": "PRO-193, PRO-332 y Cocina 2026-11-12 (helados)",
-      "nota": "«Sin lactosa» sigue siendo leche: la proteína de la leche está."
+      "por": "PRO-193, PRO-332, PRO-1538 y Cocina 2026-11-12 (helados)",
+      "nota": "«Sin lactosa» sigue siendo leche: la proteína de la leche está (alergia a la leche), la lactosa no (PRO-1538)."
+    },
+    {
+      "ingrediente": "Queso rallado sin lactosa",
+      "alergenos": [
+        "leche"
+      ],
+      "grupo": "Lácteos",
+      "por": "PRO-1538 (hogares de prueba, la lasaña del recién llegado, 2026-12-24)"
+    },
+    {
+      "ingrediente": "bechamel sin lactosa",
+      "alergenos": [
+        "gluten",
+        "leche"
+      ],
+      "grupo": "Lácteos",
+      "por": "PRO-1538"
     },
     {
       "ingrediente": "yogur natural",
@@ -575,6 +593,44 @@
       "por": "PRO-61, PRO-193 y Cocina 2026-11-12 (freekeh)"
     },
     {
+      "ingrediente": "Harina de arroz o de maíz (sin gluten)",
+      "alergenos": [],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1476 (hogares de prueba, el katsu de 2026-12-14)"
+    },
+    {
+      "ingrediente": "Panko sin gluten",
+      "alergenos": [],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1476 (hogares de prueba, el katsu de 2026-12-14)"
+    },
+    {
+      "ingrediente": "Ketchup sin gluten",
+      "alergenos": [],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1476 (hogares de prueba, el katsu de 2026-12-14)"
+    },
+    {
+      "ingrediente": "Salsa Worcestershire sin gluten",
+      "alergenos": [
+        "pescado"
+      ],
+      "dudas": [
+        "sulfitos"
+      ],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1476 (hogares de prueba, el katsu de 2026-12-14)",
+      "nota": "Sin gluten, pero lleva anchoa; los sulfitos dependen de la marca."
+    },
+    {
+      "ingrediente": "Tamari sin gluten",
+      "alergenos": [
+        "soja"
+      ],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1476 (hogares de prueba, el katsu de 2026-12-14)"
+    },
+    {
       "ingrediente": "copos de avena",
       "alergenos": [
         "gluten"
@@ -597,6 +653,68 @@
       ],
       "grupo": "Sin gluten y cereales",
       "por": "PRO-61, PRO-193 y Cocina 2026-11-12 (freekeh)"
+    },
+    {
+      "ingrediente": "hojas de brick",
+      "alergenos": [
+        "gluten"
+      ],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1334 y Cocina 2026-11-25 (Brick de huevo)"
+    },
+    {
+      "ingrediente": "pasta filo",
+      "alergenos": [
+        "gluten"
+      ],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1334 y Cocina 2026-11-25 (Brick de huevo)"
+    },
+    {
+      "ingrediente": "masa filo",
+      "alergenos": [
+        "gluten"
+      ],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1334 y Cocina 2026-11-25 (Brick de huevo)"
+    },
+    {
+      "ingrediente": "kataifi",
+      "alergenos": [
+        "gluten"
+      ],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1334 y Cocina 2026-11-25 (Brick de huevo)"
+    },
+    {
+      "ingrediente": "orzo",
+      "alergenos": [
+        "gluten"
+      ],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1334 y Cocina 2026-11-25 (Brick de huevo)"
+    },
+    {
+      "ingrediente": "penne",
+      "alergenos": [
+        "gluten"
+      ],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1334 y Cocina 2026-11-25 (Brick de huevo)"
+    },
+    {
+      "ingrediente": "obleas para gyozas",
+      "alergenos": [
+        "gluten"
+      ],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1334 y Cocina 2026-11-25 (Brick de huevo)"
+    },
+    {
+      "ingrediente": "penne sin gluten",
+      "alergenos": [],
+      "grupo": "Sin gluten y cereales",
+      "por": "PRO-1334 y Cocina 2026-11-25 (Brick de huevo)"
     },
     {
       "ingrediente": "pan de molde",
@@ -1952,8 +2070,9 @@
       "ingrediente": "chorizo oreado sin lactosa",
       "alergenos": [],
       "grupo": "Comprados hechos: según la marca (PRO-1407)",
-      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01)",
+      "por": "PRO-1407 (Cocina, cruce de las 482 recetas, 2026-12-01); PRO-1538: sin lactosa puede llevar caseinato (leche)",
       "dudas": [
+        "leche",
         "soja",
         "sulfitos"
       ]

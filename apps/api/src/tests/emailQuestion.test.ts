@@ -78,7 +78,7 @@ describe('planEmailQuestion', () => {
   it('keeps out each of the five cases and counts why', () => {
     const plan = planEmailQuestion(group(), ctx())
     expect(plan.recipients.map((r) => r.householdId)).toEqual(['h-ok-1', 'h-ok-never'])
-    expect(plan.excluded).toEqual({ activo: 2, interna: 1, prueba: 1, suspendida: 1, baja: 1, ya_enviada: 0 })
+    expect(plan.excluded).toEqual({ activo: 2, interna: 1, prueba: 1, suspendida: 1, baja: 1, sin_confirmar: 0, ya_enviada: 0 })
   })
 
   it.each([

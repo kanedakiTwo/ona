@@ -23,7 +23,7 @@ test('a fixed breakfast set in «Tu semana tipo» goes into the generated week',
   await page.getByRole('button', { name: 'Desayuno' }).click()
   await page.getByTestId('wt-cell-0-breakfast').click()
   const panel = page.getByTestId('wt-panel')
-  await panel.getByRole('button', { name: 'Hay desayuno este día' }).click()
+  await panel.getByRole('group', { name: '¿Desayunáis en casa?' }).getByRole('button', { name: 'Sí', exact: true }).click()
   await panel.getByRole('button', { name: 'Añadir' }).click()
   const picker = page.getByTestId('wt-picker')
   await picker.getByRole('button', { name: 'Algo fijo sin receta' }).click()
@@ -35,9 +35,12 @@ test('a fixed breakfast set in «Tu semana tipo» goes into the generated week',
   await picker.getByLabel('Unidad 2', { exact: true }).selectOption('g')
   await picker.getByRole('button', { name: /Poner «Yogur con cereales»/ }).click()
   await expect(panel.getByRole('button', { name: 'Quitar Yogur con cereales' })).toBeVisible()
-  // The same every other day.
+  // The same every other day. The grid shows each copy at once (optimistic);
+  // wait for its save, or the week below can be generated before the last one.
   for (const day of ['martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']) {
+    const saved = page.waitForResponse((r) => r.url().includes('/households/me/week-type/') && r.request().method() === 'PUT')
     await panel.getByRole('button', { name: `Copiar al ${day}` }).click()
+    expect((await saved).ok()).toBe(true)
   }
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('wt-cell-6-breakfast')).toHaveAttribute('aria-label', 'Domingo, desayuno: Yogur con cereales')

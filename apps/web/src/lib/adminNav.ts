@@ -3,13 +3,14 @@
  * items) and `/admin/[[...seccion]]`. Each area has its own URL so the
  * sidebar can mark the active one from the pathname alone.
  */
-export type AdminArea = "catalogo" | "recetas" | "usuarios" | "invitaciones" | "lista-espera" | "newsletter" | "opiniones" | "pregunta-whatsapp" | "pregunta-correo" | "funciones" | "auditoria" | "voz"
+export type AdminArea = "catalogo" | "recetas" | "usuarios" | "invitaciones" | "plazas" | "lista-espera" | "newsletter" | "opiniones" | "pregunta-whatsapp" | "pregunta-correo" | "funciones" | "auditoria" | "voz"
 
 export const ADMIN_AREAS: Array<{ area: AdminArea; href: string; label: string }> = [
   { area: "catalogo", href: "/admin", label: "Catálogo" },
   { area: "recetas", href: "/admin/recetas", label: "Recetas pendientes" },
   { area: "usuarios", href: "/admin/usuarios", label: "Usuarios" },
   { area: "invitaciones", href: "/admin/invitaciones", label: "Invitaciones" },
+  { area: "plazas", href: "/admin/plazas", label: "Plazas regaladas" },
   { area: "lista-espera", href: "/admin/lista-espera", label: "Lista de espera" },
   { area: "newsletter", href: "/admin/newsletter", label: "Newsletter" },
   { area: "opiniones", href: "/admin/opiniones", label: "Opiniones" },

@@ -8,7 +8,8 @@
  *
  * - **first** — households that signed up before it: while `GET
  *   /taste/repertoire/status` says neither done nor dismissed. «Contárselo»
- *   opens /repertorio; «Ahora no» closes it for good.
+ *   opens /repertorio (with `?week=`, the menu week it was opened from);
+ *   «Ahora no» closes it for good.
  * - **more** — «¿Añadimos más platos de los que cocináis?», every so often
  *   by use (`status.more`, the API's `repertoireAskAgain`): «Ver platos»
  *   opens /repertorio?mas=1 (the cards without the open question); «Ahora
@@ -57,7 +58,14 @@ const COPY: Record<RepertoireOfferKind, { title: string; body: string; cta: stri
   },
 }
 
-export function RepertoireMenuCard() {
+/** Pure: the card's link, with the menu week it was opened from (the way back lands on it, not on today's). */
+export function repertoireHref(kind: RepertoireOfferKind, weekStart?: string): string {
+  const base = COPY[kind].href
+  if (!weekStart) return base
+  return `${base}${base.includes("?") ? "&" : "?"}week=${weekStart}`
+}
+
+export function RepertoireMenuCard({ weekStart }: { weekStart?: string } = {}) {
   const qc = useQueryClient()
   const offer = useRepertoireOffer()
   const dismiss = useMutation({
@@ -86,7 +94,7 @@ export function RepertoireMenuCard() {
       </div>
       <div className="flex items-center gap-2">
         <Link
-          href={copy.href}
+          href={repertoireHref(offer.kind, weekStart)}
           className="flex min-h-[48px] flex-1 items-center justify-center rounded-full bg-ink text-[15px] font-medium text-cream"
         >
           {copy.cta}

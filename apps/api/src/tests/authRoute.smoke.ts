@@ -78,6 +78,21 @@ describe('auth route smoke', () => {
     expect(user.role).toBe('admin')
   })
 
+  it.skipIf(!reachable)('an account made with a REVIEWER_EMAILS email is a revisora from sign-up, not from the next login', async () => {
+    // `smoke-yaya@test.local` is in REVIEWER_EMAILS (test-smoke.sh, ci.yml).
+    const r = await fetch(`${API_URL}/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: `yaya_${Date.now()}`, email: 'smoke-yaya@test.local', password: 'pw12345678', ageConfirmed: true }),
+    })
+    expect([201, 409]).toContain(r.status) // 409 if an earlier run on this database made it
+    if (r.status !== 201) return
+    const { user, token } = await r.json()
+    expect(user.role).toBe('reviewer')
+    const mesa = await fetch(`${API_URL}/mesa/recetas`, { headers: { Authorization: `Bearer ${token}` } })
+    expect(mesa.status).toBe(200)
+  })
+
   it.skipIf(!reachable)('POST /register without «Tengo 14 años o más» is a 400 (PRO-23)', async () => {
     const u = `age_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
     const base = { username: u, email: `${u}@test.local`, password: 'pw12345678' }

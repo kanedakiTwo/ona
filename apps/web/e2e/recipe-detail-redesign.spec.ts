@@ -113,11 +113,13 @@ test('recipe detail: tabs, sticky cook bar, no tab bar, min-servings under Notas
   const barBox = await bar.boundingBox()
   expect(lastStep!.y + lastStep!.height).toBeLessThanOrEqual(barBox!.y)
 
-  // Notas holds "Tus notas", including the minimum-servings control.
+  // Notas holds "Tus notas"; the minimum-servings question is behind «Más opciones».
   await notesTab.click()
   const notesPanel = page.getByRole('tabpanel', { name: /notas/i })
   await expect(notesPanel.getByText('Tus notas')).toBeVisible()
-  await expect(notesPanel.getByRole('button', { name: /siempre la cocino para más gente/i })).toBeVisible()
+  await expect(notesPanel.getByText('¿La haces siempre en cantidad para guardar?')).toHaveCount(0)
+  await notesPanel.getByRole('button', { name: 'Más opciones', exact: true }).click()
+  await expect(notesPanel.getByText('¿La haces siempre en cantidad para guardar?')).toBeVisible()
   await expect(notesPanel.getByRole('button', { name: /marcar como cocinada/i })).toBeVisible()
   // The tab is kept in the URL so a reload reopens it.
   await expect(page).toHaveURL(/#notas$/)

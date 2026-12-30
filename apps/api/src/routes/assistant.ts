@@ -8,7 +8,7 @@ import type { ChatMessage } from '../services/assistant/types.js'
 import { BUDGET_WARNING_LINE, checkAdvisorBudget, crossesBudgetWarning, recordAdvisorUsage } from '../services/advisorBudget.js'
 import { spendCapStatus } from '../services/spendCap.js'
 import { capHitThisMonth, recordCapHit, type CapKind } from '../services/capHits.js'
-import { asksSomething, capCredits, capNoticeApp, capNoticeAppShort, reachesCap } from '../services/capNotice.js'
+import { UNCONFIRMED_WARNING_LINE, asksSomething, capCredits, capNoticeApp, capNoticeAppShort, capNoticeUnconfirmed, reachesCap } from '../services/capNotice.js'
 import { API_SALDO_REPLY, API_SALDO_TYPE, noteApiBalanceError } from '../services/apiSaldo.js'
 import { requirePaidPlan } from '../services/accountAccess.js'
 import { asc, eq } from 'drizzle-orm'
@@ -192,8 +192,15 @@ async function chatTurn(req: AuthRequest, res: import('express').Response): Prom
         // PRO-1090: the first time this month, a cap_hits row (admins
         // excluded) — PRO-1302: and the whole notice; after that, one line.
         const first = await recordCapHit({ userId, cap: capped.cap, spentEur: capped.spentEur, capEur: capped.capEur, channel: 'app' })
+        const credits = capCredits(capped.cap, capped.capEur)
         res.status(429).json({
-          error: first ? capNoticeApp(capCredits(capped.cap, capped.capEur)) : capNoticeAppShort(capCredits(capped.cap, capped.capEur)),
+          // Correo comprobado: the unconfirmed cap says how to get the plan's, every time.
+          error:
+            capped.cap === 'asistente' && budget.unconfirmed
+              ? capNoticeUnconfirmed(credits)
+              : first
+                ? capNoticeApp(credits)
+                : capNoticeAppShort(credits),
           code: capped.code,
           spentEur: Math.round(capped.spentEur * 100) / 100,
           capEur: capped.capEur,
@@ -286,11 +293,12 @@ async function chatTurn(req: AuthRequest, res: import('express').Response): Prom
         const spentEur = capped?.spentEur ?? (budget.spentMicros + added) / 1_000_000
         const cap = capped?.cap ?? 'asistente'
         if (await recordCapHit({ userId, cap, spentEur, capEur, channel: 'app' }, db)) {
-          response.message = `${response.message}\n\n${capNoticeApp(capCredits(cap, capEur))}`
+          const notice = cap === 'asistente' && budget.unconfirmed ? capNoticeUnconfirmed(capCredits(cap, capEur)) : capNoticeApp(capCredits(cap, capEur))
+          response.message = `${response.message}\n\n${notice}`
         }
       } else if (crossesBudgetWarning(budget.spentMicros, added, budget.budgetMicros)) {
         // 18-nov: the turn that takes the month past 80 % of the cap says so, once.
-        response.message = `${response.message}\n\n${BUDGET_WARNING_LINE}`
+        response.message = `${response.message}\n\n${budget.unconfirmed ? UNCONFIRMED_WARNING_LINE : BUDGET_WARNING_LINE}`
       }
     } catch (e) {
       console.warn('[assistant] recordAdvisorUsage failed (continuing):', e)

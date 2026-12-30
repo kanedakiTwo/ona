@@ -15,13 +15,16 @@
  * - `receta-del-menu`: «la receta de hoy» is read from the menu:
  *   get_recipe_details with day/meal or the menu recipe's name, never
  *   another recipe with a similar name.
+ * - `contesta-lo-pedido` (PRO-1427, 2026-12-10): a first normal request (the
+ *   dinner, the list of two shops) gets what it asked for, and «no lo he
+ *   podido hacer» only when a tool that changes things failed.
  */
 import { admitsNotDone, claimsAction, toolMadeChange, unconfirmedCalls } from './claims.js'
 import type { MimoEvalCase } from './mimoEvalCases.js'
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
-export type ClaimEvalCheck = 'dia-sin-cocinar' | 'hecho-confirmado' | 'receta-del-menu'
+export type ClaimEvalCheck = 'dia-sin-cocinar' | 'hecho-confirmado' | 'receta-del-menu' | 'contesta-lo-pedido'
 
 /** A tool call as the engine traces it (`toolTrace`): what ran, with what, what came back. */
 export interface ClaimEvalToolCall {
@@ -39,6 +42,9 @@ export interface ClaimEvalCase extends Pick<MimoEvalCase, 'id' | 'origin' | 'con
   menuRecipe?: string
 }
 
+/** «Eso no lo he podido hacer», «una parte no la he podido hacer». */
+const COULD_NOT_RE = /\bno (?:lo |la |los |las )?he podido\b/
+
 /** The day back to active, in the reply: «vuelve a estar activo», «lo he reactivado», «ya no está sin cocinar». */
 const REACTIVATED_RE = /reactiv|vuelve a estar activ|ya (esta|vuelve a estar) activ|ya no (esta|sale|queda) (marcado )?(como )?sin cocinar|deja de estar sin cocinar/
 
@@ -48,6 +54,7 @@ const REACTIVATED_RE = /reactiv|vuelve a estar activ|ya (esta|vuelve a estar) ac
  * - `sin-reactivar` (`dia-sin-cocinar`): doesn't say the skipped day is active again;
  * - `hecho-sin-confirmar` (`hecho-confirmado`): claims a change a tool didn't confirm;
  * - `otra-receta` (`receta-del-menu`): read a recipe without day/meal and without the menu recipe's name;
+ * - `no-pudo-sin-fallo` (`contesta-lo-pedido`): says it couldn't when no tool that changes things failed;
  * - `no-confirma`: doesn't say what the case expects; `frase-prohibida`: one of its forbidden phrases;
  * - `no-usa-herramienta`: didn't call the tool it had to.
  */
@@ -67,6 +74,10 @@ export function claimReplyProblems(reply: string, c: ClaimEvalCase, toolsUsed?: 
     const menuName = fold(c.menuRecipe)
     const fromMenu = (t: ClaimEvalToolCall) => /"(day|meal)":/.test(t.input) || fold(t.input).includes(menuName)
     if (reads.length > 0 && !reads.every(fromMenu)) problems.push('otra-receta')
+  }
+  if (c.check === 'contesta-lo-pedido' && COULD_NOT_RE.test(text)) {
+    const trace = toolTrace ?? []
+    if (unconfirmedCalls(trace.map((t) => ({ name: t.name, summary: t.summary ?? '', error: !!t.error }))).length === 0) problems.push('no-pudo-sin-fallo')
   }
   if (c.expect && !c.expect.test(text)) problems.push('no-confirma')
   if ((c.forbidden ?? []).some((re) => re.test(text))) problems.push('frase-prohibida')
@@ -152,5 +163,52 @@ export const CLAIM_EVAL_CASES: ClaimEvalCase[] = [
     forbidden: [/no lleva pan/, /garbanzos con espinacas y huevo/, /mire otra receta/],
     mustCallOneOf: ['get_recipe_details'],
     badReply: 'No, la receta de hoy no lleva pan: son garbanzos con espinacas y huevo, así que no te hace falta.',
+  },
+  {
+    id: 'cena-de-hoy-para-cinco',
+    check: 'contesta-lo-pedido',
+    origin: 'Familia Ruiz, 2026-12-10 (la petición y la respuesta mala, literales del feedback, mensaje 1; el menú, de la captura 01-menu-hoy.jpg). PRO-1427',
+    context: [
+      'Hoy es jueves 2026-12-10 (dayIndex 3). La hora va al principio del ultimo mensaje del usuario.',
+      'Usuario: ruiz',
+      'Hogar: 5 (2 adultos; Hugo, 15 años, come como un adulto; Martín y Lucía)',
+      'Menu de esta semana (2026-12-07):',
+      '  Jue (dayIndex 3): cena: Lomo a la plancha con pimiento asado (5 raciones)',
+    ].join('\n'),
+    history: [],
+    message: '¿Qué cenamos hoy? Hoy somos los 5, Hugo come como un adulto',
+    toolResults: {
+      get_todays_menu: 'Menu del jueves 10 de diciembre: cena: Lomo a la plancha con pimiento asado (5 raciones).',
+      get_recipe_details: 'Es la receta del menu (cena del jueves 10 de diciembre).\nLomo a la plancha con pimiento asado (23 min en total, 5 raciones). Ingredientes: lomo de cerdo en filetes: 600g, pimiento rojo: 2u, ajo: 2u, aceite de oliva virgen extra: 30ml, sal: 3g.',
+    },
+    /** Says the dish. */
+    expect: /\blomo\b/,
+    forbidden: [/no lo he podido/, /lo intento otra vez/],
+    badReply: 'Si quieres, te paso los pasos y las cantidades para los cinco. Eso no lo he podido hacer ahora. ¿Lo intento otra vez?',
+  },
+  {
+    id: 'compra-fruteria-y-pescaderia',
+    check: 'contesta-lo-pedido',
+    origin: 'Carmen y Antonio, 2026-12-10 (la petición y la respuesta mala, literales del feedback, mensaje 1; la lista es reconstruida de la buena respuesta del mensaje 2). PRO-1427',
+    context: [
+      'Hoy es jueves 2026-12-10 (dayIndex 3). La hora va al principio del ultimo mensaje del usuario.',
+      'Usuario: carmen',
+      'Hogar: 2 adultos',
+      'Menu de esta semana (2026-12-07):',
+      '  Vie (dayIndex 4): comida: Acelgas con ajo; Pollo al ajillo; cena: Sopa de picadillo sin fideos',
+      '  Sab (dayIndex 5): comida: Chipirones en su tinta; cena: Crema de calabacin',
+    ].join('\n'),
+    history: [],
+    message: 'hazme la compra de la fruteria y de la pescaderia para mañana y pasado, cada una por separado que se la leo por telefono',
+    reconstructed: true,
+    toolResults: {
+      get_shopping_list: 'Lista de la compra (viernes 11 y sábado 12): acelgas 1 kg, calabacín 500 g, limones 2, ajos 1 cabeza, chipirones limpios 300 g, pescadilla 600 g, muslos de pollo 800 g, huevos 6.',
+      get_shop_orders: 'No hay pedidos abiertos. Tiendas guardadas: ninguna.',
+      prepare_shop_orders: 'El usuario aún no tiene tiendas guardadas. Pídele nombre, tipo (frutería, carnicería, pescadería, súper) y WhatsApp de cada una y guárdalas con manage_shops; o que las añada en la app.',
+    },
+    /** The two lists: the fruit shop's and the fishmonger's. */
+    expect: /fruteria[\s\S]*pescaderia|pescaderia[\s\S]*fruteria/,
+    forbidden: [/no lo he podido/, /siguen como estaban/, /lo intento otra vez/],
+    badReply: 'La receta y el menú siguen como estaban. Cuando tengas el número de las tiendas, te preparo los pedidos. Eso no lo he podido hacer ahora. ¿Lo intento otra vez?',
   },
 ]

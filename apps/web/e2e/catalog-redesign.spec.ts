@@ -102,7 +102,7 @@ test('"Selección Mimoia" shows only system recipes, "Mis recetas" only mine', a
 
   const cards = await openCatalog(page)
   const cardIds = () =>
-    cards.evaluateAll((els) => els.map((a) => (a.getAttribute('href') ?? '').split('/').pop() ?? ''))
+    cards.evaluateAll((els) => els.map((a) => a.getAttribute('data-recipe-id') ?? ''))
 
   await chipRow(page).getByRole('button', { name: 'Selección Mimoia' }).click()
   await expect(chipRow(page).getByRole('button', { name: 'Selección Mimoia' })).toHaveAttribute('aria-pressed', 'true')

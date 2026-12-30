@@ -97,3 +97,20 @@ export function asksSomething(text: string | null | undefined): boolean {
   const lines = (text ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
   return (lines.at(-1) ?? '').includes('?')
 }
+
+/**
+ * Correo comprobado (specs/auth.md): the unconfirmed account's cap
+ * (`MIMO_UNCONFIRMED_CREDITS`) is used up. It isn't the month's: confirming
+ * the email gives the plan's, so the notice says how, every time.
+ */
+export function capNoticeUnconfirmed(credits: number | null): string {
+  const n = credits != null ? `los ${formatMimoCredits(credits)} créditos` : 'los créditos'
+  return [
+    `Has usado ${n} de Mimo que tienes hasta confirmar tu correo.`,
+    'Pulsa «Confirma tu correo» en el correo de bienvenida (o «Reenviar» en el aviso del menú) y tendrás todos los de tu plan.',
+    'El menú y la lista los tienes siempre en Menú y en Compra.',
+  ].join(' ')
+}
+
+/** The 80 % line for an unconfirmed account. */
+export const UNCONFIRMED_WARNING_LINE = 'Te quedan pocos créditos de Mimo. Confirma tu correo (el botón del correo de bienvenida) y tendrás todos los de tu plan.'

@@ -79,7 +79,7 @@ function seedRandom(seed: number) {
 }
 
 function weekRecipeIds(): string[] {
-  const thirty = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, { mode: 'total' as const, minutes: 30 }]))
+  const thirty = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, { total: 30 }]))
   const { days } = buildRandomMenu(
     defaultTemplate(), catalogue, 'autumn', [], new Set(), {}, undefined, undefined, undefined, [], owned, thirty,
   )
@@ -133,7 +133,7 @@ describe('matchRecipes: only appliances filter (PRO-1140)', () => {
 })
 
 describe('the household of 5 appliances over the catalogue', () => {
-  const opts: MatcherOptions = { ...base, availableEquipment: owned, timeBudget: { mode: 'total', minutes: 30 } }
+  const opts: MatcherOptions = { ...base, availableEquipment: owned, timeBudget: { total: 30 } }
 
   it('keeps at least 60 recipes within 30 minutes (the old rule kept almost none)', () => {
     expect(matchRecipes(catalogue, opts).length).toBeGreaterThanOrEqual(60)

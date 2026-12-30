@@ -70,7 +70,7 @@ const JOB: ImportJobRow = {
 function fakes(over: Partial<CatalogReviewDeps> = {}) {
   const deps = {
     adminAuth: [asAdmin],
-    loadDrafts: vi.fn(async () => ({ pending: 0, batches: [] })),
+    loadDrafts: vi.fn(async () => ({ pending: 0, batches: [], mesaMirar: [] })),
     publishDraft: vi.fn(async (id: string) => ({ ok: true as const, id, name: 'Guiso', batch: 'cocina-01', wishesCovered: 1 })),
     discardDraft: vi.fn(async (id: string) => ({ ok: true as const, id, name: 'Guiso', batch: 'cocina-01' })),
     restoreDraft: vi.fn(async (id: string) => ({ ok: true as const, id, name: 'Guiso', batch: 'cocina-01' })),
@@ -177,7 +177,7 @@ describe('drafts', () => {
     const { base, deps } = await app()
     const r = await fetch(`${base}/admin/catalog-drafts`)
     expect(r.status).toBe(200)
-    expect(await r.json()).toEqual({ pending: 0, batches: [] })
+    expect(await r.json()).toEqual({ pending: 0, batches: [], mesaMirar: [] })
     expect(deps.loadDrafts).toHaveBeenCalledOnce()
   })
 

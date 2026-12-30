@@ -112,12 +112,13 @@ import { isBookRecipe, loadSitemapRecipes } from '../services/recipeSeo.js'
 import { loadRecipeSideUses, setSideSkipped } from '../services/recipeSides.js'
 import { loadBaseInfo, loadRecipeBaseUses, setBaseChoice } from '../services/recipeBases.js'
 import { recheckMenusForRecipe } from '../services/menuRecipeRecheck.js'
+import { moveMenusToCopy, originalOnMenu } from '../services/recipeCopyMenu.js'
 import { ingredientMarksOf } from '../services/ingredientRoles.js'
 import { z } from 'zod'
 import { estimateRecipeTimes } from '../services/catalogRecipeTimes.js'
 import { TIMES_ESTIMATED_TAG } from '../services/householdRecipeTimes.js'
 import { requireSpendCapacity } from '../middleware/spendCap.js'
-import { requireRecipeId } from '../middleware/recipeId.js'
+import { requireRecipeId, resolveRecipeRef } from '../middleware/recipeId.js'
 import { ingredientIdsNamed, loadSeasonalProduce, madridMonth } from '../services/seasonalProduce.js'
 
 const router = Router()
@@ -198,6 +199,8 @@ interface RecipeRow {
   fridgeDays?: number | null
   /** PRO-220 (migration 0071); absent on pre-migration rows. */
   advancePrep?: Array<{ text: string; hoursBefore: number }> | null
+  /** PRO-1116: the reviewer's findings kept on the last save (home recipes). */
+  reviewNotes?: Array<{ code: string; message: string; path?: string }> | null
   nutritionPerServing: Recipe['nutritionPerServing']
   /** PRO-176 (migration 0065); absent on pre-migration rows. */
   nutritionIncomplete?: boolean | null
@@ -332,6 +335,8 @@ interface IngredientRow {
   recipeId: string
   ingredientId: string
   ingredientName: string
+  /** The catalogue row's stored tags (PRO-1538: `effectiveAllergens`). */
+  ingredientAllergenTags: string[] | null
   section: string | null
   quantity: number
   unit: string
@@ -418,9 +423,11 @@ function toDetailRecipe(
     equipment: row.equipment ?? [],
     // Stored union + what the ingredient names say today (PRO-61): fixes
     // stale unions like «Harina de fuerza» without gluten, with no DB write.
-    allergens: effectiveAllergens(row.allergens, ings.map((i) => i.ingredientName)),
+    // PRO-1538: with each row's stored tags, a `lactosa` only «Leche sin
+    // lactosa» put there reads `leche`.
+    allergens: effectiveAllergens(row.allergens, ings.map((i) => i.ingredientName), ings.map((i) => i.ingredientAllergenTags)),
     // PRO-1407: what depends on the brand («Revisa la etiqueta» on the ficha).
-    allergenDoubts: recipeAllergenDoubts(row.allergens, ings.map((i) => i.ingredientName)),
+    allergenDoubts: recipeAllergenDoubts(row.allergens, ings.map((i) => i.ingredientName), ings.map((i) => i.ingredientAllergenTags)),
     nutritionPerServing: row.nutritionPerServing ?? null,
     nutritionIncomplete: row.nutritionIncomplete === true,
     tags: publicTagsOf(row),
@@ -466,6 +473,8 @@ function withEditorFields(recipe: Recipe, row: RecipeRow): Recipe {
   if (row.tips != null) out.tips = row.tips
   if (row.substitutions != null) out.substitutions = row.substitutions
   if (row.storage != null) out.storage = row.storage
+  // PRO-1116: what the reviewer found on the last save («Revisa: …»).
+  if (row.reviewNotes?.length) out.reviewNotes = row.reviewNotes
   return out
 }
 
@@ -479,6 +488,7 @@ async function fetchIngredientsForRecipes(recipeIds: string[]): Promise<Ingredie
       recipeId: recipeIngredients.recipeId,
       ingredientId: recipeIngredients.ingredientId,
       ingredientName: ingredients.name,
+      ingredientAllergenTags: ingredients.allergenTags,
       section: recipeIngredients.section,
       quantity: recipeIngredients.quantity,
       unit: recipeIngredients.unit,
@@ -702,7 +712,7 @@ router.get('/recipes/seasonal-produce', async (req, res) => {
 })
 
 // GET /recipes/sitemap — the catalogue recipes `sitemap.xml` lists (PRO-1077):
-// published Mimoia recipes without the book ones (D-104), `[{ id, updatedAt }]`.
+// published Mimoia recipes without the book ones (D-104), `[{ id, name, updatedAt }]`.
 // Public. **Must be declared before `/recipes/:id`.**
 router.get('/recipes/sitemap', async (_req, res) => {
   try {
@@ -746,7 +756,7 @@ router.get('/recipes/with-what-i-have', authMiddleware, async (req: AuthRequest,
 // Anonymous callers can only fetch system recipes (`authorId IS NULL`);
 // requesting another user's recipe returns 404 (same shape as "not found"
 // so we don't leak the existence of private recipes).
-router.get('/recipes/:id', requireRecipeId(), optionalAuthMiddleware, async (req: AuthRequest, res) => {
+router.get('/recipes/:id', resolveRecipeRef(), optionalAuthMiddleware, async (req: AuthRequest, res) => {
   try {
     const id = String(req.params.id)
     const row = await fetchRecipeById(id)
@@ -1082,9 +1092,11 @@ router.post(
 
 // POST /recipes — create user recipe (auth required, lint-validated).
 // `?force=1` (or body `force: true`) downgrades lint errors to warnings,
-// persists the recipe, and returns it with `warnings` on the response. The
-// `/recipes/new` form uses this two-step: first attempt strict so the user
-// sees inline hints, then "Guardar igualmente" re-submits with force=1.
+// persists the recipe, and returns it with `warnings` on the response; they
+// stay on the recipe as `reviewNotes`. The web always sends it (PRO-1116: a
+// finding never stops the save) with `?askDiet=1` on the first try: a step
+// naming meat, fish, shellfish or an allergen not listed answers 422 with
+// those questions only; «Guardar así» sends it again without `askDiet`.
 /**
  * PRO-1114: a recipe written without times gets them from its steps, like
  * Mimo's `create_recipe` (PRO-308), marked as estimated — without minutes
@@ -1119,6 +1131,7 @@ router.post(
       const result = await persistRecipe(body, {
         authorId: req.userId!,
         softLint: force,
+        askDiet: req.query.askDiet === '1',
       })
       if (!result.ok) {
         res.status(422).json({ errors: result.errors, warnings: result.warnings })
@@ -1241,6 +1254,8 @@ router.put(
         authorId: existing.authorId,
         recipeId,
         softLint: force,
+        // PRO-1116: the edit form asks too (see POST /recipes).
+        askDiet: req.query.askDiet === '1',
         // The edit form doesn't carry the hero image URL — that field is
         // managed out-of-band by the "Regenerar imagen" button (which writes
         // directly to `recipes.image_url`). Without this flag a regular
@@ -1418,6 +1433,44 @@ router.post('/recipes/:id/copy', requireRecipeId(), authMiddleware, async (req: 
     res.status(201).json(toDetailRecipe(newRow, ings, steps))
   } catch (err) {
     console.error('Copy recipe error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// GET /recipes/:id/original-on-menu — for the user's own copy («Hacer mi
+// versión»), the meals of the household's menus from this week on that still
+// have the original (PRO-1571): the copy's page asks «¿La pongo en tu menú…?».
+// 404 when the recipe isn't a copy of the user's.
+router.get('/recipes/:id/original-on-menu', requireRecipeId(), authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const found = await originalOnMenu(db, req.userId!, String(req.params.id))
+    if (!found) {
+      res.status(404).json({ error: 'Recipe not found' })
+      return
+    }
+    res.json(found)
+  } catch (err) {
+    console.error('Original on menu error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// POST /recipes/:id/use-in-menu — the household's menus from this week on move
+// from the original to the user's copy, as when Mimo copies a recipe to change
+// it (PRO-1571). Returns `{ slots }`, the meals that changed.
+router.post('/recipes/:id/use-in-menu', requireRecipeId(), authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const recipeId = String(req.params.id)
+    const slots = await moveMenusToCopy(db, req.userId!, recipeId)
+    if (!slots) {
+      res.status(404).json({ error: 'Recipe not found' })
+      return
+    }
+    // The copy may break someone's diet or allergy: re-check, as after an edit.
+    if (slots.length > 0) recheckMenusForRecipe(recipeId)
+    res.json({ slots })
+  } catch (err) {
+    console.error('Use copy in menu error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

@@ -48,6 +48,7 @@ export JWT_SECRET="e2e-only-do-not-use-anywhere-else"
 # Ignored by a deployed API (NODE_ENV=production or Railway).
 export RATE_LIMIT_DISABLED="true"
 export ADMIN_EMAILS="e2e-admin@test.local"  # globalSetup creates the e2e campaign (PRO-27)
+export REVIEWER_EMAILS="e2e-yaya@test.local"  # mesa-yaya.spec.ts: a revisora from sign-up
 # «Enviar a <cadena>» (compra-extension.spec.ts): API y web (la web, con una extensión simulada).
 export BASKET_EXTENSION_EMAILS="@test.local"
 export RED_TIENDAS_EMAILS="@red.test.local"   # compra-red.spec.ts

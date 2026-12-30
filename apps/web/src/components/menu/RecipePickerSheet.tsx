@@ -18,7 +18,7 @@ interface RecipePickerSheetProps {
   /** A line above the list, e.g. «No encuentro otro que encaje. Elige tú:» when «Cámbialo por otro» found nothing. */
   notice?: string | null
   /** Called with the chosen recipe (and, with `taperChips`, where it is). The sheet closes after the parent confirms. */
-  onPick: (recipe: { id: string; name: string; imageUrl?: string | null }, taper?: TaperPlace) => void
+  onPick: (recipe: { id: string; name: string; imageUrl?: string | null; authorId?: string | null }, taper?: TaperPlace) => void
   /**
    * PRO-74: with 0 results, «Usar "<lo escrito>" como plato» puts the typed
    * text in the slot instead of the current dish (a note, not one more dish).
@@ -32,7 +32,7 @@ interface RecipePickerSheetProps {
    */
   onPickAuto?: (dishType: string | null) => Promise<unknown>
   /**
-   * PRO-1177: «Ya lo tengo hecho» — the type chips become «Nevera» /
+   * PRO-1177: «Ya lo tengo en casa» — the type chips become «Nevera» /
    * «Congelador» (one always on, «Nevera» first) and `onPick` gets which.
    */
   taperChips?: boolean
@@ -142,7 +142,7 @@ export function RecipePickerSheet({
       >
         <div className="flex shrink-0 items-start justify-between gap-3 px-5 pt-5">
           <div className="min-w-0">
-            <div className="text-eyebrow text-[#7A7066]">{taperChips ? "Ya lo tengo hecho" : "Cambiar plato"}</div>
+            <div className="text-eyebrow text-[#7A7066]">{taperChips ? "Ya lo tengo en casa" : "Cambiar plato"}</div>
             <h2 className="mt-1 font-display text-[1.5rem] leading-tight text-[#1A1612]">
               {title}
             </h2>
@@ -260,7 +260,7 @@ export function RecipePickerSheet({
                 <button
                   type="button"
                   disabled={auto.busy}
-                  onClick={() => onPick({ id: r.id, name: r.name, imageUrl: r.imageUrl ?? null }, taperChips ? taper : undefined)}
+                  onClick={() => onPick({ id: r.id, name: r.name, imageUrl: r.imageUrl ?? null, authorId: r.authorId ?? null }, taperChips ? taper : undefined)}
                   className="flex min-h-[44px] w-full items-center justify-between gap-3 py-2.5 text-left hover:bg-[#F2EDE0]"
                 >
                   <span className="min-w-0 truncate text-[14px] text-[#1A1612]">

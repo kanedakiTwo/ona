@@ -3,7 +3,7 @@ import { users, menus, userNutrientBalance, whatsappLinks } from '../../db/schem
 import { COOKING_STYLE_LABELS, nutrientsToPercentages, SAFETY_FIRST_RULE, TARGET_MACROS, type CookingStyle } from '@ona/shared'
 import type { NutrientBalance } from '@ona/shared'
 import { buildMemoryDigest } from '../userMemoryStore.js'
-import { buildFichaDigest, loadHouseholdFicha } from '../profile/reader.js'
+import { buildFichaDigest, loadHouseholdFicha, personAgeWords } from '../profile/reader.js'
 import { madridParts, mondayOf } from '../madridTime.js'
 import { mealLinesForDay } from '../menuText.js'
 import { resolveScope, scopeWhere } from '../scopeResolver.js'
@@ -16,9 +16,17 @@ import { MILK_ALLERGY_CONTEXT } from './healthGuard.js'
 import { householdNoticesForUser, noticesContextBlock } from '../afinaNotice.js'
 import { isWhatsAppAvailableFor } from '../whatsapp/config.js'
 import { houseRulesBlock, loadHouseRules } from './houseRules.js'
+import { listShops } from '../shopOrders/store.js'
+import { shopsContextLine } from './shopsContext.js'
 
 const DAY_NAMES_LONG = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo']
 const hhmm = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+
+/** Pure (PRO-1089): «Personas de la casa sin cuenta: «el bebé», 10 meses (menos de 1 año); …», or '' with nobody. */
+export function householdPersonsLine(persons: ReadonlyArray<{ alias: string; ageBand: string; ageMonths?: number | null }>): string {
+  if (persons.length === 0) return ''
+  return `Personas de la casa sin cuenta: ${persons.map((p) => `«${p.alias}», ${personAgeWords(p)}`).join('; ')}.`
+}
 
 /**
  * First line of the user context: the date, without the time. The context
@@ -27,6 +35,7 @@ const hhmm = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m
  * write the context and the whole history to the prompt cache again instead
  * of reading them (`cost_events`: ~4 700 tokens written per message).
  */
+
 export function todayLine(now: Date): string {
   const p = madridParts(now)
   return `Hoy es ${DAY_NAMES_LONG[p.weekday]} ${p.isoDate} (dayIndex ${p.weekday}). La hora va al principio del ultimo mensaje del usuario.`
@@ -203,6 +212,11 @@ export async function loadUserContext(userId: string, db: any): Promise<string> 
   if (contextParts.length > 0) {
     parts.push(`Hogar: ${contextParts.join(', ')}`)
   }
+  // PRO-1089: who lives here without an account, with their age (a baby's in
+  // months), so the baby rules apply without anyone reminding Mimo.
+  const ficha = await loadHouseholdFicha(userId, { db }).catch(() => null)
+  const personsLine = householdPersonsLine(ficha?.persons ?? [])
+  if (personsLine) parts.push(personsLine)
 
   if (user.priority) parts.push(`Prioridad: ${user.priority}`)
   // PRO-1373: with the rules block, the favourite dishes are its «Lo que soléis cocinar».
@@ -287,6 +301,13 @@ export async function loadUserContext(userId: string, db: any): Promise<string> 
     if (notices) parts.push(notices)
   } catch {
     // The context never fails for this block.
+  }
+
+  // ── Saved shops (PRO-1414) ────────────────────────────────
+  try {
+    parts.push(shopsContextLine(await listShops(userId, db)))
+  } catch {
+    // The context never fails for this line.
   }
 
   // ── WhatsApp (PRO-1040) ─────────────────────────────────────

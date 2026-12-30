@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { CookingPot } from "lucide-react"
-import { workTimeLabel, type CatalogRecipeLike } from "@ona/shared"
+import { recipePath, workTimeLabel, type CatalogRecipeLike } from "@ona/shared"
 import { RepertoireMark } from "./RepertoireMark"
 
 /**
@@ -66,7 +66,8 @@ export function RecipeCard({
 
   return (
     <Link
-      href={`/recipes/${recipe.id}`}
+      href={recipePath(recipe)}
+      data-recipe-id={recipe.id}
       data-testid="recipe-card"
       className="group flex flex-col gap-1.5 rounded-[16px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-cream lg:gap-2"
     >

@@ -23,22 +23,24 @@ export function isBookRecipe(source: Pick<CatalogSourceInfo, 'book' | 'credit'> 
 
 export interface SitemapRecipe {
   id: string
+  /** For the address with the dish's name (@ona/shared `recipePath`, 2026-12-16). */
+  name: string
   updatedAt: string | null
 }
 
 /** Pure: the rows that go to the sitemap, in the order given. */
 export function sitemapRecipes(
-  rows: ReadonlyArray<{ id: string; updatedAt: Date | null; catalogSource: CatalogSourceInfo | null }>,
+  rows: ReadonlyArray<{ id: string; name: string; updatedAt: Date | null; catalogSource: CatalogSourceInfo | null }>,
 ): SitemapRecipe[] {
   return rows
     .filter((r) => !isBookRecipe(r.catalogSource))
-    .map((r) => ({ id: r.id, updatedAt: r.updatedAt ? r.updatedAt.toISOString() : null }))
+    .map((r) => ({ id: r.id, name: r.name, updatedAt: r.updatedAt ? r.updatedAt.toISOString() : null }))
 }
 
 /** Published catalogue recipes (`authorId IS NULL`), oldest first, without the book ones. */
 export async function loadSitemapRecipes(db: Db = defaultDb): Promise<SitemapRecipe[]> {
   const rows = await db
-    .select({ id: recipes.id, updatedAt: recipes.updatedAt, catalogSource: recipes.catalogSource })
+    .select({ id: recipes.id, name: recipes.name, updatedAt: recipes.updatedAt, catalogSource: recipes.catalogSource })
     .from(recipes)
     .where(and(eq(recipes.status, PUBLISHED), isNull(recipes.authorId)))
     .orderBy(asc(recipes.createdAt), asc(recipes.id))

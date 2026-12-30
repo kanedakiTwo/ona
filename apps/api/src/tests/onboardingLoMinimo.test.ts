@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  COOKING_STYLES,
+  COOK_MINUTES_CHOICES,
   COOKING_WEEKDAYS,
   MINIMAL_ACTIVE_MINUTES,
   WEEKDAY_COOKING_CHOICES,
@@ -17,6 +17,7 @@ import {
   onboardingDraftSchema,
   onboardingSchema,
   recipeActiveMinutes,
+  timeAvailableForAnswers,
   timeAvailableForChoice,
   type DayMenu,
   type DayTemplate,
@@ -26,7 +27,7 @@ import { weekTimeBudgets } from '../services/onboardingPreferences.js'
 import { routeUsageEvent } from '../services/usageEvents.js'
 import { twinProfile } from '../services/menuTwins.js'
 import type { RecipeWithCourse } from '../services/matchableRecipes.js'
-import { COOKING_DEFAULTS, onboardingSubmitPayload } from '../../../web/src/lib/onboardingSteps'
+import { COOKING_DEFAULTS, onboardingDraftPayload, onboardingSubmitPayload } from '../../../web/src/lib/onboardingSteps'
 
 const recipe = (id: string, activeTime: number, extra: Partial<RecipeWithCourse> = {}) =>
   ({
@@ -64,13 +65,13 @@ describe('«Lo mínimo»: the answer and its limit', () => {
     expect(MINIMAL_ACTIVE_MINUTES).toBe(20)
     const stored = timeAvailableForChoice('lo_minimo')
     expect(Object.keys(stored)).toEqual([...COOKING_WEEKDAYS])
-    for (const d of COOKING_WEEKDAYS) expect(stored[d]).toEqual({ mode: 'activo', minutes: 20 })
+    for (const d of COOKING_WEEKDAYS) expect(stored[d]).toEqual({ activo: 20 })
     expect(Object.keys(weekTimeBudgets(stored, {})).map(Number)).toEqual([0, 1, 2, 3, 4, 5, 6])
   })
 
   it('the other answers keep the weekend «sin prisa»', () => {
     expect(Object.keys(timeAvailableForChoice('rapido'))).toEqual(['lunes', 'martes', 'miercoles', 'jueves', 'viernes'])
-    expect(timeAvailableForChoice('poco_trabajo').lunes).toEqual({ mode: 'activo', minutes: 20 })
+    expect(timeAvailableForChoice('poco_trabajo').lunes).toEqual({ activo: 20 })
     expect(timeAvailableForChoice('sin_prisa')).toEqual({})
   })
 
@@ -78,55 +79,63 @@ describe('«Lo mínimo»: the answer and its limit', () => {
     const base = { adults: 2, kidsCount: 0, restrictions: [], cookingStyle: 'daily', weeklyBudgetEur: null, cuisineBias: null, swappedTypes: [] }
     expect(twinProfile({ ...base, timeAvailable: timeAvailableForChoice('lo_minimo') } as any).weekdayCooking).toBe('lo_minimo')
     expect(twinProfile({ ...base, timeAvailable: timeAvailableForChoice('poco_trabajo') } as any).weekdayCooking).toBe('poco_trabajo')
-    expect(twinProfile({ ...base, timeAvailable: { lunes: { mode: 'activo', minutes: 15 } } } as any).weekdayCooking).toBe('poco_trabajo')
+    expect(twinProfile({ ...base, timeAvailable: { lunes: { activo: 15 } } } as any).weekdayCooking).toBe('poco_trabajo')
   })
 })
 
-describe('«Lo mínimo»: the sign-up form against the schema (contract)', () => {
+describe('«¿Cómo cocináis entre semana?»: the sign-up form against the schema (contract)', () => {
   const form = readFileSync(new URL('../../../web/src/components/onboarding/OnboardingFlow.tsx', import.meta.url), 'utf8')
-  /** The answers «¿Cómo cocináis en casa?» opens with, untouched: only «Siguiente» pressed. */
-  const untouched = { adults: 2, kidsCount: 0, freezesMeatFish: null, shopper: null, cookingNote: '', ...COOKING_DEFAULTS }
+  /** The answers the screen opens with, untouched: only «Siguiente» pressed. */
+  const untouched = { adults: 2, kidsCount: 0, cookMinutes: COOKING_DEFAULTS.cookMinutes, leaveCooking: COOKING_DEFAULTS.leaveCooking, batch: false, cookingNote: '', dislikes: [] as string[] }
 
-  it('the form draws its answers from the schema’s own list, so every answer it sends is valid', () => {
-    expect(form).toMatch(/WEEKDAY_COOKING_CHOICES\.map\(/)
-    expect(form).toContain('WEEKDAY_COOKING_LABELS[value]')
-    expect(form).toContain('onboardingSubmitPayload(data,')
+  it('the form draws its answers from the shared lists, so every answer it sends is valid', () => {
+    expect(form).toContain('COOK_MINUTES_CHOICES.map(')
+    expect(form).toContain('LEAVE_COOKING_LABELS.yes')
+    expect(form).toContain('onboardingSubmitPayload(')
   })
 
-  it('«Lo mínimo» and «Cocino cada día» come marked, and a draft’s own answers win (reenfoque, one screen)', () => {
-    expect(COOKING_DEFAULTS).toEqual({ weekdayCooking: 'lo_minimo', cookingStyle: 'daily' })
-    expect(form).toContain('weekdayCooking: draft?.weekdayCooking ?? COOKING_DEFAULTS.weekdayCooking')
-    expect(form).toContain('cookingStyle: draft?.cookingStyle ?? COOKING_DEFAULTS.cookingStyle')
+  it('the simplest comes marked («Menos de 20 minutos», «Sí», «No, cada día lo suyo»), and a draft’s own answers win', () => {
+    expect(COOKING_DEFAULTS).toEqual({ cookMinutes: 20, leaveCooking: true, cookingStyle: 'daily' })
+    expect(form).toContain('?? COOKING_DEFAULTS.cookMinutes')
+    expect(form).toContain('draft?.leaveCooking ?? COOKING_DEFAULTS.leaveCooking')
   })
 
-  it('only «Siguiente» on the merged screen: the real payload passes the schema with the same fields and values as before', () => {
-    const payload = onboardingSubmitPayload(untouched, { consent: false, restrictions: [] })
+  it('only «Siguiente»: the real payload passes the schema, without any health consent flag', () => {
+    const payload = onboardingSubmitPayload(untouched, [])
     const parsed = onboardingSchema.parse(payload)
-    expect(parsed).toMatchObject({ adults: 2, kidsCount: 0, restrictions: [], healthConsent: false, weekdayCooking: 'lo_minimo', cookingStyle: 'daily' })
-    expect(Object.keys(payload).sort()).toEqual(
-      ['adults', 'cookingNote', 'cookingStyle', 'freezesMeatFish', 'healthConsent', 'kidsCount', 'restrictions', 'shopper', 'weekdayCooking'],
-    )
-    // Freezing starts unanswered: nothing sent for it.
-    expect(payload.freezesMeatFish).toBeUndefined()
+    expect(parsed).toMatchObject({ adults: 2, kidsCount: 0, restrictions: [], cookMinutes: 20, leaveCooking: true, cookingStyle: 'daily' })
+    expect(Object.keys(payload).sort()).toEqual(['adults', 'cookMinutes', 'cookingNote', 'cookingStyle', 'dislikes', 'kidsCount', 'leaveCooking', 'restrictions'])
+    expect((payload as Record<string, unknown>).healthConsent).toBeUndefined()
   })
 
-  it('every answer of the screen, the note, freezing, allergies with consent and the shopper pass too', () => {
-    for (const weekdayCooking of WEEKDAY_COOKING_CHOICES) {
-      for (const cookingStyle of COOKING_STYLES) {
-        const payload = onboardingSubmitPayload(
-          { ...untouched, weekdayCooking, cookingStyle, freezesMeatFish: 'sometimes', shopper: 'other', cookingNote: '  pasta los miércoles ' },
-          { consent: true, restrictions: ['gluten'] },
-        )
-        expect(onboardingSchema.parse(payload)).toMatchObject({ weekdayCooking, cookingStyle, freezesMeatFish: 'sometimes', shopper: 'other', cookingNote: 'pasta los miércoles', restrictions: ['gluten'] })
+  it('every answer, the note, the dislikes and «Sí, cocino de una vez» pass too', () => {
+    for (const cookMinutes of COOK_MINUTES_CHOICES) {
+      for (const leaveCooking of [true, false]) {
+        for (const batch of [true, false]) {
+          const payload = onboardingSubmitPayload(
+            { ...untouched, cookMinutes, leaveCooking, batch, cookingNote: '  pasta los miércoles ', dislikes: ['coliflor'] },
+            ['vegetariano', 'sin gluten'],
+          )
+          expect(onboardingSchema.parse(payload)).toMatchObject({ cookMinutes, leaveCooking, cookingStyle: batch ? 'batch' : 'daily', cookingNote: 'pasta los miércoles', dislikes: ['coliflor'], restrictions: ['vegetariano', 'sin gluten'] })
+        }
       }
     }
-    // Without the consent, what Mimo already saved stays (PRO-1042); 1 adult sends no shopper (PRO-383).
-    const solo = onboardingSubmitPayload({ ...untouched, adults: 1, shopper: 'other' }, { consent: false, restrictions: ['gluten'], known: ['lactosa'] })
-    expect(solo).toMatchObject({ restrictions: ['lactosa'], healthConsent: false })
-    expect(solo.shopper).toBeUndefined()
   })
 
-  it('the sign-up and its draft accept every answer, «lo_minimo» included', () => {
+  it('the draft of every step passes its schema', () => {
+    for (const step of [1, 4, 5, 9, 10]) {
+      expect(onboardingDraftSchema.parse(onboardingDraftPayload(step, { ...untouched, dislikes: ['hígado'] }))).toMatchObject({ step, cookMinutes: 20, leaveCooking: true, dislikes: ['hígado'] })
+    }
+  })
+
+  it('the time answers become each weekday’s time in «Tu semana tipo»; the weekend stays without a limit', () => {
+    expect(timeAvailableForAnswers(30, true)).toEqual(Object.fromEntries(['lunes', 'martes', 'miercoles', 'jueves', 'viernes'].map((d) => [d, { activo: 30 }])))
+    expect(timeAvailableForAnswers(20, false).lunes).toEqual({ total: 20 })
+    expect(timeAvailableForAnswers(60, false).sabado).toBeUndefined()
+    expect(Object.keys(weekTimeBudgets(timeAvailableForAnswers(20, true), {})).map(Number)).toEqual([0, 1, 2, 3, 4])
+  })
+
+  it('the older answers (an old draft, Mimo) still pass', () => {
     const base = { adults: 2, kidsCount: 0, restrictions: [], cookingStyle: 'daily' }
     for (const weekdayCooking of WEEKDAY_COOKING_CHOICES) {
       expect(onboardingSchema.parse({ ...base, weekdayCooking }).weekdayCooking).toBe(weekdayCooking)
@@ -134,6 +143,7 @@ describe('«Lo mínimo»: the sign-up form against the schema (contract)', () =>
       expect(onboardingDraftSchema.parse(draft).weekdayCooking).toBe(weekdayCooking)
     }
     expect(onboardingSchema.safeParse({ ...base, weekdayCooking: 'minimo' }).success).toBe(false)
+    expect(onboardingSchema.safeParse({ ...base, cookMinutes: 45 }).success).toBe(false)
   })
 })
 
@@ -174,5 +184,8 @@ describe('«Lo mínimo»: the growth line (alta → primer menú)', () => {
     expect(routeUsageEvent(req({ weekdayCooking: 'lo_minimo' }))).toEqual({ name: 'onboarding_completed', props: { weekdayCooking: 'lo_minimo' }, channel: 'web' })
     expect(routeUsageEvent(req({ weekdayCooking: 'algo raro' }))).toEqual({ name: 'onboarding_completed', channel: 'web' })
     expect(routeUsageEvent(req())).toEqual({ name: 'onboarding_completed', channel: 'web' })
+    // The new screen's answers (2026-12-11), so /admin/usage can tell them apart.
+    expect(routeUsageEvent(req({ cookMinutes: 30, leaveCooking: false, cookingStyle: 'batch' }))).toEqual({ name: 'onboarding_completed', props: { cookMinutes: 30, leaveCooking: false, batch: true }, channel: 'web' })
+    expect(routeUsageEvent(req({ cookMinutes: 45 }))).toEqual({ name: 'onboarding_completed', channel: 'web' })
   })
 })

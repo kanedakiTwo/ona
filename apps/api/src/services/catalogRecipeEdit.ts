@@ -23,10 +23,11 @@
  * the catalogue (no author), draft or published.
  */
 import { asc, eq, inArray } from 'drizzle-orm'
-import type { Difficulty, Meal, Season, SourceType, Unit } from '@ona/shared'
+import { MESA_FIX_TAG, type Difficulty, type Meal, type Season, type SourceType, type Unit } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { ingredients, recipeIngredients, recipeSteps, recipes } from '../db/schema.js'
 import { diff, record } from './auditLog.js'
+import { withTags } from './mesa.js'
 import { recheckMenusForRecipe } from './menuRecipeRecheck.js'
 import { allergenUnion } from './nutrition/allergens.js'
 import { persistRecipe, type RecipeIngredientWriteInput, type RecipeStepWriteInput, type RecipeWriteInput } from './recipePersistence.js'
@@ -166,7 +167,7 @@ export type CatalogRecipeEditResult =
   | { ok: false; code: 'LINT'; errors: LintIssue[]; warnings: LintIssue[] }
 
 /** The catalogue recipe as a full write input, plus its saved allergens. */
-async function loadCatalogRecipe(id: string, db: Db): Promise<{ input: RecipeWriteInput; name: string; allergens: string[] } | null> {
+export async function loadCatalogRecipe(id: string, db: Db): Promise<{ input: RecipeWriteInput; name: string; allergens: string[] } | null> {
   const [row] = await db.select().from(recipes).where(eq(recipes.id, id)).limit(1)
   if (!row || row.authorId !== null) return null
   const ings = await db.select().from(recipeIngredients).where(eq(recipeIngredients.recipeId, id)).orderBy(asc(recipeIngredients.displayOrder))
@@ -240,6 +241,18 @@ export function applyPatch(saved: RecipeWriteInput, patch: CatalogRecipePatch): 
   return out
 }
 
+/**
+ * PRO-1312: once the office sends the recipe's ingredients, the batch lines
+ * that matched nothing are settled: the «ingrediente sin emparejar» hold goes.
+ */
+async function clearUnmatchedIngredients(id: string, tx: Pick<Db, 'select' | 'update'>): Promise<void> {
+  const [row] = await tx.select({ catalogSource: recipes.catalogSource }).from(recipes).where(eq(recipes.id, id))
+  const s = row?.catalogSource
+  if (!s || !(s.auditIssues ?? []).includes('ingrediente_sin_emparejar')) return
+  const { unmatchedIngredients: _gone, ...rest } = s
+  await tx.update(recipes).set({ catalogSource: { ...rest, auditIssues: s.auditIssues.filter((i) => i !== 'ingrediente_sin_emparejar') } }).where(eq(recipes.id, id))
+}
+
 export async function editCatalogRecipe(id: string, patch: CatalogRecipePatch, adminId: string, db: Db = defaultDb): Promise<CatalogRecipeEditResult> {
   const saved = await loadCatalogRecipe(id, db)
   if (!saved) return { ok: false, code: 'NOT_FOUND' }
@@ -266,6 +279,8 @@ export async function editCatalogRecipe(id: string, patch: CatalogRecipePatch, a
   const change = diff(snapshot(saved.input, saved.allergens, names), snapshot(next, after, names))
   const changed = Object.keys(change.after)
   if (changed.length === 0) return { ok: true, id, name: saved.name, changed, allergens: after, warnings: [] }
+  // D-1065: a recipe the Yaya sent back («Hay que mirarla») goes back to her mesa once fixed.
+  if (next.internalTags?.includes(MESA_FIX_TAG)) next.internalTags = withTags(next.internalTags, [], [MESA_FIX_TAG])
 
   const result = await persistRecipe(next, {
     authorId: null,
@@ -284,6 +299,8 @@ export async function editCatalogRecipe(id: string, patch: CatalogRecipePatch, a
           ...change,
         },
       }, tx)
+      // PRO-1312: the ingredients sent are the fix of a batch's unmatched lines.
+      if (patch.ingredients) await clearUnmatchedIngredients(id, tx)
     },
   })
   if (!result.ok) return { ok: false, code: 'LINT', errors: result.errors, warnings: result.warnings }

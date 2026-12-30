@@ -32,7 +32,7 @@ describe('twinProfile: only fixed options', () => {
       adults: 7, kidsCount: 5,
       restrictions: ['vegano', 'kiwi de mi abuela Pepa', 'sin gluten'],
       cookingStyle: 'cocino cuando me llama Juan',
-      timeAvailable: { lunes: { mode: 'total', minutes: 25 } },
+      timeAvailable: { lunes: { total: 25 } },
       weeklyBudgetEur: 85,
       cuisineBias: { 'Española': 90, 'la de mi pueblo': 100, italiana: 70, mexicana: 20 },
       swappedTypes: ['tipo:frito', 'tipo:frito', 'tipo:guiso', 'lentejas de Pepa', 'lentejas de Pepa', 'tipo:x y z', 'tipo:x y z'],
@@ -45,7 +45,7 @@ describe('twinProfile: only fixed options', () => {
   })
 
   it('every field comes from a closed list', () => {
-    const p = twinProfile(source({ restrictions: ['vegetariano'], cookingStyle: 'batch', timeAvailable: { lunes: { mode: 'activo', minutes: 15 } }, weeklyBudgetEur: 40 }))
+    const p = twinProfile(source({ restrictions: ['vegetariano'], cookingStyle: 'batch', timeAvailable: { lunes: { activo: 15 } }, weeklyBudgetEur: 40 }))
     expect(TWIN_DIETS).toContain(p.diet)
     expect(COOKING_STYLES).toContain(p.cookingStyle)
     expect(WEEKDAY_COOKING_CHOICES).toContain(p.weekdayCooking)

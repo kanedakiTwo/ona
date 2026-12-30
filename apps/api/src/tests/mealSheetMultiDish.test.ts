@@ -113,7 +113,7 @@ describe('PRO-1176 · en el código', () => {
 
   it('la hoja del plato: sus cinco opciones y la hoja de la comida, las suyas', () => {
     const sheet = read('components/menu/MealOptions.tsx')
-    for (const label of ['Cámbialo por otro', 'Elegir yo', 'Ya está hecho / táper', 'No lo pongas más esta semana', 'Quitar este plato', 'Editar nota', 'Quitar nota']) {
+    for (const label of ['Cámbialo por otro', 'Elegir yo', 'Ya lo tengo en casa', 'No lo pongas más esta semana', 'Quitar este plato', 'Editar nota', 'Quitar nota']) {
       expect(sheet, label).toContain(label)
     }
     expect(sheet).toMatch(/como cocinada/)

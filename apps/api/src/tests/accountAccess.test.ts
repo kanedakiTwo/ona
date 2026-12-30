@@ -16,6 +16,7 @@ import {
   isCreatorRef,
   trialDaysFor,
   trialDaysLeftLabel,
+  trialHubLabel,
   trialEndsAt,
   trialLastDayLabel,
 } from '@ona/shared'
@@ -75,6 +76,8 @@ describe('accountAccess (pure rule)', () => {
   it('labels', () => {
     expect(trialLastDayLabel({ trialLastDay: '2026-12-28' })).toBe('28 de diciembre')
     expect([2, 1, 0].map(trialDaysLeftLabel)).toEqual(['Te quedan 2 días de prueba', 'Te queda 1 día de prueba', 'Hoy es el último día de tu prueba'])
+    // Ajustes → Suscripción in the trial: never «Sin plan» (2026-12-16)
+    expect([13, 1, 0].map(trialHubLabel)).toEqual(['Prueba gratis · te quedan 13 días', 'Prueba gratis · te queda 1 día', 'Prueba gratis · último día'])
   })
 })
 
@@ -165,14 +168,14 @@ afterAll(() => {
 })
 
 describe('requirePaidPlan (402 PLAN_GRATIS)', () => {
-  async function serve(gratis: boolean, role = 'user') {
+  async function serve(gratis: boolean, role = 'user', also?: string[]) {
     const a = express()
     a.use(express.json())
     a.use((req, _res, next) => {
       Object.assign(req, { userId: 'u1', user: { role } })
       next()
     })
-    a.post('/x', requirePaidPlan({ gratis: async () => gratis }), (_req, res) => {
+    a.post('/x', requirePaidPlan({ gratis: async () => gratis, also }), (_req, res) => {
       res.json({ ok: true })
     })
     const server = await new Promise<Server>((resolve) => {
@@ -193,6 +196,12 @@ describe('requirePaidPlan (402 PLAN_GRATIS)', () => {
   it('a paid plan or the trial, and an admin, go through', async () => {
     expect((await (await serve(false))()).status).toBe(200)
     expect((await (await serve(true, 'admin'))()).status).toBe(200)
+  })
+
+  it('`also` lets a role through: the revisora dictates in /mesa without a plan (17-dic)', async () => {
+    expect((await (await serve(true, 'reviewer', ['reviewer']))()).status).toBe(200)
+    expect((await (await serve(true, 'reviewer'))()).status).toBe(402)
+    expect((await (await serve(true, 'user', ['reviewer']))()).status).toBe(402)
   })
 })
 

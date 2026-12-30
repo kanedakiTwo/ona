@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import type { RecipeSideUse } from "@ona/shared"
+import { recipePath, type RecipeSideUse } from "@ona/shared"
 import { useSetRecipeSide } from "@/hooks/useRecipeSide"
 
 /**
@@ -48,7 +48,7 @@ export function RecipeSidesBlock({
         {sides.map((s, i) => (
           <span key={s.id} className={skipped ? "line-through" : undefined}>
             {i > 0 && ", "}
-            <Link href={`/recipes/${s.id}`} className="underline decoration-[#C65D38] underline-offset-2 hover:text-[#C65D38]">
+            <Link href={recipePath(s)} className="underline decoration-[#C65D38] underline-offset-2 hover:text-[#C65D38]">
               {s.name}
             </Link>{" "}
             · {formatPeople(s.servings)}

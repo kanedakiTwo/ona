@@ -119,6 +119,23 @@ describe('one request, one menu (PRO-1298)', () => {
     })
     expect(made.summary).toContain('Menu generado')
   })
+
+  // PRO-1478 (review of 14-dic): «Sí» to Mimo's offer to remake the week was refused.
+  it('«Sí» under Mimo\'s offer to remake the week makes the menu', async () => {
+    const { generateMenu } = await import('../services/menuGenerator.js')
+    const { db, seen } = makeDb([], [{ id: 'm-4', days: week }], [{ id: 'log-4' }])
+    const r = await generate.handler({ replaceExisting: true }, {
+      userId: 'u-remake', db, channel: 'whatsapp',
+      button: {
+        title: 'Sí',
+        asked: 'Entiendo, 40 minutos entre semana es mucho.\n¿Quieres que te rehaga el menú con cenas de 15 minutos? Así te cuadra con el trabajo.\n⟦botones: Sí | No⟧',
+      },
+    })
+    expect(r.summary).not.toMatch(/Menu NO generado/)
+    expect(r.summary).toContain('Menu generado')
+    expect(generateMenu).toHaveBeenCalledTimes(1)
+    expect(seen.inserts).toBe(2)
+  })
 })
 
 describe('menuRequestGuard', () => {
@@ -153,5 +170,18 @@ describe('menuRequestGuard', () => {
     // As the question sits in the history: with the buttons' mark and the link.
     expect(buttonAsksForWeek({ title: 'Sí', asked: '¿Genero el menú?\n⟦botones: Sí | No⟧' })).toBe(true)
     expect(buttonAsksForWeek({ title: 'Sí', asked: '¿Te preparo la semana que viene?\n\nVer menú: https://mimoia.test/menu' })).toBe(true)
+    // PRO-1478: Mimo's offers to remake the week, as it words them.
+    expect(buttonAsksForWeek({ title: 'Sí', asked: '¿Te rehago el menú?' })).toBe(true)
+    expect(buttonAsksForWeek({ title: 'Sí', asked: '¿Rehago la semana con platos más rápidos?' })).toBe(true)
+    expect(buttonAsksForWeek({ title: 'Sí', asked: '¿Quieres que te haga un menú con cenas rápidas?' })).toBe(true)
+    expect(buttonAsksForWeek({ title: 'Sí', asked: '¿Quieres otro menú?' })).toBe(true)
+    expect(buttonAsksForWeek({ title: 'Sí', asked: '¿Hago el menú de nuevo?' })).toBe(true)
+    expect(buttonAsksForWeek({ title: 'Sí', asked: '¿Te rehago la semana? Así te cuadra con el trabajo.' })).toBe(true)
+    expect(buttonAsksForWeek({ title: 'Sí', asked: 'Puedo rehacerte la semana con cenas de 15 minutos. ¿Te parece?' })).toBe(true)
+    expect(buttonAsksForWeek({ title: 'Sí', asked: 'Puedo prepararte un menú nuevo.\n¿Lo hago?\n⟦botones: Sí | No⟧' })).toBe(true)
+    // …but not a menu that's already there, nor a dish.
+    expect(buttonAsksForWeek({ title: 'Sí', asked: 'Tu menú de la semana está listo. ¿Te gusta?' })).toBe(false)
+    expect(buttonAsksForWeek({ title: 'Sí', asked: 'He rehecho el menú. ¿Te cambio la cena del jueves?' })).toBe(false)
+    expect(buttonAsksForWeek({ title: 'Sí', asked: '¿Te hago una lista de la compra?' })).toBe(false)
   })
 })

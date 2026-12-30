@@ -135,6 +135,15 @@ export const generateMenuSchema = z.object({
    * it is), with no AI call (no «cuánto ha acertado», no shadow planner).
    */
   auto: z.boolean().optional(),
+  /**
+   * «¿Rehago la semana que viene con vuestros platos?» at the end of the
+   * repertoire cards out of the sign-up (/repertorio: `menu` = the one-time
+   * card, `mas` = «¿Añadimos más platos…?»). Like any redo it keeps the
+   * locked meals; it also keeps what is already cooked (an eaten meal, a
+   * táper already made, a batch dish whose day already came) and records
+   * `repertoire_week_redone`.
+   */
+  repertoireRedo: z.enum(['menu', 'mas']).optional(),
 })
 
 export const lockMealSchema = z.object({

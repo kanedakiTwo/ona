@@ -1,4 +1,4 @@
-import { BRAND_NAME, ingredientDisplayName } from "@ona/shared"
+import { BRAND_NAME, ingredientDisplayName, recipePath } from "@ona/shared"
 import { MEAL_LABELS } from "./labels"
 import { absoluteImageUrl, recipePreviewDescription, type PreviewRecipe } from "./recipeMetadata"
 import { formatQuantity, recipeTotalMinutes } from "./recipeView"
@@ -58,7 +58,7 @@ export function ingredientLine(ing: NonNullable<JsonLdRecipe["ingredients"]>[num
 
 export function recipeJsonLd(recipe: JsonLdRecipe | null): Record<string, unknown> | null {
   if (!recipe || recipe.fromBook) return null
-  const url = `${SITE_URL}/recipes/${recipe.id}`
+  const url = `${SITE_URL}${recipePath(recipe)}`
   const image = absoluteImageUrl(recipe.imageUrl)
   const ingredients = (recipe.ingredients ?? []).map(ingredientLine).filter((l): l is string => !!l)
   const steps = [...(recipe.steps ?? [])]

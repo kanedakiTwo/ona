@@ -14,7 +14,8 @@
  * settings blob): it is neither shown nor written here.
  */
 import { useEffect, useMemo, useState } from "react"
-import type { HealthConsentState } from "@ona/shared"
+import { PHYSICAL_CONSENT_LINE, PHYSICAL_CONSENT_MORE, consentCoversPhysical, type HealthConsentState } from "@ona/shared"
+import { ConsentLine } from "@/components/ConsentLine"
 import { api } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { HealthConsentCheckbox } from "@/components/HealthConsentCheckbox"
@@ -89,6 +90,8 @@ export function HealthAndGoalCard({ onConsentChange }: { onConsentChange?: (acti
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const active = consent?.active === true
+  /** The sign-up's short permission (2026-12-11) doesn't cover age, weight…: they have their own. */
+  const physicalOk = active && (consentCoversPhysical(consent?.version ?? null) || consent?.physicalActive === true)
 
   useEffect(() => {
     if (!user) return
@@ -126,8 +129,20 @@ export function HealthAndGoalCard({ onConsentChange }: { onConsentChange?: (acti
     }
   }
 
+  async function grantPhysical() {
+    if (!user || busy) return
+    setBusy(true)
+    try {
+      setConsent(await api.post<HealthConsentState>(`/user/${user.id}/physical-consent`, { consent: true }))
+    } catch (e) {
+      console.error(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function save() {
-    if (!user || !active) return
+    if (!user || !physicalOk) return
     setSaving(true)
     setSaved(false)
     // Never the goal: one saved before stays as it is (reenfoque, 2026-12-10).
@@ -162,7 +177,19 @@ export function HealthAndGoalCard({ onConsentChange }: { onConsentChange?: (acti
       <div className="mt-4" data-testid="health-consent">
         <HealthConsentCheckbox checked={active} disabled={busy || consent === null} onChange={changeConsent} />
       </div>
-      {active && (
+      {active && !physicalOk && consent && (
+        <ConsentLine
+          testId="physical-consent-line"
+          className="mt-4"
+          line={PHYSICAL_CONSENT_LINE}
+          more={[PHYSICAL_CONSENT_MORE]}
+          busy={busy}
+          onYes={() => void grantPhysical()}
+          onNo={() => undefined}
+          hideNo
+        />
+      )}
+      {physicalOk && (
         <div className="mt-5 space-y-5">
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2">

@@ -14,7 +14,6 @@ const FILES = [
   'apps/web/src/app/cocinar',
   'apps/web/src/components/cocinar',
   'apps/web/src/app/profile/staples',
-  'apps/web/src/app/profile/cookbooks',
   'apps/web/src/components/profile/MemoryFactEditor.tsx',
   'apps/web/src/components/profile/SubPage.tsx',
   // «Tu ficha» (PRO-318)

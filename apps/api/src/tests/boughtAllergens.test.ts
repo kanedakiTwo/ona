@@ -277,7 +277,9 @@ describe('bought ingredients carry their allergens (PRO-1407)', () => {
   })
 
   it('a name that says it hasn\'t the allergen has no doubt about it', () => {
-    expect(brandDependentAllergens('chorizo sin lactosa')).toEqual(['soja', 'sulfitos'])
+    // PRO-1538: «sin lactosa» may still carry caseinate (milk); «sin leche» has neither.
+    expect(brandDependentAllergens('chorizo sin lactosa')).toEqual(['leche', 'soja', 'sulfitos'])
+    expect(brandDependentAllergens('chorizo sin leche')).toEqual(['soja', 'sulfitos'])
     expect(brandDependentAllergens('galletas sin soja')).toEqual([])
     expect(brandDependentAllergens('cubitos de hielo')).toEqual([])
   })

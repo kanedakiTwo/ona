@@ -23,6 +23,7 @@ import { NO_CAP_MICROS, underMonthlyPace } from './spendPace.js'
 import { ACTIVE_PRICES } from '../config/pricing.js'
 import { attributeCostToUser, currentCostChannel, recordCost } from './costLedger.js'
 import { CLAUDE_MODEL } from '../config/models.js'
+import { MIMO_UNCONFIRMED_CAP_EUR } from '@ona/shared'
 
 type Db = typeof defaultDb
 
@@ -133,10 +134,26 @@ export function budgetMicros(userId?: string): number {
  * household's cap and plan; a failed read gives the 6 €.
  */
 export async function budgetMicrosFor(userId: string, db: Db = defaultDb): Promise<number> {
+  return (await mimoBudgetFor(userId, db)).micros
+}
+
+/**
+ * Pure: the cap in euros. A person's own cap wins; else the household's set by
+ * hand, else the plan's; and while the email isn't confirmed (Correo
+ * comprobado, specs/auth.md) never more than `MIMO_UNCONFIRMED_CAP_EUR`.
+ */
+export function mimoCapEur(i: { ownEur?: number | null; householdEur?: number; planEur: number; unconfirmed?: boolean }): number {
+  if (i.ownEur != null) return i.ownEur
+  const cap = i.householdEur ?? i.planEur
+  return i.unconfirmed ? Math.min(cap, MIMO_UNCONFIRMED_CAP_EUR) : cap
+}
+
+/** The cap in micro-euros and whether it is the unconfirmed one's. */
+export async function mimoBudgetFor(userId: string, db: Db = defaultDb): Promise<{ micros: number; unconfirmed: boolean }> {
   const own = capOverrideEur(userId)
-  if (own != null) return Math.round(own * 1_000_000)
+  if (own != null) return { micros: Math.round(own * 1_000_000), unconfirmed: false }
   const caps = await mimoCapsFor(userId, db)
-  return Math.round((caps.householdEur ?? caps.planEur) * 1_000_000)
+  return { micros: Math.round(mimoCapEur(caps) * 1_000_000), unconfirmed: caps.unconfirmed === true }
 }
 
 /** 18-nov: the share of the month's cap at which Mimo says it's running low. */
@@ -189,7 +206,7 @@ export async function getMonthlySpendMicros(
 export async function checkAdvisorBudget(
   userId: string,
   db: Db = defaultDb,
-): Promise<{ exceeded: boolean; spentMicros: number; budgetMicros: number }> {
+): Promise<{ exceeded: boolean; spentMicros: number; budgetMicros: number; unconfirmed?: boolean }> {
   attributeCostToUser(userId)
   return advisorBudgetStatus(userId, db)
 }
@@ -209,14 +226,15 @@ export async function advisorBudgetStatus(
   userId: string,
   db: Db = defaultDb,
   opts: { underPace?: () => Promise<boolean> } = {},
-): Promise<{ exceeded: boolean; spentMicros: number; budgetMicros: number }> {
-  const limit = await budgetMicrosFor(userId, db)
+): Promise<{ exceeded: boolean; spentMicros: number; budgetMicros: number; unconfirmed?: boolean }> {
+  const { micros: limit, unconfirmed } = await mimoBudgetFor(userId, db)
   const spentMicros = await getMonthlySpendMicros(userId, db)
-  if (limit > 0 && spentMicros >= limit * PACE_CHECK_SHARE) {
+  // The unconfirmed cap is a cap whatever the month's pace (it is there against made-up emails).
+  if (!unconfirmed && limit > 0 && spentMicros >= limit * PACE_CHECK_SHARE) {
     const underPace = opts.underPace ?? (() => underMonthlyPace({ db }))
     if (await underPace()) return { exceeded: false, spentMicros, budgetMicros: NO_CAP_MICROS }
   }
-  return { exceeded: spentMicros >= limit, spentMicros, budgetMicros: limit }
+  return { exceeded: spentMicros >= limit, spentMicros, budgetMicros: limit, ...(unconfirmed ? { unconfirmed } : {}) }
 }
 
 /**

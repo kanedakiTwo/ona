@@ -106,6 +106,15 @@ describe('routeUsageEvent (web requests)', () => {
     expect(routeUsageEvent(req('POST', '/user/u1/first-steps', {}))).toBeNull()
   })
 
+  it('first steps: the step it was left or finished on (2026-12-15), only a known one', () => {
+    expect(routeUsageEvent(req('POST', '/user/u1/first-steps', { outcome: 'skipped', step: 'recetas' }))).toMatchObject({ name: 'first_steps_skipped', props: { step: 'recetas' } })
+    expect(routeUsageEvent(req('POST', '/user/u1/first-steps', { outcome: 'completed', step: 'mimo' }))).toMatchObject({ name: 'first_steps_completed', props: { step: 'mimo' } })
+    // An unknown step (or an old client without one) still counts, without it.
+    const unknown = routeUsageEvent(req('POST', '/user/u1/first-steps', { outcome: 'skipped', step: 'cualquier cosa' }))
+    expect(unknown?.name).toBe('first_steps_skipped')
+    expect(unknown?.props).toBeUndefined()
+  })
+
   it('ignores reads and routes that are not tracked', () => {
     expect(routeUsageEvent(req('GET', '/menu/u1/2026-10-12'))).toBeNull()
     expect(routeUsageEvent(req('GET', '/shopping-list/l1/totals'))).toBeNull()

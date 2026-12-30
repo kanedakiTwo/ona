@@ -1,5 +1,5 @@
 import type { DayTimeBudget, FitLevel, Meal, RecipeFrequency, Season } from '@ona/shared'
-import { FIT_WEIGHT, FREQUENCY_WEIGHT, appliancesIn, classifyEquipment, fitsEverydayWork, fitsTimeBudget, isInSeason } from '@ona/shared'
+import { FIT_WEIGHT, FREQUENCY_WEIGHT, appliancesIn, classifyEquipment, fitsEverydayWork, fitsTimeBudget, isInSeason, scaleDayTimeBudget } from '@ona/shared'
 import { compileRestrictions, violatesRestrictions, type CompiledRestrictions } from './dietaryRestrictions.js'
 import type { DietCategory } from './stepDietMentions.js'
 import { tasteWeight, type MenuTastes } from './menuTastes.js'
@@ -248,7 +248,7 @@ export function matchRecipes(
     dayIndex,
   } = options
   const budget: DayTimeBudget | null =
-    timeBudget ?? (maxPrepMinutes != null && maxPrepMinutes > 0 ? { mode: 'total', minutes: maxPrepMinutes } : null)
+    timeBudget ?? (maxPrepMinutes != null && maxPrepMinutes > 0 ? { total: maxPrepMinutes } : null)
   const isWeekday = typeof dayIndex === 'number' && dayIndex < 5
 
   // Restrictions (allergies, diets, free text) + dislikes compile once per
@@ -300,9 +300,10 @@ export function matchRecipes(
     // 5b. Equipment missing right now (the ficha, PRO-253).
     if (needsUnavailableEquipment(recipe.equipment, unavailableEquipment)) return false
 
-    // 6. Time budget (PRO-138): a «total» day compares totalTime (else
-    //    prep + cook), a «trabajo» day activeTime (else prepTime). With a
-    //    limit, a recipe without that time does not pass.
+    // 6. Time budget (PRO-138; both limits since 2026-12-15): the day's
+    //    «total» against totalTime (else prep + cook), its «trabajo» against
+    //    activeTime (else prepTime). With a limit, a recipe without that
+    //    time does not pass.
     if (!options.timeBudgetExempt?.has(recipe.id) && !fitsTimeBudget(recipe, budget)) return false
     // 6b. D-1028: no more than `workCap` minutes of the cook's time.
     if (options.workCap && !options.workCapExempt?.has(recipe.id) && !fitsEverydayWork(recipe, options.workCap)) return false
@@ -476,8 +477,8 @@ export function relaxedFind<T>(options: MatcherOptions, find: (o: MatcherOptions
   const found = find(options)
   if (found !== undefined) return found
   // Double the day's limit first (a 50-minute dish before a 140-minute one), then none.
-  const budget = options.timeBudget ?? (options.maxPrepMinutes ? { mode: 'total' as const, minutes: options.maxPrepMinutes } : null)
-  const doubled = budget ? find({ ...options, timeBudget: { ...budget, minutes: budget.minutes * 2 }, maxPrepMinutes: null, workCap: null, noCaprichos: false }) : undefined
+  const budget: DayTimeBudget | null = options.timeBudget ?? (options.maxPrepMinutes ? { total: options.maxPrepMinutes } : null)
+  const doubled = budget ? find({ ...options, timeBudget: scaleDayTimeBudget(budget, 2), maxPrepMinutes: null, workCap: null, noCaprichos: false }) : undefined
   if (doubled !== undefined) return doubled
   const noTime: MatcherOptions = { ...options, timeBudget: null, maxPrepMinutes: null, workCap: null, noCaprichos: false }
   return find(noTime) ?? find({ ...noTime, anySeason: true }) ?? find({ ...noTime, anySeason: true, usedRecipeIds: new Set() })

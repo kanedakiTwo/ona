@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
+import { useLeave } from "@/hooks/useBack"
 import { useRecipe } from "@/hooks/useRecipes"
 import { useRecipeNotes } from "@/hooks/useRecipeNotes"
 import { applyIngredientOverrides } from "@/lib/ingredientOverrides"
@@ -27,6 +28,7 @@ import { CookingShell } from "@/components/cooking/CookingShell"
 export default function CookPage() {
   const params = useParams<{ id: string }>()
   const router = useRouter()
+  const leave = useLeave()
   const { user } = useAuth()
 
   // We avoid `useSearchParams` (which forces a Suspense boundary at
@@ -110,7 +112,7 @@ export default function CookPage() {
             No hemos podido cargar la receta.
           </p>
           <button
-            onClick={() => router.push(`/recipes/${params.id}`)}
+            onClick={() => leave(`/recipes/${params.id}`)}
             className="mt-6 inline-flex h-11 items-center rounded-full bg-ink px-6 text-[15px] font-semibold text-paper active:scale-95"
           >
             Volver

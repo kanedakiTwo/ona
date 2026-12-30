@@ -32,6 +32,8 @@ async function register() {
   })
   const body = await r.json()
   expect(r.status, JSON.stringify(body)).toBe(201)
+  // Correo comprobado: the pace lifts a confirmed account's cap only.
+  await db.update(users).set({ emailConfirmedAt: new Date() }).where(eq(users.id, body.user.id))
   return body.user.id as string
 }
 

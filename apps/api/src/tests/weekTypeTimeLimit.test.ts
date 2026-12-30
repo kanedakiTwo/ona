@@ -32,7 +32,7 @@ const quick = Array.from({ length: 20 }, (_, i) => recipe(`q${i}`, `Plato rápid
 const guiso = recipe('guiso', 'Lentejas estofadas', ['guisos', 'legumbres'], 60)
 const pizza = recipe('pizza', 'Pizza margarita casera', ['pizza', 'italiano'], 45)
 const lunchDinner: DayTemplate[] = Array.from({ length: 7 }, () => ({ lunch: true, dinner: true }))
-const thirtyTotal: Record<number, DayTimeBudget> = Object.fromEntries(Array.from({ length: 7 }, (_, d) => [d, { mode: 'total', minutes: 30 }]))
+const thirtyTotal: Record<number, DayTimeBudget> = Object.fromEntries(Array.from({ length: 7 }, (_, d) => [d, { total: 30 }]))
 
 function week(slotSpecs: Record<string, DishSpec[]>, budget = thirtyTotal): DayMenu[] {
   return buildRandomMenu(

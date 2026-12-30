@@ -29,7 +29,7 @@ import { isOnFreePlan } from '../accountAccess.js'
 import { loadHouseholdRepertoireSets } from '../tasteStore.js'
 import * as store from './store.js'
 import * as client from './client.js'
-import { languageForPhone, recordDinnerCheckinAnswer, saveOptOutReason, setAvisoKind } from './outbound.js'
+import { avisosWerePaused, languageForPhone, recordDinnerCheckinAnswer, saveOptOutReason, setAvisoKind } from './outbound.js'
 import type { InboundDeps } from './inbound.js'
 import { fillRecipeNames } from '../menuNames.js'
 import type { InboundMessage } from './webhookParser.js'
@@ -175,6 +175,7 @@ export function buildInboundDeps(): InboundDeps {
       finishTurn: (outbox, lang, send) => finishChatTurn(outbox, { lang, send }),
     },
     setAvisoKind,
+    avisosWerePaused: (phone, wamid) => avisosWerePaused(phone, wamid),
     saveOptOutReason,
     isPaused: (userId) => isOnFreePlan(userId),
     // The week the turn generated or read (or the user's latest), read back

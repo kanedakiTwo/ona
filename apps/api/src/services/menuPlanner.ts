@@ -22,7 +22,7 @@
 import { z } from 'zod'
 import { CLAUDE_MODEL } from '../config/models.js'
 import type { DayMenu, DayTimeBudget, Meal, RecipeDish, Season } from '@ona/shared'
-import { appliancesIn, fitsTimeBudget } from '@ona/shared'
+import { appliancesIn, fitsTimeBudget, formatDayTimeBudget } from '@ona/shared'
 import { compileRestrictions, violatesRestrictions } from './dietaryRestrictions.js'
 import { matchRecipes, needsMissingAppliance, needsUnavailableEquipment, type RecipeWithIngredients } from './recipeMatcher.js'
 import { dishTypeOf, mainProteinOf, type WeekRecipe } from './weekRules.js'
@@ -223,7 +223,7 @@ export interface PlannerPromptInput {
   lightDinners: boolean
 }
 
-const budgetText = (b: DayTimeBudget | null | undefined) => (b ? `${b.minutes} min${b.mode === 'activo' ? ' de trabajo' : ' en total'}` : 'sin límite')
+const budgetText = (b: DayTimeBudget | null | undefined) => (b ? formatDayTimeBudget(b) || 'sin límite' : 'sin límite')
 
 /** Pure: the user message. */
 export function buildPlannerPrompt(input: PlannerPromptInput): string {

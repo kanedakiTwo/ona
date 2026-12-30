@@ -63,9 +63,13 @@ export function useRecipeNotes(recipeId: string | undefined) {
   })
 }
 
+export const recipeNotesSaveKey = (recipeId: string | undefined) => ["recipe-notes-save", recipeId] as const
+
 export function useSaveRecipeNotes(recipeId: string | undefined) {
   const qc = useQueryClient()
   return useMutation<RecipeNotes, Error, NotesPatch>({
+    // Keyed so a block can read how its last save went after a remount (useMutationState).
+    mutationKey: recipeNotesSaveKey(recipeId),
     mutationFn: (patch) => api.put<RecipeNotes>(`/recipes/${recipeId}/notes`, patch),
     onSuccess: (data, patch) => {
       qc.setQueryData(["recipe-notes", recipeId], data)

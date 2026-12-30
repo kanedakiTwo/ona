@@ -22,12 +22,13 @@
  * que lee. Ver specs/household-profile.md → «Quién lee la ficha».
  */
 import { and, eq } from 'drizzle-orm'
-import { COOKING_WEEKDAYS, isHealthProfileFactType, NEW_PROFILE_FACT_VALUE_SCHEMAS, silencesSafety, stripSilencing, type Meal } from '@ona/shared'
+import { ageMonthsOf, COOKING_WEEKDAYS, mayBeUnderOneYear, isHealthProfileFactType, NEW_PROFILE_FACT_VALUE_SCHEMAS, silencesSafety, stripSilencing, type Meal } from '@ona/shared'
 import { db as defaultDb } from '../../db/connection.js'
 import { householdPersons, householdProfiles, profileFacts, users } from '../../db/schema.js'
 import { madridParts } from '../madridTime.js'
 import { mentionsHealth, stripHealthFromWhatsAppText } from './healthText.js'
 import { normaliseEquipment } from '../recipeMatcher.js'
+import { rejectedTarget } from './affinity.js'
 import { cookingSkillOf, cuisineBiasOf, mergeCuisineBias, type CookingSkill, type MenuTastes } from '../menuTastes.js'
 import { hasBabyAtHome } from '../undercookedRecipes.js'
 import { mergeLimits, rulesFromNotes, type LightMeal, type WeeklyLimit } from '../menuRules.js'
@@ -50,7 +51,8 @@ export interface ReadableFact {
 export interface HouseholdFicha {
   householdId: string
   portrait: string | null
-  persons: Array<{ id: string; alias: string; ageBand: string }>
+  /** `ageMonths`: aged 0 to 2 with the months said (PRO-1089), else null. */
+  persons: Array<{ id: string; alias: string; ageBand: string; ageMonths?: number | null }>
   facts: ReadableFact[]
 }
 
@@ -77,7 +79,7 @@ export async function loadHouseholdFicha(userId: string, opts: { db?: Db; now?: 
   return {
     householdId,
     portrait: portrait?.portrait?.trim() || null,
-    persons: persons.map((p) => ({ id: p.id, alias: p.alias, ageBand: p.ageBand })),
+    persons: persons.map((p) => ({ id: p.id, alias: p.alias, ageBand: p.ageBand, ageMonths: p.ageBand === '0-2' ? ageMonthsOf(p.birthMonth, now) : null })),
     facts: factsInForce(facts.map((f) => ({
       id: f.id,
       subjectUserId: f.subjectUserId,
@@ -117,7 +119,7 @@ export function describeFact(f: Pick<ReadableFact, 'type' | 'value' | 'validUnti
     case 'affinity': {
       const s = Number(v.score)
       const how = s >= 2 ? 'le encanta' : s === 1 ? 'le gusta' : s === 0 ? 'le da igual' : s === -1 ? 'prefiere evitar' : 'no quiere'
-      text = v.target ? `${v.kind === 'style' ? 'Estilo' : 'Ingrediente'}: ${how} ${v.target}` : null
+      text = v.target ? `${v.kind === 'style' ? 'Estilo' : v.kind === 'ingredient' ? 'Ingrediente' : 'Plato'}: ${how} ${v.target}` : null
       break
     }
     case 'effort': text = `Esfuerzo los ${days(v.days)} en la ${meal(v.meal)}: ${v.activeMinutes} min de trabajo, ${v.totalMinutes} min en total`; break
@@ -183,6 +185,14 @@ export function buildFichaDigest(ficha: HouseholdFicha | null, readerUserId: str
   return out.join('\n')
 }
 
+/** Pure (PRO-1089): a person's age as Mimo reads it: «10 meses (menos de 1 año)», «adulto», «de 3 a 5 años». */
+export function personAgeWords(p: { ageBand: string; ageMonths?: number | null }): string {
+  if (p.ageBand === 'adulto') return 'adulto'
+  if (p.ageBand === '0-2' && p.ageMonths != null) return `${p.ageMonths} ${p.ageMonths === 1 ? 'mes' : 'meses'}${p.ageMonths < 12 ? ' (menos de 1 año)' : ''}`
+  if (p.ageBand === '0-2') return 'de 0 a 2 años, sin los meses (puede tener menos de 1 año)'
+  return `de ${p.ageBand.replace('-', ' a ')} años`
+}
+
 // ─── What the menu respects (pure) ──────────────────────────────
 
 export interface FichaMenuConstraints {
@@ -204,6 +214,12 @@ export interface FichaMenuConstraints {
   cookingSkill: CookingSkill | null
   /** Someone aged 0 to 2 lives here (PRO-1181: no runny yolk nor pink mince). */
   babyAtHome: boolean
+  /**
+   * PRO-1089: someone here may be under 1 year old (0 to 2 with less than 12
+   * months, or without the months): the menu leaves out the dishes with
+   * something of PRO-1035's list (`babyFlagsOf`).
+   */
+  babyUnderOne?: boolean
   /** «Arroz como mucho un día a la semana» (`menu_rule`, and the notes, `rulesFromNotes`). */
   weeklyLimits: WeeklyLimit[]
   /** «Cenas ligeras»: those meals only get light dishes (`isLightDish`). */
@@ -284,9 +300,10 @@ export function equipmentMissingIn(text: string): string[] {
  * cooking level counts.
  */
 export function fichaMenuConstraints(ficha: HouseholdFicha | null, forUserId?: string): FichaMenuConstraints {
-  const out: FichaMenuConstraints = { unavailableEquipment: [], equipment: null, dislikes: [], strictProteinMinimum: false, cuisineBias: {}, cookingSkill: null, babyAtHome: false, weeklyLimits: [], lightMeals: [], efforts: [] }
+  const out: FichaMenuConstraints = { unavailableEquipment: [], equipment: null, dislikes: [], strictProteinMinimum: false, cuisineBias: {}, cookingSkill: null, babyAtHome: false, babyUnderOne: false, weeklyLimits: [], lightMeals: [], efforts: [] }
   if (!ficha) return out
   out.babyAtHome = hasBabyAtHome(ficha.persons)
+  out.babyUnderOne = ficha.persons.some((p) => mayBeUnderOneYear(p))
   let householdSkill: CookingSkill | null = null
   const addDislike = (s: string) => {
     const t = s.trim().toLowerCase()
@@ -331,8 +348,9 @@ export function fichaMenuConstraints(ficha: HouseholdFicha | null, forUserId?: s
     } else if (f.type === 'protein_minimum') {
       if ((f.value as { scope?: string })?.scope === 'every_dish') out.strictProteinMinimum = true
     } else if (f.type === 'affinity') {
-      const v = f.value as { kind?: string; target?: string; score?: number }
-      if (v?.kind === 'ingredient' && typeof v.target === 'string' && Number(v.score) <= -2) addDislike(v.target)
+      // An ingredient or a dish the household rejects (PRO-1419).
+      const rejected = rejectedTarget(f.value)
+      if (rejected) addDislike(rejected)
     } else if (f.type === 'cuisine_bias') {
       out.cuisineBias = mergeCuisineBias(out.cuisineBias, cuisineBiasOf(f.value))
     } else if (f.type === 'cooking_skill') {

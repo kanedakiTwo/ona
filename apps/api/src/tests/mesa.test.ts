@@ -10,8 +10,8 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { NextFunction, Response } from 'express'
-import { mesaNoSchema, mesaTagsPatchSchema } from '@ona/shared'
-import { inMesaQueue, mesaRecipeView, tagColumns, type MesaRow } from '../services/mesa.js'
+import { MESA_FIX_TAG, MESA_OK_TAG, MESA_RETIRED_TAG, RETIRED_RECIPE_TAG, mesaNoMotivos, mesaNoMotivosText, mesaNoSchema, mesaTagsPatchSchema } from '@ona/shared'
+import { inMesaQueue, inPublishedReview, mesaRecipeView, pickPublished, tagColumns, withTags, type MesaRow } from '../services/mesa.js'
 import { roleForEmail } from '../services/adminEmails.js'
 import { canOpenDrafts, isHiddenDraft } from '../services/recipeVisibility.js'
 import { requireAdmin, requireReviewer, type AuthRequest } from '../middleware/auth.js'
@@ -35,11 +35,17 @@ describe('inMesaQueue · qué borradores esperan su sí', () => {
     expect(inMesaQueue({ ...base, reviewOk: true })).toBe(false)
     expect(inMesaQueue({ ...base, reviewOk: false })).toBe(false)
   })
+
+  it('never one whose «Arreglar» was held for Miguel (back once the recipe is fixed)', () => {
+    expect(inMesaQueue(base, ['mesa_mirar'])).toBe(false)
+    expect(inMesaQueue(base, ['otra'])).toBe(true)
+  })
 })
 
 const row: MesaRow = {
   id: 'r1',
   name: 'Pollo con tomate',
+  status: 'draft',
   imageUrl: null,
   meals: ['lunch', 'dinner'],
   seasons: [],
@@ -112,6 +118,18 @@ describe('los cuerpos que aceptan las rutas', () => {
     expect(mesaNoSchema.safeParse({ motivo: 'otra cosa' }).success).toBe(false)
   })
 
+  it('«No» with several reasons (17-dic), in the order of the list and without repeats', () => {
+    expect(mesaNoSchema.safeParse({ motivos: ['repetida', 'complicada'] }).success).toBe(true)
+    expect(mesaNoSchema.safeParse({ motivos: [] }).success).toBe(false)
+    expect(mesaNoSchema.safeParse({ motivos: ['otra cosa'] }).success).toBe(false)
+    expect(mesaNoMotivos({ motivos: ['repetida', 'complicada', 'repetida'] })).toEqual(['complicada', 'repetida'])
+    expect(mesaNoMotivos({ motivo: 'no_casera' })).toEqual(['no_casera'])
+    expect(mesaNoMotivos({ motivo: 'no_casera', motivos: ['repetida'] })).toEqual(['repetida'])
+    expect(mesaNoMotivosText(['complicada', 'repetida'])).toBe('es muy complicada y ya hay otra igual')
+    expect(mesaNoMotivosText(['complicada', 'no_casera', 'repetida'])).toBe('es muy complicada, no es casera y ya hay otra igual')
+    expect(mesaNoMotivosText(['le_falta'])).toBe('le falta algo')
+  })
+
   it('a label change needs at least one label, and no meal left at all is refused', () => {
     expect(mesaTagsPatchSchema.safeParse({}).success).toBe(false)
     expect(mesaTagsPatchSchema.safeParse({ mealFit: {} }).success).toBe(false)
@@ -164,5 +182,47 @@ describe('el papel de revisora', () => {
     const r = run(requireAdmin, 'reviewer')
     expect(r.next).not.toHaveBeenCalled()
     expect(r.res.status).toHaveBeenCalledWith(403)
+  })
+})
+
+describe('D-1065 · el repaso de las recetas ya publicadas', () => {
+  it('her card says whether it is new or already published', () => {
+    expect(mesaRecipeView({ ...row, status: 'draft' }).kind).toBe('nueva')
+    expect(mesaRecipeView({ ...row, status: 'published' }).kind).toBe('publicada')
+  })
+
+  it('a published recipe waits for her once-over until she says «Está bien», «Hay que mirarla» or it is retired', () => {
+    expect(inPublishedReview(null)).toBe(true)
+    expect(inPublishedReview(['catalogo-tanda', 'tipo:guiso'])).toBe(true)
+    expect(inPublishedReview([MESA_OK_TAG])).toBe(false)
+    expect(inPublishedReview([MESA_FIX_TAG])).toBe(false)
+    expect(inPublishedReview([RETIRED_RECIPE_TAG])).toBe(false)
+    // Cocina's fix drops «Hay que mirarla»: back to her.
+    expect(inPublishedReview(withTags(['tipo:guiso', MESA_FIX_TAG], [], [MESA_FIX_TAG]))).toBe(true)
+  })
+
+  it('«Quitarla» and its undo touch only her tags, in order, never twice', () => {
+    const retired = withTags(['tipo:guiso'], [RETIRED_RECIPE_TAG, MESA_RETIRED_TAG])
+    expect(retired).toEqual(['tipo:guiso', RETIRED_RECIPE_TAG, MESA_RETIRED_TAG])
+    expect(withTags(retired, [RETIRED_RECIPE_TAG])).toEqual(retired)
+    expect(withTags(retired, [], [RETIRED_RECIPE_TAG, MESA_RETIRED_TAG])).toEqual(['tipo:guiso'])
+  })
+
+  it('the most used in households\' menus first, then the oldest', () => {
+    const c = [
+      { id: 'a', createdAt: '2026-01-03T00:00:00Z' },
+      { id: 'b', createdAt: '2026-01-01T00:00:00Z' },
+      { id: 'c', createdAt: '2026-01-02T00:00:00Z' },
+      { id: 'd', createdAt: null },
+    ]
+    expect(pickPublished(c, new Map([['a', 9], ['c', 2]]), 3)).toEqual(['a', 'c', 'd'])
+    expect(pickPublished(c, new Map(), 2)).toEqual(['d', 'b'])
+    expect(pickPublished(c, new Map(), 0)).toEqual([])
+  })
+
+  it('«retirar» is optional and only true or false', () => {
+    expect(mesaNoSchema.safeParse({ motivo: 'repetida', retirar: true }).success).toBe(true)
+    expect(mesaNoSchema.safeParse({ motivo: 'repetida' }).success).toBe(true)
+    expect(mesaNoSchema.safeParse({ motivo: 'repetida', retirar: 'sí' }).success).toBe(false)
   })
 })

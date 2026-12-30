@@ -3,6 +3,10 @@
  * recipe once the editor closes, nor after opening it again, nor in the
  * shopping list. Only the editor shows it, struck-through, with its undo.
  * Laura's case (pimiento rojo off the alubias) and an allergen (the cheese).
+ * 2026-12-15: the screen says the changes are only the household's — while
+ * editing («Los cambios son solo para tu casa…») and over the list
+ * («Cambiado solo para vuestra casa · Deshacer todo», which asks first,
+ * inside the page, and brings the original back).
  * Mobile (390×844).
  */
 
@@ -61,7 +65,10 @@ test('a removed ingredient is gone from the recipe and the shopping list', async
   const toggle = page.getByRole('button', { name: 'Editar ingredientes' })
   await expect(toggle).toBeVisible({ timeout: 15_000 })
   await expect(panel.getByText(/pimiento rojo/i).first()).toBeVisible()
+  // No changes yet: no line about them.
+  await expect(page.getByTestId('ingredients-household-changes')).toHaveCount(0)
   await toggle.click()
+  await expect(page.getByTestId('ingredients-edit-hint')).toHaveText('Los cambios son solo para tu casa: los verás aquí, al cocinar y en la lista')
 
   for (const name of ['pimiento rojo', 'queso parmesano']) {
     await Promise.all([
@@ -72,7 +79,9 @@ test('a removed ingredient is gone from the recipe and the shopping list', async
   await expect(page.getByRole('button', { name: 'Deshacer cambios en este ingrediente' })).toHaveCount(2)
   await page.getByRole('button', { name: 'Listo' }).click()
 
-  // Out of the editor, the recipe goes without them…
+  // Out of the editor, the recipe goes without them, and says why…
+  await expect(page.getByTestId('ingredients-edit-hint')).toHaveCount(0)
+  await expect(page.getByTestId('ingredients-household-changes')).toContainText('Cambiado solo para vuestra casa')
   await expect(panel.getByText(/cebolla/i).first()).toBeVisible()
   await expect(panel.getByText(/pimiento rojo/i)).toHaveCount(0)
   await expect(panel.getByText(/parmesano/i)).toHaveCount(0)
@@ -119,4 +128,23 @@ test('a removed ingredient is gone from the recipe and the shopping list', async
   expect(ids).toContain(cebolla)
   expect(ids).not.toContain(pimiento)
   expect(ids).not.toContain(queso)
+
+  // «Deshacer todo»: asks inside the page; «Cancelar» keeps them, «Sí, deshacer todo» brings the original back.
+  await page.goto(`/recipes/${recipe.id}`)
+  const changes = page.getByTestId('ingredients-household-changes')
+  await expect(changes).toBeVisible({ timeout: 15_000 })
+  await changes.getByRole('button', { name: 'Deshacer todo' }).click()
+  await expect(changes).toContainText('¿Quitar todos los cambios y volver a la receta original?')
+  await changes.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(panel.getByText(/pimiento rojo/i)).toHaveCount(0)
+  await changes.getByRole('button', { name: 'Deshacer todo' }).click()
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith(`/recipes/${recipe.id}/notes`) && r.request().method() === 'PUT' && r.ok()),
+    changes.getByRole('button', { name: 'Sí, deshacer todo' }).click(),
+  ])
+  await expect(changes).toHaveCount(0)
+  await expect(panel.getByText(/pimiento rojo/i).first()).toBeVisible()
+  await expect(panel.getByText(/parmesano/i).first()).toBeVisible()
+  const notes = await (await page.request.get(`${API_URL}/recipes/${recipe.id}/notes`, { headers: auth })).json()
+  expect(notes.ingredientOverrides).toEqual([])
 })

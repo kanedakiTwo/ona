@@ -1,16 +1,18 @@
 /**
  * «Primeros pasos» (PRO-07): the first time a new account lands on /menu,
- * three steps over the real screen. Reenfoque (2026-12-11): the first one
- * lights up «Empezar a cocinar» of today's dish («Esto es lo de hoy. Tócalo
- * y te lo cuento paso a paso.»); with nothing today, the menu moves to the
- * next dish and says «Este es el próximo…»; over a blank week it doesn't
- * show. Then the shopping tab and Mimo's button (on screen, lit up).
+ * five steps over the real screen (2026-12-15, texts approved by Miguel on
+ * 2026-12-11), each lighting up the thing it names: the dish on screen
+ * («Este es tu menú de la semana»; with nothing today, the menu moves to the
+ * next dish and the line names its day), Compra, Recetas and Perfil (the
+ * bottom bar on the phone, the left menu on a computer) and Mimo's button.
+ * The last button says «Ver mi menú». Over a blank week it doesn't show.
  * Skippable; saved on the account (not the browser), so after skipping and
- * reloading it doesn't come back.
+ * reloading it doesn't come back; finishing or skipping says the step it was
+ * on (first_steps_completed / _skipped with `step`, specs/metrics.md).
  * Accounts that predate it never see it: the column defaults to "seen", which
  * is the same state as an account that already skipped it (see
  * apps/api/src/tests/firstStepsPending.test.ts for the rule).
- * Mobile (390×844), the browser clock pinned to a weekday.
+ * Mobile (390×844) and a laptop (1280×800), the browser clock pinned to a weekday.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { completeOnboarding, menuWithRecipesOn, registerFreshUser } from './_helpers'
@@ -65,7 +67,55 @@ async function newAccount(page: Page, weekday: number) {
   return day
 }
 
-test('a new account: the guide starts at «Empezar a cocinar» of today, then the list and Mimo; skipped, it stays gone', async ({ page }) => {
+const MENU_REST =
+  'pulsa Empezar a cocinar y te lo cuento paso a paso. Si alguno no te apetece, cámbialo o arrástralo a otro día. También puedes imprimirlo y ponerlo en la nevera.'
+
+/** The five steps: what each one lights up, its title and its line. */
+const STEPS = [
+  { target: '[data-first-steps="dish"]', title: 'Este es tu menú de la semana', text: `El primer plato es el de hoy: ${MENU_REST}` },
+  {
+    target: '[data-first-steps="shopping"]',
+    title: 'La lista de la compra se hace sola',
+    text: 'Sale de tu menú, ordenada por pasillos. Márcala mientras compras o mándasela a quien vaya a comprar.',
+  },
+  {
+    target: '[data-first-steps="recipes"]',
+    title: 'Tus recetas también caben',
+    text: 'En Recetas está todo el recetario. Sube las tuyas con una foto o un enlace y saldrán en tu menú.',
+  },
+  {
+    target: '[data-first-steps="profile"]',
+    title: 'En Perfil, vuestra casa',
+    text: 'Termina de contarme cómo coméis: vuestra semana tipo, quién come cada día y lo que no os gusta.',
+  },
+  {
+    target: '[data-testid="mimo-button"]',
+    title: 'Este es Mimo',
+    text: 'Pídele lo que quieras, escrito o hablado: cámbiame el jueves; los miércoles, una crema.',
+  },
+]
+
+/** A new account on the pinned day with a dish today, the guide pending, on /menu. */
+async function newAccountWithDishToday(page: Page) {
+  const { weekStart, dayIdx } = await newAccount(page, 2)
+  const { headers, userId } = await session(page)
+  const gen = await page.request.post(`${API}/menu/generate`, { headers, data: { userId, weekStart } })
+  expect(gen.ok(), `menu/generate ${gen.status()}`).toBeTruthy()
+  await menuWithRecipesOn(page, headers, userId, weekStart, [[dayIdx, 'lunch']])
+  await page.goto('/menu')
+}
+
+/** The card doesn't cover the lit element. */
+async function expectCardClearOf(page: Page, selector: string) {
+  const card = await page.getByTestId('first-steps').getByRole('dialog').boundingBox()
+  const lit = await page.locator(selector).filter({ visible: true }).first().boundingBox()
+  expect(card && lit).toBeTruthy()
+  const overlapX = Math.min(card!.x + card!.width, lit!.x + lit!.width) - Math.max(card!.x, lit!.x)
+  const overlapY = Math.min(card!.y + card!.height, lit!.y + lit!.height) - Math.max(card!.y, lit!.y)
+  expect(overlapX <= 0 || overlapY <= 0, 'the card covers what it talks about').toBe(true)
+}
+
+test('a new account: five steps, each lighting up what it names; «Ver mi menú» closes it for good', async ({ page }) => {
   test.setTimeout(120_000)
   const { weekStart, dayIdx } = await newAccount(page, 2)
   // With the week still blank the guide doesn't show (it covered «Decir mis alergias»).
@@ -82,29 +132,26 @@ test('a new account: the guide starts at «Empezar a cocinar» of today, then th
   const guide = page.getByTestId('first-steps')
   await expect(guide).toBeVisible({ timeout: 20_000 })
   const dialog = guide.getByRole('dialog')
-  await expect(dialog).toContainText('1 de 3')
-  await expect(dialog.getByRole('heading')).toHaveText('Esto es lo de hoy. Tócalo y te lo cuento paso a paso.')
-  // It lights up «Empezar a cocinar» of today's dish (not the «···» to change it).
+  // The dish lit up in step 1 has its «Empezar a cocinar», the one the line names.
   await expect(page.locator('[data-first-steps="dish"] [data-first-steps="cook"]')).toHaveText(/Empezar a cocinar/)
-  await expectSpotlightOn(page, '[data-first-steps="dish"] [data-first-steps="cook"]')
-
-  await dialog.getByRole('button', { name: 'Siguiente' }).click()
-  await expect(dialog).toContainText('2 de 3')
-  await expect(dialog.getByRole('heading')).toHaveText('Aquí tienes la lista de la compra: se hace sola')
-
-  await dialog.getByRole('button', { name: 'Siguiente' }).click()
-  await expect(dialog).toContainText('3 de 3')
-  await expect(dialog.getByRole('heading')).toHaveText('Este es Mimo: pídele lo que quieras')
-  // Mimo's button is on screen under the guide, and lit up.
+  for (const [i, s] of STEPS.entries()) {
+    await expect(dialog).toContainText(`Primeros pasos · ${i + 1} de 5`)
+    await expect(dialog.getByRole('heading')).toHaveText(s.title)
+    await expect(dialog.locator('#first-steps-text')).toHaveText(s.text)
+    // Nothing asks to tap what the guide covers.
+    await expect(dialog).not.toContainText(/Tócalo|Este es el próximo/)
+    await expectSpotlightOn(page, s.target)
+    await expectCardClearOf(page, s.target)
+    if (i < STEPS.length - 1) await dialog.getByRole('button', { name: 'Siguiente' }).click()
+  }
+  // Mimo's button is on screen under the guide.
   await expect(page.getByTestId('mimo-button')).toBeVisible()
-  await expectSpotlightOn(page, '[data-testid="mimo-button"]')
-  await expect(dialog.getByRole('button', { name: 'Entendido' })).toBeVisible()
 
-  // Skip → gone, saved on the account. The request says it was skipped (not
-  // finished): that feeds the first_steps_skipped usage event (specs/metrics.md).
-  const dismissed = page.waitForRequest((r) => r.method() === 'POST' && /\/user\/[^/]+\/first-steps$/.test(r.url()))
-  await dialog.getByRole('button', { name: 'Saltar' }).click()
-  expect((await dismissed).postDataJSON()).toEqual({ outcome: 'skipped' })
+  // «Ver mi menú» → gone, saved on the account, and the request says it was
+  // finished on the last step (first_steps_completed, specs/metrics.md).
+  const done = page.waitForRequest((r) => r.method() === 'POST' && /\/user\/[^/]+\/first-steps$/.test(r.url()))
+  await dialog.getByRole('button', { name: 'Ver mi menú' }).click()
+  expect((await done).postDataJSON()).toEqual({ outcome: 'completed', step: 'mimo' })
   await expect(guide).toHaveCount(0)
   await expect.poll(() => firstStepsPending(page)).toBe(false)
 
@@ -115,7 +162,47 @@ test('a new account: the guide starts at «Empezar a cocinar» of today, then th
   await expect(page.getByTestId('first-steps')).toHaveCount(0)
 })
 
-test('nothing today (signed up at night): «Hoy» says when the first dish comes, and the guide shows that one', async ({ page }) => {
+test('«Saltar» on step 3 says where it was left (recetas)', async ({ page }) => {
+  test.setTimeout(120_000)
+  await newAccountWithDishToday(page)
+  const dialog = page.getByTestId('first-steps').getByRole('dialog')
+  await expect(dialog).toContainText('1 de 5', { timeout: 20_000 })
+  await dialog.getByRole('button', { name: 'Siguiente' }).click()
+  await dialog.getByRole('button', { name: 'Siguiente' }).click()
+  await expect(dialog.getByRole('heading')).toHaveText('Tus recetas también caben')
+  const skipped = page.waitForRequest((r) => r.method() === 'POST' && /\/user\/[^/]+\/first-steps$/.test(r.url()))
+  await dialog.getByRole('button', { name: 'Saltar' }).click()
+  expect((await skipped).postDataJSON()).toEqual({ outcome: 'skipped', step: 'recetas' })
+  await expect(page.getByTestId('first-steps')).toHaveCount(0)
+})
+
+test.describe('on a computer (1280×800)', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false })
+
+  test('Compra, Recetas and Perfil light up in the left menu, with the card beside them', async ({ page }) => {
+    test.setTimeout(120_000)
+    await newAccountWithDishToday(page)
+    const dialog = page.getByTestId('first-steps').getByRole('dialog')
+    await expect(dialog).toContainText('1 de 5', { timeout: 20_000 })
+    await expectSpotlightOn(page, '[data-first-steps="dish"]')
+    const sidebar = page.getByRole('complementary', { name: 'Navegación principal' })
+    for (const s of STEPS.slice(1, 4)) {
+      await dialog.getByRole('button', { name: 'Siguiente' }).click()
+      await expect(dialog.getByRole('heading')).toHaveText(s.title)
+      // The left menu's item, not the phone's bar (hidden here).
+      await expect(sidebar.locator(s.target)).toBeVisible()
+      await expectSpotlightOn(page, s.target)
+      const item = (await sidebar.locator(s.target).boundingBox())!
+      const card = (await dialog.boundingBox())!
+      expect(card.x).toBeGreaterThan(item.x + item.width)
+    }
+    await dialog.getByRole('button', { name: 'Siguiente' }).click()
+    await expectSpotlightOn(page, '[data-testid="mimo-button"]')
+    await expect(dialog.getByRole('button', { name: 'Ver mi menú' })).toBeVisible()
+  })
+})
+
+test('nothing today (signed up at night): «Hoy» says when the first dish comes, and the guide shows that one, naming its day', async ({ page }) => {
   test.setTimeout(120_000)
   // Wednesday; the menu starts on Thursday.
   const { weekStart } = await newAccount(page, 2)
@@ -134,11 +221,15 @@ test('nothing today (signed up at night): «Hoy» says when the first dish comes
   const guide = page.getByTestId('first-steps')
   await expect(guide).toBeVisible({ timeout: 20_000 })
   const dialog = guide.getByRole('dialog')
-  await expect(dialog.getByRole('heading')).toHaveText('Este es el próximo. Tócalo y te lo cuento.')
-  // The menu moved to Thursday, the next dish, and lights up its «Empezar a cocinar».
+  await expect(dialog.getByRole('heading')).toHaveText('Este es tu menú de la semana')
+  // The menu moved to Thursday, the next dish, lights it up, and the line names its day.
+  await expect(dialog.locator('#first-steps-text')).toHaveText(`El primer plato es el del jueves: ${MENU_REST}`)
   await expect(page.getByRole('heading', { level: 1 })).toContainText(/jueves/i)
-  await expectSpotlightOn(page, '[data-first-steps="dish"] [data-first-steps="cook"]')
+  await expectSpotlightOn(page, '[data-first-steps="dish"]')
+  const skipped = page.waitForRequest((r) => r.method() === 'POST' && /\/user\/[^/]+\/first-steps$/.test(r.url()))
   await dialog.getByRole('button', { name: 'Saltar' }).click()
+  // Where it was left (first_steps_skipped, specs/metrics.md).
+  expect((await skipped).postDataJSON()).toEqual({ outcome: 'skipped', step: 'menu' })
   await expect(guide).toHaveCount(0)
 
   // Back on «Hoy» (no `?day=`): one plain line over «Añadir comida», and it takes you there.

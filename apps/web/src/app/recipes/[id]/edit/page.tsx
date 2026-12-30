@@ -213,8 +213,10 @@ export default function EditRecipePage() {
     }))
     setSavedRows(rows)
     setIngredientText(formatIngredientText(rows.map((r) => ({ ...r, note: r.note ?? undefined }))))
+    // PRO-1582: «Aparta la ración de Leo» is the reader's, not the recipe's.
+    const ownSteps = recipe.steps.filter((s) => !s.forHousehold)
     setSavedSteps(
-      recipe.steps.map((s) => ({
+      ownSteps.map((s) => ({
         text: s.text,
         durationMin: s.durationMin,
         temperature: s.temperature,
@@ -222,7 +224,7 @@ export default function EditRecipePage() {
         ingredientRefs: s.ingredientRefs ?? [],
       })),
     )
-    setStepText(stepsText(recipe.steps.map((s) => s.text)))
+    setStepText(stepsText(ownSteps.map((s) => s.text)))
     setSeeded(true)
   }, [recipe, seeded])
 

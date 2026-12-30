@@ -27,6 +27,7 @@ import { shoppabilityIssues } from './recipeShoppability.js'
 import { cookingMediumFactor } from './nutrition/cookingMedium.js'
 import { EVERYDAY_WORK_MINUTES, noteStartsWithNumber, recipeActiveMinutes } from '@ona/shared'
 import { DIET_CATEGORY_LABEL, nameHasTerm, unlistedDietMentions } from './stepDietMentions.js'
+import { hiddenIngredientWarning, unlistedHiddenIngredients } from './stepHiddenIngredients.js'
 import { isDayBeforeWait } from './recipeWaitTime.js'
 
 // ─── Public types ────────────────────────────────────────────────
@@ -922,6 +923,18 @@ export function lintRecipe(recipe: RecipeInput, opts: LintOptions): LintResult {
         path: 'moreTime',
       })
     }
+  }
+
+  // STEP_HIDDEN_INGREDIENT_NOT_LISTED (PRO-1583, never blocks): a stock, a
+  // bought sauce or a spice blend a step names and the lines don't list
+  // («tritura la verdura con un poco de caldo»): it may carry gluten,
+  // celery… depending on the brand, and nobody was told to pick it.
+  for (const m of unlistedHiddenIngredients(
+    steps.map(s => s.text ?? ''),
+    ingredients.map(ing => ({ name: catalog.byId.get(ing.ingredientId)?.name ?? '', note: ing.note })),
+    recipe.name,
+  )) {
+    warnings.push({ code: 'STEP_HIDDEN_INGREDIENT_NOT_LISTED', message: hiddenIngredientWarning(m), path: `steps[${m.step}].text` })
   }
 
   // NO_EQUIPMENT

@@ -19,8 +19,9 @@
  *   --out=…         folder for the report (default scripts/output): writes
  *                   pasos-sin-ingrediente-<fecha>.md and .json
  *
- * Two lists: (1) diet and allergens (`unlistedDietMentions`, the reviewer's
- * STEP_DIET_INGREDIENT_NOT_LISTED); (2) any other catalogue ingredient the
+ * Three lists: (1) diet and allergens (`unlistedDietMentions`, the reviewer's
+ * STEP_DIET_INGREDIENT_NOT_LISTED); (2) stocks, bought sauces and spice blends
+ * (`unlistedHiddenIngredients`, PRO-1583: «un poco de caldo»); (3) any other catalogue ingredient the
  * steps name and the recipe doesn't list (the reviewer's
  * STEP_INGREDIENT_NOT_LISTED, e.g. «pimentón»), for the same pass of Cocina.
  */
@@ -83,7 +84,7 @@ async function main() {
   const json = path.join(outDir, `pasos-sin-ingrediente-${date}.json`)
   writeFileSync(md, renderStepMentionsReport(result, { date, source }))
   writeFileSync(json, JSON.stringify({ date, source, ...result }, null, 2) + '\n')
-  console.log(`${result.checked} recetas revisadas: ${result.diet.length} con carne, pescado, marisco o alérgenos en los pasos que no están en los ingredientes (${result.diet.reduce((n, r) => n + r.mentions.length, 0)} menciones); ${result.other.length} con otros ingredientes sin listar.`)
+  console.log(`${result.checked} recetas revisadas: ${result.diet.length} con carne, pescado, marisco o alérgenos en los pasos que no están en los ingredientes (${result.diet.reduce((n, r) => n + r.mentions.length, 0)} menciones); ${result.hidden.length} con caldos, salsas o especias de mezcla sin listar; ${result.other.length} con otros ingredientes sin listar.`)
   console.log(`Informe: ${md}\nDatos:   ${json}`)
 }
 

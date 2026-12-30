@@ -101,8 +101,9 @@ import { chosenFromIds, findRecipesWithWhatIHave, loadUserRestrictions, MAX_CHOS
 import { recipeIdsNamedByDislikes } from '../services/dishDislikes.js'
 import { loadFichaMenuConstraints, withFichaFilters } from '../services/profile/reader.js'
 import { loadMatchableRecipes } from '../services/matchableRecipes.js'
-import { recipeIdsBreakingRestrictions } from '../services/dietaryRestrictions.js'
+import { compileRestrictions, recipeIdsBreakingRestrictions } from '../services/dietaryRestrictions.js'
 import { isCoeliacHousehold, recipeDietNotices } from '../services/glutenFreeCharcuterie.js'
+import { hiddenIngredientNotices, unlistedHiddenIngredients } from '../services/stepHiddenIngredients.js'
 import { isVegetarianHousehold, rennetNotices } from '../services/animalRennetCheese.js'
 import { effectiveAllergens, recipeAllergenDoubts } from '../services/nutrition/allergens.js'
 import { canOpenDrafts, canViewRecipe, isHiddenDraft, PUBLISHED } from '../services/recipeVisibility.js'
@@ -822,6 +823,11 @@ router.get('/recipes/:id', resolveRecipeRef(), optionalAuthMiddleware, async (re
       const notices = [
         ...recipeDietNotices(lines, isCoeliacHousehold(restrictions)),
         ...rennetNotices(lines, isVegetarianHousehold(restrictions)),
+        // PRO-1583: a stock, sauce or blend a step names and the lines don't list.
+        ...hiddenIngredientNotices(
+          unlistedHiddenIngredients(steps.map((s) => s.text ?? ''), lines, row.name),
+          compileRestrictions(restrictions).allergens,
+        ),
       ]
       if (notices.length > 0) recipe.dietNotices = notices
     }

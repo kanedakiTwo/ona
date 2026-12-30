@@ -437,6 +437,22 @@ describe('get_recipe_details', () => {
     expect(other.data?.dietNotices).toEqual([])
   })
 
+  // PRO-1583 (Dani y Sara, 2026-12-30): «un poco de caldo» in a step, no stock in the list.
+  it('names a stock a step asks for and the list lacks to a coeliac household', async () => {
+    const recipe = { id: 'r-6', name: 'Pollo a la cerveza con tamari (sin gluten)', prepTime: 21, servings: 8 }
+    const ings = [
+      { ingredientName: 'Contramuslos de pollo', quantity: 1600, unit: 'g' },
+      { ingredientName: 'Maicena', quantity: 20, unit: 'g' },
+    ]
+    const steps = [{ index: 0, text: 'Si quieres la salsa fina, tritura la verdura con un poco de caldo antes de espesar.', durationMin: 2 }]
+    const notice = 'El paso 1 nombra caldo y no está en los ingredientes: si lo usas, elígelo sin gluten'
+    const coeliac = await skill.handler({ recipeName: 'pollo a la cerveza' }, ctx(makeDb(/* menu */ [], [recipe], ings, steps, [{ restrictions: ['Sin gluten'] }])))
+    expect(coeliac.summary).toContain(`Aviso para este hogar: ${notice}.`)
+    expect(coeliac.data?.dietNotices).toEqual([notice])
+    const other = await skill.handler({ recipeName: 'pollo a la cerveza' }, ctx(makeDb(/* menu */ [], [recipe], ings, steps, [{ restrictions: ['vegetariano'] }])))
+    expect(other.data?.dietNotices).toEqual([])
+  })
+
   // PRO-1072 (Laura, 2026-10-28): the parmesano's rennet, said by Mimo only when asked.
   it('tells a vegetarian household to check the rennet of the parmesano', async () => {
     const recipe = { id: 'r-5', name: 'Espaguetis con tomate y albahaca', prepTime: 20, servings: 2 }

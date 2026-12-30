@@ -80,6 +80,7 @@ import { loadRecentUserTexts, saidRestrictionsForMenu, saidRestrictionsLine, typ
 import { addPending, chatAllergyChannel } from '../chatAllergies.js'
 import { deleteChatAllergies, noteChatAllergies } from '../chatAllergySave.js'
 import { isCoeliacHousehold, lineNeedsGlutenFreeLabel, recipeDietNotices, type DietNoticeLine } from '../glutenFreeCharcuterie.js'
+import { hiddenIngredientNotices, unlistedHiddenIngredients } from '../stepHiddenIngredients.js'
 import { isVegetarianHousehold, lineNeedsRennetNotice, rennetNotices } from '../animalRennetCheese.js'
 import { compileRestrictions, hasMilkAllergy, nameHasTerm, normalizeText, violatesRestrictions } from '../dietaryRestrictions.js'
 import { addPantryForUser, deletePantryForUser, listPantryForUser, NoHouseholdError, patchPantryForUser, type AddPantryInput } from '../pantryStore.js'
@@ -639,13 +640,16 @@ const getRecipeDetails: SkillDefinition = {
     // PRO-196, PRO-1063: same notices as the web ficha for a coeliac household.
     const noticeLines = riRows.map((r: any) => ({ name: String(r.ingredientName), note: r.note ?? null }))
     // PRO-1072: and the rennet of a parmesano for a vegetarian household.
-    const noticeRestrictions = noticeLines.some((l: DietNoticeLine) => lineNeedsGlutenFreeLabel(l) || lineNeedsRennetNotice(l))
+    // PRO-1583: and a stock, sauce or blend a step names and the lines don't list.
+    const hidden = unlistedHiddenIngredients(steps, noticeLines, recipe.name)
+    const noticeRestrictions = hidden.length > 0 || noticeLines.some((l: DietNoticeLine) => lineNeedsGlutenFreeLabel(l) || lineNeedsRennetNotice(l))
       ? (await restrictionsFor(ctx)).restrictions
       : null
     const dietNotices = noticeRestrictions
       ? [
           ...recipeDietNotices(noticeLines, isCoeliacHousehold(noticeRestrictions)),
           ...rennetNotices(noticeLines, isVegetarianHousehold(noticeRestrictions)),
+          ...hiddenIngredientNotices(hidden, compileRestrictions(noticeRestrictions).allergens),
         ]
       : []
     const householdNote = (await loadHouseholdRecipeNotes(ctx.userId, [recipe.id], db)).get(recipe.id) ?? null

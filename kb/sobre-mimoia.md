@@ -96,7 +96,7 @@ A veces Mimoia regala unos meses de Esencial a algunos hogares (por ejemplo, a c
 
 Hay tres planes: Gratis («lo haces tú»: tu menú de la semana y la lista, en la web), Esencial (el que recomendamos) y Plus. Gratis no se contrata: es lo que queda al acabar la prueba sin elegir plan. Los planes, precios, lo que incluye cada uno y las condiciones vigentes van en el bloque «Planes y precios» que el sistema añade a continuación, sacado del mismo sitio que la web. Usa solo esas cifras.
 
-Los planes de pago no tienen permanencia: se renuevan solos cada mes o cada año y se cancelan cuando quieras, en dos clics, desde Perfil → Suscripción → «Gestionar mi suscripción»; sigues con tu plan hasta el final del periodo pagado y después pasas a Gratis. Quien contrata un plan de pago tiene 14 días desde que deja la tarjeta para desistir sin dar razones; como el primer cobro es siempre más tarde, basta con cancelar y no se cobra nada. El cobro lo hace Link, de Stripe. Para una queja o reclamación, hola@mimoia.com: contestamos en 15 días como mucho. Todo esto está en mimoia.com/terminos.
+Los planes de pago no tienen permanencia: se renuevan solos cada mes o cada año y se cancelan cuando quieras desde Perfil → Suscripción → «Gestionar mi suscripción», sin llamar y sin dar motivos; sigues con tu plan hasta el final del periodo pagado y después pasas a Gratis. Quien contrata un plan de pago tiene 14 días desde que deja la tarjeta para desistir sin dar razones; como el primer cobro es siempre más tarde, basta con cancelar y no se cobra nada. El cobro lo hace Link, de Stripe. Para una queja o reclamación, hola@mimoia.com: contestamos en 15 días como mucho. Todo esto está en mimoia.com/terminos.
 
 ## Privacidad y datos
 

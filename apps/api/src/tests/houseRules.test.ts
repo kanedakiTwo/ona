@@ -10,6 +10,9 @@ import { MILK_ALLERGY_CONTEXT } from '../services/assistant/healthGuard.js'
 import { examContext, examHouseRules } from '../services/assistant/mimoExam.js'
 import { MIMO_EXAM_CASES } from '../services/assistant/mimoExamCases.js'
 import { buildSystemParts } from '../services/assistant/systemPrompt.js'
+import { THREE_FOODS, THREE_FOODS_DETAIL } from '../services/assistant/threeFoodsOffer.js'
+
+const THREE_DETAILED = THREE_FOODS.map((f) => THREE_FOODS_DETAIL[f]).join(', ')
 
 const none: HouseRules = { own: [], others: [], said: [], milkAllergy: false, weekType: null, lightMeals: [], weeklyLimits: [], vetoes: [], repertoire: [] }
 
@@ -49,14 +52,15 @@ describe('houseRulesBlock', () => {
     expect(HOUSE_DOES_NOT_EAT).toMatch(/^Lo que la casa no come/)
     expect(HOUSE_DOES_NOT_EAT).toMatch(/tabla, zumo o lista; no digas de quién es ni por qué/)
     const lines = houseRulesBlock({ ...none, others: [['queso de leche cruda', 'embutido curado', 'pescado crudo']] })
-    expect(lines).toEqual([HOUSE_RULES_TITLE, `- ${HOUSE_DOES_NOT_EAT}: queso de leche cruda, embutido curado, pescado crudo`])
+    // PRO-1449 (D-1074): los tres alimentos de la oferta, con lo que quieren decir en la cocina.
+    expect(lines).toEqual([HOUSE_RULES_TITLE, `- ${HOUSE_DOES_NOT_EAT}: ${THREE_DETAILED}`])
   })
 
   it('PRO-1449: una norma de otra persona que dice su motivo no sale (ni en lo que no come ni en los vetos)', () => {
     expect(withoutReason(['embarazo', 'sin pomelo (medicación)', 'Por el Sintrom: nada de pomelo', 'diabético', 'sin gluten', 'marisco (alergia)', 'pomelo'])).toEqual(['sin gluten', 'marisco (alergia)', 'pomelo'])
     const lines = houseRulesBlock({ ...none, others: [['embarazo', 'queso de leche cruda']], vetoes: ['pomelo, por su medicación', 'coliflor'] })
     expect(lines.join('\n')).not.toMatch(/embaraz|medicaci/i)
-    expect(lines).toContain(`- ${HOUSE_DOES_NOT_EAT}: queso de leche cruda`)
+    expect(lines).toContain(`- ${HOUSE_DOES_NOT_EAT}: ${THREE_FOODS_DETAIL['queso de leche cruda']}`)
     expect(lines.at(-1)).toMatch(/: coliflor$/)
   })
 

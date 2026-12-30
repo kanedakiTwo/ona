@@ -20,6 +20,7 @@ import {
   type FeatureValue,
 } from '@ona/shared'
 import { HEALTH_RULE } from './healthGuard.js'
+import { THREE_FOODS_RULE } from './threeFoodsOffer.js'
 import { isBeta, isBillingConfigured, launchInstant } from '../billing.js'
 import { env } from '../../config/env.js'
 
@@ -507,6 +508,7 @@ ${FAST_TURN_RULE}
 ${NUTRITIONIST_DIET_RULE}
 ${NEW_QUESTION_RULE}
 ${HOUSE_PRIVACY_RULE}
+${THREE_FOODS_RULE}
 
 ${HEALTH_RULE}
 

@@ -24,6 +24,7 @@ import { fichaMenuConstraints, type HouseholdFicha } from '../profile/reader.js'
 import { householdMemberIds } from '../tasteStore.js'
 import { DAY_LABELS, MEAL_LABELS, joinY, loadWeekType } from '../weekType.js'
 import { MILK_ALLERGY_CONTEXT } from './healthGuard.js'
+import { THREE_FOODS_DETAIL } from './threeFoodsOffer.js'
 import { describeWeekTypeSlot } from './weekTypeSkills.js'
 
 /**
@@ -77,6 +78,8 @@ const REASON_RE = /embaraz|lactancia|dando el pecho|medicaci|medicament|pastilla
 export function withoutReason(xs: readonly string[]): string[] {
   return xs.filter((x) => !REASON_RE.test(fold(x)))
 }
+/** PRO-1449 (D-1074): los tres alimentos, con lo que quieren decir en la cocina (sin motivo). */
+const detailed = (x: string) => (THREE_FOODS_DETAIL as Record<string, string>)[fold(x).replace(/^(sin|nada de) /, '')] ?? x
 const cap = (xs: readonly string[], n: number) => (xs.length > n ? `${xs.slice(0, n).join(', ')} y ${xs.length - n} más` : xs.join(', '))
 
 /** Pure: los huecos de la semana tipo que no son los de siempre, «viernes, cena: pizza cada semana». */
@@ -104,12 +107,12 @@ export function weekTypeRuleLines(days: WeekTypeDays | null): string[] {
 export function houseRulesBlock(r: HouseRules): string[] {
   const safety: string[] = []
   const own = uniq(r.own)
-  if (own.length) safety.push(`- Tus alergias y dietas: ${own.join(', ')}`)
+  if (own.length) safety.push(`- Tus alergias y dietas: ${own.map(detailed).join(', ')}`)
   const ownKeys = new Set(own.map(fold))
   // PRO-1449: las de los demás y lo dicho en el chat sin guardar, juntas, sin
   // decir de quién ni por qué (la ficha enseña la salud solo a su dueño).
   const house = withoutReason(uniq([...r.others.flat(), ...r.said])).filter((x) => !ownKeys.has(fold(x)))
-  if (house.length) safety.push(`- ${HOUSE_DOES_NOT_EAT}: ${house.join(', ')}`)
+  if (house.length) safety.push(`- ${HOUSE_DOES_NOT_EAT}: ${house.map(detailed).join(', ')}`)
   const known = new Set([...ownKeys, ...house.map(fold)])
   if (r.milkAllergy) safety.push(`- ${MILK_ALLERGY_CONTEXT}`)
 

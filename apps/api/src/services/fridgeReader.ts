@@ -120,9 +120,10 @@ export function cleanRestrictions(raw: unknown): string[] {
     if (typeof r !== 'string') continue
     const n = normalizeText(r).replace(/[^a-zñ0-9 ]/g, '').trim()
     if (!n || n.length > 40) continue
+    // PRO-1449: «queso de leche cruda» es ese queso, no «sin lactosa».
     const preset =
       RESTRICTION_PRESETS.find((p) => normalizeText(p) === n) ??
-      (/\blacteos?\b/.test(n) ? 'leche (alergia)' : /\b(lactosa|leche)\b/.test(n) ? 'sin lactosa' : /\b(gluten|celiac\w*|celiaqu\w*)\b/.test(n) ? 'sin gluten' : null)
+      (/\blacteos?\b/.test(n) ? 'leche (alergia)' : /\b(lactosa|leche)\b/.test(n) && !/\bleche cruda\b/.test(n) ? 'sin lactosa' : /\b(gluten|celiac\w*|celiaqu\w*)\b/.test(n) ? 'sin gluten' : null)
     const value = preset ?? n
     if (!out.includes(value)) out.push(value)
   }

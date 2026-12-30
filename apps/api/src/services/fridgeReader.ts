@@ -138,7 +138,8 @@ export function cleanRestrictions(raw: unknown): string[] {
       RESTRICTION_PRESETS.find((p) => normalizeText(p) === n) ??
       // PRO-1511: «shellfish», «gluten free», «milk allergy» → the same stored form as in Spanish.
       (isEnglishRestriction(r) ? storedForm(restrictionKey(r)) : null) ??
-      (/\blacteos?\b/.test(n) ? 'leche (alergia)' : /\b(lactosa|leche)\b/.test(n) ? 'sin lactosa' : /\b(gluten|celiac\w*|celiaqu\w*)\b/.test(n) ? 'sin gluten' : null)
+      // PRO-1449: «queso de leche cruda» es ese queso, no «sin lactosa».
+      (/\blacteos?\b/.test(n) ? 'leche (alergia)' : /\b(lactosa|leche)\b/.test(n) && !/\bleche cruda\b/.test(n) ? 'sin lactosa' : /\b(gluten|celiac\w*|celiaqu\w*)\b/.test(n) ? 'sin gluten' : null)
     const value = preset ?? n
     if (!out.includes(value)) out.push(value)
   }

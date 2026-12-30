@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { api } from "@/lib/api"
 import { clearSessionData } from "@/lib/pwa/sessionData"
 
@@ -8,12 +8,23 @@ import { clearSessionData } from "@/lib/pwa/sessionData"
  * "Borrar mi cuenta" (GDPR art. 17). Asks for the password; the API removes
  * the account and the user's own recipes, hands a shared household to the
  * next member, and disconnects WhatsApp (services/accountDeletion.ts).
+ * Perfil's «Borrar mi cuenta» links to `#borrar-cuenta`, which opens it
+ * (PRO-1563); nothing is deleted until «Borrar definitivamente».
  */
+export const DELETE_ACCOUNT_ANCHOR = "borrar-cuenta"
+
 export function DeleteAccountCard({ userId }: { userId: string }) {
   const [open, setOpen] = useState(false)
   const [password, setPassword] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (window.location.hash !== `#${DELETE_ACCOUNT_ANCHOR}`) return
+    setOpen(true)
+    requestAnimationFrame(() => ref.current?.scrollIntoView({ block: "center" }))
+  }, [])
 
   async function handleDelete() {
     setBusy(true)
@@ -32,18 +43,26 @@ export function DeleteAccountCard({ userId }: { userId: string }) {
 
   if (!open) {
     return (
-      <button
-        onClick={() => setOpen(true)}
-        className="inline-flex min-h-[44px] items-center text-[13px] text-ink-muted underline underline-offset-4 hover:text-terracotta-deep"
-      >
-        Borrar mi cuenta
-      </button>
+      <div id={DELETE_ACCOUNT_ANCHOR} ref={ref}>
+        <button
+          onClick={() => setOpen(true)}
+          className="inline-flex min-h-[44px] items-center text-[13px] text-ink-muted underline underline-offset-4 hover:text-terracotta-deep"
+        >
+          Borrar mi cuenta
+        </button>
+      </div>
     )
   }
 
   return (
-    <div className="rounded-2xl border border-border-soft bg-cream p-4 lg:p-5">
-      <p className="font-serif-text text-[18px] font-[650] leading-tight text-ink">
+    <div
+      id={DELETE_ACCOUNT_ANCHOR}
+      ref={ref}
+      role="group"
+      aria-labelledby="delete-account-title"
+      className="rounded-2xl border border-border-soft bg-cream p-4 lg:p-5"
+    >
+      <p id="delete-account-title" className="font-serif-text text-[18px] font-[650] leading-tight text-ink">
         Borrar tu cuenta <span className="font-medium italic text-terracotta-deep">para siempre</span>
       </p>
       <ul className="mt-3 space-y-1.5 text-[13px] leading-snug text-ink-mid">

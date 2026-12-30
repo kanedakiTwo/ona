@@ -213,8 +213,7 @@ export async function loadUserContext(userId: string, db: any): Promise<string> 
     parts.push(`Hogar: ${contextParts.join(', ')}`)
   }
   // PRO-1089: who lives here without an account, with their age (a baby's in
-  // months), so the baby rules apply without anyone reminding Mimo.
-  const ficha = await loadHouseholdFicha(userId, { db }).catch(() => null)
+  // months), so the baby rules apply without anyone reminding Mimo (the ficha read above).
   const personsLine = householdPersonsLine(ficha?.persons ?? [])
   if (personsLine) parts.push(personsLine)
 

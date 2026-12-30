@@ -67,6 +67,12 @@ export interface MessageGuide {
    * last messages of its kind already said (listed in the prompt, checked in code).
    */
   formulas?: ReadonlyArray<readonly [RegExp, string]>
+  /**
+   * PRO-1565 (reviewer, `aviso.dinner_checkin.toque_sin_botones`): never talks
+   * of tapping, pressing or buttons below — outside the 24 h window the
+   * answers may arrive as template text, with nothing to tap.
+   */
+  noTapTalk?: boolean
 }
 
 /** PRO-1327 (reviewer: «dejarlo apuntado» in almost every check-in). Folded text. */
@@ -92,13 +98,15 @@ export const MESSAGE_GUIDES: Record<GuidedKind, MessageGuide> = {
   },
   dinner_checkin: {
     // PRO-1327: no «para apuntarlo» here (the writer turned it into a muletilla).
-    purpose: 'Preguntar qué tal salió hoy la cena del menú. Los botones responden: 👍, 👎 o «No la hice».',
+    purpose: 'Preguntar qué tal salió hoy la cena del menú. Las respuestas (👍, 👎 o «No la hice») van aparte: no las menciones.',
     mustCarry: 'El nombre exacto del plato y UNA sola pregunta, con un único «?»: qué tal salió. Nada más que preguntar.',
-    tone: 'Una o dos frases, ligero, sin presionar ni sonar a control. Sin justificar la pregunta.',
+    // PRO-1565: no «basta un toque» / «pulsa abajo» (the template may carry no buttons).
+    tone: 'Una o dos frases, ligero, sin presionar ni sonar a control. Sin justificar la pregunta. Nunca hables de tocar, pulsar ni de botones (ni «abajo»).',
     maxChars: 280,
     asks: true,
     oneQuestion: true,
     formulas: NOTE_IT_FORMULAS,
+    noTapTalk: true,
   },
   shopping_reminder: {
     purpose: 'Recordar, el día que este hogar suele comprar, que tiene la lista de la compra a mano.',
@@ -213,6 +221,18 @@ export const GUIDED_BANNED: ReadonlyArray<readonly [RegExp, string]> = [
 ]
 
 /**
+ * PRO-1565: talk of tapping, pressing or buttons («basta un toque», «pulsa
+ * abajo», «con el botón», «tap below»). Folded text.
+ */
+export const TAP_TALK_RE =
+  /\btoque(?:s|cito)?\b|\btoc(?:a|ar|ad|as|ando)\s+(?:abajo|debajo|aqui|aca)\b|\bpuls[a-z]*|\bboton(?:es|cito|citos)?\b|\b(?:de |por )?(?:a|de)bajo\b|\btaps?\b|\btapping\b|\bpress\b|\bbuttons?\b|\bclick[a-z]*|\bbelow\b/
+
+/** PRO-1565: does the text talk of tapping, pressing or buttons? Pure. */
+export function talksTapping(text: string): boolean {
+  return TAP_TALK_RE.test(fold(text))
+}
+
+/**
  * PRO-274: how a message starts (its first clause, up to two words, folded):
  * «¡Ey! Hoy toca…» → «ey», «¿Te late así…?» → «te late». Two avisos in a row
  * to the same person never start the same.
@@ -275,6 +295,7 @@ export function validateGuided(
   if (healthClaimWords(t).length > 0 || talksHealthEffects(t)) return { ok: false, reason: 'health' }
   const allowed = new Set([...(fallback.match(URL_RE) ?? []), ...spec.required.flatMap((r) => r.match(URL_RE) ?? [])].map(trimUrl))
   for (const u of t.match(URL_RE) ?? []) if (!allowed.has(trimUrl(u))) return { ok: false, reason: 'unknown_link' }
+  if (guide.noTapTalk && talksTapping(t)) return { ok: false, reason: 'tap_talk' }
   if (guide.asks && !t.includes('?')) return { ok: false, reason: 'no_question' }
   if (guide.oneQuestion && (t.match(/\?/g) ?? []).length > 1) return { ok: false, reason: 'too_many_questions' }
   if (guide.noQuestion && t.includes('?')) return { ok: false, reason: 'question' }
@@ -311,13 +332,19 @@ export function guidedSystemPrompt(kind: GuidedKind, language: 'es' | 'en' = 'es
   const formulas = g.formulas?.length
     ? `\n- Fórmulas que no se repiten: si un mensaje anterior de este tipo ya usó una, no la uses:\n${g.formulas.map(([, label]) => `  - ${label}`).join('\n')}`
     : ''
+  // PRO-1565: a kind whose answers may arrive as template text never mentions buttons.
+  const asks = !g.asks
+    ? ''
+    : g.noTapTalk
+      ? '\n- Termina con la pregunta. No digas que se responde tocando, pulsando ni con botones, ni que hay algo «abajo»: las respuestas pueden llegar como texto.'
+      : '\n- Termina con la pregunta (los botones de debajo la responden).'
   return `Escribes un mensaje de WhatsApp que Mimo manda por su cuenta a un hogar. No es una plantilla: es una guía. Escríbelo cada vez con palabras nuevas.
 
 Guía de este mensaje:
 - Para qué sirve: ${g.purpose}
 - Tiene que llevar sí o sí: ${g.mustCarry}
 - Tono: ${g.tone}
-- Largo máximo: ${g.maxChars} caracteres.${g.asks ? '\n- Termina con la pregunta (los botones de debajo la responden).' : ''}${formulas}${lang}
+- Largo máximo: ${g.maxChars} caracteres.${asks}${formulas}${lang}
 
 ${COMMON_RULES}`
 }

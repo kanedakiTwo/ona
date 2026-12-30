@@ -112,6 +112,7 @@ import { isBookRecipe, loadSitemapRecipes } from '../services/recipeSeo.js'
 import { loadRecipeSideUses, setSideSkipped } from '../services/recipeSides.js'
 import { loadBaseInfo, loadRecipeBaseUses, setBaseChoice } from '../services/recipeBases.js'
 import { recheckMenusForRecipe } from '../services/menuRecipeRecheck.js'
+import { moveMenusToCopy, originalOnMenu } from '../services/recipeCopyMenu.js'
 import { ingredientMarksOf } from '../services/ingredientRoles.js'
 import { z } from 'zod'
 import { estimateRecipeTimes } from '../services/catalogRecipeTimes.js'
@@ -334,6 +335,8 @@ interface IngredientRow {
   recipeId: string
   ingredientId: string
   ingredientName: string
+  /** The catalogue row's stored tags (PRO-1538: `effectiveAllergens`). */
+  ingredientAllergenTags: string[] | null
   section: string | null
   quantity: number
   unit: string
@@ -420,9 +423,11 @@ function toDetailRecipe(
     equipment: row.equipment ?? [],
     // Stored union + what the ingredient names say today (PRO-61): fixes
     // stale unions like «Harina de fuerza» without gluten, with no DB write.
-    allergens: effectiveAllergens(row.allergens, ings.map((i) => i.ingredientName)),
+    // PRO-1538: with each row's stored tags, a `lactosa` only «Leche sin
+    // lactosa» put there reads `leche`.
+    allergens: effectiveAllergens(row.allergens, ings.map((i) => i.ingredientName), ings.map((i) => i.ingredientAllergenTags)),
     // PRO-1407: what depends on the brand («Revisa la etiqueta» on the ficha).
-    allergenDoubts: recipeAllergenDoubts(row.allergens, ings.map((i) => i.ingredientName)),
+    allergenDoubts: recipeAllergenDoubts(row.allergens, ings.map((i) => i.ingredientName), ings.map((i) => i.ingredientAllergenTags)),
     nutritionPerServing: row.nutritionPerServing ?? null,
     nutritionIncomplete: row.nutritionIncomplete === true,
     tags: publicTagsOf(row),
@@ -483,6 +488,7 @@ async function fetchIngredientsForRecipes(recipeIds: string[]): Promise<Ingredie
       recipeId: recipeIngredients.recipeId,
       ingredientId: recipeIngredients.ingredientId,
       ingredientName: ingredients.name,
+      ingredientAllergenTags: ingredients.allergenTags,
       section: recipeIngredients.section,
       quantity: recipeIngredients.quantity,
       unit: recipeIngredients.unit,
@@ -1427,6 +1433,44 @@ router.post('/recipes/:id/copy', requireRecipeId(), authMiddleware, async (req: 
     res.status(201).json(toDetailRecipe(newRow, ings, steps))
   } catch (err) {
     console.error('Copy recipe error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// GET /recipes/:id/original-on-menu — for the user's own copy («Hacer mi
+// versión»), the meals of the household's menus from this week on that still
+// have the original (PRO-1571): the copy's page asks «¿La pongo en tu menú…?».
+// 404 when the recipe isn't a copy of the user's.
+router.get('/recipes/:id/original-on-menu', requireRecipeId(), authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const found = await originalOnMenu(db, req.userId!, String(req.params.id))
+    if (!found) {
+      res.status(404).json({ error: 'Recipe not found' })
+      return
+    }
+    res.json(found)
+  } catch (err) {
+    console.error('Original on menu error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// POST /recipes/:id/use-in-menu — the household's menus from this week on move
+// from the original to the user's copy, as when Mimo copies a recipe to change
+// it (PRO-1571). Returns `{ slots }`, the meals that changed.
+router.post('/recipes/:id/use-in-menu', requireRecipeId(), authMiddleware, async (req: AuthRequest, res) => {
+  try {
+    const recipeId = String(req.params.id)
+    const slots = await moveMenusToCopy(db, req.userId!, recipeId)
+    if (!slots) {
+      res.status(404).json({ error: 'Recipe not found' })
+      return
+    }
+    // The copy may break someone's diet or allergy: re-check, as after an edit.
+    if (slots.length > 0) recheckMenusForRecipe(recipeId)
+    res.json({ slots })
+  } catch (err) {
+    console.error('Use copy in menu error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

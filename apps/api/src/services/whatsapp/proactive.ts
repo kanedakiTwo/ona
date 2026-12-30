@@ -392,13 +392,15 @@ export function dinnerCheckinGuide(name: string): GuideSpec {
     facts: [
       `Cena de hoy en el menú: ${name}`,
       ...agreementFacts([name]),
-      'Una sola pregunta, con un único «?»: qué tal salió hoy esa cena. Los botones de debajo dicen si gustó, si no, o si no la hicieron: no preguntes nada más.',
-      'Habla de «la cena» (el botón dice «No la hice»), con el nombre del plato al lado.',
-      // PRO-1337 (D-1029): the dish by its name, and it ends in that one question (a tap answers it).
-      'Termina con esa pregunta; si cabe (y el último no lo dijo), di que basta un toque.',
+      'Una sola pregunta, con un único «?»: qué tal salió hoy esa cena. Las respuestas, aparte, dicen si gustó, si no, o si no la hicieron: no preguntes nada más.',
+      'Habla de «la cena» (una respuesta es «No la hice»), con el nombre del plato al lado.',
+      // PRO-1337 (D-1029): the dish by its name, and it ends in that one question.
+      'Termina con esa pregunta.',
+      // PRO-1565 (reviewer, `toque_sin_botones`): outside the 24 h window the answers may be template text.
+      'Nunca digas que se responde tocando, pulsando o con un botón, ni que hay algo «abajo» (nada de «basta un toque» ni «pulsa abajo»).',
       // PRO-1327: no reason for asking («para apuntarlo»): the question is enough.
       'No expliques para qué preguntas (nada de «para dejarlo apuntado» ni «para anotarlo»).',
-      `Botones debajo: «${CHECKIN_BUTTONS[0].title}» / «${CHECKIN_BUTTONS[1].title}» / «${CHECKIN_BUTTONS[2].title}»`,
+      `Respuestas, aparte: «${CHECKIN_BUTTONS[0].title}» / «${CHECKIN_BUTTONS[1].title}» / «${CHECKIN_BUTTONS[2].title}»`,
     ],
     required: [name],
     dishes: [name],
@@ -410,7 +412,8 @@ export function formatDinnerCheckin(name: string, lang: Lang = 'es'): OutboundMe
     type: 'buttons',
     // PRO-1337 (D-1029): the dish, and it ends in the one question the buttons answer.
     // PRO-1327: without «lo apunto» (the writer copied it from here, day after day).
-    text: lang === 'en' ? `Just one tap: how did tonight's dinner go (*${name}*)?` : `Basta un toque: ¿qué tal ha salido hoy la cena (*${name}*)?`,
+    // PRO-1565: without «basta un toque» either (the template may carry no buttons).
+    text: lang === 'en' ? `How did tonight's dinner go (*${name}*)?` : `¿Qué tal ha salido hoy la cena (*${name}*)?`,
     buttons: CHECKIN_BUTTONS.map((b) => ({ ...b })),
   }
 }
@@ -737,23 +740,51 @@ export function anyProactiveWindow(
  * texts are joined, and the first one with buttons keeps them, with its
  * text last so the question sits right above its buttons. Only when that
  * would pass WhatsApp's 1,024-character limit for a message with buttons
- * do the buttons go in a second message.
+ * do the buttons go in a second message. PRO-1484: a later part with
+ * buttons of its own (the check-in after «hora de cocinar») never loses
+ * them: it goes right after, as it is.
  */
 export const MERGED_BUTTON_BODY_MAX = 1024
 export function mergeMessages(parts: ReadonlyArray<readonly OutboundMessage[]>): OutboundMessage[] {
   if (parts.length === 1) return [...parts[0]]
   const texts: string[] = []
   let withButtons: Extract<OutboundMessage, { type: 'buttons' }> | null = null
+  const laterButtons: OutboundMessage[] = []
   for (const msgs of parts) {
     for (const m of msgs) {
-      if (m.type === 'buttons' && !withButtons) withButtons = m
-      else if (m.type === 'text' || m.type === 'buttons') texts.push(m.text)
+      if (m.type === 'buttons') {
+        if (!withButtons) withButtons = m
+        else laterButtons.push(m)
+      } else if (m.type === 'text') texts.push(m.text)
     }
   }
   if (!withButtons) return [{ type: 'text', text: texts.join('\n\n') }]
   const body = [...texts, withButtons.text].join('\n\n')
-  if (body.length <= MERGED_BUTTON_BODY_MAX) return [{ ...withButtons, text: body }]
-  return [{ type: 'text', text: texts.join('\n\n') }, withButtons]
+  if (body.length <= MERGED_BUTTON_BODY_MAX) return [{ ...withButtons, text: body }, ...laterButtons]
+  return [{ type: 'text', text: texts.join('\n\n') }, withButtons, ...laterButtons]
+}
+
+/**
+ * PRO-1484 (reviewer, `aviso.dinner_checkin.toque_sin_botones`): the
+ * check-in is answered by a tap, so it never goes out without
+ * its buttons. Missing, they go on its last message (a text that fits) or
+ * in one of their own, under a short question. Pure.
+ */
+export function withCheckinButtons(messages: OutboundMessage[], lang: Lang = 'es'): OutboundMessage[] {
+  if (hasCheckinButtons(messages)) return messages
+  const [withButtons] = localizeButtons([{ type: 'buttons', text: '', buttons: CHECKIN_BUTTONS.map((b) => ({ ...b })) }], lang)
+  const buttons = withButtons.type === 'buttons' ? withButtons.buttons : []
+  const last = messages.at(-1)
+  if (last?.type === 'text' && last.text.trim() && last.text.length <= MERGED_BUTTON_BODY_MAX) {
+    return [...messages.slice(0, -1), { type: 'buttons', text: last.text, buttons }]
+  }
+  const question = lang === 'en' ? "How did tonight's dinner go?" : '¿Qué tal ha salido hoy la cena?'
+  return [...messages, { type: 'buttons', text: question, buttons }]
+}
+
+const CHECKIN_BUTTON_IDS: ReadonlySet<string> = new Set(CHECKIN_BUTTONS.map((b) => b.id))
+export function hasCheckinButtons(messages: readonly OutboundMessage[]): boolean {
+  return messages.some((m) => m.type === 'buttons' && m.buttons.some((b) => CHECKIN_BUTTON_IDS.has(b.id)))
 }
 
 /** Swap the text of a planned message for the guided one (buttons stay as they are). */

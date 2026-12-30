@@ -17,6 +17,9 @@
  *   - No permission and «No, gracias» → nothing saved, never asked again;
  *     the next allergy is kept out of the menus for 30 days, with the hint once.
  *   - A child of the house → under the same permission; another adult → C.3.
+ *   - PRO-1499: the writer's box given, the other adult's question never
+ *     answered: Mimo is told it's that person's permission and the chat's
+ *     buttons (not Perfil), and the question goes again with its buttons.
  *
  *   API_URL=… DATABASE_URL=… pnpm --filter @ona/api exec vitest run src/tests/chatAllergies.smoke.ts
  */
@@ -260,5 +263,35 @@ describe.skipIf(!reachable)('allergies said in the chat (PRO-1305)', () => {
     expect(yes.map((m) => m.text)).toEqual(['Apuntado para la abuela: sin lactosa. No saldrá en vuestros menús. Si quieres que lo borre, dímelo.'])
     const more = await turn(userId, 'whatsapp', () => noteFichaFact.handler({ type: 'restrictions', value: ['marisco'], about: 'person', person: 'la abuela' }, { userId, db, channel: 'whatsapp' }))
     expect(more.map((m) => m.text)).toEqual(['Apuntado para la abuela: marisco. No saldrá en vuestros menús. Si quieres que lo borre, dímelo.'])
+  }, 60_000)
+
+  it('PRO-1499: two in the house, only the account holder\'s permission, Antonio\'s diet → names Antonio and the chat\'s buttons, and asks again', async () => {
+    const userId = await register(6)
+    await db.update(users).set({ healthConsentAt: new Date(), healthConsentVersion: 'salud-v3-2026-11' }).where(eq(users.id, userId))
+    await addPerson(userId, { alias: 'Antonio', ageBand: 'adulto' })
+    const say = (value: string[]) => {
+      let reply = ''
+      return turn(userId, 'web', async () => {
+        reply = (await noteFichaFact.handler({ type: 'restrictions', value, about: 'person', person: 'Antonio' }, { userId, db, channel: 'text' })).summary
+      }).then((sent) => ({ sent, reply }))
+    }
+    const first = await say(['menos pan'])
+    expect(first.reply).toContain('El permiso que falta es el de Antonio, no el suyo')
+    expect(first.reply).toContain('«Sí, está de acuerdo» y «No lo guardes»')
+    expect(first.sent.map((m) => m.buttons?.map((b) => b.title))).toEqual([['Sí, está de acuerdo', 'No lo guardes']])
+
+    // Days later, the question never answered (its buttons lost up the chat): said again.
+    const again = await say(['menos patata'])
+    expect(again.reply).toMatch(/permiso que falta es el de Antonio/)
+    expect(again.reply).toMatch(/no le digas que lo de en Perfil/)
+    expect(again.reply).not.toContain('Sí, doy mi permiso')
+    expect(again.sent).toHaveLength(1)
+    expect(again.sent[0].text).toMatch(/^Para no olvidarlo: me has dicho que Antonio: menos patata\. Es un dato de salud de Antonio/)
+    expect(again.sent[0].buttons?.map((b) => b.id)).toEqual(first.sent[0].buttons!.map((b) => b.id))
+    expect((await events(userId)).filter((e) => e.event === 'asked')).toHaveLength(1)
+
+    // The tap on the buttons sent again saves both, for Antonio.
+    const yes = await tap(userId, again.sent[0].buttons![0].id, 'Sí, está de acuerdo')
+    expect(yes.map((m) => m.text)).toEqual(['Apuntado para Antonio: menos pan y menos patata. No saldrá en vuestros menús. Si quieres que lo borre, dímelo.'])
   }, 60_000)
 })

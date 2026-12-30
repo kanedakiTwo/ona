@@ -17,7 +17,16 @@
  *
  * Spec: specs/menus.md ("Restrictions & allergies").
  */
-import { ALLERGEN_TAGS, brandDependentAllergens, inferAllergenTagsFromName, nameHasTerm, withoutPlantDairy, type AllergenTag } from './nutrition/allergens.js'
+import {
+  ALLERGEN_TAGS,
+  brandDependentAllergens,
+  inferAllergenTagsFromName,
+  ingredientStoredTags,
+  nameHasTerm,
+  recipeStoredAllergens,
+  withoutPlantDairy,
+  type AllergenTag,
+} from './nutrition/allergens.js'
 import type { DietCategory, DietMention } from './stepDietMentions.js'
 import { hasAllergenDoubt } from './allergenDoubt.js'
 
@@ -112,12 +121,14 @@ export function hasMilkAllergy(restrictions: readonly string[] | null | undefine
   return (restrictions ?? []).some((r) => typeof r === 'string' && MILK_ALLERGY_KEYS.has(restrictionKey(r)))
 }
 
+// PRO-1548: «carne picada mixta» is beef and pork (the butcher's default,
+// `buy/rules.ts`), so «sin cerdo» takes it out too, not only halal.
 const PORK_TERMS = [
   'cerdo', 'jamon', 'chorizo', 'panceta', 'pancetta', 'bacon', 'beicon', 'tocino', 'lomo', 'salchichon', 'fuet',
   'sobrasada', 'morcilla', 'butifarra', 'lacon', 'cochinillo', 'secreto iberico', 'presa iberica',
   'pluma iberica', 'manteca de cerdo', 'costilla de cerdo', 'costillas de cerdo', 'carrillada', 'mortadela',
   'chistorra', 'longaniza', 'torrezno', 'chicharron', 'codillo', 'papada', 'careta', 'guanciale', 'lardo',
-  'prosciutto', 'salami', 'espinazo',
+  'prosciutto', 'salami', 'espinazo', 'picada mixta', 'carne picada de cerdo y ternera',
 ]
 
 // Halal (2026-10-25, Miguel: «que la app sea utilizable por musulmanes»).
@@ -129,7 +140,6 @@ const PORK_TERMS = [
 // (the shop order asks for it, `shopOrders/message.ts`).
 const HARAM_TERMS = [
   ...PORK_TERMS, 'jabali', 'sangre', 'gelatina', 'manteca', 'salchicha', 'frankfurt', 'pepperoni', 'embutido',
-  'picada mixta', 'carne picada de cerdo y ternera',
 ]
 
 const NOT_HARAM = [
@@ -390,8 +400,8 @@ const DIETS: Record<string, DietRule> = {
   vegetariano: { allergens: FISH_AND_SEAFOOD, terms: [...MEAT_TERMS, ...FISH_TERMS] },
   vegetariana: { allergens: FISH_AND_SEAFOOD, terms: [...MEAT_TERMS, ...FISH_TERMS] },
   ovolactovegetariano: { allergens: FISH_AND_SEAFOOD, terms: [...MEAT_TERMS, ...FISH_TERMS] },
-  vegano: { allergens: [...FISH_AND_SEAFOOD, 'lactosa', 'huevo'], terms: [...MEAT_TERMS, ...FISH_TERMS, ...ANIMAL_PRODUCT_TERMS] },
-  vegana: { allergens: [...FISH_AND_SEAFOOD, 'lactosa', 'huevo'], terms: [...MEAT_TERMS, ...FISH_TERMS, ...ANIMAL_PRODUCT_TERMS] },
+  vegano: { allergens: [...FISH_AND_SEAFOOD, 'lactosa', 'leche', 'huevo'], terms: [...MEAT_TERMS, ...FISH_TERMS, ...ANIMAL_PRODUCT_TERMS] },
+  vegana: { allergens: [...FISH_AND_SEAFOOD, 'lactosa', 'leche', 'huevo'], terms: [...MEAT_TERMS, ...FISH_TERMS, ...ANIMAL_PRODUCT_TERMS] },
   pescetariano: { allergens: [], terms: MEAT_TERMS },
   pescetariana: { allergens: [], terms: MEAT_TERMS },
   carne: { allergens: [], terms: MEAT_TERMS }, // "sin carne"
@@ -651,6 +661,7 @@ export function compileRestrictions(restrictions: readonly string[], dislikes: r
     }
     if (MILK_ALLERGY_KEYS.has(key)) {
       allergens.add('lactosa')
+      allergens.add('leche') // PRO-1538: lactose-free dairy
       MILK_TERMS.forEach((t) => terms.add(t))
       continue
     }
@@ -757,7 +768,9 @@ export function stepMentionAllergens(mentions: ReadonlyArray<Pick<DietMention, '
 function stepMentionIngredients(recipe: RestrictableRecipe): RestrictableRecipe['ingredients'] {
   return (recipe.stepMentions ?? []).map((m) => {
     const cat = STEP_CATEGORY[m.category]
-    return { ingredientName: cat?.word ? `${m.term} ${cat.word}` : m.term, allergenTags: cat?.allergens ?? [] }
+    // PRO-1574: «leche sin lactosa» in a step is `leche`, not `lactosa`.
+    const allergenTags = m.category === 'lacteos' && inferAllergenTagsFromName(m.term).includes('leche') ? ['leche'] : cat?.allergens ?? []
+    return { ingredientName: cat?.word ? `${m.term} ${cat.word}` : m.term, allergenTags }
   })
 }
 
@@ -784,12 +797,14 @@ export function violatesRestrictions(recipe: RestrictableRecipe, rules: Compiled
     if (rules.dishTerms.some((t) => nameHasTerm(name, t) && !recipe.dislikesOverridden?.includes(t))) return true
   }
   if (rules.allergens.size > 0) {
-    if ((recipe.allergens ?? []).some((a) => rules.allergens.has(a as AllergenTag))) return true
+    // PRO-1538: a `lactosa` only «Leche sin lactosa» stored there reads `leche`.
+    const stored = recipeStoredAllergens(recipe.allergens, recipe.ingredients.map((i) => ({ name: i.ingredientName, tags: i.allergenTags })))
+    if (stored.some((a) => rules.allergens.has(a as AllergenTag))) return true
   }
   const ingredients = recipe.stepMentions?.length ? [...recipe.ingredients, ...stepMentionIngredients(recipe)] : recipe.ingredients
   for (const ing of ingredients) {
     if (rules.allergens.size > 0) {
-      if ((ing.allergenTags ?? []).some((a) => rules.allergens.has(a as AllergenTag))) return true
+      if (ingredientStoredTags(ing.ingredientName, ing.allergenTags).some((a) => rules.allergens.has(a as AllergenTag))) return true
       if (inferAllergenTagsFromName(ing.ingredientName).some((a) => rules.allergens.has(a))) return true
       // PRO-1407: an allergen that depends on the brand («chorizo»: milk, soy) is a doubt, refused like `alergenos:duda`.
       if (brandDependentAllergens(ing.ingredientName).some((a) => rules.allergens.has(a))) return true

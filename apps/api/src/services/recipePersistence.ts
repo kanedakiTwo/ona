@@ -252,7 +252,7 @@ interface BuiltCatalog {
   lint: CatalogIngredient[]
   nutrition: Map<string, IngredientCatalogEntry>
   names: Map<string, string>
-  allergens: Map<string, { allergenTags?: string[] | null }>
+  allergens: Map<string, { allergenTags?: string[] | null; name?: string }>
   ids: Set<string>
   loadedAt: number
 }
@@ -326,9 +326,10 @@ async function loadCatalog(requiredIds: readonly string[] = []): Promise<BuiltCa
   const nutrition = new Map<string, IngredientCatalogEntry>()
   for (const c of full) nutrition.set(c.id, catalogEntryFromRow(c))
 
-  const allergens = new Map<string, { allergenTags?: string[] | null }>()
+  // PRO-1574: with the name, `allergenUnion` reads stale «sin lactosa» tags as `leche`.
+  const allergens = new Map<string, { allergenTags?: string[] | null; name?: string }>()
   for (const c of full) {
-    allergens.set(c.id, { allergenTags: c.allergenTags ?? [] })
+    allergens.set(c.id, { allergenTags: c.allergenTags ?? [], name: c.name })
   }
 
   cached = { full, lint, nutrition, names: new Map(full.map((c) => [c.id, c.name])), allergens, ids: new Set(full.map((c) => c.id)), loadedAt: now }

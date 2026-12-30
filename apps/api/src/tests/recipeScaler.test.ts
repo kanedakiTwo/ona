@@ -132,16 +132,16 @@ describe('scaleRecipe — pizca / al_gusto never scale', () => {
 // ─── Whole-unit (u) rounding ──────────────────────────────────
 
 describe('scaleRecipe — unit "u" rounding', () => {
-  it('rounds 1.5 huevos up to 2 with a Spanish note', () => {
+  it('keeps 1.5 huevos as a half, with no «redondea a» note (PRO-1558)', () => {
     // 1 huevo at servings=2 → 1.5 huevos at servings=3
     const r = makeRecipe({
       servings: 2,
       ingredients: [makeIngredient({ id: 'row-1', quantity: 1, unit: 'u' })],
     })
     const scaled = scaleRecipe(r, 3)
-    expect(scaled.ingredients[0].quantity).toBe(2)
-    expect(scaled.ingredients[0].rounded).toBe(true)
-    expect(scaled.ingredients[0].roundingNote).toBe('1.5 → redondea a 2')
+    expect(scaled.ingredients[0].quantity).toBe(1.5)
+    expect(scaled.ingredients[0].rounded).toBe(false)
+    expect(scaled.ingredients[0].roundingNote).toBeUndefined()
   })
 
   it('does not flag rounded when scaling lands on a whole number', () => {
@@ -156,16 +156,16 @@ describe('scaleRecipe — unit "u" rounding', () => {
     expect(scaled.ingredients[0].roundingNote).toBeUndefined()
   })
 
-  it('floors at 1 — never returns 0 of an ingredient the recipe needs', () => {
-    // 1 u at servings=4 → 0.25 u at servings=1; Math.round(0.25) = 0; floor → 1
+  it('a quarter of a piece stays a quarter — never 0, never a whole (PRO-1558)', () => {
+    // 1 u at servings=4 → 0.25 u at servings=1
     const r = makeRecipe({
       servings: 4,
       ingredients: [makeIngredient({ id: 'row-1', quantity: 1, unit: 'u' })],
     })
-    const scaled = scaleRecipe(r, 1)
-    expect(scaled.ingredients[0].quantity).toBe(1)
-    expect(scaled.ingredients[0].rounded).toBe(true)
-    expect(scaled.ingredients[0].roundingNote).toContain('0.25')
+    expect(scaleRecipe(r, 1).ingredients[0].quantity).toBe(0.25)
+    expect(scaleRecipe(r, 1).ingredients[0].roundingNote).toBeUndefined()
+    // 1 u at servings=8 → 0.125 u at 1: still ¼, not 0
+    expect(scaleRecipe({ ...r, servings: 8 }, 1).ingredients[0].quantity).toBe(0.25)
   })
 })
 

@@ -6,6 +6,7 @@ import { Pencil, Plus, Trash2, Undo2, X } from "lucide-react"
 import type { IngredientOverride, RecipeIngredient } from "@ona/shared"
 import { ingredientDisplayName } from "@ona/shared"
 import {
+  formatIngredientQuantity,
   formatQuantity,
   groupIngredientsBySection,
 } from "@/lib/recipeView"
@@ -293,11 +294,6 @@ export function IngredientsSection({
                           {ing.note}
                         </span>
                       )}
-                      {ing.roundingNote && (
-                        <span className="text-[10px] text-[#A39A8E]">
-                          ({ing.roundingNote})
-                        </span>
-                      )}
                       {modified && ov.note && (
                         <span className="text-[10px] italic text-[#C65D38]">
                           {ov.note}
@@ -326,7 +322,7 @@ export function IngredientsSection({
                                 : "text-[#7A7066]"
                           }`}
                         >
-                          {formatQuantity(ing.quantity, ing.unit)}
+                          {formatIngredientQuantity(ing.quantity, ing.unit, ing.ingredientName)}
                         </span>
                       )}
                       {editing && ing.id && (

@@ -86,7 +86,9 @@ describe('check-in buttons', () => {
   })
   it('the confirmation is one short line', () => {
     expect(checkinConfirmation({ cooked: true, rating: 5 }, 'Lasaña')).toBe('Apuntada la cena: *Lasaña*, y que es para repetir.')
-    expect(checkinConfirmation({ cooked: false, rating: null }, 'Lasaña')).toBe('Vale, no la apunto.')
+    expect(checkinConfirmation({ cooked: false, rating: null }, 'Lasaña')).toBe(
+      'Vale, dejo la cena (*Lasaña*) como no hecha. ¿Te la pongo otro día de esta semana? Dime cuál y la muevo.',
+    )
   })
 })
 

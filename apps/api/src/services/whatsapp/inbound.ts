@@ -13,6 +13,7 @@ import { captionVariants, type WeekView } from '../menuText.js'
 import { captionWithoutInvite, signupCaption, signupWords } from './signupReply.js'
 import { createCoalescer } from './coalesce.js'
 import { refTime } from './answerTarget.js'
+import { madridParts } from '../madridTime.js'
 import { resolveAnswer, type AnswerContext } from './answerTurn.js'
 import { AI_DISCLOSURE_FIRST_PERSON, BRAND_SUPPORT_EMAIL, PLAN_GRATIS_MESSAGE, formatMimoCredits, NotASchoolMenuError, SchoolMenuFileError, schoolLunchLines, type SchoolLunch } from '@ona/shared'
 import { guidedMeta } from './guided.js'
@@ -154,6 +155,11 @@ export interface InboundDeps {
    * dinner recipe to record (the tap goes to Mimo). Absent → always Mimo.
    */
   recordDinnerCheckin?: (userId: string, answer: CheckinAnswer, checkinAt: Date) => Promise<{ name: string } | null>
+  /**
+   * PRO-1576: Mimo's `mark_meal_eaten` tool, run by the code for «No la hice»
+   * (that day's dinner, `eaten: false`). Absent → the tap only answers.
+   */
+  markMealEaten?: (userId: string, params: { day: string; meal: 'dinner'; eaten: boolean }) => Promise<unknown>
   /**
    * PRO-1292: a message the code answers without the model («¿qué hay hoy?»,
    * «mándame el menú»): the reply, shaped like a model turn, and its kind for
@@ -1078,7 +1084,18 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
           })
         : null
       if (done) {
-        const tools = checkin.cooked ? ['log_cooked', ...(checkin.rating ? ['update_recipe_notes'] : [])] : []
+        // PRO-1576: «No la hice» leaves that dinner as not made (the reply
+        // offers to put it on another day); a failure doesn't lose the reply.
+        const notMade = !checkin.cooked && deps.markMealEaten
+          ? await deps.markMealEaten(userId, { day: madridParts(sentAt!).isoDate, meal: 'dinner', eaten: false }).then(
+              () => true,
+              (err) => {
+                console.warn('[whatsapp] «No la hice» not marked on the menu:', err?.message ?? err)
+                return false
+              },
+            )
+          : false
+        const tools = checkin.cooked ? ['log_cooked', ...(checkin.rating ? ['update_recipe_notes'] : [])] : notMade ? ['mark_meal_eaten'] : []
         const reply = await withAvisosResumed(checkinConfirmation(checkin, done.name, await languageOf()), msg, deps, languageOf)
         await store.updateInbound(msg.wamid, {
           status: 'processed',

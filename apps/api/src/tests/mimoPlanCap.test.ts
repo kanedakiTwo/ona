@@ -11,7 +11,7 @@ vi.mock('../db/connection.js', () => ({ db: {}, pool: {} }))
 
 import { env } from '../config/env.js'
 import { budgetMicrosFor } from '../services/advisorBudget.js'
-import { maxMimoCapEur, mimoCapsFor, paidPlanOf, planMimoCapEur, setHouseholdMimoCap } from '../services/householdMimoCap.js'
+import { maxMimoCapEur, mimoCapsFor, paidPlanOf, planMimoCapEur, planOf, setHouseholdMimoCap } from '../services/householdMimoCap.js'
 import { spendCapStatus } from '../services/spendCap.js'
 
 const USER = '11111111-1111-4111-8111-111111111111'
@@ -66,6 +66,16 @@ describe('the plan’s cap', () => {
     expect(paidPlanOf({ plan: 'esencial', status: 'active' }, NOW)).toBe('esencial')
     expect(paidPlanOf({ plan: 'oro', status: 'active' }, NOW)).toBeNull()
     expect(paidPlanOf(null, NOW)).toBeNull()
+  })
+
+  it('without a paid subscription, an active given seat sets the plan (PRO-1594: a Plus seat gives Plus’s credits)', () => {
+    expect(planOf(null, 'plus', NOW)).toBe('plus')
+    expect(planOf(null, 'esencial', NOW)).toBe('esencial')
+    expect(planOf({ plan: 'esencial', status: 'active' }, 'plus', NOW)).toBe('esencial')
+    expect(planOf({ plan: 'plus', status: 'canceled' }, 'esencial', NOW)).toBe('esencial')
+    expect(planOf(null, 'oro', NOW)).toBeNull()
+    expect(planOf(null, null, NOW)).toBeNull()
+    expect(planMimoCapEur(planOf(null, 'plus', NOW))).toBe(15)
   })
 
   it('one read gives the household’s cap and the plan’s; a failed read gives the 6 €, never no cap', async () => {

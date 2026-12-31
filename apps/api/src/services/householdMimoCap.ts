@@ -63,6 +63,20 @@ const latestPaidSub = sql<SubFacts | null>`(
   limit 1
 )`
 
+/** The plan of the household's active given seat (PRO-1594: a seat can be Plus), in the same read. */
+const activeGrantPlan = sql<string | null>`(
+  select g.plan from plan_grants g
+  where g.household_id = ${households.id} and g.revoked_at is null and g.starts_at <= now() and g.ends_at > now()
+  order by g.starts_at limit 1
+)`
+
+/** A paid subscription first, then an active given seat (PRO-1594). */
+export function planOf(sub: SubFacts | null | undefined, grantPlan: string | null | undefined, now: Date = new Date()): PlanKey | null {
+  const paid = paidPlanOf(sub, now)
+  if (paid) return paid
+  return grantPlan && (PLAN_KEYS as readonly string[]).includes(grantPlan) ? (grantPlan as PlanKey) : null
+}
+
 export interface MimoCaps {
   /** The household's cap set by an admin, when there is one. */
   householdEur: number | undefined
@@ -81,14 +95,14 @@ export async function mimoCapsFor(userId: string | null | undefined, db: Db = de
   if (!userId) return { householdEur: undefined, planEur: planMimoCapEur(null) }
   try {
     const [row] = await db
-      .select({ cap: households.mimoCapEur, sub: latestPaidSub, confirmedAt: users.emailConfirmedAt })
+      .select({ cap: households.mimoCapEur, sub: latestPaidSub, grantPlan: activeGrantPlan, confirmedAt: users.emailConfirmedAt })
       .from(users)
       .innerJoin(households, eq(households.id, users.primaryHouseholdId))
       .where(eq(users.id, userId))
       .limit(1)
     return {
       householdEur: row?.cap != null && row.cap > 0 ? row.cap : undefined,
-      planEur: planMimoCapEur(paidPlanOf(row?.sub, now)),
+      planEur: planMimoCapEur(planOf(row?.sub, row?.grantPlan, now)),
       // Only a real null: a row read without the column counts as confirmed.
       ...(row?.confirmedAt === null ? { unconfirmed: true } : {}),
     }

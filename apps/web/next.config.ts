@@ -1,9 +1,16 @@
 import type { NextConfig } from 'next'
 import withPWA from 'next-pwa'
+import { NOINDEX_OTHER_HOSTS } from './src/lib/robots'
 
 const nextConfig: NextConfig = {
   transpilePackages: ['@ona/shared'],
   output: 'standalone',
+  // `next dev` drops a page it hasn't served for a minute and compiles it again
+  // on the next visit. The e2e job runs ~15 min against one dev server, so the
+  // pages warmed by scripts/warm-routes.sh were compiled again inside the specs
+  // (9–14 s on a slow runner, past the 5 s of `toHaveURL`): keep them for the
+  // whole run. Dev server only (a build ignores it), and only in CI.
+  ...(process.env.CI ? { onDemandEntries: { maxInactiveAge: 60 * 60 * 1000, pagesBufferLength: 200 } } : {}),
   // Blog articles are Markdown read with fs (lib/blog/posts.ts). The pages are
   // pre-rendered at build time, but ship the files with the standalone server
   // too so nothing breaks if a blog route ever renders at request time.
@@ -29,6 +36,11 @@ const nextConfig: NextConfig = {
     // the original URL.
     unoptimized: true,
   },
+  // Only mimoia.com in search engines: staging and the Railway addresses get
+  // `X-Robots-Tag: noindex` on every page (lib/robots.ts).
+  async headers() {
+    return [NOINDEX_OTHER_HOSTS]
+  },
   // One canonical host. Railway serves both mimoia.com and www.mimoia.com
   // (each with its own cert); www bounces to the apex keeping path + query.
   async redirects() {
@@ -52,6 +64,22 @@ const nextConfig: NextConfig = {
         source: '/recipes-ona/:id',
         destination: '/recipes/:id',
         permanent: true,
+      },
+      // Old addresses of what moved (PRO-1408: here, not a page calling
+      // `redirect()`). The compiled web pre-renders such a page and redirects
+      // in the browser, and what you typed in the first instant on the new
+      // page was lost in that navigation (pantry-locations.spec.ts).
+      // The pantry lives in «Cocinar» since 2026-11 (specs/cook-now.md).
+      {
+        source: '/profile/pantry',
+        destination: '/cocinar#despensa',
+        permanent: false,
+      },
+      // «Recetarios» lives in the Recetas tab since PRO-1202 (specs/cookbooks.md).
+      {
+        source: '/profile/cookbooks',
+        destination: '/recipes/recetarios',
+        permanent: false,
       },
     ]
   },

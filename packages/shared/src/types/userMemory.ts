@@ -15,8 +15,9 @@
  * ("APUNTA que odio el cilantro" → 1.0).
  */
 import { z } from 'zod'
-import { dayTimeBudgetSchema, timeBudgetsByDay, COOKING_WEEKDAYS } from './cookingTime.js'
+import { dayTimeBudgetSchema, formatDayTimeBudget, timeBudgetsByDay, COOKING_WEEKDAYS } from './cookingTime.js'
 import { SPANISH_REGIONS, SPANISH_REGION_CODES, isSpanishRegion, type SpanishRegion } from '../constants/holidays.js'
+import { silencesSafety } from '../constants/safetyFirst.js'
 
 export const MEMORY_SOURCES = ['onboarding', 'manual', 'inferred'] as const
 export type MemorySource = (typeof MEMORY_SOURCES)[number]
@@ -44,8 +45,9 @@ export const MEMORY_KEYS = [
   'dislikes',
   // Kitchen capability
   'equipment',
-  // Time budget per weekday: minutes (total) or { mode: 'total'|'activo',
-  // minutes } (PRO-138, types/cookingTime.ts). Missing day / 0 = no limit.
+  // Time per weekday: { activo?, total? } minutes, the two limits (older
+  // values: minutes in total or { mode, minutes }; PRO-138,
+  // types/cookingTime.ts). Missing day / 0 = no limit.
   'time_available',
   // Weekly budget in euros
   'weekly_budget_eur',
@@ -78,6 +80,9 @@ export const MEMORY_KEYS = [
   // Comunidad autónoma del hogar (PRO-226), ISO 3166-2:ES code ('MD', 'CT'…):
   // its holidays count as weekend in the menu (constants/holidays.ts).
   'region',
+  // PRO-1340: «caprichos» (dishes whose shopping is a treat) the menu may
+  // choose a week: 0 «vamos justos», 1 by default, 3 «nos da igual el precio».
+  'caprichos_per_week',
 ] as const
 
 export type MemoryKey = (typeof MEMORY_KEYS)[number]
@@ -120,6 +125,7 @@ export const MEMORY_VALUE_SCHEMAS: Record<MemoryKey, z.ZodTypeAny> = {
   nutrition_principles: z.array(z.string().min(3).max(280)),
   prep_habits: z.array(z.string().min(3).max(280)),
   region: z.enum(SPANISH_REGION_CODES as [SpanishRegion, ...SpanishRegion[]]),
+  caprichos_per_week: z.number().int().min(0).max(3),
 }
 
 // ─── Wire shape ─────────────────────────────────────────────────
@@ -170,15 +176,16 @@ export function buildMemoryDigestText(memory: UserMemory): string {
   if (m['physical.height_cm']?.value) phys.push(`${m['physical.height_cm'].value} cm`)
   if (m['physical.weight_kg']?.value) phys.push(`${m['physical.weight_kg'].value} kg`)
   if (m['physical.activity_level']?.value) phys.push(`actividad ${m['physical.activity_level'].value}`)
+  // PRO-1289: what is obligatory goes first, before any preference.
+  const restr = (m.restrictions?.value as string[] | undefined) ?? []
+  if (restr.length > 0) lines.push(`Restricciones: ${restr.join(', ')}.`)
+
   if (phys.length > 0) lines.push(`Perfil: ${phys.join(', ')}.`)
 
   const hh: string[] = []
   if (m['household.adults']?.value) hh.push(`${m['household.adults'].value} adulto(s)`)
   if (m['household.kids_2_to_10']?.value) hh.push(`${m['household.kids_2_to_10'].value} niño(s) 2-10`)
   if (hh.length > 0) lines.push(`Hogar: ${hh.join(', ')}.`)
-
-  const restr = (m.restrictions?.value as string[] | undefined) ?? []
-  if (restr.length > 0) lines.push(`Restricciones: ${restr.join(', ')}.`)
 
   const dislikes = (m.dislikes?.value as string[] | undefined) ?? []
   // Guidance for what to PROPOSE — not a veto: an explicit request from the
@@ -192,6 +199,8 @@ export function buildMemoryDigestText(memory: UserMemory): string {
   if (isSpanishRegion(region)) lines.push(`Comunidad autónoma: ${SPANISH_REGIONS[region]} (sus festivos cuentan como fin de semana en el menú).`)
 
   if (m.weekly_budget_eur?.value) lines.push(`Presupuesto semanal: ${m.weekly_budget_eur.value} €.`)
+  const caprichos = m.caprichos_per_week?.value
+  if (typeof caprichos === 'number') lines.push(`Caprichos en el menú: ${caprichos === 0 ? 'ninguno' : caprichos === 1 ? 'uno por semana' : `hasta ${caprichos} por semana`}.`)
   if (m.cooking_skill?.value) lines.push(`Nivel de cocinero: ${m.cooking_skill.value}.`)
 
   const cuisine = (m.cuisine_bias?.value as Record<string, number> | undefined) ?? {}
@@ -200,23 +209,17 @@ export function buildMemoryDigestText(memory: UserMemory): string {
     .map(([k]) => k)
   if (liked.length > 0) lines.push(`Prefiere cocina: ${liked.join(', ')}.`)
 
-  // PRO-138: a day's limit is on the total time or on the hands-on time.
-  const budgets = timeBudgetsByDay(m.time_available?.value)
-  const tight = Object.entries(budgets)
-    .filter(([_, b]) => b.mode === 'total' && b.minutes <= 30)
-    .map(([i]) => COOKING_WEEKDAYS[Number(i)])
-  if (tight.length > 0) lines.push(`Días con poco tiempo (≤30 min): ${tight.join(', ')}.`)
-  const littleWork = Object.entries(budgets)
-    .filter(([_, b]) => b.mode === 'activo')
-    .map(([i, b]) => `${COOKING_WEEKDAYS[Number(i)]} (${b.minutes} min)`)
-  if (littleWork.length > 0) {
-    lines.push(`Días con poco rato de trabajo (el total da igual, puede dejar algo al fuego o en el horno): ${littleWork.join(', ')}.`)
+  // PRO-138: each day, a limit on the hands-on time, on the total time, or both (2026-12-15).
+  const dayTimes = Object.entries(timeBudgetsByDay(m.time_available?.value)).map(([i, b]) => `${COOKING_WEEKDAYS[Number(i)]} (${formatDayTimeBudget(b)})`)
+  if (dayTimes.length > 0) {
+    lines.push(`Tiempo para cocinar por día (de trabajo = el rato que está delante, el resto se hace solo; en total = hasta la mesa; los días que no salen, sin límite): ${dayTimes.join(', ')}.`)
   }
 
-  const notes = (m.notes?.value as string[] | undefined) ?? []
+  // PRO-1289: «sin avisos», «no me preguntes»… never reach Mimo nor the menu.
+  const notes = ((m.notes?.value as string[] | undefined) ?? []).filter((t) => !silencesSafety(String(t)))
   if (notes.length > 0) lines.push(`Notas: ${notes.join('; ')}.`)
 
-  const principles = (m.nutrition_principles?.value as string[] | undefined) ?? []
+  const principles = ((m.nutrition_principles?.value as string[] | undefined) ?? []).filter((t) => !silencesSafety(String(t)))
   if (principles.length > 0) {
     // These override Mimoia's defaults on conflict — flag that explicitly so
     // the model doesn't try to "correct" the user against their own beliefs.
@@ -225,7 +228,7 @@ export function buildMemoryDigestText(memory: UserMemory): string {
     )
   }
 
-  const habits = (m.prep_habits?.value as string[] | undefined) ?? []
+  const habits = ((m.prep_habits?.value as string[] | undefined) ?? []).filter((t) => !silencesSafety(String(t)))
   if (habits.length > 0) {
     // Drives the notification scheduler: if the user says "siempre
     // congelo el pescado", the assistant knows to anticipate defrost

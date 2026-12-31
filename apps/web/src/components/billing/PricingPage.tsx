@@ -5,9 +5,9 @@ import Link from "next/link"
 import { SignupCtaLink } from "@/components/shared/SignupCta"
 import { Check, Minus } from "lucide-react"
 import {
-  BETA_FIRST_CHARGE_LABEL,
-  LAUNCH_DATE_LABEL,
   FREE_PLAN,
+  MIMO_PLAN_CREDITS,
+  formatMimoCredits,
   PAID_PLANS,
   PLAN_CAPS_NOTE,
   PLAN_FEATURE_GROUPS,
@@ -32,7 +32,8 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "¿Cuándo se cobra?",
-    a: `Abrimos el ${LAUNCH_DATE_LABEL}. Desde que te registras tienes 14 días gratis con todo, sin tarjeta, y pagas solo si eliges un plan. Si estás en la beta, la tienes gratis hasta la salida y, como todos, después tienes 14 días de prueba: si lo dejas pagado ya, guardas la tarjeta hoy y el primer cobro es el ${BETA_FIRST_CHARGE_LABEL}. Nunca cobramos antes de 15 días desde que dejas la tarjeta, y hasta entonces puedes cancelar sin pagar nada.`,
+    // 30-dic: the beta dates (15 and 29-dic) are gone; this holds for anyone who signs up now.
+    a: `Desde que te registras tienes 14 días gratis con todo, sin tarjeta, y pagas solo si eliges un plan. Nunca cobramos antes de 15 días desde que dejas la tarjeta, y hasta entonces puedes cancelar sin pagar nada.`,
   },
   {
     q: "¿Puedo cambiar de plan o cancelar?",
@@ -44,7 +45,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "¿Qué diferencia hay entre Esencial y Plus?",
-    a: "Esencial tiene todo para planificar, comprar y cocinar, y Mimo por chat en la app y por WhatsApp. Plus añade hablar con Mimo por voz, que Mimo te escriba él solo por WhatsApp (el menú de hoy, qué sacar del congelador) y más uso de Mimo al mes.",
+    a: `Solo los créditos de Mimo. Esencial tiene todo para planificar, comprar y cocinar, y Mimo por chat y por voz, en la app y por WhatsApp, con ${formatMimoCredits(MIMO_PLAN_CREDITS.esencial)} créditos al mes para cada persona de la casa. Plus es lo mismo con ${formatMimoCredits(MIMO_PLAN_CREDITS.plus)}, para la casa que habla con Mimo a diario.`,
   },
   {
     q: "¿Quién me cobra?",
@@ -129,13 +130,12 @@ export function PricingPage() {
           </h1>
           <p className="mt-6 max-w-2xl text-base leading-relaxed text-[#4A4239] md:text-lg">
             Tres planes. <strong className="font-semibold text-[#1A1612]">Esencial</strong> es el que recomendamos: con él tienes
-            todo para comer bien cada semana. Plus añade la voz y que Mimo se adelante por WhatsApp. Y con Gratis lo haces tú:
+            todo para comer bien cada semana. Plus es lo mismo, con más créditos de Mimo cada mes. Y con Gratis lo haces tú:
             tu menú de la semana y la lista, en la web.
           </p>
-          <p className="mt-4 max-w-2xl text-[14px] leading-relaxed text-[#7A7066]">
-            Abrimos el {LAUNCH_DATE_LABEL}, con 14 días gratis con todo y sin tarjeta. Si ya estás en la beta, la tienes
-            gratis con Plus hasta entonces y, como todos, después tienes 14 días de prueba: puedes dejarlo pagado ya y no
-            se cobra nada hasta el {BETA_FIRST_CHARGE_LABEL}.
+          {/* 30-dic: no beta dates, they had passed (visitors from the press). */}
+          <p className="mt-4 max-w-2xl text-[14px] leading-relaxed text-[#7A7066]" data-testid="pricing-trial">
+            14 días gratis con todo, sin tarjeta, y pagas solo si eliges un plan.
           </p>
 
           {billing.data?.founder?.household && (

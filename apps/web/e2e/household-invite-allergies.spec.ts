@@ -5,7 +5,7 @@
  *   - accepting the invitation opens «Tus alergias y tu dieta» (with the
  *     health-data box) before the menu;
  *   - what he says is in the household's menu: no recipe with crustaceans;
- *   - «Llenar con mi semana tipo» warns when someone hasn't answered, and not once
+ *   - «Hacer mi menú» warns when someone hasn't answered, and not once
  *     the person said «ninguna».
  * 390×844.
  */
@@ -105,7 +105,7 @@ test('invitación → alergias y dieta → menú de la casa sin marisco', async 
   // A blank week: he answered, the owner didn't → names the owner, no button for him.
   const weekStart = mondayIn(1)
   await page.goto(`/menu?week=${weekStart}`)
-  await expect(page.getByRole('button', { name: 'Llenar con mi semana tipo' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: 'Hacer mi menú' })).toBeVisible({ timeout: 20_000 })
   const notice = page.getByTestId('household-allergies-notice')
   await expect(notice).toContainText(`${ownerName} aún no nos ha dicho sus alergias ni su dieta`)
   await expect(notice.getByRole('link', { name: 'Decir mis alergias' })).toHaveCount(0)
@@ -113,10 +113,10 @@ test('invitación → alergias y dieta → menú de la casa sin marisco', async 
   // The shrimp recipe is the household's: he can open it (so the menu could pick it).
   expect((await page.request.get(`${API}/recipes/${shrimpRecipeId}`, { headers })).status()).toBe(200)
 
-  // «Llenar con mi semana tipo»: no shrimp in his week…
+  // «Hacer mi menú»: no shrimp in his week…
   const [generated] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/menu/generate') && r.request().method() === 'POST' && !r.request().postDataJSON()?.empty, { timeout: 60_000 }),
-    page.getByRole('button', { name: 'Llenar con mi semana tipo' }).click(),
+    page.getByRole('button', { name: 'Hacer mi menú' }).click(),
   ])
   expect(generated.status()).toBe(201)
   const week = await (await page.request.get(`${API}/menu/${userId}/${weekStart}`, { headers })).json()
@@ -133,13 +133,13 @@ test('invitación → alergias y dieta → menú de la casa sin marisco', async 
   await ownerCtx.close()
 })
 
-test('«Llenar con mi semana tipo» warns until the person answers, also «ninguna»', async ({ page }) => {
+test('«Hacer mi menú» warns until the person answers, also «ninguna»', async ({ page }) => {
   test.setTimeout(90_000)
   await registerFreshUser(page)
   await completeOnboarding(page) // no health-data box: hasn't answered
   const weekStart = mondayIn(3)
   await page.goto(`/menu?week=${weekStart}`)
-  await expect(page.getByRole('button', { name: 'Llenar con mi semana tipo' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: 'Hacer mi menú' })).toBeVisible({ timeout: 20_000 })
   const notice = page.getByTestId('household-allergies-notice')
   await expect(notice).toContainText('No sabemos tus alergias ni tu dieta.')
 
@@ -151,7 +151,7 @@ test('«Llenar con mi semana tipo» warns until the person answers, also «ningu
   await page.waitForURL((u) => u.pathname === '/menu', { timeout: 15_000 })
 
   await page.goto(`/menu?week=${weekStart}`)
-  await expect(page.getByRole('button', { name: 'Llenar con mi semana tipo' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: 'Hacer mi menú' })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByTestId('week-plan-questions')).toBeVisible()
   await expect(page.getByTestId('household-allergies-notice')).toHaveCount(0)
 })
@@ -183,10 +183,33 @@ test('«No tengo ninguna» sin el consentimiento; el texto con erratas se entien
   await expect(box).toHaveValue('')
   await expect(page).toHaveURL(/\/profile\/casa\/alergias/)
 
-  // …and typos are read: «sin glutn» is saved as «sin gluten».
+  // …and typos are read: «sin glutn» is saved as «sin gluten», shown first (PRO-1596).
   await box.fill('sin glutn')
+  await screen.getByRole('button', { name: 'Guardar' }).click()
+  await expect(page.getByTestId('household-allergies-read')).toContainText('«sin glutn» → sin gluten')
+  await expect(page).toHaveURL(/\/profile\/casa\/alergias/)
   await screen.getByRole('button', { name: 'Guardar' }).click()
   await page.waitForURL((u) => u.pathname === '/profile', { timeout: 15_000 })
   const me = await (await page.request.get(`${API}/user/${userId}`, { headers })).json()
   expect(me.restrictions).toEqual(['sin gluten'])
+})
+
+test('«pescetariano: no como carne, sí pescado» saves «pescetariano», never «pescado», and shows it first (PRO-1596)', async ({ page }) => {
+  test.setTimeout(90_000)
+  await registerFreshUser(page)
+  await completeOnboarding(page)
+  const { headers, userId } = await session(page)
+
+  await page.goto('/profile/casa/alergias?next=/profile')
+  const screen = page.getByTestId('household-allergies')
+  await screen.getByRole('checkbox', { name: 'Consiento que Mimoia trate mis datos de salud' }).check()
+  await screen.getByRole('button', { name: 'sin gluten', exact: true }).click()
+  await screen.getByPlaceholder('Otra: escríbela (p. ej. pimiento)').fill('pescetariano: no como carne, sí pescado')
+  await screen.getByRole('button', { name: 'Guardar' }).click()
+  await expect(page.getByTestId('household-allergies-read')).toContainText('→ pescetariano')
+  await expect(screen.getByRole('button', { name: 'pescado', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await screen.getByRole('button', { name: 'Guardar' }).click()
+  await page.waitForURL((u) => u.pathname === '/profile', { timeout: 15_000 })
+  const me = await (await page.request.get(`${API}/user/${userId}`, { headers })).json()
+  expect(me.restrictions).toEqual(['sin gluten', 'pescetariano'])
 })

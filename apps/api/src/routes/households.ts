@@ -8,8 +8,14 @@
  *   POST   /households/me/invites/:inviteId/revoke   — owner revokes a pending invite
  *   POST   /households/me/invites/:inviteId/shared   — owner tapped «Enviar por WhatsApp» / «Copiar» (PRO-260)
  *   GET    /households/me/allergies                    — who has told us their allergies and diet (PRO-271)
+ *   GET    /households/me/people                       — «Quién come»: one row per person of the house (PRO-1203)
+ *   PUT    /households/me/people/:personId/:list { values } — allergies and diet / dislikes of a person without an account
+ *   POST   /households/me/people/undescribed/remove { group } — «No está»: one fewer adult / child the counter had
  *   GET    /households/me/week-type                    — the household's «semana tipo» (D-182)
  *   PUT    /households/me/week-type/:day/:meal { slot } — change that one slot (the rest as they are)
+ *   GET    /households/me/postal-code                 — the household's postal code and whether it was asked (PRO-1124)
+ *   PUT    /households/me/postal-code { postalCode }  — save it («» or null deletes it); not a child
+ *   POST   /households/me/postal-code/skip            — «Ahora no»: the question doesn't come back
  *   GET    /households/me/family-offer                — show the invitation offer in the sign-up / list? (PRO-261)
  *   POST   /households/me/family-offer { moment }     — the offer was shown: never again (PRO-261)
  *   POST   /households/me/members/:userId/remove     — owner kicks a member
@@ -23,6 +29,15 @@ import { authMiddleware, type AuthRequest } from '../middleware/auth.js'
 import { assignCookToday, dbCookTodayDeps } from '../services/cookToday.js'
 import { isHouseholdInviteSource } from '@ona/shared'
 import { loadHouseholdAllergiesStatus } from '../services/householdAllergies.js'
+import { FichaError } from '../services/profile/fichaStore.js'
+import {
+  groupOfRole,
+  loadHouseholdPeople,
+  readerHouseholdId,
+  removeUndescribed,
+  setPersonList,
+  syncHouseholdSizeSafely,
+} from '../services/householdPeople.js'
 import { and, inArray } from 'drizzle-orm'
 import { MEALS, stableSlotJson, weekTypeSlotError, weekTypeSlotSchema, type Meal, type WeekTypeSlot } from '@ona/shared'
 import { db } from '../db/connection.js'
@@ -31,6 +46,7 @@ import { visibleAuthorIds, visibleRecipeWhere } from '../services/recipeVisibili
 import { currentWeekStart, isChildOfHousehold, loadWeekType, saveWeekTypeSlots } from '../services/weekType.js'
 import { getPrimaryHouseholdId } from '../services/scopeResolver.js'
 import { requestChannel } from '../services/usageEvents.js'
+import { getPostalCode, PostalCodeError, setPostalCode, skipPostalCode } from '../services/postalCode.js'
 import { familyOfferDue, familyOfferEligible, loadFamilyOfferInput, stampFamilyOffer } from '../services/familyInviteOffers.js'
 import {
   loadHouseholdForUser,
@@ -118,6 +134,59 @@ router.get('/households/me/allergies', async (req: AuthRequest, res) => {
   } catch (err) {
     console.error('GET /households/me/allergies error:', err)
     res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+function fichaFail(res: any, err: unknown, what: string) {
+  if (err instanceof FichaError) {
+    res.status(err.status).json({ error: err.message, code: err.code })
+    return
+  }
+  console.error(`${what} error:`, err)
+  res.status(500).json({ error: 'Internal server error' })
+}
+
+// PRO-1203 · «Quién come»: the people of the house, each with their allergies
+// and diet (only the reader's own and those of people without an account:
+// another member's are theirs) and what they don't like.
+router.get('/households/me/people', async (req: AuthRequest, res) => {
+  try {
+    res.json(await loadHouseholdPeople(req.userId!))
+  } catch (err) {
+    fichaFail(res, err, 'GET /households/me/people')
+  }
+})
+
+const personListSchema = z.object({ values: z.array(z.string().trim().min(1).max(80)).max(40) })
+
+router.put('/households/me/people/:personId/:list', async (req: AuthRequest, res) => {
+  const list = String(req.params.list)
+  if (list !== 'restrictions' && list !== 'dislikes') {
+    res.status(404).json({ error: 'Not found' })
+    return
+  }
+  const body = personListSchema.safeParse(req.body)
+  if (!body.success) {
+    res.status(400).json({ error: 'Validation failed' })
+    return
+  }
+  try {
+    res.json({ values: await setPersonList(req.userId!, String(req.params.personId), list, body.data.values) })
+  } catch (err) {
+    fichaFail(res, err, 'PUT /households/me/people/:personId/:list')
+  }
+})
+
+router.post('/households/me/people/undescribed/remove', async (req: AuthRequest, res) => {
+  const group = req.body?.group
+  if (group !== 'adult' && group !== 'kid') {
+    res.status(400).json({ error: 'Validation failed' })
+    return
+  }
+  try {
+    res.json(await removeUndescribed(req.userId!, group))
+  } catch (err) {
+    fichaFail(res, err, 'POST /households/me/people/undescribed/remove')
   }
 })
 
@@ -282,6 +351,47 @@ router.post('/households/me/invites/:inviteId/shared', async (req: AuthRequest, 
  * sign-up may offer it (the form checks its own adults count, ≥ 2, since it
  * isn't saved yet); `compra` already includes `users.adults` ≥ 2.
  */
+// PRO-1124 (D-179): the postal code, asked once in «Hazme la compra» and
+// changed or deleted in Perfil → Tu casa.
+function postalFail(res: any, err: unknown, what: string) {
+  if (err instanceof PostalCodeError) {
+    res.status(err.status).json({ error: err.message })
+    return
+  }
+  console.error(`${what} error:`, err)
+  res.status(500).json({ error: 'Internal server error' })
+}
+
+router.get('/households/me/postal-code', async (req: AuthRequest, res) => {
+  try {
+    const pc = await getPostalCode(req.userId!)
+    if (!pc) {
+      res.status(404).json({ error: 'No household' })
+      return
+    }
+    res.json(pc)
+  } catch (err) {
+    postalFail(res, err, 'GET /households/me/postal-code')
+  }
+})
+
+router.put('/households/me/postal-code', async (req: AuthRequest, res) => {
+  try {
+    res.json(await setPostalCode(req.userId!, req.body?.postalCode))
+  } catch (err) {
+    postalFail(res, err, 'PUT /households/me/postal-code')
+  }
+})
+
+router.post('/households/me/postal-code/skip', async (req: AuthRequest, res) => {
+  try {
+    await skipPostalCode(req.userId!)
+    res.status(204).end()
+  } catch (err) {
+    postalFail(res, err, 'POST /households/me/postal-code/skip')
+  }
+})
+
 router.get('/households/me/family-offer', async (req: AuthRequest, res) => {
   try {
     const input = await loadFamilyOfferInput(req.userId!)
@@ -321,7 +431,10 @@ router.post('/households/me/members/:userId/remove', async (req: AuthRequest, re
       res.status(404).json({ error: 'No household' })
       return
     }
+    const removed = current.members.find((m) => m.userId === String(req.params.userId))
     const updated = await removeMember(req.userId!, current.id, String(req.params.userId))
+    // PRO-1203: the size of the house comes from its people.
+    if (removed) await syncHouseholdSizeSafely(current.id, { removed: groupOfRole(removed.role) })
     res.json(updated)
   } catch (err) {
     if (err instanceof NotHouseholdOwnerError) {
@@ -363,6 +476,9 @@ router.post('/households/me/leave', async (req: AuthRequest, res) => {
 router.post('/invites/:token/accept', async (req: AuthRequest, res) => {
   try {
     const next = await acceptInvite(req.userId!, String(req.params.token))
+    // PRO-1203: whoever joins eats there too (raises the counts only up to the people listed).
+    const joined = next.members?.find((m) => m.userId === req.userId)
+    await syncHouseholdSizeSafely(await readerHouseholdId(req.userId!), { added: groupOfRole(joined?.role) })
     res.json(next)
   } catch (err) {
     if (err instanceof HouseholdNotFoundError) {

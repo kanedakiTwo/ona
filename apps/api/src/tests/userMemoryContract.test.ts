@@ -168,7 +168,7 @@ describe('buildMemoryDigestText', () => {
     expect(out).not.toContain('india')
   })
 
-  it('flags weekdays with tight (≤30 min) cooking windows', () => {
+  it('tells every day’s limits, each with its minutes (2026-12-15: two limits a day, so Mimo changes the right one)', () => {
     const memory: UserMemory = {
       time_available: {
         key: 'time_available',
@@ -179,10 +179,11 @@ describe('buildMemoryDigestText', () => {
       },
     }
     const out = buildMemoryDigestText(memory)
-    expect(out).toContain('lunes')
-    expect(out).toContain('martes')
-    expect(out).not.toContain('miercoles')
-    expect(out).not.toContain('jueves')
+    expect(out).toContain('lunes (15 min en total)')
+    expect(out).toContain('martes (25 min en total)')
+    expect(out).toContain('miercoles (60 min en total)')
+    expect(out).toContain('jueves (120 min en total)')
+    expect(out).not.toContain('viernes')
   })
 
   it('inlines user-authored nutrition principles with an override flag', () => {

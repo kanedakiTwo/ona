@@ -81,8 +81,10 @@ describe.skipIf(!reachable)('la ficha al momento y cada semana (PRO-320)', () =>
     const [rt] = await db.select().from(profileRefinerRuns).where(and(eq(profileRefinerRuns.day, day), eq(profileRefinerRuns.kind, 'realtime')))
     const [rtRow] = await db.select().from(profileRefinements).where(and(eq(profileRefinements.runId, rt.id), eq(profileRefinements.householdId, householdId)))
     expect(rtRow).toMatchObject({ status: 'applied', applied: 0, billedUserId: userId })
-    // A second round right after: no second call within the cooldown.
-    expect(await refineHouseholdNow(householdId, 'afina', new Date(now.getTime() + 60_000), realtime)).toEqual({ status: 'skipped', reason: 'cooldown' })
+    // A second round right after: no second call within the cooldown (same Madrid day, or near midnight it has no signals).
+    const minuteLater = new Date(now.getTime() + 60_000)
+    const rightAfter = madridDay(minuteLater) === day ? minuteLater : now
+    expect(await refineHouseholdNow(householdId, 'afina', rightAfter, realtime)).toEqual({ status: 'skipped', reason: 'cooldown' })
     expect(sent).toHaveLength(1)
 
     // ── Every week: the last four weeks ──

@@ -32,7 +32,8 @@ describe('WhatsApp never stores health data', () => {
     )
     expect(writes(f.calls)).toEqual([])
     expect(r.summary).toMatch(/Por WhatsApp no guardo datos de salud/)
-    expect(r.summary).toMatch(/\/profile$/)
+    // PRO-1041: the web link, with what was said already marked.
+    expect(r.summary).toContain('/profile/casa/alergias?next=%2Fmenu#marcar=sin%20gluten ')
   })
 
   it('update_profile: a non-health change in the same message still goes through', async () => {
@@ -60,8 +61,11 @@ describe('WhatsApp never stores health data', () => {
     expect(writes(f.calls)).toEqual([{ method: 'PUT', path: '/user/u1', body: { restrictions: ['sin gluten'] } }])
   })
 
-  it('the WhatsApp prompt tells the model not to store them', () => {
-    expect(buildSystemPrompt('', 'whatsapp')).toMatch(/Por WhatsApp nunca guardas datos de salud/)
-    expect(buildSystemPrompt('', 'text')).not.toMatch(/Por WhatsApp nunca guardas datos de salud/)
+  it('the WhatsApp prompt: allergies follow the permission (PRO-1305), physical data still go to the web', () => {
+    const p = buildSystemPrompt('', 'whatsapp')
+    expect(p).toMatch(/Alergias e intolerancias dichas por WhatsApp: siguen la regla de alergias/)
+    expect(p).toMatch(/Por WhatsApp no guardas datos fisicos/)
+    expect(p).not.toMatch(/Por WhatsApp nunca guardas datos de salud/)
+    expect(buildSystemPrompt('', 'text')).not.toMatch(/Alergias e intolerancias dichas por WhatsApp/)
   })
 })

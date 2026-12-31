@@ -15,11 +15,14 @@ describe('the extra avisos offer in the web chat (PRO-248)', () => {
     expect(withReofferLine('')).toBe(REOFFER_WEB)
   })
 
-  it('offers the same avisos as WhatsApp and says it is the only time', () => {
+  it('offers the same avisos as WhatsApp, in the same words, and says it is the only time (reenfoque, 2026-12-11)', () => {
     for (const text of [REOFFER_WEB, COPY.optInReoffer]) {
-      expect(text).toMatch(/aviso antes de cocinar/)
-      expect(text).toMatch(/lista de la compra los sábados/)
+      expect(text).toMatch(/poco y solo lo útil/i)
+      expect(text).toMatch(/si una cena necesita empezar pronto o dejar algo en remojo, te aviso/)
+      expect(text).toMatch(/por la noche te pregunto qué tal salió/)
       expect(text).toMatch(/[Ss]olo te lo pregunto esta vez/)
+      // What the old offer promised and the avisos no longer do that way.
+      expect(text).not.toMatch(/sábados|congelados/)
     }
     // The web line tells how to say yes (Mimo then calls set_whatsapp_notifications).
     expect(REOFFER_WEB).toMatch(/«sí, avísame»/)

@@ -10,7 +10,7 @@
  */
 
 import { test, expect } from '@playwright/test'
-import { registerFreshUser, skipFirstSteps } from './_helpers'
+import { registerFreshUser, skipFirstSteps, chooseOtherRecipe } from './_helpers'
 import { madridTodayIdx, pinClock } from './_clock'
 
 const API = process.env.API_URL ?? 'http://localhost:8765'
@@ -84,7 +84,7 @@ test('vegetarian: no meat in the week, in the picker list or in «Elegir otra re
   const hero = page.getByTestId('menu-hero')
   await expect(hero).toBeVisible({ timeout: 20_000 })
   await hero.getByRole('button', { name: /más opciones/i }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /^cambiar plato$/i }).click()
+  await chooseOtherRecipe(page)
 
   const picker = page.getByRole('dialog').filter({ hasText: 'Cambiar plato' })
   await expect(picker.getByTestId('picker-restrictions-note')).toBeVisible()

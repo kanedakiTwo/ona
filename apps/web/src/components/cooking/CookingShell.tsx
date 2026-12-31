@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useLeave } from "@/hooks/useBack"
 import { AnimatePresence, motion } from "motion/react"
 import {
   ChevronLeft,
@@ -17,7 +17,7 @@ import { ServingsScaler } from "@/components/recipes/ServingsScaler"
 import { useStepTimers } from "@/hooks/useStepTimers"
 import { useWakeLock } from "@/hooks/useWakeLock"
 import { haptic } from "@/lib/pwa/haptics"
-import { subscribeCookingCommands } from "@/lib/cookingCommands"
+import { setCookStep, subscribeCookingCommands } from "@/lib/cookingCommands"
 import { useAuth } from "@/lib/auth"
 import { trackUsage } from "@/lib/usageEvents"
 import { useOptionalMimo } from "@/components/mimo/MimoProvider"
@@ -84,7 +84,9 @@ export function CookingShell({
   onServingsChange,
   menuContext = null,
 }: CookingShellProps) {
-  const router = useRouter()
+  // «Salir»/«Terminar» go back to the page cook mode was opened from when it is
+  // where they lead, so cook mode doesn't stay behind it (hooks/useBack.ts).
+  const leave = useLeave()
   const [stepIdx, setStepIdx] = useState(0)
   const [checklistOpen, setChecklistOpen] = useState(false)
   const [checked, setChecked] = useState<Set<string>>(new Set())
@@ -114,6 +116,12 @@ export function CookingShell({
   const safeIdx = Math.min(Math.max(0, stepIdx), Math.max(0, totalSteps - 1))
   const currentStep = recipe.steps[safeIdx]
   const nextStep = recipe.steps[safeIdx + 1]
+
+  // What Mimo is told about where the person is (MimoProvider → API page note).
+  useEffect(() => {
+    setCookStep(totalSteps > 0 ? { step: safeIdx + 1, total: totalSteps } : null)
+    return () => setCookStep(null)
+  }, [safeIdx, totalSteps])
 
   const refCounts = useMemo(
     () => buildIngredientRefCounts(recipe.steps),
@@ -206,7 +214,7 @@ export function CookingShell({
 
   function handleExit() {
     haptic.medium()
-    router.push(`/recipes/${recipe.id}`)
+    leave(`/recipes/${recipe.id}`)
   }
 
   // «Terminar» on the last step (PRO-110): records the dish as cooked, asks
@@ -217,7 +225,7 @@ export function CookingShell({
   const setEaten = useSetSlotEaten()
   const [ratingOpen, setRatingOpen] = useState(false)
   function finishExit() {
-    if (menuContext) router.push("/menu")
+    if (menuContext) leave("/menu")
     else handleExit()
   }
   function handleFinish() {

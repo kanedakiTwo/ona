@@ -2,10 +2,17 @@
  * PRO-364: which saved slots the review may still change. Days already past
  * and today's meals past their hour (the shopping list's cutoffs) stay.
  * PRO-1067: fixed slots, hand picks and the «En lugar de …» of the card.
+ * PRO-1285: «sin embutidos» and «sin sal», the replacement's time, and the
+ * warnings Mimo reads.
  */
 import { describe, it, expect } from 'vitest'
 import { replacedDishLine, type DayMenu, type RecipeDish } from '@ona/shared'
-import { reviewDays, savedRestrictions, slotIsAhead, type ReviewDaysInput } from '../services/menuRestrictionsReview.js'
+import { pickReplacement, reviewDays, savedRestrictions, slotIsAhead, type ReviewDaysInput } from '../services/menuRestrictionsReview.js'
+import { compileRestrictions, violatesRestrictions } from '../services/dietaryRestrictions.js'
+import type { MatcherOptions } from '../services/recipeMatcher.js'
+import type { RecipeWithCourse } from '../services/matchableRecipes.js'
+import { mealLinesForDay } from '../services/menuText.js'
+import { mealLinesWithFacts } from '../services/assistant/menuFacts.js'
 
 // Saturday 2026-10-24, 13:30 in Madrid (11:30 UTC, CEST). Week of Monday 2026-10-19.
 const now = new Date('2026-10-24T11:30:00Z')
@@ -110,5 +117,100 @@ describe('reviewDays (PRO-1067)', () => {
     expect(savedRestrictions(['sin gluten', 'Sin lactosa'], ['sin lactosa '])).toEqual(['sin gluten'])
     expect(savedRestrictions(['sin gluten'], ['sin gluten'])).toEqual([])
     expect(savedRestrictions(['vegetariano'], [])).toEqual(['vegetariano'])
+  })
+})
+
+// ─── PRO-1285: «el peque · 0–2 · sin embutidos» (Marta y Jorge, 2026-11-18 y 24) ──────────
+
+const recipe = (id: string, name: string, totalTime: number | null, ingredients: string[]) =>
+  ({
+    id,
+    name,
+    meals: ['lunch', 'dinner'],
+    seasons: [],
+    frequency: null,
+    tags: [],
+    allergens: [],
+    course: 'main',
+    totalTime,
+    ingredients: ingredients.map((n, i) => ({ ingredientId: `${id}-${i}`, ingredientName: n, quantity: 100, unit: 'g', allergenTags: [] })),
+  }) as unknown as RecipeWithCourse
+
+const sandwich = recipe('sandwich', 'Sándwich mixto', 15, ['pan de molde', 'queso gouda', 'jamón de york'])
+const guisantes = recipe('guisantes', 'Guisantes lágrima', 7, ['guisantes lágrima', 'jamón serrano', 'cebolla'])
+const lentejas = recipe('lentejas-chorizo', 'Lentejas con verduras', 25, ['lentejas', 'zanahoria', 'chorizo'])
+const pizza4 = recipe('pizza-bacon', 'Pizza casera', 20, ['masa de pizza', 'tomate', 'beicon ahumado'])
+const costillas = recipe('costillas', 'Costillas a la riojana', 51, ['costillas de cerdo', 'patata', 'sal'])
+const pollo = recipe('pollo', 'Pollo a la plancha con calabacín', 20, ['pechuga de pollo', 'calabacín', 'sal', 'aceite de oliva'])
+const anchoas = recipe('anchoas', 'Tosta de anchoas', 10, ['pan', 'anchoas en aceite', 'tomate'])
+const merluza = recipe('merluza', 'Merluza a la sidra con patatas', 30, ['merluza', 'sidra', 'patata'])
+const LEO = ['sin sal', 'sin azúcar', 'sin miel', 'sin embutidos']
+
+describe('«sin embutidos» (PRO-1285)', () => {
+  const rules = compileRestrictions(LEO)
+
+  it('any jamón, chorizo or bacon breaks it; fresh pork, chicken «jamoncitos» and plain salt don\'t', () => {
+    for (const r of [sandwich, guisantes, lentejas, pizza4]) expect(violatesRestrictions(r, rules)).toBe(true)
+    expect(violatesRestrictions(recipe('lomo', 'Lomo a la plancha', 15, ['lomo de cerdo fresco', 'sal']), rules)).toBe(false)
+    expect(violatesRestrictions(recipe('jamoncitos', 'Jamoncitos de pollo al horno', 40, ['jamoncitos de pollo', 'sal']), rules)).toBe(false)
+    // «Sin sal»: the salt is left out of the ración; what carries it can't be.
+    expect(violatesRestrictions(pollo, rules)).toBe(false)
+    expect(violatesRestrictions(costillas, rules)).toBe(false)
+    expect(violatesRestrictions(anchoas, rules)).toBe(true)
+    expect(violatesRestrictions(sandwich, compileRestrictions(['sin sal']))).toBe(true)
+  })
+
+  it('«fiambres», «nada de embutido» and «carne procesada» mean the same', () => {
+    for (const r of ['fiambres', 'nada de embutido', 'Carne procesada', 'sin embutido']) {
+      expect(violatesRestrictions(sandwich, compileRestrictions([r]))).toBe(true)
+    }
+  })
+
+  it('the dish put instead never has embutido, and takes no longer than the one it replaces', () => {
+    const options: MatcherOptions = { meal: 'lunch', season: 'autumn', usedRecipeIds: new Set(), restrictions: [], favoriteRecipeIds: new Set() }
+    const pool = [sandwich, guisantes, lentejas, pizza4, costillas, pollo, anchoas]
+    for (let i = 0; i < 40; i++) {
+      expect(pickReplacement({ pool, preferred: pool, options }, 'main', merluza, rules)?.id).toBe('pollo')
+      // Nothing as quick: the slot's own pool (its time cap is `slotPickOptions`'), still nothing forbidden.
+      const slow = pickReplacement({ pool: [sandwich, costillas], preferred: [sandwich, costillas], options }, 'main', merluza, rules)
+      expect(slow?.id).toBe('costillas')
+    }
+    expect(pickReplacement({ pool: [sandwich, guisantes], preferred: [], options }, 'main', merluza, rules)).toBeNull()
+  })
+
+  it('Tuesday\'s hummus becomes a dish without embutido; with nothing that fits, the warning', async () => {
+    const hummus: RecipeDish = { kind: 'recipe', recipeId: 'hummus', recipeName: 'Hummus casero', course: 'main' }
+    const days: DayMenu[] = [{}, { lunch: { dishes: [{ ...hummus }] } }, {}, {}, {}, {}, {}]
+    const byId = new Map([sandwich, pollo].map((r) => [r.id, r]))
+    const options: MatcherOptions = { meal: 'lunch', season: 'autumn', usedRecipeIds: new Set(), restrictions: [], favoriteRecipeIds: new Set() }
+    const out = await reviewDays(input({
+      days,
+      breaks: (id) => id === 'hummus',
+      pick: async () => pickReplacement({ pool: [...byId.values()], preferred: [...byId.values()], options }, 'main', undefined, rules),
+    }))
+    expect((out.days[1].lunch!.dishes[0] as RecipeDish).recipeId).toBe('pollo')
+  })
+})
+
+describe('the warnings go when the restriction goes, and Mimo reads them (PRO-1285)', () => {
+  const conflicted = (): DayMenu[] => {
+    const days: DayMenu[] = [{}, {}, {}, {}, {}, {}, {}]
+    days[5] = { lunch: { dishes: [{ kind: 'recipe', recipeId: 'espaguetis', recipeName: 'Espaguetis con almejas', restrictionConflict: true }] } }
+    return days
+  }
+
+  it('Mimo reads «No encaja…» like the card, and «En lugar de …»', () => {
+    expect(mealLinesForDay(conflicted()[5])).toEqual(['comida: Espaguetis con almejas [en la app: No encaja con las alergias o la dieta de casa]'])
+    const replaced: DayMenu = { lunch: { dishes: [{ kind: 'recipe', recipeId: 'pollo', recipeName: 'Pollo', replaced: { recipeName: 'Hummus casero', reason: 'restrictions' } }] } }
+    expect(mealLinesForDay(replaced)[0]).toBe('comida: Pollo [en la app: En lugar de «Hummus casero», que no encaja con vuestras alergias o dieta]')
+    const facts = mealLinesWithFacts([{}, {}, {}, {}, {}, conflicted()[5]], 5, new Map([['espaguetis', { totalTime: 25 }]]), 2)
+    expect(facts).toEqual(['comida · 2 raciones: Espaguetis con almejas (25 min) [en la app: No encaja con las alergias o la dieta de casa]'])
+  })
+
+  it('once nothing breaks the dish, the review drops the warning and Mimo stops reading it', async () => {
+    const out = await reviewDays(input({ days: conflicted(), breaks: () => false, breaksSaved: () => false }))
+    expect(out.changed).toBe(true)
+    expect((out.days[5].lunch!.dishes[0] as RecipeDish).restrictionConflict).toBeUndefined()
+    expect(mealLinesForDay(out.days[5])).toEqual(['comida: Espaguetis con almejas'])
   })
 })

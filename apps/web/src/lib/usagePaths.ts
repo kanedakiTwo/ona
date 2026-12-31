@@ -14,6 +14,8 @@ export type ClientUsageEvent =
   | "week_printed"
   | "handsfree_started"
   | "menu_sheet_action"
+  // D-1037: leaving «¿Qué soléis cocinar en casa?» (source, siguiente/saltar, seconds on it, microphone used, box empty).
+  | "repertoire_said"
 export type UsageScreen =
   | "menu"
   | "cocinar"
@@ -32,17 +34,21 @@ export type UsageScreen =
   | "recetarios"
   | "tiendas"
 export type RecipeViewFrom = "menu" | "catalogo" | "mimo" | "lista" | "otro"
-export type OnboardingStep = "afina" | "canal" | "hogar" | "quien_compra" | "invitar" | "frecuencia" | "cocina" | "tiempo" | "dieta" | "prioridad"
+export type OnboardingStep = "afina" | "canal" | "hogar" | "quien_compra" | "invitar" | "frecuencia" | "cocina" | "tiempo" | "dieta" | "prioridad" | "platos"
 
-/** The web sign-up's numbered steps (OnboardingFlow 1…8; 2 and 6 not asked since 2026-11-03, 7 and 8 PRO-383, lib/onboardingSteps.ts). */
-const NUMBERED_STEPS: OnboardingStep[] = ["hogar", "frecuencia", "cocina", "tiempo", "dieta", "prioridad", "quien_compra", "invitar"]
+/**
+ * The web sign-up's numbered steps (OnboardingFlow 1…10, lib/onboardingSteps.ts).
+ * Asked since 2026-12-11: 1 hogar, 4 cocina, 5 dieta, 9 platos, 10 afina (the
+ * cards). 2, 3, 6, 7 and 8 are gone; their names stay for older windows.
+ */
+const NUMBERED_STEPS: OnboardingStep[] = ["hogar", "frecuencia", "tiempo", "cocina", "dieta", "prioridad", "quien_compra", "invitar", "platos", "afina"]
 
-/** Pure: the step name of onboarding step 1…8. */
+/** Pure: the step name of onboarding step 1…10. */
 export function onboardingStepKey(step: number): OnboardingStep | null {
   return NUMBERED_STEPS[step - 1] ?? null
 }
 
-const RECIPE_DETAIL = /^\/recipes\/(?!new\/?$)[^/]+\/?$/
+const RECIPE_DETAIL = /^\/recipes\/(?!(?:new|mias|recetarios)\/?$)[^/]+\/?$/
 
 /** Pure: the screen a path is, or null (public pages, cook mode, forms…). */
 export function screenOfPath(path: string | null | undefined): UsageScreen | null {
@@ -62,7 +68,7 @@ export function screenOfPath(path: string | null | undefined): UsageScreen | nul
   if (p === "/afinar") return "afinar"
   if (p === "/menu/history") return "historial"
   if (p === "/menu/imprimir") return "imprimir"
-  if (p === "/profile/cookbooks" || /^\/cookbooks\/[^/]+$/.test(p)) return "recetarios"
+  if (p === "/recipes/recetarios" || p === "/profile/cookbooks" || /^\/cookbooks\/[^/]+$/.test(p)) return "recetarios"
   if (p === "/compra/tiendas") return "tiendas"
   return null
 }
@@ -71,7 +77,7 @@ export function screenOfPath(path: string | null | undefined): UsageScreen | nul
 export function recipeFromPath(prev: string | null | undefined): RecipeViewFrom {
   const p = prev ?? ""
   if (p.startsWith("/menu")) return "menu"
-  if (p === "/recipes" || p.startsWith("/recipes?") || p.startsWith("/cookbooks") || p.startsWith("/profile/cookbooks")) return "catalogo"
+  if (p === "/recipes" || p.startsWith("/recipes?") || p.startsWith("/cookbooks") || p.startsWith("/profile/cookbooks") || p === "/recipes/recetarios" || p === "/recipes/mias") return "catalogo"
   if (p.startsWith("/shopping")) return "lista"
   return "otro"
 }

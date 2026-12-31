@@ -295,6 +295,16 @@ export async function loadWeekTypeForUser(userId: string, db: Db = defaultDb): P
   return { householdId, days: await loadWeekType(householdId, db) }
 }
 
+/**
+ * PRO-1296: does the household cook this meal that day? False when its week
+ * type says «no hay» there (Mimo's «cámbiame la comida del martes» never
+ * creates a meal the household doesn't cook).
+ */
+export async function weekTypeHasMeal(userId: string, dayIndex: number, meal: Meal, db: Db = defaultDb): Promise<boolean> {
+  const { days } = await loadWeekTypeForUser(userId, db)
+  return !weekTypeSlotAt(days, dayIndex, meal).off
+}
+
 export interface SlotChange {
   day: number
   meal: Meal
@@ -424,6 +434,17 @@ export function poolOfDishType<R extends { dishTypes?: string[] | null }>(pool: 
   return typed.length ? typed : pool
 }
 
+/**
+ * Pure: the pool a dish is changed from — its type's recipes (all of them with
+ * no type or none of it), never the recipe it has now. Until 2026-12-03 the
+ * draw of «Que elija Mimoia», «Cambiar» and Mimo's swap could give back the
+ * very dish (only the type chips left it out, `poolOfChipType`).
+ */
+export function poolForSwap<R extends { id: string; dishTypes?: string[] | null }>(pool: R[], type: string | null, current: Iterable<string | null | undefined>): R[] {
+  const now = new Set(current)
+  return poolOfDishType(pool, type).filter((r) => !now.has(r.id))
+}
+
 // ─── A habit said in words → a slot (Mimo's tools and the sign-up) ─────────
 // One conversion for both (D-183): `set_week_type_slot` and the sign-up's
 // «¿Algo más? Cuéntanos tu caso» (onboardingMemoryAnalysis.ts).
@@ -450,6 +471,8 @@ export interface WeekTypeSlotRequest {
   /** true = «no hay»; false = that meal is planned again. */
   off?: boolean
   diners?: number
+  /** Dishes in that meal (1–3): «las cenas, primer y segundo plato» = 2 (2026-11-19). */
+  dishes?: 1 | 2 | 3
 }
 
 /**
@@ -496,6 +519,14 @@ export function nextWeekTypeSlot(prev: WeekTypeSlot, req: WeekTypeSlotRequest): 
   }
   if (req.diners !== undefined) {
     next.diners = req.diners
+    if (next.off) {
+      delete next.off
+      delete next.offWhenFree
+    }
+  }
+  if (req.dishes !== undefined) {
+    if (req.dishes > 1) next.dishes = req.dishes
+    else delete next.dishes
     if (next.off) {
       delete next.off
       delete next.offWhenFree

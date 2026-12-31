@@ -1,9 +1,13 @@
 import type { Metadata } from "next"
+import { planByKey } from "@ona/shared"
 import { PricingPage } from "@/components/billing/PricingPage"
+import { SITE_URL } from "@/lib/site"
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: "Precios · Mimoia",
-  description: "Esencial, 4,99 €/mes, o Plus, 8,99 €/mes, para todo tu hogar. Qué incluye cada plan y en qué se diferencian.",
+  alternates: { canonical: "/precios" },
+  description: `Esencial, ${planByKey("esencial").prices.mensual.label}, o Plus, ${planByKey("plus").prices.mensual.label}, para todo tu hogar. Qué incluye cada plan y en qué se diferencian.`,
 }
 
 export default function Page() {

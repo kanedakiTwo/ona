@@ -71,6 +71,7 @@ import {
   type SlotChange,
   type WeekTypeSlotRequest,
 } from './weekType.js'
+import { anthropicClient } from './anthropicClient.js'
 
 /** Same model as Mimo (ASSISTANT_MODEL in assistant/engine.ts). */
 export const ONBOARDING_ANALYSIS_MODEL = CLAUDE_MODEL
@@ -100,6 +101,9 @@ export interface OnboardingAnswers {
   favoriteDishes?: string[]
   priority?: string | null
   weekdayCooking?: WeekdayCookingChoice | null
+  /** 2026-12-11: the two time questions (they replaced `weekdayCooking` in the web sign-up). */
+  cookMinutes?: number | null
+  leaveCooking?: boolean | null
   cookingNote?: string | null
 }
 
@@ -115,6 +119,7 @@ const PRIORITY: Record<string, string> = {
   cheap: 'Ahorro',
 }
 const WEEKDAY_COOKING: Record<WeekdayCookingChoice, string> = {
+  lo_minimo: 'Lo mínimo: cosas sencillas, veinte minutos y a la mesa (los siete días, también el fin de semana: 20 min de trabajo)',
   rapido: 'Rápido: en media hora, a la mesa (lunes a viernes, 30 min en total)',
   poco_trabajo: 'Poco rato de trabajo, aunque luego se haga solo (lunes a viernes, 20 min de trabajo, el total da igual)',
   sin_prisa: 'Sin prisa (sin límite)',
@@ -123,7 +128,7 @@ const WEEKDAY_COOKING: Record<WeekdayCookingChoice, string> = {
 export const ANALYSIS_SYSTEM_PROMPT = `Eres Mimo, el asistente de Mimoia, un planificador de menús semanales para hogares en España. Una persona acaba de terminar el alta. Lee sus respuestas y guarda en su memoria, con la herramienta update_memory, lo que sirva para hacerle mejores menús.
 
 Claves que puedes usar (y su formato):
-- time_available: objeto día → límite. Días: ${COOKING_WEEKDAYS.join(', ')}. Cada valor es {"mode":"total","minutes":N} (tiempo total de la receta) o {"mode":"activo","minutes":N} (minutos de trabajo; el resto se hace solo: fuego lento, horno, reposo). Pon SOLO los días que su texto cambie respecto a su respuesta de entre semana (ya guardada). Para quitar el límite de un día, minutes 0.
+- time_available: objeto día → límite. Días: ${COOKING_WEEKDAYS.join(', ')}. Cada día tiene dos límites, cada uno opcional: {"activo":N} (minutos de trabajo; el resto se hace solo: fuego lento, horno, reposo) y {"total":N} (tiempo total de la receta, hasta la mesa); los dos: {"activo":N,"total":M}. Pon SOLO los días que su texto cambie respecto a su respuesta de entre semana (ya guardada), y en cada día solo el límite que cambie: el otro se queda. 0 quita ese límite; {"activo":0,"total":0}, el día sin límite.
 - meal_times: objeto comida → "HH:MM" (breakfast, lunch, snack, dinner). Solo si da una hora.
 - prep_habits: frases cortas sobre hábitos de preparación ("Pone las legumbres en remojo la noche antes").
 - dislikes, equipment: listas de ingredientes que no le gustan / aparatos de cocina que tiene.
@@ -153,10 +158,14 @@ export function buildAnalysisUserText(a: OnboardingAnswers): string {
     `Hogar: ${a.adults} adulto(s)${a.kidsCount ? ` y ${a.kidsCount} niño(s) de 2 a 10 años` : ''}.`,
     a.cookingFreq ? `Cuánto cocina: ${FREQ[a.cookingFreq] ?? a.cookingFreq}.` : null,
     a.cookingStyle ? `Cómo cocinan en casa: ${COOKING_STYLE_LABELS[a.cookingStyle]}.` : null,
-    a.weekdayCooking ? `Entre semana, cómo le gusta cocinar: ${WEEKDAY_COOKING[a.weekdayCooking]}. El fin de semana, sin prisa.` : null,
+    a.cookMinutes && typeof a.leaveCooking === 'boolean'
+      ? `Entre semana quiere estar cocinando ${a.cookMinutes === 60 ? 'hasta una hora' : a.cookMinutes === 30 ? 'una media hora' : 'menos de 20 minutos'}${a.leaveCooking ? ' de trabajo; puede quedarse algo haciéndose solo' : ' en total: lo quiere pronto en la mesa'} (lunes a viernes). El fin de semana, sin prisa.`
+      : null,
+    !a.cookMinutes && a.weekdayCooking ? `Entre semana, cómo le gusta cocinar: ${WEEKDAY_COOKING[a.weekdayCooking]}.${a.weekdayCooking === 'lo_minimo' ? '' : ' El fin de semana, sin prisa.'}` : null,
     a.favoriteDishes?.length ? `Platos que le encantan: ${a.favoriteDishes.join(', ')}.` : null,
     a.priority ? `Qué quiere que priorice: ${PRIORITY[a.priority] ?? a.priority}.` : null,
-    a.cookingNote?.trim() ? `Su caso, con sus palabras: «${a.cookingNote.trim().slice(0, 500)}»` : null,
+    // 2026-12-11: «¿Qué soléis cocinar en casa?», the one free box (the dishes of home and the different days).
+    a.cookingNote?.trim() ? `Lo que suelen cocinar y su caso, con sus palabras: «${a.cookingNote.trim().slice(0, 2000)}»` : null,
   ].filter(Boolean)
   return `<respuestas>\n${lines.join('\n')}\n</respuestas>`
 }
@@ -530,7 +539,7 @@ export async function analyzeOnboardingIntoMemory(
   let create = deps.create
   if (!create) {
     if (!env.ANTHROPIC_API_KEY) return none
-    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })
+    const client = anthropicClient()
     create = (p) => client.messages.create(p)
   }
   const store = deps.readMemory && deps.writeMemory ? null : await import('./userMemoryStore.js')

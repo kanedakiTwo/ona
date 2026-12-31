@@ -11,6 +11,7 @@
  */
 import { useState } from "react"
 import Link from "next/link"
+import { useBack } from "@/hooks/useBack"
 import { ArrowLeft, CalendarDays } from "lucide-react"
 import { MEALS } from "@ona/shared"
 import { useAuth } from "@/lib/auth"
@@ -43,6 +44,8 @@ export default function MonthMenuPage() {
   const [done, setDone] = useState<CopyMonthMenuResult | null>(null)
   const isCurrentWeek = weekStart === mondayOf(new Date())
   const menuHref = isCurrentWeek ? "/menu" : `/menu?week=${weekStart}`
+  // Back to the menu (its week and day) or the catalogue it was opened from (hooks/useBack.ts).
+  const back = useBack({ href: menuHref, label: "Mi menú" })
 
   function run(force: boolean) {
     if (!menu) return
@@ -62,8 +65,8 @@ export default function MonthMenuPage() {
   return (
     <div className="min-h-screen bg-cream">
       <div className="mx-auto w-full max-w-[760px] px-5 pb-12 pt-4 lg:px-0 lg:pt-8">
-        <Link href={menuHref} className="-ml-2 inline-flex min-h-[44px] items-center gap-1.5 px-2 text-[14px] text-ink-mid hover:text-ink">
-          <ArrowLeft size={16} aria-hidden="true" /> Mi menú
+        <Link href={back.href} onClick={back.onClick} className="-ml-2 inline-flex min-h-[44px] items-center gap-1.5 px-2 text-[14px] text-ink-mid hover:text-ink">
+          <ArrowLeft size={16} aria-hidden="true" /> {back.label}
         </Link>
 
         {isLoading ? (

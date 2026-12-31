@@ -44,7 +44,7 @@ describe.skipIf(!reachable || !METRICS_TOKEN)('usage events + conversation flags
     expect(Array.isArray(before.body.proactive.weekly)).toBe(true)
     const count = (r: any, name: string) => Number(r.body.totals.events[name] ?? 0)
 
-    const reg = await call('POST', '/register', { username: tag, email: `${tag}@test.local`, password: 'e2epass123', ageConfirmed: true })
+    const reg = await call('POST', '/register', { username: tag, email: `${tag}@test.local`, password: 'e2epass123', ageConfirmed: true, signupSource: 'receta', utmSource: 'IG' })
     expect(reg.status).toBe(201)
     const auth = { Authorization: `Bearer ${reg.body.token}` }
     const userId = reg.body.user.id
@@ -77,6 +77,21 @@ describe.skipIf(!reachable || !METRICS_TOKEN)('usage events + conversation flags
     expect(today.day).toBe(after.body.to)
     expect(today.activeHouseholds).toBeGreaterThanOrEqual(1)
     expect(after.body.funnel.at(-1).signups).toBeGreaterThanOrEqual(1)
+    // PRO-1288: the signup's `?ref` label and utm_source (real SQL on users.signup_attribution), under the closed lists.
+    const bySource = after.body.signupSources.find((r: any) => r.week === after.body.funnel.at(-1).week && r.source === 'receta' && r.utmSource === 'instagram')
+    expect(bySource).toEqual(
+      expect.objectContaining({
+        isoWeek: expect.any(String),
+        signups: expect.any(Number),
+        firstMenu: expect.any(Number),
+        // PRO-1310: counts of households, and partial while day 14 hasn't come (today it has not).
+        firstHit: expect.any(Number),
+        week2MenuReady: expect.any(Number),
+        twoPlusPeople: expect.any(Number),
+        partial: true,
+      }),
+    )
+    expect(bySource.firstMenu).toBeGreaterThanOrEqual(1)
     // PRO-106: households snapshot (the new household counts) and the weekly channel split.
     expect(after.body.households.households).toBeGreaterThanOrEqual(1)
     expect(after.body.households).toEqual(
@@ -94,6 +109,10 @@ describe.skipIf(!reachable || !METRICS_TOKEN)('usage events + conversation flags
     const cohort = after.body.growth.at(-1)
     expect(cohort.signups).toBeGreaterThanOrEqual(1)
     expect(cohort.firstMenu.reachedInOpenWindow + cohort.firstMenu.reached).toBeGreaterThanOrEqual(1)
+    // PRO-1148: the two halves of the first hit, same step shape.
+    for (const half of [cohort.firstHitCooked, cohort.firstHitList]) {
+      expect(half).toEqual({ eligible: expect.any(Number), reached: expect.any(Number), reachedInOpenWindow: expect.any(Number) })
+    }
     expect(cohort.paid).toEqual({ eligible: expect.any(Number), reached: expect.any(Number), reachedInOpenWindow: 0 })
     expect(after.body.timeToFirstMenu.at(-1).withMenu).toBeGreaterThanOrEqual(1)
     const t = after.body.trial
@@ -175,7 +194,7 @@ describe.skipIf(!reachable || !METRICS_TOKEN)('usage events + conversation flags
     const before = await call('GET', '/admin/usage?days=1', undefined, metrics)
     const auto = (r: any) => Number(r.body.breakdown.meal_swapped?.how?.auto ?? 0)
     const verReceta = (r: any) => Number(r.body.menuSheetActions.comida.actions.ver_receta ?? 0)
-    expect(Object.keys(before.body.menuSheetActions)).toEqual(['comida', 'comida_varios', 'plato', 'vacio', 'no_hay', 'dia', 'semana', 'semana_fila'])
+    expect(Object.keys(before.body.menuSheetActions)).toEqual(['comida', 'comida_varios', 'plato', 'vacio', 'no_hay', 'dia', 'semana'])
 
     // «Cambiar al azar»: PUT sin receta.
     expect((await call('PUT', `/menu/${gen.body.id}/day/${d}/meal/${meal}`, {}, auth)).status).toBe(200)

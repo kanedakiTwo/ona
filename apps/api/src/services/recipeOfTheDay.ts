@@ -16,6 +16,7 @@ import sharp from 'sharp'
 import {
   RECIPE_OF_THE_DAY_PATH,
   RECIPE_OF_THE_DAY_PHOTO_SIZES,
+  recipePath,
   recipeTotalMinutes,
   type RecipeOfTheDayPhotoFormat,
   type RecipeOfTheDayView,
@@ -146,7 +147,7 @@ export function buildRecipeOfTheDayView(
     cuisine,
     credit: catalogSourceCredit(row.catalogSource),
     sourceUrl: row.sourceUrl ?? null,
-    url: `${webUrl}/recipes/${row.id}`,
+    url: `${webUrl}${recipePath(row)}`,
   }
 }
 

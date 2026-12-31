@@ -4,7 +4,7 @@
  * list grouped by aisle.
  */
 import { AISLES, type Aisle, type ShoppingItem } from "@ona/shared"
-import { DAY_MEAL_ORDER, slotMinutes, type MealKey } from "./menuDay"
+import { DAY_MEAL_ORDER, slotTimeLabel, type MealKey } from "./menuDay"
 
 type Slot = { dishes?: Array<{ kind: string; recipeName?: string | null; text?: string }> } | null | undefined
 type Day = Partial<Record<MealKey, Slot>> | null | undefined
@@ -14,13 +14,13 @@ export function printMealRows(days: Day[]): MealKey[] {
   return DAY_MEAL_ORDER.filter((m) => days.some((d) => d?.[m] != null))
 }
 
-/** One cell: the dish names (recipes and written dishes) and the minutes of the first recipe. */
-export function printCell(slot: Slot): { names: string[]; minutes: number | null } {
+/** One cell: the dish names (recipes and written dishes) and their time, as the menu says it. */
+export function printCell(slot: Slot): { names: string[]; time: string | null } {
   const names = (slot?.dishes ?? [])
     .map((d) => (d.kind === "note" ? d.text ?? "" : d.recipeName ?? ""))
     .map((s) => s.trim())
     .filter(Boolean)
-  return { names, minutes: slotMinutes(slot as never) }
+  return { names, time: slotTimeLabel(slot as never) }
 }
 
 /** Shopping items still to buy (not in stock), grouped by aisle in store order; empty aisles dropped. */

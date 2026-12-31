@@ -141,6 +141,22 @@ export async function optionalAuthMiddleware(
  * Admin-only gate. Must run AFTER `authMiddleware` — it relies on
  * `req.user.role` already being set.
  */
+/** La mesa de la Yaya (D-1045): the «revisora» or an admin. */
+export function requireReviewer(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (req.user?.role !== 'admin' && req.user?.role !== 'reviewer') {
+    res.status(403).json({
+      error: 'Esta página es solo para la revisora de las recetas.',
+      code: 'NOT_REVIEWER',
+    })
+    return
+  }
+  next()
+}
+
 export function requireAdmin(
   req: AuthRequest,
   res: Response,

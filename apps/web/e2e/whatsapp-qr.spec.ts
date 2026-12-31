@@ -1,10 +1,10 @@
 /**
  * PRO-123: on a computer, the WhatsApp code comes with a QR of the same
- * `wa.me` link as the button (onboarding «Por WhatsApp» and Perfil →
- * WhatsApp); on a phone, no QR. /whatsapp/* is mocked (specs/whatsapp.md).
+ * `wa.me` link as the button (Perfil → WhatsApp; the sign-up no longer
+ * offers WhatsApp, 2026-12-11); on a phone, no QR. /whatsapp/* is mocked (specs/whatsapp.md).
  */
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { registerFreshUser } from './_helpers'
+import { completeOnboarding, registerFreshUser } from './_helpers'
 
 const WA = 'https://wa.me/15550001111?text=Vincular%20Mimoia%3A%204F7K2A'
 const json = (route: Route, body: unknown, status = 200) =>
@@ -27,13 +27,14 @@ for (const vp of [
   { width: 1440, height: 900, qr: true },
   { width: 390, height: 844, qr: false },
 ]) {
-  test(`onboarding «Por WhatsApp» at ${vp.width}px: ${vp.qr ? 'QR with the button’s link' : 'no QR'}`, async ({ page }) => {
+  test(`Perfil → WhatsApp at ${vp.width}px: ${vp.qr ? 'QR with the button’s link' : 'no QR'}`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height })
     await mockWhatsApp(page)
     await registerFreshUser(page)
-    await page.goto('/onboarding')
-    await page.getByRole('button', { name: /por whatsapp/i }).click()
-    const button = page.getByRole('link', { name: /enviar desde whatsapp/i })
+    if (page.url().includes('/onboarding')) await completeOnboarding(page)
+    await page.goto('/profile/ajustes#whatsapp')
+    await page.getByRole('button', { name: /conectar whatsapp/i }).click({ timeout: 20_000 })
+    const button = page.getByRole('link', { name: /abrir whatsapp/i })
     await expect(button).toHaveAttribute('href', WA, { timeout: 15_000 })
     const qr = page.getByTestId('whatsapp-qr')
     if (vp.qr) {

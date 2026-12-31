@@ -16,16 +16,22 @@ import { BREAKDOWN_EVENTS, USAGE_DEFINITIONS, buildMenuSheetActions, buildPropBr
 const MENU_DIR = join(__dirname, '../../../web/src/components/menu')
 const read = (f: string) => readFileSync(join(MENU_DIR, f), 'utf8')
 
+/**
+ * Opciones que salieron de la hoja y siguen en la lista para no partir la
+ * serie de /admin/usage: el lote del domingo (fuera de las hojas desde el
+ * 2026-12-12; se le pide a Mimo con `set_batch_day`).
+ */
+const RETIRED = new Set(['lote_si', 'lote_no'])
+
 /** Dónde vive cada hoja en la web. */
 const SHEET_FILES: Record<MenuSheetName, string[]> = {
   comida: ['MealOptions.tsx'],
   comida_varios: ['MealOptions.tsx'],
   plato: ['MealOptions.tsx'],
-  vacio: ['MealOptions.tsx'],
-  no_hay: ['DayMeals.tsx'],
+  vacio: ['MealOptions.tsx', 'NoDishSheets.tsx'],
+  no_hay: ['DayMeals.tsx', 'NoDishSheets.tsx'],
   dia: ['DayMeals.tsx', 'BannedRecipesPanel.tsx', 'MenuDesktop.tsx', 'WeekGridView.tsx'],
   semana: ['WeekActionsSheet.tsx'],
-  semana_fila: ['WeekGridView.tsx'],
 }
 
 const req = (method: string, path: string, body: any = {}) => ({ method, path, body, query: {} as any, get: () => undefined })
@@ -34,7 +40,7 @@ describe('PRO-1174 · menu_sheet_action', () => {
   it('es un evento de la web, sin hojas ni opciones repetidas', () => {
     expect(USAGE_EVENTS).toContain('menu_sheet_action')
     expect(CLIENT_USAGE_EVENTS).toContain('menu_sheet_action')
-    expect(MENU_SHEETS).toEqual(['comida', 'comida_varios', 'plato', 'vacio', 'no_hay', 'dia', 'semana', 'semana_fila'])
+    expect(MENU_SHEETS).toEqual(['comida', 'comida_varios', 'plato', 'vacio', 'no_hay', 'dia', 'semana'])
     for (const s of MENU_SHEETS) expect(new Set(MENU_SHEET_ACTIONS[s]).size, s).toBe(MENU_SHEET_ACTIONS[s].length)
   })
 
@@ -46,7 +52,7 @@ describe('PRO-1174 · menu_sheet_action', () => {
       for (const action of MENU_SHEET_ACTIONS[sheet]) {
         expect(clientEventProps('menu_sheet_action', { sheet, action })).toEqual({ name: 'menu_sheet_action', props: { sheet, action } })
         // Y la web la manda: la opción está escrita en el componente de la hoja.
-        expect(src, `${sheet}.${action} no se manda`).toMatch(new RegExp(`["']${action}["']`))
+        if (!RETIRED.has(action)) expect(src, `${sheet}.${action} no se manda`).toMatch(new RegExp(`["']${action}["']`))
         // Pasa también el filtro general de props (slugs cortos).
         expect(sanitizeProps({ sheet, action })).toEqual({ sheet, action })
       }

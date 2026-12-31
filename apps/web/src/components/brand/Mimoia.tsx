@@ -60,10 +60,11 @@ export function MimoiaLogo({ size = 24, className, testId }: { size?: number; cl
 }
 
 /**
- * Mimo's own face (D-058, PRO-137): the spoon upright with two dots for eyes,
- * a short smile and the heart as a cheek, cream on a forest circle. Only where
+ * Mimo's own face (since 2026-12-11): a round cream face on a terracotta
+ * orange, with an orange-tree leaf and blossom; it blinks and breathes (still
+ * with reduced motion; the animation lives in the SVG). Only where
  * Mimo talks: the chat panel's header and Mimo's bubbles. The files are
- * Marketing's, copied as they are from ona-hq `brand/logos/`
+ * kept the same as the brand's copies (`brand/logos/` of the HQ repo)
  * (`public/brand/mimo-avatar.svg`; `mimo-avatar-64.svg`, with thicker
  * features, for 64 px or less). Decorative: the caller names Mimo.
  */

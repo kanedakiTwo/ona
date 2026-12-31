@@ -20,6 +20,8 @@ const WEB_SRC = resolve(__dirname, '../../../web/src')
 
 const PUBLIC_SURFACES = [
   'app/(public)',
+  // The landing's pieces: the stories in the hero and the week board (specs/design-system.md).
+  'components/landing',
   'components/shared/Footer.tsx',
   // The public recipe page's waitlist block and link-preview text (specs/recipes.md).
   'components/recipes/RecipeWaitlistCta.tsx',
@@ -54,6 +56,7 @@ describe('public marketing pages make no health claims (constitution §6, RD 190
     expect(rels).toContain('app/(public)/page.tsx')
     expect(rels).toContain('components/shared/Footer.tsx')
     expect(rels).toContain('components/waitlist/WaitlistSection.tsx')
+    expect(rels).toContain('components/landing/HeroStories.tsx')
   })
 
   for (const file of files) {

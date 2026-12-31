@@ -10,6 +10,7 @@
  */
 
 import { test, expect, type Browser, type Page } from '@playwright/test'
+import { LAUNCH_DATE } from '@ona/shared'
 import { E2E_ADMIN } from './global-setup'
 import { fillUntilEnabled, freshCreds, uniqueId } from './_helpers'
 
@@ -132,13 +133,17 @@ async function checkEmailsAndRegister(page: Page, browser: Browser, people: Arra
   await expect(guest).toHaveURL(/\/onboarding|\/menu/, { timeout: 20_000 })
   await ctx.close()
 
-  // Her account brings the beta welcome, signed by Miguel (specs/email.md).
+  // Her account brings the welcome signed by Miguel (specs/email.md): the beta's before launch day,
+  // the general one from launch day on («Beta privada» is no longer true, `welcomeKind`).
+  const beta = Date.now() < Date.parse(`${LAUNCH_DATE}T00:00:00+01:00`)
+  const subject = beta ? 'Ya estás dentro de Mimoia' : 'Te doy la bienvenida a Mimoia'
   await expect
     .poll(async () => (await mailsTo(page, people[0].email)).map((m) => m.subject), { timeout: 15_000 })
-    .toContain('Ya estás dentro de Mimoia')
-  const welcome = (await mailsTo(page, people[0].email)).find((m) => m.subject === 'Ya estás dentro de Mimoia')!
+    .toContain(subject)
+  const welcome = (await mailsTo(page, people[0].email)).find((m) => m.subject === subject)!
   expect(welcome.text).toContain('Hola, Ana:')
-  expect(welcome.text).toContain('Estamos en beta')
+  if (beta) expect(welcome.text).toContain('Estamos en beta')
+  else expect(welcome.text).not.toContain('Estamos en beta')
 
   // The same link again: error, no form to submit.
   const again = await browser.newContext({ viewport })

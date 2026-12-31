@@ -12,14 +12,16 @@
  * doesn't even touch the database.
  *
  * The rule is the pure `accountAccess` in `@ona/shared`; here it is fed from
- * the DB (the user's primary household and its latest subscription).
+ * the DB (the user's primary household, its latest subscription and its
+ * given seat of Esencial, services/planGrants.ts).
  */
 import { desc, eq } from 'drizzle-orm'
 import type { NextFunction, Response } from 'express'
 import {
   PLAN_GRATIS_MESSAGE,
-  PAID_ACCESS_STATUSES,
   accountAccess,
+  hasPaidAccess,
+  isGrantActive,
   type AccountAccess,
   trialDaysFor,
   type SubscriptionStatus,
@@ -29,12 +31,17 @@ import { households, subscriptions, users } from '../db/schema.js'
 import type { AuthRequest } from '../middleware/auth.js'
 import { isBeta } from './billing.js'
 import { creatorRefsSql } from './creatorTrial.js'
+import { liveGrantFor } from './planGrants.js'
 
 export interface AccessFacts {
   householdCreatedAt: Date | null
   latestStatus: SubscriptionStatus | null
+  /** PRO-386: since when that subscription is `past_due` (7 days → no paid access). */
+  pastDueSince?: Date | null
   /** `TRIAL_DAYS`, or `CREATOR_TRIAL_DAYS` when its creator came with a creator's link (PRO-353). */
   trialDays?: number
+  /** «Plazas regaladas»: the household's live seat (active or waiting), if any. Active = Esencial. */
+  grant?: { startsAt: Date; endsAt: Date; revokedAt?: Date | null } | null
 }
 
 /** The user's primary household's creation, its trial length and its latest subscription's status. */
@@ -52,16 +59,19 @@ export async function loadAccessFacts(userId: string, db: typeof defaultDb = def
     .limit(1)
   if (!u) return null
   let latestStatus: SubscriptionStatus | null = null
+  let pastDueSince: Date | null = null
   if (u.householdId) {
     const [s] = await db
-      .select({ status: subscriptions.status })
+      .select({ status: subscriptions.status, pastDueSince: subscriptions.pastDueSince })
       .from(subscriptions)
       .where(eq(subscriptions.householdId, u.householdId))
       .orderBy(desc(subscriptions.updatedAt))
       .limit(1)
     latestStatus = (s?.status as SubscriptionStatus | undefined) ?? null
+    pastDueSince = s?.pastDueSince ?? null
   }
-  return { householdCreatedAt: u.householdCreatedAt ?? u.userCreatedAt ?? null, latestStatus, trialDays: trialDaysFor(u.creatorRefs) }
+  const grant = u.householdId ? await liveGrantFor(u.householdId, db) : null
+  return { householdCreatedAt: u.householdCreatedAt ?? u.userCreatedAt ?? null, latestStatus, pastDueSince, trialDays: trialDaysFor(u.creatorRefs), grant }
 }
 
 export async function accessForUser(
@@ -74,7 +84,9 @@ export async function accessForUser(
   const facts = await load(userId)
   return accountAccess({
     householdCreatedAt: facts?.householdCreatedAt ?? null,
-    paid: !!facts?.latestStatus && PAID_ACCESS_STATUSES.includes(facts.latestStatus),
+    // PRO-386: `past_due` for more than 7 days no longer counts as paid.
+    // Plazas regaladas: an active seat counts as Esencial (never Gratis, no 402).
+    paid: hasPaidAccess(facts?.latestStatus, facts?.pastDueSince, now) || (!!facts?.grant && isGrantActive(facts.grant, now)),
     now,
     trialDays: facts?.trialDays,
   })
@@ -104,14 +116,15 @@ export async function isOnFreePlan(
  * exempt. Generating and changing the week is never behind it.
  */
 export function requirePaidPlan(
-  opts: { gratis?: (userId: string, now: Date) => Promise<boolean>; now?: () => Date; message?: string } = {},
+  opts: { gratis?: (userId: string, now: Date) => Promise<boolean>; now?: () => Date; message?: string; also?: readonly string[] } = {},
 ) {
   const gratis = opts.gratis ?? ((id, now) => isOnFreePlan(id, now))
   const now = opts.now ?? (() => new Date())
   const message = opts.message ?? PLAN_GRATIS_MESSAGE
   return async function paidPlanGuard(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
     const userId = req.userId
-    if (!userId || req.user?.role === 'admin') return next()
+    // `also`: roles that pass too (the revisora dictates in /mesa, 17-dic; she has no plan).
+    if (!userId || req.user?.role === 'admin' || (req.user?.role && opts.also?.includes(req.user.role))) return next()
     if (await gratis(userId, now())) {
       res.status(402).json({ error: message, code: 'PLAN_GRATIS' })
       return

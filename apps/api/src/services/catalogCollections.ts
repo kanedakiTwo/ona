@@ -14,12 +14,18 @@
  * A recipe that is retired or no longer published after the upload just stops
  * showing; the collection keeps its id in case it comes back.
  *
+ * PRO-1341 (D-1033): «Bases y salsas» (`bases-y-salsas`) is a fixed
+ * collection with no row: every published catalogue base (tagged `base`), by
+ * name. Bases stay out of the `/recipes` grid; this is where they show,
+ * besides the search. A row Cocina uploads with that slug wins.
+ *
  * The table also keeps the «Menú del mes» (PRO-378, `kind = 'menu_mes'`,
  * services/monthMenus.ts): the row, the pages and the admin list read only
  * `kind = 'coleccion'`.
  */
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import {
+  BASE_RECIPE_TAG,
   RETIRED_RECIPE_TAG,
   checkCatalogCollection,
   type CatalogCollectionAdminView,
@@ -195,13 +201,46 @@ function cardOf(row: CollectionRow, visibleIds: string[], visible: Map<string, V
 
 const visibleIdsOf = (row: CollectionRow, visible: Map<string, VisibleRecipe>) => (row.recipeIds ?? []).filter((id) => visible.has(id))
 
-/** The `/recipes` row: published collections with a recipe to show, newest first. */
+/** PRO-1341: slug of the fixed «Bases y salsas» collection. */
+export const BASES_COLLECTION_SLUG = 'bases-y-salsas'
+
+/** Pure (PRO-1341): the «Bases y salsas» card for these bases (sorted by name), or null when there is none. */
+export function basesCollectionCard(bases: Array<{ id: string; imageUrl: string | null }>): CatalogCollectionCard | null {
+  if (bases.length === 0) return null
+  return {
+    slug: BASES_COLLECTION_SLUG,
+    title: 'Bases y salsas',
+    subtitle: 'Hazlas en tanda o cómpralas hechas',
+    season: null,
+    recipeCount: bases.length,
+    imageUrl: bases.find((b) => !!b.imageUrl)?.imageUrl ?? null,
+  }
+}
+
+/** Published, not retired catalogue bases, by name. */
+async function catalogBases(): Promise<Array<{ id: string; imageUrl: string | null }>> {
+  const rows = await db
+    .select({ id: recipes.id, name: recipes.name, imageUrl: recipes.imageUrl })
+    .from(recipes)
+    .where(and(
+      isNull(recipes.authorId),
+      eq(recipes.status, PUBLISHED),
+      sql`NOT ${retiredSql}`,
+      sql`${BASE_RECIPE_TAG} = ANY(coalesce(${recipes.tags}, ARRAY[]::text[]) || coalesce(${recipes.internalTags}, ARRAY[]::text[]))`,
+    ))
+  return rows.sort((a, b) => a.name.localeCompare(b.name, 'es')).map((r) => ({ id: r.id, imageUrl: r.imageUrl }))
+}
+
+/** The `/recipes` row: published collections with a recipe to show, newest first; «Bases y salsas» last. */
 export async function listCollectionCards(): Promise<CatalogCollectionCard[]> {
   const rows = await db.select().from(catalogCollections).where(and(isCollection, eq(catalogCollections.published, true))).orderBy(desc(catalogCollections.createdAt))
   const visible = await visibleCatalogRecipes([...new Set(rows.flatMap((r) => r.recipeIds ?? []))])
-  return rows
+  const cards = rows
     .map((r) => cardOf(r, visibleIdsOf(r, visible), visible))
     .filter((c) => c.recipeCount > 0)
+  if (rows.some((r) => r.slug === BASES_COLLECTION_SLUG)) return cards
+  const bases = basesCollectionCard(await catalogBases())
+  return bases ? [...cards, bases] : cards
 }
 
 /** Admin: every collection, published or not, with what shows today. */
@@ -218,6 +257,11 @@ export async function loadCollection(slug: string): Promise<{ card: CatalogColle
     .from(catalogCollections)
     .where(and(isCollection, eq(catalogCollections.slug, slug), eq(catalogCollections.published, true)))
     .limit(1)
+  if (!row && slug === BASES_COLLECTION_SLUG) {
+    const bases = await catalogBases()
+    const card = basesCollectionCard(bases)
+    return card ? { card, recipeIds: bases.map((b) => b.id) } : null
+  }
   if (!row) return null
   const visible = await visibleCatalogRecipes(row.recipeIds ?? [])
   const recipeIds = visibleIdsOf(row, visible)

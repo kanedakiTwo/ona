@@ -3,30 +3,34 @@ import { awaitOnboardingAnalysis } from '../services/onboardingMemoryAnalysis.js
 import { visibleAuthorIds, visibleRecipeWhere } from '../services/recipeVisibility.js'
 import { loadMatchableRecipes } from '../services/matchableRecipes.js'
 import { requestCatalogPhotos } from '../services/catalogImageOnDemand.js'
+import { catalogSourceCredit } from '../services/catalogImport.js'
 import { mergeRestrictions } from '../services/dietaryRestrictions.js'
 import { withHouseholdRestrictions } from '../services/householdAllergies.js'
-import { keepLockedSlots, loadPreviousWeek, menuHasDishes, unskipDay } from '../services/menuWeek.js'
+import { keepLockedSlots, loadPreviousWeek, loadWeekIsUnfilled, menuHasDishes, saveWeekRow, unskipDay } from '../services/menuWeek.js'
+import { adjustWeekInPlace } from '../services/weekPlan.js'
 import { eq, and, asc, desc, inArray } from 'drizzle-orm'
 import { db } from '../db/connection.js'
 import { menus, menuEdits, users } from '../db/schema.js'
 import { authMiddleware, type AuthRequest } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
-import { dishKey, slotKey, MENU_CHANGED_CODE, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE, type FridgeHealthQuestion, type WeekPlan, generateMenuSchema, isFixedDish, isTaperDish, lockMealSchema, MEALS, courseSchema, weekTypeSlotAt, isDishType, dishTypeInfo, swapLocks, withLock, weekTypeOptionSchema } from '@ona/shared'
-import type { DayMenu, DayTemplate, Dish, LockedSlots, Meal, MealSlot, RecipeDish, WeekTypeOption } from '@ona/shared'
+import { dishKey, slotKey, MENU_CHANGED_CODE, fridgeTextOf, FRIDGE_HEALTH_QUESTION_CODE, type FridgeHealthQuestion, type WeekPlan, generateMenuSchema, weekPlanAdjustSchema, isFixedDish, isTaperDish, lockMealSchema, MEALS, courseSchema, weekTypeSlotAt, isDishType, dishTypeInfo, swapLocks, withLock, weekTypeOptionSchema, pastDayIndexes, isTaperVariant, isValidBatchDate, addDaysIso, BATCH_MAX_DAYS_BEFORE } from '@ona/shared'
+import type { DayMenu, DayTemplate, Dish, LockedSlots, Meal, MealSlot, MenuFit, RecipeDish, WeekTypeOption } from '@ona/shared'
 import { applyTaper, removeTaper } from '../services/taper.js'
+import { linkWrittenWeekTypeDishes } from '../services/weekTypeWrittenDish.js'
 import { prepareFridgeForMenu } from '../services/fridgeReader.js'
-import { currentWeekStart, fromWeekTypeOf, isChildOfHousehold, loadWeekTypeForUser, poolOfChipType, poolOfDishType, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeMealChange, weekTypeSlotSaving } from '../services/weekType.js'
+import { currentWeekStart, fromWeekTypeOf, isChildOfHousehold, loadWeekTypeForUser, poolForSwap, poolOfChipType, saveWeekTypeSlots, weekTypeDishTypeAt, weekTypeMealChange, weekTypeSlotSaving } from '../services/weekType.js'
 import { planWeekType } from '../services/weekTypePlan.js'
-import { evaluateAndSaveMenuFit } from '../services/menuFit.js'
-import { findRecipeForSlot, normaliseEquipment, type RecipeWithIngredients } from '../services/recipeMatcher.js'
+import { currentMenuFit, evaluateAndSaveMenuFit } from '../services/menuFit.js'
+import { findRecipeForSlot, normaliseEquipment, relaxedFind, withWorkCapFallback, type RecipeWithIngredients } from '../services/recipeMatcher.js'
 import { findForCourse } from '../services/courseAwareMatcher.js'
 import { loadHouseholdRatingSets, withHouseholdRatings } from '../services/householdRatings.js'
-import { addDish, removeDishAt, patchDish, reorderDish, coursesFor, moveSlotInWeek, isLeftoverSource } from '../services/menuDishes.js'
+import { addDish, removeDishAt, patchDish, reorderDish, coursesFor, moveSlotInWeek, isLeftoverSource, keepBatchOf } from '../services/menuDishes.js'
 import { getMemoryForUser } from '../services/userMemoryStore.js'
 import { loadFichaMenuConstraints, withFichaFilters } from '../services/profile/reader.js'
 import { generateAndSaveMenu } from '../services/menuGenerate.js'
-import { autoplanNoticeFor, markAutoplanViewed, noteAutoplanChange } from '../services/weeklyAutoplan.js'
-import { loadSlotPickContext, slotPickOptions } from '../services/menuSlotPick.js'
+import { autoplanNoticeFor, markAutoplanViewed, noteAutoplanChange, noteAutoplanChangeForMenu } from '../services/weeklyAutoplan.js'
+import { loadSlotPickContext, pickForSlot, slotPickOptions } from '../services/menuSlotPick.js'
+import { memoryTastes } from '../services/menuTastes.js'
 import {
   menuEditWho,
   recordMenuEdits,
@@ -39,10 +43,13 @@ import {
 } from '../services/menuEdits.js'
 import { dayTimeBudget, detectSeason } from '@ona/shared'
 import { schoolDinnerPool } from '../services/schoolMenu.js'
-import { slotTimeBudget } from '../services/menuHolidays.js'
-import { requestChannel } from '../services/usageEvents.js'
+import { slotTimeBudget, slotWorkCap } from '../services/menuHolidays.js'
+import { requestChannel, setRouteUsageProps, trackEvent } from '../services/usageEvents.js'
+import { isCapricho } from '../services/menuCaprichos.js'
+import { madridParts } from '../services/madridTime.js'
 import { recipeIngredients, ingredients, recipes, userFavorites } from '../db/schema.js'
 import { resolveScope, scopeWhere, getPrimaryHouseholdId, canAccessRow } from '../services/scopeResolver.js'
+import { loadHouseholdRepertoireSets, repertoireMarkOf } from '../services/tasteStore.js'
 import {
   enqueuePrepAlertsForMenu,
   clearPendingForMenu,
@@ -121,7 +128,9 @@ function isValidMeal(meal: string): meal is Meal {
  * persisted there would go stale on regenerate-image. Single SELECT for the
  * whole week.
  */
-async function hydrateMenuImages<T extends { days: unknown }>(menu: T): Promise<T> {
+async function hydrateMenuImages<T extends { days: unknown }>(stored: T): Promise<T> {
+  // PRO-1367: a dish the week type wrote by the name of one of the household's recipes goes out as it.
+  const menu = await linkWrittenWeekTypeDishes(stored)
   const days = (menu.days as DayMenu[] | null | undefined) ?? []
   const ids = new Set<string>()
   for (const day of days) {
@@ -151,21 +160,32 @@ async function hydrateMenuImages<T extends { days: unknown }>(menu: T): Promise<
       // the same `recipes` row that already gives us the image URL.
       prepTime: recipes.prepTime,
       totalTime: recipes.totalTime,
+      // D-1028: «Esta semana: 2 h 40 min de cocina» sums the work.
+      activeTime: recipes.activeTime,
       // Hydrate course so the UI shows the correct "Entrante / Principal /
       // Postre" eyebrow on multi-dish slots, including legacy rows persisted
       // before course tagging existed.
       course: recipes.course,
       // PRO-1186: «Guardar en mi semana tipo» offers the recipe's dish types.
       dishTypes: recipes.dishTypes,
+      // PRO-1194: a creator's recipe shows her name and her link.
+      catalogSource: recipes.catalogSource,
+      sourceUrl: recipes.sourceUrl,
     })
     .from(recipes)
     .where(inArray(recipes.id, [...ids]))
   // PRO-154: a catalogue recipe gets its photo the first time it's in a menu.
   requestCatalogPhotos(rows)
+  // «Lo cocináis»: the household's repertoire, for the mark on the menu's cards (left out on a read error).
+  const menuOwner = (menu as { userId?: string | null }).userId ?? null
+  const repertoire = menuOwner ? await loadHouseholdRepertoireSets(menuOwner).catch(() => null) : null
   const recipeById = new Map(
     rows.map((r) => [
       r.id,
-      { name: r.name, imageUrl: r.imageUrl, prepTime: r.prepTime, totalTime: r.totalTime, course: r.course, dishTypes: r.dishTypes ?? null },
+      {
+        name: r.name, imageUrl: r.imageUrl, prepTime: r.prepTime, totalTime: r.totalTime, activeTime: r.activeTime, course: r.course, dishTypes: r.dishTypes ?? null,
+        creator: r.authorId == null && r.catalogSource?.creatorRef ? { credit: catalogSourceCredit(r.catalogSource), sourceUrl: r.sourceUrl ?? null } : null,
+      },
     ]),
   )
   const hydratedDays = days.map((day) => {
@@ -189,7 +209,11 @@ async function hydrateMenuImages<T extends { days: unknown }>(menu: T): Promise<
             imageUrl: info?.imageUrl ?? null,
             prepTime: info?.prepTime ?? null,
             totalTime: info?.totalTime ?? null,
+            activeTime: info?.activeTime ?? null,
             dishTypes: info?.dishTypes ?? null,
+            creator: info?.creator ?? null,
+            // Never persisted: undefined drops a stale one from the JSON.
+            repertoire: (repertoire && repertoireMarkOf(repertoire, dish.recipeId)) || undefined,
             // Persisted course (set when the dish was added) wins; otherwise
             // hydrate from the joined recipes.course so the UI eyebrow shows
             // the right label on legacy slots.
@@ -203,7 +227,11 @@ async function hydrateMenuImages<T extends { days: unknown }>(menu: T): Promise<
     }
     return next
   })
-  return { ...menu, days: hydratedDays }
+  // PRO-1051: the verdict as of the week now, not as it was when made.
+  const fit = (menu as { fit?: MenuFit | null }).fit
+  if (!fit) return { ...menu, days: hydratedDays }
+  const userId = (menu as { userId?: string | null }).userId ?? null
+  return { ...menu, days: hydratedDays, fit: await currentMenuFit({ fit, days: hydratedDays, userId }) }
 }
 
 // POST /menu/generate - requires auth; a caller may only (re)generate their
@@ -213,7 +241,7 @@ async function hydrateMenuImages<T extends { days: unknown }>(menu: T): Promise<
 // The Gratis plan (PRO-385, D-158) generates its week too: no plan guard here.
 router.post('/menu/generate', authMiddleware, validate(generateMenuSchema), async (req: AuthRequest, res) => {
   try {
-    const { userId, weekStart, customTemplate, empty, force, weekPlan, fromDate, onlyFavorites } = req.body
+    const { userId, weekStart, customTemplate, empty, force, weekPlan, fromDate, onlyFavorites, auto, repertoireRedo } = req.body
 
     if (userId !== req.userId) {
       res.status(403).json({ error: 'No puedes generar el menú de otro usuario.' })
@@ -264,20 +292,37 @@ router.post('/menu/generate', authMiddleware, validate(generateMenuSchema), asyn
       })
       // Locked slots survive "Vaciar semana" too: a lock means "don't touch".
       keepLockedSlots(days as DayMenu[], previous.days, previous.locked)
-      const [menu] = await db
-        .insert(menus)
-        .values({
-          userId,
-          householdId,
-          weekStart,
-          days,
-          locked: previous.locked,
-          bannedRecipeIds: [...carryBanned],
-          skippedDays: [...carrySkipped],
-        })
-        .returning()
+      // PRO-1144: an empty row of this week is filled, not doubled.
+      const menu = await saveWeekRow(previous, {
+        userId,
+        householdId,
+        weekStart,
+        days,
+        locked: previous.locked,
+        bannedRecipeIds: [...carryBanned],
+        skippedDays: [...carrySkipped],
+      })
       const hydrated = await hydrateMenuImages(menu)
       res.status(201).json({ ...hydrated, warnings: [] })
+      return
+    }
+
+    // 2026-12-09 · «La semana tipo, aplicada»: the page opened a week nobody
+    // filled. Generated only while that is still true (another phone, the
+    // Thursday autopilot or a week emptied on purpose → the week as it is),
+    // and with no AI call: nobody asked for it, they only opened the week.
+    if (auto) {
+      if (previous.menuId && !(await loadWeekIsUnfilled(userId, weekStart))) {
+        const [current] = await db.select().from(menus).where(eq(menus.id, previous.menuId)).limit(1)
+        if (current) {
+          res.status(200).json({ ...(await hydrateMenuImages(current)), warnings: [] })
+          return
+        }
+      }
+      const made = await generateAndSaveMenu({ userId, weekStart, previous, shadow: false })
+      if (typeof made.caprichos === 'number') setRouteUsageProps(res, 'menu_generated', { caprichos: made.caprichos })
+      const hydratedAuto = await hydrateMenuImages(made.menu)
+      res.status(201).json({ ...hydratedAuto, warnings: made.warnings })
       return
     }
 
@@ -310,7 +355,7 @@ router.post('/menu/generate', authMiddleware, validate(generateMenuSchema), asyn
     // before `fromDate` are left out of generation (no dishes, nothing on the
     // list); they are not stored as "sin cocinar".
     // PRO-377: `onlyFavorites` — «Rehacer la semana con mis favoritas».
-    const { menu, days, warnings, favoritesShort } = await generateAndSaveMenu({
+    const { menu, days, warnings, favoritesShort, caprichos } = await generateAndSaveMenu({
       userId,
       weekStart,
       customTemplate,
@@ -318,7 +363,15 @@ router.post('/menu/generate', authMiddleware, validate(generateMenuSchema), asyn
       fromDate,
       onlyFavorites: onlyFavorites === true,
       previous,
+      // «¿Rehago la semana que viene con vuestros platos?»: what is already cooked stays too.
+      keepCooked: Boolean(repertoireRedo),
     })
+
+    // The growth line: the repertoire cards turned into a week (specs/metrics.md).
+    if (repertoireRedo) trackEvent('repertoire_week_redone', { userId, channel: requestChannel(req), props: { source: repertoireRedo } })
+
+    // PRO-1340: how many caprichos the week has, in `menu_generated`.
+    if (typeof caprichos === 'number') setRouteUsageProps(res, 'menu_generated', { caprichos })
 
     // PRO-381: redoing the week Mimo left done on Thursday is changing it.
     noteAutoplanChange(userId, weekStart, menuEditWho(req).channel)
@@ -489,7 +542,11 @@ router.get('/menu/:userId/:weekId', async (req: AuthRequest, res) => {
       return
     }
 
-    res.json(await hydrateMenuImages(menu))
+    // 2026-12-09: a week with no dishes says whether it was ever filled (the
+    // page fills the empty row of a visit with the semana tipo; never a week
+    // emptied on purpose). One more read, only for a week without dishes.
+    const neverFilled = menuHasDishes(menu.days as DayMenu[]) ? undefined : await loadWeekIsUnfilled(req.userId!, weekId)
+    res.json({ ...(await hydrateMenuImages(menu)), ...(neverFilled ? { neverFilled: true } : {}) })
   } catch (err) {
     console.error('Get menu error:', err)
     res.status(500).json({ error: 'Internal server error' })
@@ -575,12 +632,13 @@ router.put('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =>
       // A ficha's fixed dish written as a note (PRO-1141) gives way to the chosen recipe.
       const replaced: Dish[] = slot.dishes.filter((dish) => !(dish.kind === 'note' && isFixedDish(dish))).map((dish) => {
         if (dish.kind !== 'recipe') return dish
-        return {
+        // PRO-1347: a dish of the batch gives its place, not the batch.
+        return keepBatchOf(dish, {
           kind: 'recipe',
           recipeId: chosen.id,
           recipeName: chosen.name,
           course: (chosen.course as any) ?? null,
-        } satisfies RecipeDish
+        } satisfies RecipeDish)
       })
       const newDishes: Dish[] = replaced.some((d) => d.kind === 'recipe')
         ? replaced
@@ -620,7 +678,11 @@ router.put('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =>
     // Allergies and diet of the whole household, dislikes, equipment,
     // favourites, ratings and the catalogue (shared with PRO-364's review).
     const pickCtx = await loadSlotPickContext(menu, req.userId!)
-    const { pool: recipesWithIngredients, options: matcherOptions } = await slotPickOptions(pickCtx, menu, dayIndex, meal, usedRecipeIds)
+    // With the week (2026-11-19): weekly limits, light meals, a working day's
+    // time, and a main food not already in the week while one fits.
+    const pick = await slotPickOptions(pickCtx, menu, dayIndex, meal, usedRecipeIds, days)
+    // PRO-1340: `meal_swapped.capricho` when a dish taken out was one.
+    if (slot.dishes.some((d) => d.kind === 'recipe' && isCapricho(pickCtx.recipes.find((r) => r.id === d.recipeId)))) setRouteUsageProps(res, 'meal_swapped', { capricho: true })
 
     // Re-pick a recipe for each existing recipe-dish, preserving the dish's course.
     // Note dishes stay in place unchanged. «Semana tipo» (D-182): a dish the
@@ -636,26 +698,27 @@ router.put('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =>
       const dish = slot.dishes[i]
       if (dish.kind !== 'recipe') continue
       if (chipType && i === firstRecipeAt) {
-        const picked = findForCourse(poolOfChipType(recipesWithIngredients, chipType, dish.recipeId), null, matcherOptions)
+        const picked = pickForSlot(pick, null, (p) => poolOfChipType(p, chipType, dish.recipeId))
         if (!picked) {
           const label = dishTypeInfo(chipType)?.label ?? chipType
           res.status(409).json({ error: `No hay ninguna receta de «${label}» que encaje con esta comida.`, code: 'NO_RECIPE_OF_TYPE' })
           return
         }
-        newDishes[i] = { kind: 'recipe', recipeId: picked.id, recipeName: picked.name, course: picked.course ?? null }
+        newDishes[i] = keepBatchOf(dish, { kind: 'recipe', recipeId: picked.id, recipeName: picked.name, course: picked.course ?? null })
         continue
       }
       const type = await weekTypeDishTypeAt(menu.userId, menu.weekStart, dayIndex, meal, i)
       const currentCourse = type ? null : dish.course ?? null
-      const picked = findForCourse(poolOfDishType(recipesWithIngredients, type), currentCourse, matcherOptions)
+      // Never the dish it has now (2026-12-03: «Que elija Mimoia» sometimes gave the same one back).
+      const picked = pickForSlot(pick, currentCourse, (p) => poolForSwap(p, type, [dish.recipeId]))
       if (!picked) continue  // keep the old recipe if no candidate
-      newDishes[i] = {
+      newDishes[i] = keepBatchOf(dish, {
         kind: 'recipe',
         recipeId: picked.id,
         recipeName: picked.name,
         course: picked.course ?? null,
         ...fromWeekTypeOf(type, picked),
-      }
+      })
     }
 
     days[dayIndex][meal] = { ...slot, dishes: newDishes }
@@ -678,10 +741,10 @@ router.put('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =>
 // POST /menu/:menuId/day/:day/meal/:meal/week-type { option } — «Guardar en
 // mi semana tipo» (PRO-1186, design §4): that day and meal of the household's
 // week type take this option every week, and the meal on screen follows it
-// now unless it is locked, eaten or a táper (`weekTypeMealChange`). Answers
-// the week with `weekTypeApplied`: `mark` (it already was it: now with its
-// chip), `changed`, `kept` or `missing` (no recipe of that type fits this
-// meal: it stays as it is).
+// now unless it is locked, eaten, a táper or on a day that already went by
+// (`weekTypeMealChange`). Answers the week with `weekTypeApplied`: `mark` (it
+// already was it: now with its chip), `changed`, `kept` or `missing` (no
+// recipe of that type fits this meal: it stays as it is).
 const weekTypeSaveSchema = z.object({ option: weekTypeOptionSchema })
 router.post('/menu/:menuId/day/:day/meal/:meal/week-type', async (req: AuthRequest, res) => {
   try {
@@ -740,8 +803,10 @@ router.post('/menu/:menuId/day/:day/meal/:meal/week-type', async (req: AuthReque
     )
 
     const locked = Boolean((menu.locked as LockedSlots | null)?.[String(dayIndex)]?.[meal])
+    // A day of the week on screen that already went by stays as it is: saved for every week, not redone.
+    const past = pastDayIndexes(menu.weekStart, madridParts(new Date()).isoDate).includes(dayIndex)
     const change = weekTypeMealChange(slot, option, {
-      locked,
+      locked: locked || past,
       dishTypes: mainRecipeId ? byId.get(mainRecipeId)?.dishTypes : null,
       recipe: chosen ? { id: chosen.id, name: chosen.name, course: (chosen.course as RecipeDish['course']) ?? null } : null,
     })
@@ -751,7 +816,7 @@ router.post('/menu/:menuId/day/:day/meal/:meal/week-type', async (req: AuthReque
       const pickCtx = await loadSlotPickContext(menu, req.userId!)
       const current = slot.dishes[change.at]
       const { pool, options } = await slotPickOptions(pickCtx, menu, dayIndex, meal, usedRecipeIdsBut(days, dayIndex, meal))
-      const picked = findForCourse(poolOfChipType(pool, change.type, current?.kind === 'recipe' ? current.recipeId : null), null, options)
+      const picked = withWorkCapFallback(options, (o) => findForCourse(poolOfChipType(pool, change.type, current?.kind === 'recipe' ? current.recipeId : null), null, o))
       if (picked) {
         const dish: RecipeDish = { kind: 'recipe', recipeId: picked.id, recipeName: picked.name, course: picked.course ?? null, fromWeekType: { type: change.type } }
         newDishes = change.at < slot.dishes.length ? slot.dishes.map((d, i) => (i === change.at ? dish : d)) : [...slot.dishes, dish]
@@ -818,6 +883,7 @@ router.post('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =
     }
 
     const manualRecipeId = typeof req.body?.recipeId === 'string' ? req.body.recipeId : null
+    const chipType = !manualRecipeId && isDishType(req.body?.dishType) ? (req.body.dishType as string) : null
     let chosenId: string
     let chosenName: string
     let chosenCourse: string | null = null
@@ -835,6 +901,21 @@ router.post('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =
       chosenId = chosen.id
       chosenName = chosen.name
       chosenCourse = chosen.course ?? null
+    } else if (chipType) {
+      // PRO-1177: «Que elija Mimoia» with a type chip, from the «Sin plato
+      // todavía» sheet (an empty meal or one the day lacks): only a recipe of
+      // that type, as PUT does; none that fits → 409, nothing written.
+      const pickCtx = await loadSlotPickContext(menu, req.userId!)
+      const { pool, options } = await slotPickOptions(pickCtx, menu, dayIndex, meal, usedRecipeIdsBut(days, dayIndex, meal))
+      const picked = withWorkCapFallback(options, (o) => findForCourse(poolOfChipType(pool, chipType), null, o))
+      if (!picked) {
+        const label = dishTypeInfo(chipType)?.label ?? chipType
+        res.status(409).json({ error: `No hay ninguna receta de «${label}» que encaje con esta comida.`, code: 'NO_RECIPE_OF_TYPE' })
+        return
+      }
+      chosenId = picked.id
+      chosenName = picked.name
+      chosenCourse = picked.course ?? null
     } else {
       // Run the matcher, same shape as PUT but with a fresh `usedRecipeIds`
       // built from every other slot in the week (so we don't repeat).
@@ -860,10 +941,11 @@ router.post('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =
       const dislikesValue2 = memory2?.dislikes?.value
       const equipmentValue2 = memory2?.equipment?.value
       // The household's ficha on top (PRO-253): dislikes of every member, equipment missing right now.
-      const { dislikes, availableEquipment, unavailableEquipment: unavailEquip2 } = withFichaFilters(
+      const { dislikes, availableEquipment, unavailableEquipment: unavailEquip2, tastes: tastes2 } = withFichaFilters(
         {
           dislikes: Array.isArray(dislikesValue2) ? (dislikesValue2 as string[]) : [],
           availableEquipment: Array.isArray(equipmentValue2) ? new Set<string>((equipmentValue2 as string[]).map(normaliseEquipment)) : undefined,
+          tastes: memoryTastes(memory2),
         },
         await loadFichaMenuConstraints(menu.userId),
       )
@@ -882,7 +964,7 @@ router.post('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =
       // Same loader as the weekly generator: visibility, fit maps, frequency, allergens.
       const recipesWithIngredients = await schoolDinnerPool(await loadMatchableRecipes(req.userId!), menu, dayIndex, meal)
 
-      const newRecipe = findRecipeForSlot(recipesWithIngredients, {
+      const newRecipe = withWorkCapFallback({
         meal: meal as Meal,
         season: detectSeason(),
         usedRecipeIds,
@@ -891,8 +973,11 @@ router.post('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =
         dislikes,
         availableEquipment,
         unavailableEquipment: unavailEquip2,
+        tastes: tastes2,
         timeBudget,
-      })
+        // D-1028: 30 min of work at most, save on a holiday.
+        workCap: slotWorkCap(memory2, menu.weekStart, dayIndex),
+      }, (o) => findRecipeForSlot(recipesWithIngredients, o))
       if (!newRecipe) {
         // Nothing fits (no breakfast in the catalogue, or all used this
         // week): the meal is still added, empty, and the user picks its
@@ -913,7 +998,8 @@ router.post('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res) =
       recipeName: chosenName,
       course: chosenCourse as any,
     }
-    days[dayIndex][meal] = { dishes: [initialDish] }
+    // An empty meal keeps its «Solo hoy» (PRO-1177: its sheet fills it through here).
+    days[dayIndex][meal] = { ...(existingSlot?.servings != null ? { servings: existingSlot.servings } : {}), dishes: [initialDish] }
     // A recipe chosen by hand stays when the week is redone (PRO-1175).
     const lockedNow = manualRecipeId ? withLock(menu.locked as LockedSlots, dayIndex, meal, true) : menu.locked
     const [updated] = await db.update(menus).set({ days, locked: lockedNow, skippedDays: unskipDay(menu.skippedDays, dayIndex) }).where(eq(menus.id, menuId)).returning()
@@ -976,6 +1062,35 @@ router.delete('/menu/:menuId/day/:day/meal/:meal', async (req: AuthRequest, res)
     res.json(await hydrateMenuImages(updated))
   } catch (err) {
     console.error('Delete meal slot error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// POST /menu/:menuId/week-plan — «¿Algo distinto esta semana?» over a week
+// already made (2026-12-09): the meals out go and the days with guests get
+// their diners, in one write; every other dish stays. Body `{ weekPlan: {
+// mealsOut?, guests? } }` (`weekPlanAdjustSchema`). Not in the change log: a
+// meal out says nothing about its dish. The fridge is not here: using it
+// redoes the week (`POST /menu/generate` with `weekPlan.fridgeText`).
+router.post('/menu/:menuId/week-plan', validate(weekPlanAdjustSchema), async (req: AuthRequest, res) => {
+  try {
+    const menuId = String(req.params.menuId)
+    const [menu] = await db.select().from(menus).where(eq(menus.id, menuId)).limit(1)
+    if (!menu) {
+      res.status(404).json({ error: 'Menu not found' })
+      return
+    }
+    const adjusted = adjustWeekInPlace(menu.days as DayMenu[], menu.locked as LockedSlots, req.body.weekPlan)
+    if (adjusted.removed + adjusted.resized === 0) {
+      res.json(await hydrateMenuImages(menu))
+      return
+    }
+    const [updated] = await db.update(menus).set({ days: adjusted.days, locked: adjusted.locked }).where(eq(menus.id, menuId)).returning()
+    // PRO-381: a change in the week Mimo left done on Thursday.
+    noteAutoplanChangeForMenu(menuId, req.userId, menuEditWho(req).channel)
+    res.json(await hydrateMenuImages(updated))
+  } catch (err) {
+    console.error('Week plan adjust error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -1326,8 +1441,9 @@ router.post('/menu/:menuId/day/:day/leftover', async (req: AuthRequest, res) => 
     const clonedDishes: RecipeDish[] = []
     sourceSlot.dishes.forEach((d, sourcePos) => {
       if (d.kind !== 'recipe' || isTaperDish(d)) return  // notes and tápers (freezer/fridge) don't propagate as leftovers
+      const { batchDate: _batch, ...dish } = d // the source is the one in the batch (PRO-1046)
       clonedDishes.push({
-        ...d,
+        ...dish,
         variant: 'leftover',
         leftoverOf: { day: sourceDay, meal: sourceMeal, dishPosition: sourcePos },
       })
@@ -1539,11 +1655,21 @@ const addDishSchema = z.union([
   }),
 ])
 
-/** A recipe dish without a name gets its recipe's (PRO-240). Notes and named dishes pass through. */
-async function withRecipeNameStored(dish: Dish): Promise<Dish> {
-  if (dish.kind !== 'recipe' || dish.recipeName?.trim()) return dish
-  const [row] = await db.select({ name: recipes.name }).from(recipes).where(eq(recipes.id, dish.recipeId)).limit(1)
-  return row ? { ...dish, recipeName: row.name } : dish
+/**
+ * A recipe dish only with a recipe the caller can see (PRO-1274: another
+ * household's private recipe used to go in, and its name, photo and
+ * ingredients showed in the menu and the shopping list); null if not.
+ * Without a name, it gets its recipe's (PRO-240). Notes pass through.
+ */
+async function visibleDishWithName(dish: Dish, userId: string): Promise<Dish | null> {
+  if (dish.kind !== 'recipe') return dish
+  const [row] = await db
+    .select({ name: recipes.name })
+    .from(recipes)
+    .where(and(eq(recipes.id, dish.recipeId), visibleRecipeWhere(await visibleAuthorIds(userId))))
+    .limit(1)
+  if (!row) return null
+  return dish.recipeName?.trim() ? dish : { ...dish, recipeName: row.name }
 }
 
 // B.1: POST /menu/:menuId/day/:day/meal/:meal/dish — append a dish to a slot.
@@ -1562,8 +1688,10 @@ router.post('/menu/:menuId/day/:day/meal/:meal/dish', async (req: AuthRequest, r
     const days = menu.days as DayMenu[]
     const slot = days[day]?.[meal] ?? { servings: null, dishes: [] }
     // PRO-240: the dish is stored with its recipe's name (Mimo's tápers
-    // came without one and the menu showed «Receta»).
-    const named = await withRecipeNameStored(parsed.data as Dish)
+    // came without one and the menu showed «Receta»). PRO-1274: 404, as
+    // GET /recipes/:id, when the caller can't see that recipe.
+    const named = await visibleDishWithName(parsed.data as Dish, req.userId!)
+    if (!named) { res.status(404).json({ error: 'Recipe not found' }); return }
     const next = addDish(slot.dishes, named)
     if (!days[day]) days[day] = {}
     days[day][meal] = { ...slot, dishes: next }
@@ -1619,6 +1747,8 @@ const patchDishSchema = z.object({
   course: courseSchema.optional(),
   // `cooked` = «Son sobras de otro día»; `freezer` kept for the sheet shipped before it.
   variant: z.enum(['planned', 'freezer', 'cooked']).optional(),
+  /** PRO-1046: «se cocina en el lote del domingo» (YYYY-MM-DD, 1 to 6 days before the meal); null = on its own day. */
+  batchDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   /** What the dish at `position` should be (`dishKey`); 409 MENU_CHANGED otherwise. */
   expect: z.string().optional(),
 })
@@ -1665,7 +1795,18 @@ router.patch('/menu/:menuId/day/:day/meal/:meal/dish/:position', async (req: Aut
           res.status(409).json({ error: 'This dish feeds planned leftovers' }); return
         }
       }
-      next = patchDish(slot.dishes, position, { text: body.text, course: body.course, variant: body.variant })
+      if (body.batchDate) {
+        // PRO-1046: a recipe cooked here (not a leftover nor a táper), batched 1 to 6 days before.
+        const target = slot.dishes[position]
+        const variant = body.variant ?? (target.kind === 'recipe' ? target.variant : undefined)
+        if (target.kind !== 'recipe' || target.variant === 'leftover' || isTaperVariant(variant)) {
+          res.status(400).json({ error: 'Only a recipe cooked for this meal can go in a batch' }); return
+        }
+        if (!isValidBatchDate(body.batchDate, addDaysIso(menu.weekStart, day))) {
+          res.status(400).json({ error: `The batch day must be 1 to ${BATCH_MAX_DAYS_BEFORE} days before the meal` }); return
+        }
+      }
+      next = patchDish(slot.dishes, position, { text: body.text, course: body.course, variant: body.variant, batchDate: body.batchDate })
     }
     days[day][meal] = { ...slot, dishes: next }
     await db.update(menus).set({ days: days as any }).where(eq(menus.id, menuId))
@@ -1700,6 +1841,27 @@ router.post('/menu/:menuId/day/:day/meal/:meal/dish/:position/regenerate', async
       res.status(400).json({ error: 'Cannot regenerate a note dish' }); return
     }
 
+    // PRO-1176: «Cambiar este plato» — the recipe chosen in the picker takes
+    // this dish only (the meal's other dishes stay) and, chosen by hand, it
+    // locks the meal like PUT /meal/:meal { recipeId }.
+    const manualRecipeId = typeof req.body?.recipeId === 'string' ? req.body.recipeId : null
+    if (manualRecipeId) {
+      const [chosen] = await db
+        .select({ id: recipes.id, name: recipes.name, course: recipes.course })
+        .from(recipes)
+        .where(and(eq(recipes.id, manualRecipeId), visibleRecipeWhere(await visibleAuthorIds(req.userId!))))
+        .limit(1)
+      if (!chosen) { res.status(404).json({ error: 'Recipe not found' }); return }
+      const next = [...slot.dishes]
+      next[position] = keepBatchOf(dish, { kind: 'recipe', recipeId: chosen.id, recipeName: chosen.name, course: (chosen.course as RecipeDish['course']) ?? dish.course ?? null })
+      days[day][meal] = { ...slot, dishes: next }
+      await db.update(menus).set({ days: days as any, locked: withLock(menu.locked as LockedSlots, day, meal, true) }).where(eq(menus.id, menuId))
+      await recordMenuEdits(req, menu, slotDiff(day, meal, [dish], [next[position]]))
+      refreshPrepAlerts(menuId)
+      res.json({ dish: next[position] })
+      return
+    }
+
     // Build matcher options — same pattern as PUT /meal/:meal above.
     const usedRecipeIds = new Set<string>()
     for (let d = 0; d < days.length; d++) {
@@ -1715,66 +1877,38 @@ router.post('/menu/:menuId/day/:day/meal/:meal/dish/:position/regenerate', async
       }
     }
 
-    const [user] = await db
-      .select({ restrictions: users.restrictions })
-      .from(users)
-      .where(eq(users.id, menu.userId))
-      .limit(1)
-    const memRegen = await getMemoryForUser(menu.userId).catch(() => null)
-    // PRO-305: every member's allergies and diet, like the weekly menu.
-    const restrictions = await withHouseholdRestrictions(mergeRestrictions(user?.restrictions, memRegen), menu.userId)
-    const dislikesValRegen = memRegen?.dislikes?.value
-    const equipValRegen = memRegen?.equipment?.value
-    // The household's ficha on top (PRO-253): dislikes of every member, equipment missing right now.
-    const { dislikes: dislikesRegen, availableEquipment: availEquipRegen, unavailableEquipment: unavailEquip3 } = withFichaFilters(
-      {
-        dislikes: Array.isArray(dislikesValRegen) ? (dislikesValRegen as string[]) : [],
-        availableEquipment: Array.isArray(equipValRegen) ? new Set<string>((equipValRegen as string[]).map(normaliseEquipment)) : undefined,
-      },
-      await loadFichaMenuConstraints(menu.userId),
-    )
-    const timeBudgetRegen = slotTimeBudget(memRegen, menu.weekStart, day)
-
-    const favScopeRegen = await resolveScope(menu.userId)
-    const favRowsRegen = await db
-      .select({ recipeId: userFavorites.recipeId })
-      .from(userFavorites)
-      .where(scopeWhere(userFavorites.userId, userFavorites.householdId, favScopeRegen))
-    const ratedRegen = withHouseholdRatings(
-      new Set<string>(favRowsRegen.map((f: any) => f.recipeId)),
-      new Set(menu.bannedRecipeIds ?? []),
-      await loadHouseholdRatingSets(req.userId!),
-    )
-
-    // Same loader as the weekly generator: visibility, fit maps, frequency, allergens.
-    const recipesWithIngredientsRegen = await schoolDinnerPool(await loadMatchableRecipes(req.userId!), menu, day, meal)
-
-    const matcherOptionsRegen = {
-      meal: meal as Meal,
-      season: detectSeason(),
-      usedRecipeIds,
-      restrictions,
-      ...ratedRegen,
-      dislikes: dislikesRegen,
-      availableEquipment: availEquipRegen,
-      unavailableEquipment: unavailEquip3,
-      timeBudget: timeBudgetRegen,
-    }
+    // The same context and rules as «Cambiar» (menuSlotPick.ts): everyone's
+    // allergies and diet (PRO-305), the ficha (PRO-253, 2026-11-19: whole
+    // categories, weekly limits, light meals), ratings, a working day's time
+    // and, while one fits, a main food not already in the week.
+    const pickRegen = await slotPickOptions(await loadSlotPickContext(menu, req.userId!), menu, day, meal, usedRecipeIds, days)
+    // PRO-1340: `meal_swapped.capricho` when the dish taken out was one.
+    const [regenOld] = await db.select({ internalTags: recipes.internalTags }).from(recipes).where(eq(recipes.id, dish.recipeId)).limit(1)
+    if (isCapricho(regenOld)) setRouteUsageProps(res, 'meal_swapped', { capricho: true })
 
     // «Semana tipo» (D-182): another recipe of the type the week type asks for there.
-    const typeRegen = await weekTypeDishTypeAt(menu.userId, menu.weekStart, day, meal, position)
-    const picked = findForCourse(poolOfDishType(recipesWithIngredientsRegen, typeRegen), typeRegen ? null : dish.course ?? null, matcherOptionsRegen)
+    // PRO-1176: «Que elija Mimoia» in that dish's picker, with its type chip: only that type (none → 409).
+    const chipRegen = isDishType(req.body?.dishType) ? (req.body.dishType as string) : null
+    const typeRegen = chipRegen ? null : await weekTypeDishTypeAt(menu.userId, menu.weekStart, day, meal, position)
+    const picked = chipRegen
+      ? pickForSlot(pickRegen, null, (p) => poolOfChipType(p, chipRegen, dish.recipeId))
+      : pickForSlot(pickRegen, typeRegen ? null : dish.course ?? null, (p) => poolForSwap(p, typeRegen, [dish.recipeId]))
+    if (!picked && chipRegen) {
+      const label = dishTypeInfo(chipRegen)?.label ?? chipRegen
+      res.status(409).json({ error: `No hay ninguna receta de «${label}» que encaje con este plato.`, code: 'NO_RECIPE_OF_TYPE' })
+      return
+    }
     if (!picked) {
       res.status(409).json({ error: 'No candidates for this course right now' }); return
     }
     const next = [...slot.dishes]
-    next[position] = {
+    next[position] = keepBatchOf(dish, {
       kind: 'recipe',
       recipeId: picked.id,
       recipeName: picked.name,
       course: picked.course ?? null,
       ...fromWeekTypeOf(typeRegen, picked),
-    }
+    })
     days[day][meal] = { ...slot, dishes: next }
     await db.update(menus).set({ days: days as any }).where(eq(menus.id, menuId))
     await recordMenuEdits(req, menu, slotDiff(day, meal, [dish], [next[position]]))
@@ -1822,10 +1956,11 @@ router.post('/menu/:menuId/day/:day/meal/:meal/dish/random', async (req: AuthReq
     const dislikesValR = memR?.dislikes?.value
     const equipValR = memR?.equipment?.value
     // The household's ficha on top (PRO-253): dislikes of every member, equipment missing right now.
-    const { dislikes: dislikesR, availableEquipment: availEquipR, unavailableEquipment: unavailEquip4 } = withFichaFilters(
+    const { dislikes: dislikesR, availableEquipment: availEquipR, unavailableEquipment: unavailEquip4, tastes: tastesR } = withFichaFilters(
       {
         dislikes: Array.isArray(dislikesValR) ? (dislikesValR as string[]) : [],
         availableEquipment: Array.isArray(equipValR) ? new Set<string>((equipValR as string[]).map(normaliseEquipment)) : undefined,
+        tastes: memoryTastes(memR),
       },
       await loadFichaMenuConstraints(menu.userId),
     )
@@ -1854,7 +1989,10 @@ router.post('/menu/:menuId/day/:day/meal/:meal/dish/random', async (req: AuthReq
       dislikes: dislikesR,
       availableEquipment: availEquipR,
       unavailableEquipment: unavailEquip4,
+      tastes: tastesR,
       timeBudget: timeBudgetR,
+      // D-1028: 30 min of work at most, save on a holiday.
+      workCap: slotWorkCap(memR, menu.weekStart, day),
     }
 
     // Decide which course to look for, based on the week type's dishes for
@@ -1920,8 +2058,15 @@ router.post('/menu/:menuId/day/:day/meal/:meal/dish/random', async (req: AuthReq
         : (nextCourse === 'main' ? null : nextCourse)
     // First try with the diversity filter applied; if no candidates, fall back
     // to the full pool — the user gets *something* rather than nothing.
-    let picked = findForCourse(diversityFilteredPool, courseForMatcher, matcherOptionsR)
-    if (!picked) picked = findForCourse(recipesWithIngredientsR, courseForMatcher, matcherOptionsR)
+    // D-1028: both pools within the work cap first, then without it.
+    const inThisSlot = new Set(slot.dishes.flatMap((d: any) => (d.kind === 'recipe' ? [d.recipeId as string] : [])))
+    const picked = withWorkCapFallback(
+      matcherOptionsR,
+      (o) => findForCourse(diversityFilteredPool, courseForMatcher, o) ?? findForCourse(recipesWithIngredientsR, courseForMatcher, o),
+    )
+      // 2026-12-01: like the weekly menu, never «nothing» while a recipe fits the allergies and diet:
+      // the time limits, the season and the week's repeats give way (never a dish already in this slot).
+      ?? relaxedFind(matcherOptionsR, (o) => findForCourse(recipesWithIngredientsR.filter((r) => !inThisSlot.has(r.id)), courseForMatcher, o))
     if (!picked) {
       res.status(409).json({ error: 'No hay recetas disponibles ahora mismo.' }); return
     }

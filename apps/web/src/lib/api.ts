@@ -17,6 +17,8 @@ export interface LintIssuePayload {
   message: string
   /** Dot-path into the recipe shape, e.g. 'steps[3].text' or 'ingredients[0]'. Missing for top-level errors. */
   path?: string
+  /** STEP_DIET_INGREDIENT_NOT_LISTED with `askDiet` (PRO-1116): the words the step says («gambas»). */
+  term?: string
 }
 
 /**

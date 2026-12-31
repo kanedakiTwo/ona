@@ -56,6 +56,10 @@ export interface SeedDraft {
   credit?: string
   /** As an import leaves it before its photo is made (default: with the source's photo). */
   noPhoto?: boolean
+  /** The catador's opinion, as a batch may bring it (La mesa de la Yaya). */
+  catador?: { verdict: string; why?: string }
+  /** Import time (default now): La mesa de la Yaya shows the oldest first. */
+  createdAt?: string
 }
 
 /** Drafts in `batch`, in this order; returns their ids. */
@@ -73,12 +77,12 @@ export async function seedCatalogDrafts(batch: string, drafts: SeedDraft[]): Pro
     const stepCols = (await columns(c, 'recipe_steps', ['id', 'recipe_id', 'ingredient_refs'])).join(', ')
     const ids: string[] = []
     for (const d of drafts) {
-      const source = { origin: 'cocina', book: 'Cuaderno de pruebas', batch, auditIssues: d.auditIssues ?? [], allergenDoubt: !!d.allergenDoubt, ...(d.credit ? { credit: d.credit } : {}) }
+      const source = { origin: 'cocina', book: 'Cuaderno de pruebas', batch, auditIssues: d.auditIssues ?? [], allergenDoubt: !!d.allergenDoubt, ...(d.credit ? { credit: d.credit } : {}), ...(d.catador ? { catador: d.catador } : {}) }
       const { rows } = await c.query<{ id: string }>(
-        `INSERT INTO recipes (name, status, import_batch, catalog_source, image_url, ${recipeCols})
-         SELECT $1, 'draft', $2, $3::jsonb, CASE WHEN $5::boolean THEN NULL ELSE COALESCE(image_url, '/images/recipes/prueba.jpg') END, ${recipeCols}
+        `INSERT INTO recipes (name, status, import_batch, catalog_source, image_url, created_at, ${recipeCols})
+         SELECT $1, 'draft', $2, $3::jsonb, CASE WHEN $5::boolean THEN NULL ELSE COALESCE(image_url, '/images/recipes/prueba.jpg') END, COALESCE($6::timestamptz, now()), ${recipeCols}
          FROM recipes WHERE id = $4 RETURNING id`,
-        [d.name, batch, JSON.stringify(source), src[0].id, !!d.noPhoto],
+        [d.name, batch, JSON.stringify(source), src[0].id, !!d.noPhoto, d.createdAt ?? null],
       )
       const id = rows[0].id
       await c.query(`INSERT INTO recipe_ingredients (recipe_id, ${ingCols}) SELECT $1, ${ingCols} FROM recipe_ingredients WHERE recipe_id = $2`, [id, src[0].id])

@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import { useBack } from "@/hooks/useBack"
 import { useQueryClient } from "@tanstack/react-query"
 import { ChevronLeft, Mic, MicOff, Loader2, Check } from "lucide-react"
 import { useAuth } from "@/lib/auth"
@@ -24,11 +25,12 @@ import { useVoice } from "@/hooks/useVoice"
 import { useUserMemory } from "@/hooks/useUserMemory"
 import { AI_DISCLOSURE, type MemoryKey } from "@ona/shared"
 import { Accent, OnboardingHeader, OnboardingShell } from "@/components/onboarding/OnboardingShell"
+import { FieldMark } from "@/components/FieldLabel"
 
 type Phase = "idle" | "thinking" | "speaking" | "listening" | "transcribing" | "done" | "error"
 type Turn = { role: "user" | "assistant"; content: string }
 
-const PROGRESS_KEYS: { key: MemoryKey; label: string }[] = [
+const PROGRESS_KEYS: { key: MemoryKey; label: string; optional?: true }[] = [
   { key: "physical.age", label: "Edad" },
   { key: "household.adults", label: "Hogar" },
   { key: "restrictions", label: "Restricciones" },
@@ -39,7 +41,7 @@ const PROGRESS_KEYS: { key: MemoryKey; label: string }[] = [
   { key: "cuisine_bias", label: "Cocinas preferidas" },
   { key: "cooking_skill", label: "Nivel de cocinero" },
   { key: "meal_times", label: "Horarios" },
-  { key: "nutrition_principles", label: "Tus creencias nutricionales (opcional)" },
+  { key: "nutrition_principles", label: "Tus creencias nutricionales", optional: true },
 ]
 
 const DONE_PHRASE = "ya te conozco"
@@ -47,6 +49,7 @@ const PHOTO = "/images/recipes/garbanzos-con-espinacas.jpg"
 
 export default function VoiceOnboardingPage() {
   const router = useRouter()
+  const back = useBack({ href: "/profile", label: "Volver al perfil" })
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const userId = user?.id ?? ""
@@ -134,11 +137,12 @@ export default function VoiceOnboardingPage() {
     <div className="min-h-screen bg-cream lg:py-8">
       <OnboardingShell photo={PHOTO} className="px-4 pb-20 pt-6 lg:pb-8 lg:pt-0">
         <Link
-          href="/profile"
+          href={back.href}
+          onClick={back.onClick}
           className="-ml-1 inline-flex min-h-[44px] w-fit items-center gap-1 rounded-full px-1 text-[13px] font-medium text-ink-muted transition-colors hover:text-ink"
         >
           <ChevronLeft size={16} />
-          Volver al perfil
+          {back.label}
         </Link>
 
         <div className="mt-3">
@@ -233,7 +237,10 @@ export default function VoiceOnboardingPage() {
                     captured ? "border-ink text-ink" : "border-border-soft text-ink-muted"
                   }`}
                 >
-                  <span>{p.label}</span>
+                  <span>
+                    {p.label}
+                    {p.optional && <FieldMark optional plural />}
+                  </span>
                   {captured ? (
                     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ink text-cream">
                       <Check size={12} strokeWidth={2.5} />

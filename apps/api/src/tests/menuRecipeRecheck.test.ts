@@ -127,13 +127,13 @@ describe('replaceStaleDishes (PRO-345)', () => {
   const recipesById = byId(fajitasWithWheat, lentejas)
   const stale = () => staleDishes({ menu: menu(), recipesById, restrictions: ['sin gluten'], today: TODAY })
 
-  it('the gluten fajitas are replaced, the card says why, the leftover follows and the deleted starter is replaced too', () => {
+  it('the gluten fajitas are replaced, the card says why, the leftover follows and the deleted starter is replaced too', async () => {
     const asked: PickContext[] = []
     const picks = [
       { id: 'arroz-pollo', name: 'Arroz con pollo', course: 'main' as const },
       { id: 'gazpacho', name: 'Gazpacho', course: 'starter' as const },
     ]
-    const { days, changes } = replaceStaleDishes(week(), stale(), (ctx) => {
+    const { days, changes } = await replaceStaleDishes(week(), stale(), (ctx) => {
       asked.push({ ...ctx, usedRecipeIds: new Set(ctx.usedRecipeIds) })
       return picks.find((p) => p.course === (ctx.course ?? 'main')) ?? null
     })
@@ -159,19 +159,19 @@ describe('replaceStaleDishes (PRO-345)', () => {
     )
   })
 
-  it('nothing fits: a note that says why, so no menu keeps a recipe that is gone', () => {
-    const { days } = replaceStaleDishes(week(), stale(), () => null)
+  it('nothing fits: a note that says why, so no menu keeps a recipe that is gone', async () => {
+    const { days } = await replaceStaleDishes(week(), stale(), () => null)
     expect(days[3].dinner!.dishes[0]).toEqual({ kind: 'note', text: '«Fajitas de pollo» ya no encaja con vuestra dieta: elegid otro plato' })
     expect(days[4].lunch!.dishes[0]).toEqual({ kind: 'note', text: '«Fajitas de pollo» ya no encaja con vuestra dieta: elegid otro plato' })
     expect(days[5].lunch!.dishes[0]).toEqual({ kind: 'note', text: '«Crema de calabaza» ya no está en el catálogo: elegid otro plato' })
   })
 
-  it('a táper already cooked stays on a diet change, and becomes a note when its recipe is deleted', () => {
+  it('a táper already cooked stays on a diet change, and becomes a note when its recipe is deleted', async () => {
     const days = week()
     days[3].dinner!.dishes[0] = { kind: 'recipe', recipeId: 'fajitas', recipeName: 'Fajitas de pollo', variant: 'freezer' }
     days[5].lunch!.dishes[0] = { kind: 'recipe', recipeId: 'crema', recipeName: 'Crema de calabaza', variant: 'fridge' }
     const s = staleDishes({ menu: menu(days), recipesById, restrictions: ['sin gluten'], today: TODAY })
-    const out = replaceStaleDishes(days, s, () => ({ id: 'x', name: 'X' }))
+    const out = await replaceStaleDishes(days, s, () => ({ id: 'x', name: 'X' }))
     expect(out.days[3].dinner!.dishes[0]).toMatchObject({ recipeId: 'fajitas', variant: 'freezer' })
     expect(out.days[5].lunch!.dishes[0]).toEqual({ kind: 'note', text: 'Táper de «Crema de calabaza»' })
   })

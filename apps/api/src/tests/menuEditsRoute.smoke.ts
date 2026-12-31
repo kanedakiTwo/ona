@@ -94,7 +94,10 @@ describe.skipIf(!reachable)('menu change log (PRO-149)', () => {
     expect(byAction('ban')[0].beforeRecipeName).toBeTruthy()
     expect(byAction('leftover')[0]).toMatchObject({ day: 2, meal: 'dinner', fromDay: 1, fromMeal: 'lunch', afterRecipeId: recipeIdsOf(1, 'lunch')[0] })
     expect(byAction('move').length).toBeGreaterThanOrEqual(1)
-    expect(byAction('move')[0]).toMatchObject({ day: 4, meal: 'lunch', fromDay: 3, fromMeal: 'lunch', afterRecipeId: recipeIdsOf(3, 'lunch')[0] })
+    // A swap writes its two rows in the same instant: the log sorts by time, so either can come first.
+    expect(byAction('move')).toContainEqual(
+      expect.objectContaining({ day: 4, meal: 'lunch', fromDay: 3, fromMeal: 'lunch', afterRecipeId: recipeIdsOf(3, 'lunch')[0] }),
+    )
     expect(byAction('skip_day').length).toBeGreaterThanOrEqual(1)
     expect(byAction('skip_day').every((r) => r.day === 6)).toBe(true)
     // Every row is tied to the household.

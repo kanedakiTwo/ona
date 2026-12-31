@@ -248,6 +248,16 @@ describe('admin routes', () => {
     expect(created[0].endsAt).toEqual(new Date('2027-03-14T23:00:00Z'))
   })
 
+  it('POST: Plus and a later end for our own households (PRO-1594); Esencial by default; an unknown plan is 400', async () => {
+    const { call, created } = await adminApp()
+    const r = await call('POST', '/admin/plan-grants', { email: 'titular@example.com', note: 'casa de Miguel', plan: 'plus', endsAt: '2036-12-31T00:00:00+01:00' })
+    expect(r.status).toBe(201)
+    expect(created[0]).toMatchObject({ plan: 'plus', startsAt: BETA_TRIAL_END, endsAt: new Date('2036-12-30T23:00:00Z') })
+    await call('POST', '/admin/plan-grants', { email: 'titular@example.com', note: 'creadora' })
+    expect(created[1].plan).toBeUndefined()
+    expect((await call('POST', '/admin/plan-grants', { email: 'titular@example.com', note: 'x', plan: 'oro' })).status).toBe(400)
+  })
+
   it('POST: 409 with a clear message when the 45 are given; 404 unknown email; 400 without a reason', async () => {
     const full = await adminApp({ create: async () => ({ ok: false, code: 'SEATS_FULL', liveSeats: 45 }) })
     const r = await full.call('POST', '/admin/plan-grants', { email: 'titular@example.com', note: 'creadora' })

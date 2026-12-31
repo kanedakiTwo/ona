@@ -84,9 +84,9 @@ export function grantRefusal(i: { liveSeats: number; householdHasLive: boolean; 
 }
 
 /** Default dates of a new seat: from the end of the household's trial (or now), `GRANT_MONTHS` months. */
-export function grantDates(i: { householdCreatedAt: Date | null; trialDays?: number; now: Date; startsAt?: Date | null }): { startsAt: Date; endsAt: Date } {
+export function grantDates(i: { householdCreatedAt: Date | null; trialDays?: number; now: Date; startsAt?: Date | null; endsAt?: Date | null }): { startsAt: Date; endsAt: Date } {
   const startsAt = i.startsAt ?? grantDefaultStart(i.householdCreatedAt, i.now, i.trialDays)
-  return { startsAt, endsAt: grantEndsAt(startsAt) }
+  return { startsAt, endsAt: i.endsAt ?? grantEndsAt(startsAt) }
 }
 
 /** Whole days since the household last really used Mimoia, counted at most from the seat's start. */
@@ -279,7 +279,7 @@ export type CreateGrantResult = { ok: true; grant: GrantRow } | { ok: false; cod
 
 /** Give a seat, under a lock: at most one live per household and `PLAN_GRANT_SEATS` in all. */
 export async function createGrant(
-  i: { householdId: string; startsAt: Date; endsAt: Date; note: string; grantedBy: string; now: Date },
+  i: { householdId: string; plan?: PlanKey; startsAt: Date; endsAt: Date; note: string; grantedBy: string; now: Date },
   db: Db = defaultDb,
 ): Promise<CreateGrantResult> {
   return db.transaction(async (tx) => {
@@ -293,7 +293,7 @@ export async function createGrant(
     if (refusal) return { ok: false as const, code: refusal, liveSeats: Number(live) }
     const r = await tx.execute(sql`
       INSERT INTO plan_grants (household_id, plan, starts_at, ends_at, note, granted_by)
-      VALUES (${i.householdId}::uuid, ${PLAN_GRANT_PLAN}, ${i.startsAt.toISOString()}::timestamptz, ${i.endsAt.toISOString()}::timestamptz, ${i.note}, ${i.grantedBy}::uuid)
+      VALUES (${i.householdId}::uuid, ${i.plan ?? PLAN_GRANT_PLAN}, ${i.startsAt.toISOString()}::timestamptz, ${i.endsAt.toISOString()}::timestamptz, ${i.note}, ${i.grantedBy}::uuid)
       RETURNING id, household_id AS "householdId", plan, starts_at AS "startsAt", ends_at AS "endsAt", note,
         created_at AS "createdAt", revoked_at AS "revokedAt", revoked_reason AS "revokedReason", end_notice_at AS "endNoticeAt"
     `)

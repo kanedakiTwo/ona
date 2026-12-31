@@ -61,7 +61,7 @@ describe('onboarding answers → memory (PRO-138)', () => {
     })
     const { create, calls } = fakeModel([
       { key: 'notes', value: ['Teletrabaja', 'Come fuera a mediodía entre semana'] },
-      { key: 'time_available', value: { viernes: { mode: 'total', minutes: 0 } } },
+      { key: 'time_available', value: { viernes: { activo: 0, total: 0 }, jueves: { total: 45 } } },
     ])
     const written: any[] = []
     const { keys } = await analyzeOnboardingIntoMemory(
@@ -88,8 +88,10 @@ describe('onboarding answers → memory (PRO-138)', () => {
     expect(written.find((f) => f.key === 'notes').value).toEqual(['Teletrabaja', 'Come fuera a mediodía entre semana'])
     // The model's days are merged over the onboarding answer, not replacing it.
     const time = written.find((f) => f.key === 'time_available').value
-    expect(time.lunes).toEqual({ mode: 'activo', minutes: 20 })
-    expect(time.viernes).toEqual({ mode: 'total', minutes: 0 })
+    expect(time.lunes).toEqual({ activo: 20 })
+    // No limit on Fridays; on Thursdays, the total said on top of the 20 min of work (2026-12-15).
+    expect(time.viernes).toBeUndefined()
+    expect(time.jueves).toEqual({ activo: 20, total: 45 })
 
     // The free text reaches the model as data, with the weekday answer.
     expect(calls[0].model).toBe(ONBOARDING_ANALYSIS_MODEL)
@@ -144,17 +146,22 @@ describe('time_available shapes (PRO-138)', () => {
   it('accepts minutes (Mimo, legacy) and mode + minutes; «sin prisa» is an empty object', () => {
     expect(validateMemoryFactValue('time_available', { lunes: 20 }).ok).toBe(true)
     expect(validateMemoryFactValue('time_available', { lunes: { mode: 'activo', minutes: 15 } }).ok).toBe(true)
+    expect(validateMemoryFactValue('time_available', { lunes: { activo: 15 } }).ok).toBe(true)
     expect(validateMemoryFactValue('time_available', { lunes: { mode: 'otro', minutes: 15 } }).ok).toBe(false)
     expect(timeAvailableForChoice('sin_prisa')).toEqual({})
     expect(Object.keys(timeAvailableForChoice('rapido'))).toEqual(['lunes', 'martes', 'miercoles', 'jueves', 'viernes'])
-    expect(timeAvailableForChoice('rapido').lunes).toEqual({ mode: 'total', minutes: 30 })
+    expect(timeAvailableForChoice('rapido').lunes).toEqual({ total: 30 })
+    // 2026-12-15: the two limits of a day, each optional.
+    expect(validateMemoryFactValue('time_available', { lunes: { activo: 20, total: 45 }, martes: { total: 30 } }).ok).toBe(true)
+    expect(validateMemoryFactValue('time_available', { lunes: { activo: 20, otro: 1 } }).ok).toBe(false)
   })
 
   it('the digest tells Mimo which days are short of work time', () => {
     const text = buildMemoryDigestText(onboardingMemory())
-    expect(text).toContain('Días con poco rato de trabajo')
-    expect(text).toContain('lunes (20 min)')
-    expect(buildMemoryDigestText({ time_available: { ...onboardingMemory().time_available!, value: { martes: 20 } } })).toContain('Días con poco tiempo (≤30 min): martes.')
+    expect(text).toContain('Tiempo para cocinar por día')
+    expect(text).toContain('lunes (20 min de trabajo)')
+    expect(buildMemoryDigestText({ time_available: { ...onboardingMemory().time_available!, value: { martes: 20 } } })).toContain('martes (20 min en total).')
+    expect(buildMemoryDigestText({ time_available: { ...onboardingMemory().time_available!, value: { jueves: { activo: 15, total: 40 } } } })).toContain('jueves (15 min de trabajo · 40 min en total).')
   })
 })
 

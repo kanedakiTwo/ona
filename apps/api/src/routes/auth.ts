@@ -1,36 +1,30 @@
 import { Router } from 'express'
+import { randomBytes } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { eq, or, sql } from 'drizzle-orm'
+import { eq, inArray, or, sql } from 'drizzle-orm'
 import { roleForEmail } from '../services/adminEmails.js'
 import { z } from 'zod'
 import { db } from '../db/connection.js'
 import { users } from '../db/schema.js'
 import { validate } from '../middleware/validate.js'
-import { registerSchema, loginSchema, WAITLIST_NEWSLETTER_CONSENT_VERSION } from '@ona/shared'
+import { AUTH_LIMITS } from '../config/authLimits.js'
+import { registerSchema, loginSchema } from '@ona/shared'
 import {
-  REGISTRATION_INVITE_REQUIRED,
-  consumeCampaignUse,
-  findUsableCampaign,
-  isHouseholdInviteUsable,
-  registrationAccess,
-} from '../services/inviteCampaigns.js'
+  confirmEmailEmail,
+  confirmEmailToken,
+  confirmEmailUrl,
+  confirmEmailWithToken,
+} from '../services/emailConfirmation.js'
+import { maskEmail, sendEmail } from '../services/email.js'
 import { env } from '../config/env.js'
 import { consumeToken } from '../services/passwordReset.js'
 import { rateLimit } from '../middleware/rateLimit.js'
-import { markWaitlistJoined } from '../services/waitlist.js'
-import {
-  WAITLIST_INVITE_ERRORS,
-  checkWaitlistInvite,
-  consumeWaitlistInvite,
-  releaseWaitlistInvite,
-  waitlistInviteForEmail,
-} from '../services/waitlistInvites.js'
-import { trackEvent } from '../services/usageEvents.js'
-import { accountReferralUrl, ensureReferralCode, inviterCodeForSignup } from '../services/accountReferrals.js'
+import { accountReferralUrl, ensureReferralCode } from '../services/accountReferrals.js'
 import { authMiddleware, type AuthRequest } from '../middleware/auth.js'
-import { welcomeKind } from '../services/accountEmails.js'
-import { defaultAccountMailerDeps, requestPasswordReset, sendWelcomeEmail } from '../services/accountMailer.js'
+import { defaultAccountMailerDeps, requestPasswordReset } from '../services/accountMailer.js'
+import { signUp } from '../services/accountSignup.js'
+import { googleAccountStep, googleUsernameCandidates, verifyGoogleIdToken } from '../services/googleIdToken.js'
 
 const router = Router()
 
@@ -41,155 +35,159 @@ const router = Router()
 // because the e2e suite registers one user per test from localhost; that flag
 // is ignored on a deployed runtime (NODE_ENV=production or Railway).
 const registerLimiter = rateLimit({
-  max: 10,
-  windowMs: 60 * 60 * 1000, // 10 new accounts per IP per hour
+  ...AUTH_LIMITS.register,
   message: 'Demasiados registros desde esta red. Inténtalo más tarde.',
 })
 const loginLimiter = rateLimit({
-  max: 20,
-  windowMs: 5 * 60 * 1000, // 20 login attempts per IP per 5 minutes
+  ...AUTH_LIMITS.login,
   message: 'Demasiados intentos de inicio de sesión. Espera unos minutos.',
 })
+
+const SUSPENDED_MESSAGE = 'Tu cuenta está suspendida. Contacta con el equipo de Mimoia si crees que es un error.'
+
+/**
+ * Reconcile role from ADMIN_EMAILS / REVIEWER_EMAILS on every login. Source of
+ * truth is the env vars; the role survives only if the email is still listed.
+ * Exact match (PRO-1271): an account whose email differs from a listed one only
+ * in its capitals never becomes admin.
+ */
+async function withCurrentRole(user: typeof users.$inferSelect): Promise<typeof users.$inferSelect> {
+  const desiredRole = roleForEmail(user.email)
+  if (user.role === desiredRole) return user
+  const [updated] = await db.update(users).set({ role: desiredRole }).where(eq(users.id, user.id)).returning({ role: users.role })
+  return { ...user, role: updated.role }
+}
 
 // POST /register
 router.post('/register', registerLimiter, validate(registerSchema), async (req, res) => {
   try {
-    const { username, password, inviteCode, householdInviteToken, newsletterOptIn, waitlistToken, invitedBy } = req.body
     // `registerSchema` trims and lowercases the email (PRO-1271), so it is the
-    // same one the waitlist and ADMIN_EMAILS use.
-    const email: string = req.body.email
-
-    // Check username/email unique; the email whatever its capitals (PRO-1271:
-    // older accounts may still have them, and `uq_users_email_lower` backs it).
-    const existing = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(or(eq(users.username, username), sql`lower(${users.email}) = ${email}`))
-      .limit(1)
-
-    if (existing.length > 0) {
-      res.status(409).json({ error: 'Username or email already exists' })
+    // same one the waitlist and ADMIN_EMAILS use. Every gate and step of a new
+    // account lives in `signUp` (services/accountSignup.ts), shared with Google.
+    const { password, ...body } = req.body
+    const result = await signUp({ ...body, method: 'password', passwordHash: () => bcrypt.hash(password, 10) })
+    if (!result.ok) {
+      res.status(result.status).json(result.body)
       return
     }
-
-    // One-time link from the waitlist invitation (PRO-97): it must be valid,
-    // unused and for this same email. It is used up below, with the account.
-    if (waitlistToken) {
-      const state = await checkWaitlistInvite(waitlistToken, email)
-      if (state !== 'ok') {
-        res.status(state === 'used' ? 410 : 403).json(WAITLIST_INVITE_ERRORS[state])
-        return
-      }
-    }
-
-    // Closed beta (PRO-27): only with an invitation unless REGISTRATION_MODE=open.
-    // A valid campaign link is recorded on the account in either mode.
-    const campaign = await findUsableCampaign(inviteCode)
-    const listInvite =
-      env.REGISTRATION_MODE === 'invite' && !campaign && !waitlistToken ? await waitlistInviteForEmail(email) : null
-    const access = registrationAccess({
-      mode: env.REGISTRATION_MODE,
-      isAdminEmail: env.ADMIN_EMAILS.includes(email),
-      campaignOk: campaign != null,
-      // The link, or (invited before PRO-97, no link exists) the email alone.
-      waitlistInvited: !!waitlistToken || listInvite === 'legacy',
-      householdInviteOk:
-        env.REGISTRATION_MODE === 'invite' && !campaign ? await isHouseholdInviteUsable(householdInviteToken) : false,
-    })
-    if (!access) {
-      // Invited from the list but came without the link: say how to get in.
-      res.status(403).json(listInvite === 'needs_link' ? WAITLIST_INVITE_ERRORS.link_required : REGISTRATION_INVITE_REQUIRED)
-      return
-    }
-    // Use the link up now; if someone used it meanwhile, it no longer lets you in.
-    if (waitlistToken && !(await consumeWaitlistInvite(waitlistToken))) {
-      res.status(410).json(WAITLIST_INVITE_ERRORS.used)
-      return
-    }
-    // Take the use now; if it ran out meanwhile, the link no longer lets you in.
-    const campaignId = campaign && (await consumeCampaignUse(campaign.id)) ? campaign.id : null
-    if (access === 'campaign' && !campaignId) {
-      if (waitlistToken) await releaseWaitlistInvite(waitlistToken)
-      res.status(403).json(REGISTRATION_INVITE_REQUIRED)
-      return
-    }
-
-    const passwordHash = await bcrypt.hash(password, 10)
-    // «Invitar a otro hogar» (PRO-162): the inviter's code (never their email)
-    // and where the visit came from. Never blocks or fails the sign-up.
-    const invitedByCode = await inviterCodeForSignup(invitedBy, { email, householdInviteToken })
-    const { signupSource, utmSource, utmMedium, utmCampaign } = req.body
-    const hasAttribution = [signupSource, utmSource, utmMedium, utmCampaign].some((v) => v != null)
-
-    const [user] = await db
-      .insert(users)
-      .values({
-        username,
-        email,
-        passwordHash,
-        ageConfirmedAt: new Date(),
-        inviteCampaignId: campaignId,
-        invitedByCode,
-        signupAttribution: hasAttribution
-          ? { source: signupSource ?? null, utmSource: utmSource ?? null, utmMedium: utmMedium ?? null, utmCampaign: utmCampaign ?? null }
-          : null,
-        // «Primeros pasos» on the first /menu visit (PRO-07): only new sign-ups.
-        firstStepsPending: true,
-        // Friday newsletter, a separate unticked box (PRO-95, specs/newsletter.md).
-        ...(newsletterOptIn === true
-          ? {
-              newsletterOptIn: true,
-              newsletterConsentAt: new Date(),
-              newsletterConsentVersion: WAITLIST_NEWSLETTER_CONSENT_VERSION,
-            }
-          : {}),
-      })
-      .returning()
-      .catch(async (err) => {
-        // The account wasn't created (e.g. a concurrent duplicate): give the link back.
-        if (waitlistToken) await releaseWaitlistInvite(waitlistToken)
-        throw err
-      })
-
-    // Auto-create a solo household so every authed read has a valid scope.
-    // Falls back silently if the helper can't run (e.g. migration not yet
-    // applied) — the auth middleware will catch the missing primary
-    // household with code: 'NO_HOUSEHOLD' rather than failing register.
-    try {
-      const { createSoloHouseholdForNewUser } = await import('../services/householdStore.js')
-      await createSoloHouseholdForNewUser(user.id)
-    } catch (e) {
-      console.error('[register] solo household creation failed (continuing):', e)
-    }
-
-    // Their own invitation code (reuses their waitlist code if they had one).
-    try {
-      await ensureReferralCode(user.id)
-    } catch (e: any) {
-      console.error('[register] referral code failed (continuing):', e?.message ?? e)
-    }
-
-    // Someone from the waitlist (invited or not) has arrived: mark the entry
-    // joined. Never blocks or fails the registration (specs/waitlist.md).
-    void markWaitlistJoined(email)
-    // Product analytics (specs/metrics.md): how they got in, never who.
-    trackEvent('signup_completed', { userId: user.id, channel: 'web', props: { access } })
-    // Welcome email (specs/email.md): beta, joining a home, or open sign-up.
-    // Fire and forget: it never delays or fails the registration.
-    void sendWelcomeEmail(
-      { email: user.email, kind: welcomeKind({ access, joiningHousehold: !!householdInviteToken }) },
-      defaultAccountMailerDeps(),
-    ).catch((e) => console.error('[register] welcome email failed (continuing):', e?.message ?? e))
-
-    const token = jwt.sign({ userId: user.id }, env.JWT_SECRET, {
-      expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'],
-    })
-    const { passwordHash: _, ...userWithoutPassword } = user
-
-    res.status(201).json({ token, user: userWithoutPassword })
+    res.status(201).json(sessionFor(result.user))
   } catch (err: any) {
     console.error('Register error:', err)
     res.status(500).json({ error: err?.message || 'Internal server error' })
+  }
+})
+
+/** The JWT and the account without its password hash, as login and sign-up answer. */
+function sessionFor(user: typeof users.$inferSelect) {
+  const token = jwt.sign({ userId: user.id }, env.JWT_SECRET, {
+    expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'],
+  })
+  const { passwordHash: _, ...userWithoutPassword } = user
+  return { token, user: userWithoutPassword }
+}
+
+// «Continuar con Google» (PRO-1503, specs/auth.md).
+// GET /auth/providers — public: which ways in besides the password the web shows.
+router.get('/auth/providers', (_req, res) => {
+  res.json({ google: env.GOOGLE_CLIENT_ID ? { clientId: env.GOOGLE_CLIENT_ID } : null })
+})
+
+// POST /auth/google { credential, ageConfirmed?, newsletterOptIn?, invite and attribution fields }
+// The ID token Google Identity Services gave the browser. An account already
+// joined to that Google account, or with its email, signs in (and is joined);
+// with no account, `ageConfirmed: true` creates one through `signUp` (same
+// gates as /register); without it the answer is `needs_signup` so the page
+// asks for «Tengo 14 años o más» and sends the same credential again.
+const googleSchema = registerSchema
+  .pick({
+    inviteCode: true,
+    householdInviteToken: true,
+    waitlistToken: true,
+    newsletterOptIn: true,
+    invitedBy: true,
+    signupSource: true,
+    utmSource: true,
+    utmMedium: true,
+    utmCampaign: true,
+  })
+  .extend({ credential: z.string().min(20).max(8192), ageConfirmed: z.boolean().optional() })
+
+router.post('/auth/google', loginLimiter, validate(googleSchema), async (req, res) => {
+  try {
+    if (!env.GOOGLE_CLIENT_ID) {
+      res.status(404).json({ code: 'GOOGLE_DISABLED', error: 'Entrar con Google no está disponible.' })
+      return
+    }
+    const { credential, ageConfirmed, ...body } = req.body
+    const verified = await verifyGoogleIdToken(credential, env.GOOGLE_CLIENT_ID)
+    if (!verified.ok) {
+      res.status(401).json(
+        verified.error === 'unverified_email'
+          ? { code: 'GOOGLE_EMAIL_UNVERIFIED', error: 'Tu cuenta de Google no tiene el correo verificado. Crea la cuenta con tu correo y una contraseña.' }
+          : { code: 'GOOGLE_TOKEN_INVALID', error: 'No hemos podido comprobar tu cuenta de Google. Vuelve a intentarlo.' },
+      )
+      return
+    }
+    const identity = verified.identity
+    const [bySub] = await db.select().from(users).where(eq(users.googleSub, identity.sub)).limit(1)
+    const [byEmail] = bySub
+      ? []
+      : await db.select().from(users).where(sql`lower(${users.email}) = ${identity.email}`).limit(1)
+    const step = googleAccountStep(identity.sub, bySub ?? null, byEmail ?? null, ageConfirmed === true)
+
+    if (step.step === 'other_google') {
+      res.status(409).json({
+        code: 'GOOGLE_OTHER_ACCOUNT',
+        error: 'Tu cuenta de Mimoia con este correo está unida a otra cuenta de Google. Entra con esa cuenta de Google o con tu contraseña.',
+      })
+      return
+    }
+    if (step.step === 'suspended') {
+      res.status(403).json({ error: SUSPENDED_MESSAGE, code: 'SUSPENDED' })
+      return
+    }
+    if (step.step === 'needs_age') {
+      res.json({ status: 'needs_signup', email: identity.email })
+      return
+    }
+    if (step.step === 'login') {
+      let user = (bySub ?? byEmail)!
+      if (step.link) {
+        // Joined from now on; Google has just vouched for the email too.
+        ;[user] = await db
+          .update(users)
+          .set({ googleSub: identity.sub, emailConfirmedAt: user.emailConfirmedAt ?? new Date() })
+          .where(eq(users.id, user.id))
+          .returning()
+      }
+      res.json({ status: 'signed_in', ...sessionFor(await withCurrentRole(user)) })
+      return
+    }
+
+    // A new account: the first free «Tu nombre» among «Ana», «Ana 2»…
+    const candidates = googleUsernameCandidates(identity)
+    const taken = new Set(
+      (await db.select({ username: users.username }).from(users).where(inArray(users.username, candidates))).map((u) => u.username),
+    )
+    const username = candidates.find((c) => !taken.has(c)) ?? `${candidates[0].slice(0, 20)} ${Date.now() % 100000}`
+    const result = await signUp({
+      ...body,
+      username,
+      email: identity.email,
+      method: 'google',
+      emailVerified: true,
+      googleSub: identity.sub,
+      // No password: a random one nobody knows; «¿Has olvidado la contraseña?» sets one.
+      passwordHash: () => bcrypt.hash(randomBytes(32).toString('base64url'), 10),
+    })
+    if (!result.ok) {
+      res.status(result.status).json(result.body)
+      return
+    }
+    res.status(201).json({ status: 'created', ...sessionFor(result.user) })
+  } catch (err) {
+    console.error('Google sign-in error:', err)
+    res.status(500).json({ error: 'Internal server error' })
   }
 })
 
@@ -230,39 +228,70 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
     }
 
     if (user.suspendedAt) {
-      res.status(403).json({
-        error:
-          'Tu cuenta está suspendida. Contacta con el equipo de Mimoia si crees que es un error.',
-        code: 'SUSPENDED',
-      })
+      res.status(403).json({ error: SUSPENDED_MESSAGE, code: 'SUSPENDED' })
       return
     }
 
-    // Reconcile role from ADMIN_EMAILS on every login. Source of truth is
-    // the env var; admin status survives only if the email is still listed.
-    // Exact match (PRO-1271): an account whose email differs from a listed
-    // one only in its capitals never becomes admin.
-    const desiredRole = roleForEmail(user.email)
-    let role = user.role
-    if (role !== desiredRole) {
-      const [updated] = await db
-        .update(users)
-        .set({ role: desiredRole })
-        .where(eq(users.id, user.id))
-        .returning({ role: users.role })
-      role = updated.role
-    }
-
-    const token = jwt.sign({ userId: user.id }, env.JWT_SECRET, {
-      expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'],
-    })
-
-    const { passwordHash, ...userWithoutPassword } = user
-    userWithoutPassword.role = role
-
-    res.json({ token, user: userWithoutPassword })
+    res.json(sessionFor(await withCurrentRole(user)))
   } catch (err) {
     console.error('Login error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// POST /auth/confirm-email { token }
+// Public: the «Confirma tu correo» button of the welcome (or of «Reenviar»).
+// 200 { status: 'confirmed' | 'already' }; 400 TOKEN_INVALID for a bad,
+// expired or someone else's link.
+const confirmSchema = z.object({ token: z.string().min(1).max(2000) })
+
+router.post('/auth/confirm-email', loginLimiter, async (req, res) => {
+  try {
+    const parsed = confirmSchema.safeParse(req.body)
+    const outcome = parsed.success ? await confirmEmailWithToken(parsed.data.token) : 'invalid'
+    if (outcome === 'invalid') {
+      res.status(400).json({
+        code: 'TOKEN_INVALID',
+        error: 'El enlace no es válido o ha caducado. Entra en Mimoia y pulsa «Reenviar» en el aviso del menú.',
+      })
+      return
+    }
+    res.json({ status: outcome })
+  } catch (err) {
+    console.error('Confirm email error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// POST /auth/confirm-email/resend (auth) — «Reenviar» in the /menu notice.
+// Sends only the confirmation email; nothing when already confirmed.
+const resendLimiter = rateLimit({
+  max: 5,
+  windowMs: 60 * 60 * 1000, // 5 per IP per hour
+  message: 'Ya te hemos mandado varios. Mira en la carpeta de spam o espera un rato.',
+})
+
+router.post('/auth/confirm-email/resend', authMiddleware, resendLimiter, async (req: AuthRequest, res) => {
+  try {
+    const [u] = await db
+      .select({ id: users.id, email: users.email, confirmedAt: users.emailConfirmedAt })
+      .from(users)
+      .where(eq(users.id, req.userId!))
+      .limit(1)
+    if (!u) {
+      res.status(404).json({ error: 'User not found' })
+      return
+    }
+    if (u.confirmedAt) {
+      res.json({ status: 'already' })
+      return
+    }
+    const confirmUrl = confirmEmailUrl(env.WEB_PUBLIC_URL, confirmEmailToken(u.id, u.email))
+    const r = await sendEmail(confirmEmailEmail({ email: u.email, confirmUrl, publicUrl: env.WEB_PUBLIC_URL }))
+    console.log(`[account-mail] confirm email to ${maskEmail(u.email)}: ${r.status}`)
+    res.json({ status: r.status })
+  } catch (err) {
+    console.error('Resend confirm email error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

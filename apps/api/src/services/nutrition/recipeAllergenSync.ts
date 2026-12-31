@@ -61,7 +61,7 @@ export function allergenTagsChanged(
  */
 export function compareRecipeAllergens(
   rows: Array<{ id: string; allergens: string[] | null; ingredientIds: string[] }>,
-  catalog: Map<string, { allergenTags?: string[] | null }>,
+  catalog: Map<string, { allergenTags?: string[] | null; name?: string }>,
 ): Array<{ id: string; stored: string[]; expected: string[]; differs: boolean }> {
   return rows.map((r) => {
     const stored = [...new Set(r.allergens ?? [])].sort()
@@ -87,18 +87,19 @@ async function loadComparison(db: DbOrTx, recipeIds?: string[]) {
   if (recipeRows.length === 0) return []
   const lines = await (recipeIds
     ? db
-        .select({ recipeId: recipeIngredients.recipeId, ingredientId: recipeIngredients.ingredientId, allergenTags: ingredients.allergenTags })
+        .select({ recipeId: recipeIngredients.recipeId, ingredientId: recipeIngredients.ingredientId, allergenTags: ingredients.allergenTags, ingredientName: ingredients.name })
         .from(recipeIngredients)
         .innerJoin(ingredients, eq(ingredients.id, recipeIngredients.ingredientId))
         .where(inArray(recipeIngredients.recipeId, recipeIds))
     : db
-        .select({ recipeId: recipeIngredients.recipeId, ingredientId: recipeIngredients.ingredientId, allergenTags: ingredients.allergenTags })
+        .select({ recipeId: recipeIngredients.recipeId, ingredientId: recipeIngredients.ingredientId, allergenTags: ingredients.allergenTags, ingredientName: ingredients.name })
         .from(recipeIngredients)
         .innerJoin(ingredients, eq(ingredients.id, recipeIngredients.ingredientId)))
-  const catalog = new Map<string, { allergenTags?: string[] | null }>()
+  // PRO-1574: with the name, as `persistRecipe` computes it (stale «sin lactosa» tags read `leche`).
+  const catalog = new Map<string, { allergenTags?: string[] | null; name?: string }>()
   const perRecipe = new Map<string, string[]>()
   for (const l of lines) {
-    catalog.set(l.ingredientId, { allergenTags: l.allergenTags })
+    catalog.set(l.ingredientId, { allergenTags: l.allergenTags, name: l.ingredientName })
     const ids = perRecipe.get(l.recipeId) ?? []
     ids.push(l.ingredientId)
     perRecipe.set(l.recipeId, ids)

@@ -1,7 +1,7 @@
 /**
  * PRO-32 — the recipe detail says what is estimated: servings the importer
  * guessed carry «Estimado», an ingredient without an amount reads «cantidad
- * sin indicar» (never «0 g»), the Nutrición tab says it is an estimate and
+ * sin indicar» (never «0 g»), «Nutrición por ración» says it is an estimate and
  * not medical advice, and «Ver fuente» stays under the title.
  * Mobile, 390×844.
  */
@@ -73,9 +73,8 @@ test('recipe detail: «Estimado», «cantidad sin indicar» and the nutrition no
   await expect(ingPanel.getByText(/^0 g$/)).toHaveCount(0)
 
   // Nutrición: the estimate / not-medical-advice line.
-  const tablist = page.getByRole('tablist', { name: /secciones de la receta/i })
-  await tablist.getByRole('tab', { name: /^nutrición$/i }).click()
-  const nutPanel = page.getByRole('tabpanel', { name: /nutrición/i })
+  const nutPanel = page.getByTestId('recipe-nutrition')
+  await nutPanel.getByText('Nutrición por ración').click()
   await expect(nutPanel.getByTestId('nutrition-estimate-note')).toHaveText(
     'Estimación a partir de los ingredientes; no es consejo médico.',
   )

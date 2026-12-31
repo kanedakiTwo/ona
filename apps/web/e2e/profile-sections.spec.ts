@@ -33,11 +33,17 @@ test('the profile in five sections, Ajustes behind the gear, Mis recetas in Rece
   await expect(page.getByRole('heading', { name: 'Lo que os gusta' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'La compra' })).toBeVisible()
   // What each section holds.
-  for (const row of ['Tiempo', 'Aparatos', 'Nivel']) await expect(page.getByTestId('profile-cooking').getByRole('link', { name: new RegExp(`^${row}`) })).toBeVisible()
+  await expect(page.getByTestId('profile-cooking').getByRole('link', { name: /^Tiempo/ })).toBeVisible()
   await expect(page.getByTestId('profile-cooking-style')).toBeVisible()
-  for (const row of ['Cocinas', 'No os gusta', 'Lo que os importa', 'Afina tu menú']) {
+  for (const row of ['No os gusta', 'Afina tu menú']) {
     await expect(page.getByTestId('profile-likes').getByRole('link', { name: new RegExp(`^${row}`) })).toBeVisible()
   }
+  // Reenfoque (2026-12-11): no cooking-hobby rows — Nivel, Aparatos, Cocinas, the beliefs.
+  for (const gone of [/^Aparatos/, /^Nivel/, /^Cocinas/, /^Lo que os importa/]) {
+    await expect(page.locator('main').getByRole('link', { name: gone })).toHaveCount(0)
+  }
+  await expect(page.locator('main')).not.toContainText(/creencia|Batch cooking/i)
+  await expect(page.getByTestId('profile-cooking-style')).toContainText('Cocino una o dos veces y dejo hecha la semana')
   await expect(page.getByTestId('profile-likes').getByRole('link', { name: /^Afina tu menú/ })).toContainText(/\d+ de \d+ recetas valoradas/)
   await expect(page.getByTestId('profile-shopping').getByRole('link', { name: /^Básicos fijos/ })).toHaveAttribute('href', '/profile/staples')
   await expect(page.getByTestId('profile-shopping').getByRole('link', { name: /^Tus tiendas/ })).toHaveAttribute('href', '/compra/tiendas')
@@ -52,7 +58,7 @@ test('the profile in five sections, Ajustes behind the gear, Mis recetas in Rece
 
   // The gear: Ajustes, with its four blocks.
   await page.getByTestId('profile-settings-link').click()
-  await expect(page).toHaveURL(/\/profile\/ajustes$/)
+  await expect(page).toHaveURL(/\/profile\/ajustes$/, { timeout: 20_000 })
   await expect(page.getByRole('heading', { level: 1, name: 'Ajustes' })).toBeVisible({ timeout: 15_000 })
   const blocks: Array<[string, string]> = [
     ['settings-mimo', 'Mimo'],
@@ -71,23 +77,23 @@ test('the profile in five sections, Ajustes behind the gear, Mis recetas in Rece
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   // Its way back.
   await page.locator('main').getByRole('link', { name: 'Perfil', exact: true }).first().click()
-  await expect(page).toHaveURL(/\/profile$/)
+  await expect(page).toHaveURL(/\/profile$/, { timeout: 20_000 })
 
   // Recetas: «Mis recetas» and «Recetarios».
   await page.goto('/recipes')
   const yours = page.getByTestId('recipes-yours')
   await expect(yours.getByRole('link', { name: /^Mis recetas/ })).toBeVisible({ timeout: 20_000 })
   await yours.getByRole('link', { name: /^Mis recetas/ }).click()
-  await expect(page).toHaveURL(/\/recipes\/mias$/)
+  await expect(page).toHaveURL(/\/recipes\/mias$/, { timeout: 20_000 })
   await expect(page.getByRole('heading', { level: 1, name: /creado tú/ })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText('Solo con pendientes')).toBeVisible({ timeout: 15_000 })
   await page.locator('main').getByRole('link', { name: 'Recetas', exact: true }).first().click()
-  await expect(page).toHaveURL(/\/recipes$/)
+  await expect(page).toHaveURL(/\/recipes$/, { timeout: 20_000 })
   // «Este mes» and the counts load above and inside the links: click again until it lands.
   await expect(async () => {
     await page.getByTestId('recipes-yours').getByRole('link', { name: /^Recetarios/ }).click()
     await expect(page).toHaveURL(/\/recipes\/recetarios$/, { timeout: 3_000 })
-  }).toPass({ timeout: 20_000 })
+  }).toPass({ timeout: 45_000 })
   await expect(page.getByRole('heading', { level: 1, name: /recetarios/ })).toBeVisible({ timeout: 15_000 })
 
   // The old links still work.

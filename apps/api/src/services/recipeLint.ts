@@ -4,7 +4,7 @@
  * Used by:
  *   - the recipe save endpoint (POST/PUT /recipes)
  *   - the photo-extraction pipeline (POST /recipes/extract-from-image)
- *   - the LLM seed regeneration script (apps/api/scripts/regenerateRecipes.ts)
+ *   - the apply step of the seed regeneration (apps/api/scripts/applyRegeneratedRecipes.ts)
  *
  * The validator is **pure**: it does not touch the DB. The caller is expected
  * to query the ingredient catalog and pass it in via {@link LintOptions}.
@@ -25,8 +25,9 @@ import {
 import { INGREDIENT_RANGES, globalCeiling, type QuantityRange } from './recipeLint.ranges.js'
 import { shoppabilityIssues } from './recipeShoppability.js'
 import { cookingMediumFactor } from './nutrition/cookingMedium.js'
-import { noteStartsWithNumber } from '@ona/shared'
+import { EVERYDAY_WORK_MINUTES, noteStartsWithNumber, recipeActiveMinutes } from '@ona/shared'
 import { DIET_CATEGORY_LABEL, nameHasTerm, unlistedDietMentions } from './stepDietMentions.js'
+import { isDayBeforeWait } from './recipeWaitTime.js'
 
 // ─── Public types ────────────────────────────────────────────────
 
@@ -62,6 +63,12 @@ export interface RecipeInput {
   servings?: number | null
   prepTime?: number | null
   cookTime?: number | null
+  /** D-1028: hands-on minutes (else `prepTime`) for LONG_WORK_NO_MORE_TIME. */
+  activeTime?: number | null
+  /** D-1028: «Y si tienes más tiempo…». */
+  moreTime?: string | null
+  /** `weekends_only` recipes are for a calm day: no LONG_WORK_NO_MORE_TIME. */
+  frequency?: string | null
   difficulty?: Difficulty
   meals?: Meal[]
   seasons?: Season[]
@@ -87,6 +94,8 @@ export interface LintOptions {
   ingredientCatalog: CatalogIngredient[]
   /** When true, suppresses QUANTITY_OUT_OF_RANGE errors. Other rules are unaffected. */
   force?: boolean
+  /** D-1028: a catalogue recipe (no author): Cocina's identity checks apply (warnings only). */
+  catalog?: boolean
 }
 
 export interface LintIssue {
@@ -261,6 +270,12 @@ function stepMentionsIngredient(
   cat: CatalogIndex['rows'][number],
 ): boolean {
   if (cat.normName.length === 0) return false
+  // «Salpimentar» names salt and pepper at once, and «sazonar» the salt (24-nov:
+  // a home recipe with «Salpimentar al gusto» got «"sal" no se menciona en
+  // ningún paso» and the same for its pepper).
+  const seasoned = cat.nameTokens[0]
+  if ((seasoned === 'sal' || seasoned === 'pimienta') && textTokens.some((t) => t.startsWith('salpim'))) return true
+  if (seasoned === 'sal' && textTokens.some((t) => t.startsWith('sazon'))) return true
   // Full-name substring at word boundaries (cheap and precise; avoids "sal"
   // matching inside "saltea")
   if (cat.nameTokens.length >= 2 && containsWholePhrase(fullNormalizedText, cat.normName)) return true
@@ -288,6 +303,18 @@ function stepMentionsIngredient(
     const [a, b] = cat.nameTokens
     for (let i = 0; i < textTokens.length - 1; i++) {
       if (isFuzzyMatch(textTokens[i], a) && isFuzzyMatch(textTokens[i + 1], b)) return true
+    }
+  }
+
+  // PRO-1543: «lomos de merluza sin piel» with «quita las espinas a la
+  // merluza», «salsa de soja» with «un chorrito de soja», «pasta de tomate»
+  // with «el tomate concentrado»: the word after «de» says what it is.
+  const de = cat.words.findIndex((w) => w === 'de' || w === 'del')
+  const what = de > 0 ? cat.words[de + 1] : undefined
+  if (what && isContentToken(what)) {
+    const whatStem = stem(what)
+    for (let i = 0; i < textTokens.length; i++) {
+      if (isFuzzyMatch(textTokens[i], what) || isFuzzyMatch(textStems[i], whatStem)) return true
     }
   }
   return false
@@ -441,6 +468,19 @@ function qualifiesListedIngredient(w: string[], i: number, lex: RecipeLexicon): 
   return i >= 2 && (prep === 'de' || prep === 'del') && hasSameWord(lex.heads, w[i - 2])
 }
 
+/**
+ * PRO-1543: «el tomate triturado, sin azúcar y sin sal», «sin la piel», «sin
+ * restos de pan»: what the step keeps out isn't an ingredient it uses.
+ */
+const WITHOUT_FILLER = new Set(['el', 'la', 'los', 'las', 'su', 'sus', 'nada', 'de', 'del', 'restos', 'rastro', 'trazas'])
+function keptOut(w: string[], i: number): boolean {
+  for (let j = i - 1; j >= 0 && j >= i - 4; j--) {
+    if (w[j] === 'sin') return true
+    if (!WITHOUT_FILLER.has(w[j])) return false
+  }
+  return false
+}
+
 /** Does the step (its words) name this catalog ingredient, read strictly? */
 function mentionsUnlistedIngredient(w: string[], cat: IndexedCatalogRow, lex: RecipeLexicon): boolean {
   const n = cat.words
@@ -450,6 +490,7 @@ function mentionsUnlistedIngredient(w: string[], cat: IndexedCatalogRow, lex: Re
       if (!sameWord(w[i + k], n[k])) continue outer
     }
     if (qualifiesListedIngredient(w, i, lex)) continue
+    if (keptOut(w, i)) continue
     if (n.length > 1 || readsAsIngredient(n[0], w, i)) return true
   }
   return false
@@ -485,6 +526,28 @@ function explainedByRecipe(cat: IndexedCatalogRow, lex: RecipeLexicon): boolean 
   }
   const members = FAMILY_MEMBERS[cat.normName]
   return !!members && members.some(m => hasSameWord(lex.words, m))
+}
+
+/**
+ * PRO-1543 (the quinoa bowl, 2026-12-25): «Prepara la salsa teriyaki
+ * mezclando la soja, la miel y el jengibre» makes the sauce from listed
+ * ingredients; it isn't one to buy, in that step or the ones after.
+ */
+const MADE_IN_RECIPE = new Set(['salsa', 'alino', 'vinagreta', 'marinada', 'adobo', 'mayonesa', 'alioli', 'pesto', 'glaseado'])
+/** «prepara / haz / mezcla / bate…», and «mezclando / batiendo…» after the name. */
+const MAKING_RE = /^(prepar|mezcl|haz$|hac|bat|emulsion|combin|junt|tritur|elabor)/
+const MAKING_GERUND_RE = /^(mezcl|bat|emulsion|combin|junt|tritur)iendo$|^(mezcl|emulsion|combin|junt|tritur)ando$/
+function madeInStep(w: string[], cat: IndexedCatalogRow): boolean {
+  const n = cat.words
+  if (!MADE_IN_RECIPE.has(n[0])) return false
+  outer: for (let i = 0; i + n.length <= w.length; i++) {
+    for (let k = 0; k < n.length; k++) {
+      if (!sameWord(w[i + k], n[k])) continue outer
+    }
+    if (w.slice(Math.max(0, i - 3), i).some((x) => MAKING_RE.test(x))) return true
+    if (MAKING_GERUND_RE.test(w[i + n.length] ?? '')) return true
+  }
+  return false
 }
 
 /** Spanish stop words / articles / prepositions that can't be a head noun. */
@@ -606,6 +669,7 @@ export function lintRecipe(recipe: RecipeInput, opts: LintOptions): LintResult {
   // pull in every "aceite de X"). Error when one is not in this recipe (by
   // ingredientId), not in step.ingredientRefs (row id → catalog id) and not
   // accounted for by the recipe's own names.
+  const madeSoFar = new Set<string>()
   steps.forEach((step, i) => {
     const data = stepData[i]
     if (!data) return
@@ -619,6 +683,11 @@ export function lintRecipe(recipe: RecipeInput, opts: LintOptions): LintResult {
       if (refsCatalogIds.has(cat.row.id)) continue
       if (!mentionsUnlistedIngredient(data.words, cat, lexicon)) continue
       if (explainedByRecipe(cat, lexicon)) continue
+      if (madeSoFar.has(cat.row.id)) continue
+      if (madeInStep(data.words, cat)) {
+        madeSoFar.add(cat.row.id)
+        continue
+      }
       errors.push({
         code: 'STEP_INGREDIENT_NOT_LISTED',
         message: `El paso ${i + 1} menciona "${cat.row.name}" pero no aparece en los ingredientes ni está vinculado.`,
@@ -636,7 +705,7 @@ export function lintRecipe(recipe: RecipeInput, opts: LintOptions): LintResult {
     const listedNames = ingredients
       .map(ing => catalog.byId.get(ing.ingredientId)?.name)
       .filter((n): n is string => !!n)
-    for (const m of unlistedDietMentions(steps.map(s => s.text ?? ''), listedNames)) {
+    for (const m of unlistedDietMentions(steps.map(s => s.text ?? ''), listedNames, recipe.name)) {
       const path = `steps[${m.step}].text`
       const already = errors.some(e =>
         e.code === 'STEP_INGREDIENT_NOT_LISTED' && e.path === path &&
@@ -690,6 +759,9 @@ export function lintRecipe(recipe: RecipeInput, opts: LintOptions): LintResult {
   if (recipe.servings && recipe.servings >= 1) {
     ingredients.forEach((ing, i) => {
       if (!ML_OR_G.has(ing.unit)) return
+      // No amount given («mantequilla al gusto» comes in as 0 g): nothing to
+      // measure against the range (24-nov: «0 g por ración, fuera del rango razonable»).
+      if (!(ing.quantity > 0)) return
       const cat = catalog.byId.get(ing.ingredientId)
       // Frying/confit fat: the range applies to what is eaten, not to the pan,
       // and only its ceiling (a small fry absorbs less than the usual minimum).
@@ -703,7 +775,8 @@ export function lintRecipe(recipe: RecipeInput, opts: LintOptions): LintResult {
           const label = cat?.name ?? `ingrediente #${i + 1}`
           errors.push({
             code: 'QUANTITY_OUT_OF_RANGE',
-            message: `La cantidad de "${label}" (${perServing.toFixed(0)} ${ing.unit} por ración${medium < 1 ? ', lo que absorbe la fritura' : ''}) está fuera del rango razonable (${min}-${max} ${ing.unit}).`,
+            // PRO-1543: «rango razonable» read as «lo he roto» (Carmen, 2026-12-28).
+            message: `Hay ${perServing.toFixed(0)} ${ing.unit} de "${label}" por ración${medium < 1 ? ' (lo que absorbe la fritura)' : ''} y lo normal es entre ${min} y ${max} ${ing.unit}: revisa la cantidad; si es la que quieres, está bien así.`,
             path: `ingredients[${i}]`,
           })
         }
@@ -725,14 +798,17 @@ export function lintRecipe(recipe: RecipeInput, opts: LintOptions): LintResult {
     })
   })
 
-  // 9. TIME_INCONSISTENT
+  // 9. TIME_INCONSISTENT — a wait of the day before (soak, marinade…) is
+  // not part of prep+cook (PRO-402), so it doesn't count in the sum.
   if (
     recipe.prepTime != null &&
     recipe.cookTime != null &&
     steps.length > 0 &&
     steps.every(s => s.durationMin != null)
   ) {
-    const sum = steps.reduce((acc, s) => acc + (s.durationMin ?? 0), 0)
+    const sum = steps
+      .filter(s => !isDayBeforeWait({ text: s.text ?? '', durationMin: s.durationMin, technique: s.technique }))
+      .reduce((acc, s) => acc + (s.durationMin ?? 0), 0)
     const budget = recipe.prepTime + recipe.cookTime
     if (sum > budget * 1.2) {
       errors.push({
@@ -832,6 +908,20 @@ export function lintRecipe(recipe: RecipeInput, opts: LintOptions): LintResult {
     named.map(({ ing, cat }) => ({ name: cat.name, quantity: ing.quantity, unit: ing.unit, note: ing.note, optional: ing.optional })),
   )) {
     warnings.push({ code: issue.code, message: issue.message, path: `ingredients[${named[issue.index].i}]` })
+  }
+
+  // LONG_WORK_NO_MORE_TIME (D-1028, catalogue only, never blocks): an
+  // everyday lunch or dinner that asks for more than 30 min of work needs its
+  // quick version, with the long one told in «Y si tienes más tiempo…».
+  if (opts.catalog && recipe.frequency !== 'weekends_only' && (recipe.meals ?? []).some((m) => m === 'lunch' || m === 'dinner')) {
+    const work = recipeActiveMinutes({ activeTime: recipe.activeTime, prepTime: recipe.prepTime })
+    if (work != null && work > EVERYDAY_WORK_MINUTES && !recipe.moreTime?.trim()) {
+      warnings.push({
+        code: 'LONG_WORK_NO_MORE_TIME',
+        message: `Pide ${work} min de trabajo y no tiene «Y si tienes más tiempo…». Si es de diario, haz su versión rápida (${EVERYDAY_WORK_MINUTES} min de trabajo como mucho) y cuenta ahí la larga.`,
+        path: 'moreTime',
+      })
+    }
   }
 
   // NO_EQUIPMENT

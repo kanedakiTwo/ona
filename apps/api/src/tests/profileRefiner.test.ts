@@ -224,6 +224,11 @@ describe('qué hogares se procesan', () => {
     expect(refinerEligibility({ now: AFTER_LAUNCH, subscriptionStatus: 'canceled', ownerSuspended: false })).toEqual({ ok: false, reason: 'not_subscribed' })
     expect(refinerEligibility({ now: AFTER_LAUNCH, subscriptionStatus: 'trialing', ownerSuspended: false })).toEqual({ ok: true })
     expect(refinerEligibility({ now: AFTER_LAUNCH, subscriptionStatus: 'active', ownerSuspended: false })).toEqual({ ok: true })
+    // The 14-day trial without a card has no subscription: in trial it counts, after it (Gratis) it doesn't.
+    expect(refinerEligibility({ now: AFTER_LAUNCH, subscriptionStatus: null, ownerSuspended: false, householdCreatedAt: AFTER_LAUNCH })).toEqual({ ok: true })
+    expect(refinerEligibility({ now: new Date(AFTER_LAUNCH.getTime() + 40 * 86_400_000), subscriptionStatus: null, ownerSuspended: false, householdCreatedAt: AFTER_LAUNCH })).toEqual({ ok: false, reason: 'not_subscribed' })
+    // A creator's link: 28 days.
+    expect(refinerEligibility({ now: new Date(AFTER_LAUNCH.getTime() + 20 * 86_400_000), subscriptionStatus: null, ownerSuspended: false, householdCreatedAt: AFTER_LAUNCH, trialDays: 28 })).toEqual({ ok: true })
   })
 })
 

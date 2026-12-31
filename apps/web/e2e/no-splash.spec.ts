@@ -64,12 +64,12 @@ test.beforeEach(async ({ page }) => {
 test('the landing paints its hero right away, with no splash on top', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' })
 
-  const hero = page.getByRole('heading', { name: /es decidir/i })
+  const hero = page.getByRole('heading', { name: /para comer bien/i })
   await expect(hero).toBeVisible()
   // The hero's entrance animation runs once React has hydrated (motion
   // server-renders it at opacity 0). The old splash mounted at that same
   // moment and sat on top for ~2.4 s.
-  const lastLine = page.getByText('Es decidir.')
+  const lastLine = page.getByText('en casa.', { exact: true })
   await expect
     .poll(() => lastLine.evaluate((el) => getComputedStyle(el).opacity), { timeout: 20_000 })
     .toBe('1')
@@ -79,17 +79,12 @@ test('the landing paints its hero right away, with no splash on top', async ({ p
 })
 
 test('moving between app tabs keeps the nav on screen: no full-screen loader', async ({ page }) => {
-  await registerFreshUser(page)
-  await completeOnboarding(page)
-
-  const recetas = page
-    .getByRole('navigation')
-    .getByRole('link', { name: 'Recetas', exact: true })
-  await expect(recetas).toBeVisible({ timeout: 20_000 })
-
   // The route's loading state is on screen while the page's JS chunk loads.
   // Hold that chunk so it stays up long enough to inspect, however fast the
   // server is (`next dev`: app/recipes/page.js, build: page-<hash>.js).
+  // Held from the start: the compiled web prefetches the nav's links, chunk
+  // included, as soon as they show (PRO-1408), and a chunk already loaded
+  // made the tab change instant, with no loading state to look at.
   let release!: () => void
   const held = new Promise<void>((resolve) => {
     release = resolve
@@ -98,6 +93,14 @@ test('moving between app tabs keeps the nav on screen: no full-screen loader', a
     await held
     await route.continue()
   })
+
+  await registerFreshUser(page)
+  await completeOnboarding(page)
+
+  const recetas = page
+    .getByRole('navigation')
+    .getByRole('link', { name: 'Recetas', exact: true })
+  await expect(recetas).toBeVisible({ timeout: 20_000 })
 
   // Only judge the navigation itself (the first test covers the full load).
   await page.evaluate(() => {

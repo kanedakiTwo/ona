@@ -1,7 +1,7 @@
 /**
  * Smoke (real Postgres) for PRO-334, the Sean Ellis survey: the store's SQL
  * (sign-up age, menu, active days, children, housemates, WhatsApp) and once
- * per person (claim and answer).
+ * per person (claim and answer), also per WhatsApp number (PRO-1322).
  *
  *   API_URL=… DATABASE_URL=… pnpm --filter @ona/api exec vitest run src/tests/seanEllisSurvey.smoke.ts
  */
@@ -9,8 +9,8 @@ import { describe, expect, it } from 'vitest'
 import { and, eq } from 'drizzle-orm'
 import { reachable } from './smokeEnv.js'
 import { db } from '../db/connection.js'
-import { householdMembers, households, menus, usageEvents, userFeedback, users, whatsappLinks } from '../db/schema.js'
-import { SEAN_ELLIS_TAG, createDbSeanEllisStore, seanEllisChannel } from '../services/seanEllisSurvey.js'
+import { householdMembers, households, menus, usageEvents, userFeedback, users, whatsappLinks, whatsappMessages } from '../db/schema.js'
+import { SEAN_ELLIS_TAG, SEAN_ELLIS_WHATSAPP, createDbSeanEllisStore, seanEllisChannel } from '../services/seanEllisSurvey.js'
 
 const tag = `se${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 const DAY = 24 * 60 * 60 * 1000
@@ -67,5 +67,30 @@ describe.skipIf(!reachable)('encuesta de Sean Ellis (PRO-334)', () => {
       .from(userFeedback)
       .where(and(eq(userFeedback.userId, web), eq(userFeedback.tag, SEAN_ELLIS_TAG)))
     expect(rows).toEqual([{ tag: 'sean_ellis', answer: 'muy', channel: 'app' }])
+  })
+
+  it('PRO-1322: never again to a WhatsApp number that answered it or got it from another account', async () => {
+    const store = createDbSeanEllisStore(db)
+    const channel = async (id: string) => seanEllisChannel((await store.load(id, NOW))!, RULES)
+    const phoneOf = async (id: string) => (await db.select({ phone: whatsappLinks.phone }).from(whatsappLinks).where(eq(whatsappLinks.userId, id)))[0].phone
+
+    // An answer saved without the stamp: not asked, and the stamp is not claimed.
+    const saved = await person({ inboundHoursAgo: 1 })
+    await db.insert(userFeedback).values({ userId: saved, channel: 'chat', text: 'Muy decepcionado/a', tag: SEAN_ELLIS_TAG, answer: 'muy' })
+    expect(await channel(saved)).toBeNull()
+    expect(await store.claim(saved, NOW)).toBe(false)
+
+    // The same number answered it from an older account.
+    const old = await person()
+    await db.insert(userFeedback).values({ userId: old, channel: 'whatsapp', text: '1', tag: SEAN_ELLIS_TAG, answer: 'muy' })
+    const relinked = await person({ inboundHoursAgo: 1 })
+    await db.insert(whatsappMessages).values({ phone: await phoneOf(relinked), userId: old, direction: 'in', kind: 'text', body: '1', status: 'processed' })
+    expect(await channel(relinked)).toBeNull()
+
+    // The same number already got the question (another account), unanswered.
+    const sent = await person({ inboundHoursAgo: 1 })
+    expect(await channel(sent)).toBe('whatsapp')
+    await db.insert(whatsappMessages).values({ phone: await phoneOf(sent), userId: null, direction: 'out', kind: 'survey', body: SEAN_ELLIS_WHATSAPP, status: 'sent' })
+    expect(await channel(sent)).toBeNull()
   })
 })

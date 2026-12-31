@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api"
 import { enqueue } from "@/lib/pwa/offlineQueue"
+import { isOffline } from "@/lib/pwa/network"
 import { dishKey, slotKey, type MenuFit, type WeekPlan, type WeekTypeOption } from "@ona/shared"
 import { NO_RECIPE_OF_TYPE, regenerateDishBody, regenerateMealBody, type WeekTypeApplied } from "@/lib/mealSheet"
 import {
@@ -47,6 +48,8 @@ interface Menu {
   skippedDays: number[]
   /** «Cuánto ha acertado» (PRO-155): set when the week was generated; null without it. */
   fit?: MenuFit | null
+  /** 2026-12-09: a week with no dishes that never had any nor was generated (the page fills it with the semana tipo). */
+  neverFilled?: boolean
   createdAt: string
 }
 
@@ -216,7 +219,9 @@ export function useGenerateMenu() {
      *  (`dishes: []`). Powers "Vaciar semana" + "Empezar de cero". */
     // PRO-377: `onlyFavorites` («Rehacer la semana con mis favoritas»); the
     // answer says how many dishes are not favourites (`favoritesShort`).
-    mutationFn: (params: { userId: string; weekStart: string; empty?: boolean; force?: boolean; weekPlan?: WeekPlan; onlyFavorites?: boolean }) =>
+    // 2026-12-09: `auto` — the page opened a week nobody filled and fills it with the semana tipo.
+    // `repertoireRedo` — «¿Rehago la semana que viene con vuestros platos?» after the cards (/repertorio).
+    mutationFn: (params: { userId: string; weekStart: string; empty?: boolean; force?: boolean; weekPlan?: WeekPlan; onlyFavorites?: boolean; auto?: boolean; repertoireRedo?: "menu" | "mas" }) =>
       api.post<Menu & { favoritesShort?: number }>("/menu/generate", params),
     onError: (err) => {
       // 409 MENU_NOT_EMPTY: the week has dishes we didn't know about (an
@@ -255,7 +260,7 @@ export function useRegenerateMeal() {
     }) => {
       const url = `/menu/${params.menuId}/day/${params.day}/meal/${params.meal}`
 
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
+      if (await isOffline()) {
         await enqueue({
           id: crypto.randomUUID(),
           url,
@@ -470,6 +475,26 @@ export function useMarkLeftover() {
  * matching `useUnskipDay` only removes the flag — it does NOT auto-refill,
  * the user adds slots back manually or regenerates.
  */
+/**
+ * 2026-12-09 · «¿Algo distinto esta semana?» over a week already made: the
+ * meals out and the days with guests, in one change (`POST /menu/:id/week-plan`).
+ * Every other dish stays; the list follows.
+ */
+export function useAdjustWeek() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    ...MENU_CHANGE,
+    ...queueOnly(queryClient),
+    mutationFn: queued(async (params: { menuId: string; weekPlan: Pick<WeekPlan, "mealsOut" | "guests"> }) => {
+      return api.post<Menu>(`/menu/${params.menuId}/week-plan`, { weekPlan: params.weekPlan }, changeOpts())
+    }),
+    onSuccess: (data) => {
+      settleMenu(queryClient, data)
+      queryClient.invalidateQueries({ queryKey: ["shopping-list"] })
+    },
+  })
+}
+
 export function useSkipDay() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -504,7 +529,7 @@ export function useLockMeal() {
       const url = `/menu/${params.menuId}/day/${params.day}/meal/${params.meal}/lock`
       const body = { locked: params.locked }
 
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
+      if (await isOffline()) {
         await enqueue({
           id: crypto.randomUUID(),
           url,
@@ -649,7 +674,7 @@ export function usePatchDish() {
     ...MENU_CHANGE,
     ...optimistic(
       queryClient,
-      (m, v: { day: number; meal: string; position: number; patch: { text?: string; newPosition?: number; variant?: 'planned' | 'freezer' | 'cooked' } }) =>
+      (m, v: { day: number; meal: string; position: number; patch: { text?: string; newPosition?: number; variant?: 'planned' | 'freezer' | 'cooked'; batchDate?: string | null } }) =>
         patchDishIn(m, v.day, v.meal, v.position, v.patch),
       (m, v) => ({ expect: dishKey(m.days[v.day]?.[v.meal]?.dishes?.[v.position]) }),
     ),
@@ -658,7 +683,7 @@ export function usePatchDish() {
       day: number
       meal: string
       position: number
-      patch: { text?: string; newPosition?: number; course?: string | null; variant?: 'planned' | 'freezer' | 'cooked' }
+      patch: { text?: string; newPosition?: number; course?: string | null; variant?: 'planned' | 'freezer' | 'cooked'; batchDate?: string | null }
     }, expect) => {
       const url = `/menu/${params.menuId}/day/${params.day}/meal/${params.meal}/dish/${params.position}`
       return api.patch<Menu>(url, { ...params.patch, ...expect }, changeOpts())

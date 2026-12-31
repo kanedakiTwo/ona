@@ -24,9 +24,6 @@ test('an ingredient that does not exist: «nuevo», then save the recipe without
   const name = `wakame${Date.now().toString(36)}`
   await page.goto('/recipes/new')
   await page.locator('input[placeholder*="Tortilla" i]').fill('Ensalada de kombu de prueba')
-  await page.locator('input[placeholder="30"]').fill('10')
-  await page.getByRole('button', { name: /comida/i }).first().click()
-  await page.getByRole('button', { name: /primavera/i }).first().click()
 
   await page.locator('#recipe-ingredients').fill(`20 g de ${name}`)
   const line = page.getByTestId('ingredient-line').first()
@@ -36,11 +33,11 @@ test('an ingredient that does not exist: «nuevo», then save the recipe without
   await page.locator('#recipe-steps').fill(`Corta el ${name} en tiras finas.`)
 
   await Promise.all([
-    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\/edit/, { timeout: 40_000 }),
-    page.getByRole('button', { name: /^crear receta$/i }).click(),
+    page.waitForURL(/\/recipes\/[0-9a-f-]{36}\?creada=1/, { timeout: 40_000 }),
+    page.getByRole('button', { name: /^guardar receta$/i }).click(),
   ])
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  const recipeId = page.url().match(/\/recipes\/([0-9a-f-]{36})\/edit/)![1]
+  const recipeId = page.url().match(/\/recipes\/([0-9a-f-]{36})/)![1]
 
   // The row exists with its own name, and the recipe uses it.
   const found: Array<{ id: string; name: string }> = await (

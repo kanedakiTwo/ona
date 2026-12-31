@@ -1,5 +1,5 @@
 import { eq, inArray } from 'drizzle-orm'
-import { isBaseRecipe, type Course } from '@ona/shared'
+import { isBaseRecipe, isSideRecipe, type Course } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { recipes, recipeIngredients, recipeSteps, ingredients } from '../db/schema.js'
 import { visibleAuthorIds, visibleRecipeWhere } from './recipeVisibility.js'
@@ -11,6 +11,7 @@ import { unlistedDietMentions } from './stepDietMentions.js'
 import { loadDishDislikeOverrides } from './dishDislikes.js'
 import { dishTypesOf } from './dishTypes.js'
 import { notForBabies } from './undercookedRecipes.js'
+import { babyFlagsOf } from './assistant/babyMenuSkills.js'
 
 /**
  * The two CPU-heavy reads of every recipe — what its steps name that the
@@ -39,12 +40,13 @@ export function derivedRecipeReads(
   audit: Parameters<typeof catalogAuditIssuesFor>[1],
   auditOptions: Parameters<typeof catalogAuditIssuesFor>[2],
 ) {
-  const mentionsKey = JSON.stringify([steps, ingredientNames])
+  const name = audit?.name ?? null
+  const mentionsKey = JSON.stringify([steps, ingredientNames, name])
   let mentions = mentionsMemo.get(id)
   if (!mentions || mentions.key !== mentionsKey) {
     mentions = {
       key: mentionsKey,
-      value: unlistedDietMentions(steps, ingredientNames).map(({ term, category }) => ({ term, category })),
+      value: unlistedDietMentions(steps, ingredientNames, name).map(({ term, category }) => ({ term, category })),
     }
     mentionsMemo.set(id, mentions)
   }
@@ -82,13 +84,19 @@ export type RecipeWithCourse = RecipeWithIngredients & { course: Course | null; 
  * the restriction check doesn't depend on a stale recipe-level union.
  * Retired catalogue recipes (PRO-140) are never picked or suggested, nor are
  * bases (PRO-373: sofrito, verduras asadas… are cooked for the dishes that
- * use them, never served as a dish).
+ * use them, never served as a dish) nor sides (PRO-1342: they come linked
+ * to a dish, «Acompáñalo con…»).
  * PRO-1181 (D-1009): with someone aged 0 to 2 in the ficha, no recipe with a
  * runny yolk or pink mince (`undercookedRecipes.ts`).
+ * PRO-1089: with someone who may be under 1 year old (0 to 2 with less than
+ * 12 months, or without the months), no recipe carrying something of the
+ * list that doesn't go in a baby's portion before the age of 1 (PRO-1035,
+ * `babyFlagsOf`: honey, soy, cured meat, strong salt, leafy greens, raw or
+ * marinated fish, whole nuts).
  */
 export async function loadMatchableRecipes(userId: string, db: any = defaultDb): Promise<RecipeWithCourse[]> {
   const visible = (await db.select().from(recipes).where(visibleRecipeWhere(await visibleAuthorIds(userId, db)))).filter(
-    (r: any) => !isRetiredRecipe(r) && !isBaseRecipe(r),
+    (r: any) => !isRetiredRecipe(r) && !isBaseRecipe(r) && !isSideRecipe(r),
   )
   if (visible.length === 0) return []
 
@@ -201,7 +209,16 @@ export async function loadMatchableRecipes(userId: string, db: any = defaultDb):
     return d
   }
 
-  return allRecipes.map((r: any) => ({
+  const forBabyUnderOne = (r: any) =>
+    babyFlagsOf({
+      name: r.name,
+      ingredientNames: (ingredientsByRecipe.get(r.id) ?? []).map((i) => i.ingredientName),
+      stepTexts: stepTexts(r.id),
+      saltG: typeof r.nutritionPerServing?.saltG === 'number' ? r.nutritionPerServing.saltG : null,
+    }).length === 0
+  const pool = ficha.babyUnderOne ? allRecipes.filter(forBabyUnderOne) : allRecipes
+
+  return pool.map((r: any) => ({
     id: r.id,
     name: r.name,
     authorId: r.authorId ?? null,
@@ -232,6 +249,8 @@ export async function loadMatchableRecipes(userId: string, db: any = defaultDb):
     dishTypes: r.dishTypes ?? dishTypesOf({ name: r.name, tags: r.tags, ingredients: ingredientsByRecipe.get(r.id) ?? [] }),
     nutritionPerServing: r.nutritionPerServing ?? null,
     servings: r.servings ?? null,
+    // How long it keeps cooked (PRO-1262: the batch week only cooks ahead what keeps).
+    fridgeDays: r.fridgeDays ?? null,
     ingredients: ingredientsByRecipe.get(r.id) ?? [],
     // PRO-346: meat, fish or allergens the steps name and the ingredients
     // don't (PRO-268's list for Cocina). The diet filter counts them as

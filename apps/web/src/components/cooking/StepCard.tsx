@@ -53,7 +53,7 @@ function resolveStepIngredients(
     out.push({
       id: ing.id,
       name: ing.ingredientName ? ingredientDisplayName(ing.ingredientName) : "Ingrediente",
-      quantity: formatQuantity(scaledQty, ing.unit),
+      quantity: ing.householdAmount ?? formatQuantity(scaledQty, ing.unit),
     })
   }
   return out

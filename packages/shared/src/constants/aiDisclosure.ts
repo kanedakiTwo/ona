@@ -16,6 +16,15 @@ export const AI_DISCLOSURE =
 export const AI_DISCLOSURE_FIRST_PERSON =
   'Soy un asistente de inteligencia artificial (IA): puedo equivocarme y no sustituyo a un profesional sanitario.'
 
+/**
+ * First person, without the health clause: the opening of Mimo's first
+ * message to someone back after 30 days (LEG-34 point b). Art. 50 only asks
+ * to say it is an AI; «no sustituyo a un profesional sanitario» goes where
+ * the talk is about health or eating well (the prompt's Salud rule), not in
+ * front of «apuntada la cena» (PRO-1329).
+ */
+export const AI_DISCLOSURE_RETURN = 'Soy un asistente de inteligencia artificial (IA): puedo equivocarme.'
+
 /** Short form for tight spaces where the full sentence doesn't fit (voice overlay). */
 export const AI_DISCLOSURE_SHORT = 'Estás hablando con una IA.'
 

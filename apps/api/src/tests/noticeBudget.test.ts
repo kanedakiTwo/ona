@@ -13,7 +13,7 @@ import {
   upcomingMoments,
   type BudgetState,
 } from '../services/notifications/budget.js'
-import { cookingReminderTimes } from '../services/notifications/budgetStore.js'
+import { cookingReminderTimes, dinnerCheckinTimes } from '../services/notifications/budgetStore.js'
 import { deliveryFor, mergeMessages, planProactive, type MadridParts } from '../services/whatsapp/proactive.js'
 import { mergeAlertPayloads, prepMomentDelivery } from '../services/notificationScheduler.js'
 import { momentDelivery } from '../services/whatsapp/outbound.js'
@@ -25,9 +25,11 @@ describe('priorities', () => {
     expect(WEEKLY_NOTICE_BUDGET).toBe(4)
     expect(noticePriority('prep_alerts')).toBe(1)
     expect(noticePriority('cooking_reminder')).toBe(1)
-    expect(noticePriority('weekly_nudge')).toBe(1) // PRO-1076
+    expect(noticePriority('weekly_autoplan')).toBe(1) // PRO-382, in the Sunday nudge's seat (PRO-1076)
+    expect(noticePriority('weekly_nudge')).toBe(3)
+    // Reenfoque (2026-12-11): «¿qué tal la cena?» goes ahead of the shopping list.
+    expect(noticePriority('dinner_checkin')).toBe(2)
     expect(noticePriority('shopping_reminder')).toBe(3)
-    expect(noticePriority('dinner_checkin')).toBe(4)
     expect(noticePriority('something_new')).toBe(4)
   })
 })
@@ -38,8 +40,8 @@ describe('planMoment', () => {
     expect(plan.send).toEqual([])
     expect(plan.counts).toBe(false)
     expect(logEntriesFor(plan, null)).toEqual([
+      { kind: 'dinner_checkin', priority: 2, outcome: 'descartado_tope', counted: false },
       { kind: 'shopping_reminder', priority: 3, outcome: 'descartado_tope', counted: false },
-      { kind: 'dinner_checkin', priority: 4, outcome: 'descartado_tope', counted: false },
     ])
   })
 
@@ -176,23 +178,25 @@ describe('prep alerts of one moment', () => {
     })
   })
 })
-describe('the Sunday nudge goes out (PRO-1076, D-146)', () => {
+describe('«la semana ya está hecha» goes out (PRO-382, in the seat PRO-1076 gave the Sunday nudge)', () => {
   const sunday = new Date('2026-10-25T17:30:00Z') // Sunday 18:30 Madrid
   // Three units spent this week; a cooking reminder is still known for tonight.
   const lastUnit = state({ used: 3, reservedP1: 1 })
 
-  it('with 4 units and a dinner_checkin pending, the weekly_nudge takes the last one', () => {
+  it('with 4 units and a dinner_checkin pending, the weekly_autoplan takes the last one', () => {
     expect(planMoment([{ kind: 'dinner_checkin' }], lastUnit).send).toHaveLength(0)
-    const plan = planMoment([{ kind: 'weekly_nudge' }], lastUnit)
-    expect(plan.send.map((c) => c.kind)).toEqual(['weekly_nudge'])
+    // The Sunday nudge (only without the autopilot) no longer jumps the reserve.
+    expect(planMoment([{ kind: 'weekly_nudge' }], lastUnit).send).toHaveLength(0)
+    const plan = planMoment([{ kind: 'weekly_autoplan' }], lastUnit)
+    expect(plan.send.map((c) => c.kind)).toEqual(['weekly_autoplan'])
     expect(plan.counts).toBe(true)
-    expect(logEntriesFor(plan, 'ok')).toEqual([{ kind: 'weekly_nudge', priority: 1, outcome: 'enviado', counted: true }])
+    expect(logEntriesFor(plan, 'ok')).toEqual([{ kind: 'weekly_autoplan', priority: 1, outcome: 'enviado', counted: true }])
   })
 
   it('in the same moment as a dinner_checkin it leads the message and spends one unit', () => {
-    const plan = planMoment([{ kind: 'dinner_checkin' }, { kind: 'weekly_nudge' }], lastUnit)
-    expect(plan.send.map((c) => c.kind)).toEqual(['weekly_nudge', 'dinner_checkin'])
-    expect(logEntriesFor(plan, 'ok').filter((e) => e.counted)).toEqual([{ kind: 'weekly_nudge', priority: 1, outcome: 'enviado', counted: true }])
+    const plan = planMoment([{ kind: 'dinner_checkin' }, { kind: 'weekly_autoplan' }], lastUnit)
+    expect(plan.send.map((c) => c.kind)).toEqual(['weekly_autoplan', 'dinner_checkin'])
+    expect(logEntriesFor(plan, 'ok').filter((e) => e.counted)).toEqual([{ kind: 'weekly_autoplan', priority: 1, outcome: 'enviado', counted: true }])
   })
 
   it('outside the 24 h window it goes by its template (simulated)', () => {
@@ -201,7 +205,7 @@ describe('the Sunday nudge goes out (PRO-1076, D-146)', () => {
     expect(route).toEqual({ delivery: 'template', template: 'plantilla_simulada_plan_semana' })
     // Inside the window it stays free-form.
     expect(deliveryFor('weekly_nudge', new Date(sunday.getTime() - 3600_000), sunday, { weekly_nudge: 'x' }, '').delivery).toBe('session')
-    const plan = planMoment([{ kind: 'weekly_nudge' }], lastUnit)
+    const plan = planMoment([{ kind: 'weekly_nudge' }], state({ used: 3 }))
     expect(logEntriesFor(plan, momentDelivery({ status: 'ok' }, null).delivery)[0]).toMatchObject({ outcome: 'enviado', counted: true })
   })
 
@@ -209,8 +213,8 @@ describe('the Sunday nudge goes out (PRO-1076, D-146)', () => {
     const lastInbound = new Date(sunday.getTime() - 3 * 24 * 3600_000)
     expect(deliveryFor('weekly_nudge', lastInbound, sunday, { daily_brief: 'mimoia_menu_de_hoy' }, '')).toEqual({ delivery: 'skip', template: null })
     const out = momentDelivery({ status: 'skipped', error: 'outside-24h-window' }, null)
-    expect(logEntriesFor(planMoment([{ kind: 'weekly_nudge' }], lastUnit), out.delivery)).toEqual([
-      { kind: 'weekly_nudge', priority: 1, outcome: 'fuera_ventana', counted: false },
+    expect(logEntriesFor(planMoment([{ kind: 'weekly_nudge' }], state({ used: 3 })), out.delivery)).toEqual([
+      { kind: 'weekly_nudge', priority: 3, outcome: 'fuera_ventana', counted: false },
     ])
   })
 })
@@ -239,5 +243,46 @@ describe('one channel per moment, fallback counted once (PRO-234)', () => {
     expect(entries.filter((e) => e.counted)).toHaveLength(1)
     expect(prepMomentDelivery({ status: 'failed', errorMessage: 'whatsapp: outside-24h-window · push: no-push-subscription' })).toBe('outside-window')
     expect(prepMomentDelivery({ status: 'failed', errorMessage: 'push: push-failed' })).toBe('error')
+  })
+})
+
+// Reenfoque (2026-12-11): «¿qué tal la cena?» goes ahead of the shopping list.
+// With more avisos than the week holds, the list is what drops.
+describe('the dinner check-in goes before the shopping reminder', () => {
+  it('a week with 5 possible avisos (4 check-ins and the list): every check-in goes, the list drops', () => {
+    // Thursday and Friday nights, the list on Saturday morning, then Saturday and Sunday nights.
+    const week = ['dinner_checkin', 'dinner_checkin', 'shopping_reminder', 'dinner_checkin', 'dinner_checkin']
+    let used = 0
+    const sent: string[] = []
+    week.forEach((kind, i) => {
+      const checkinsLater = week.slice(i + 1).filter((k) => k === 'dinner_checkin').length
+      const plan = planMoment([{ kind }], state({ used, reservedP2: checkinsLater }))
+      if (plan.send.length > 0) {
+        sent.push(kind)
+        used += 1
+      }
+    })
+    expect(sent).toEqual(['dinner_checkin', 'dinner_checkin', 'dinner_checkin', 'dinner_checkin'])
+    expect(used).toBe(WEEKLY_NOTICE_BUDGET)
+  })
+
+  it('with room for both, the list still goes', () => {
+    expect(planMoment([{ kind: 'shopping_reminder' }], state({ used: 1, reservedP2: 2 })).send).toHaveLength(1)
+  })
+
+  it('the priority-1 reserve still wins over a check-in', () => {
+    expect(planMoment([{ kind: 'dinner_checkin' }], state({ used: 3, reservedP1: 1, reservedP2: 0 })).send).toHaveLength(0)
+  })
+
+  it('dinnerCheckinTimes: one per night with dinner, at the start of the check-in window (Madrid)', () => {
+    const days = [true, false, true, false, false, false, false]
+    // Dinner at 21:00 → the window opens at 22:00 Madrid (21:00 UTC in winter).
+    expect(dinnerCheckinTimes('2026-12-14', days, '21:00').map((d) => d.toISOString())).toEqual([
+      '2026-12-14T21:00:00.000Z',
+      '2026-12-16T21:00:00.000Z',
+    ])
+    // The household's chosen time wins.
+    expect(dinnerCheckinTimes('2026-12-14', days, '21:00', '20:30')[0].toISOString()).toBe('2026-12-14T19:30:00.000Z')
+    expect(dinnerCheckinTimes('2026-12-14', [false, false, false, false, false, false, false], '21:00')).toEqual([])
   })
 })

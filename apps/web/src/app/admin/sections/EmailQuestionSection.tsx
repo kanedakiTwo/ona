@@ -15,7 +15,7 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 
-type Reason = "activo" | "interna" | "prueba" | "suspendida" | "baja" | "ya_enviada"
+type Reason = "activo" | "interna" | "prueba" | "suspendida" | "baja" | "sin_confirmar" | "ya_enviada"
 
 interface Status {
   count: number
@@ -40,6 +40,7 @@ const REASON_LABEL: Record<Reason, [string, string]> = {
   prueba: ["de prueba", "de prueba"],
   suspendida: ["con cuenta suspendida", "con cuentas suspendidas"],
   baja: ["pidió BAJA o «No, gracias»", "pidieron BAJA o «No, gracias»"],
+  sin_confirmar: ["sin el correo confirmado", "sin el correo confirmado"],
   ya_enviada: ["ya lo recibió", "ya lo recibieron"],
 }
 

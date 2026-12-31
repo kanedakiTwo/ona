@@ -14,6 +14,7 @@
  * trial ends without a plan, or when its cancelled plan runs out (PRO-385).
  */
 import { z } from 'zod'
+import { BRAND_NAME } from '../constants/brand.js'
 
 /** The paid plans (Stripe, checkout). */
 export const PLAN_KEYS = ['esencial', 'plus'] as const
@@ -63,6 +64,51 @@ export function trialDaysFor(refs: readonly (string | null | undefined)[] | null
   return refs?.some(isCreatorRef) ? CREATOR_TRIAL_DAYS : TRIAL_DAYS
 }
 
+/**
+ * Mimo's credits (Miguel, 2026-12-11). Each person's monthly Mimo cap is in
+ * euros of real cost inside (the API meters every reply's tokens in
+ * micro-euros, services/advisorBudget.ts), but nobody ever sees euros: they
+ * see credits, spent in proportion to what each reply cost to think. This one
+ * constant sets the scale.
+ */
+export const MIMO_CREDITS_PER_EUR = 1000
+/** Each plan's monthly Mimo cap in euros (the API's defaults: `ADVISOR_MONTHLY_BUDGET_EUR`, `ADVISOR_MONTHLY_BUDGET_PLUS_EUR`). */
+export const MIMO_PLAN_CAP_EUR: Record<PlanKey, number> = { esencial: 6, plus: 15 }
+
+/** Euros of cap → whole credits (rounded). */
+export function mimoCreditsFromEur(eur: number): number {
+  return Math.max(0, Math.round(eur * MIMO_CREDITS_PER_EUR))
+}
+
+/** Micro-euros spent → whole credits, rounded down (it never reads full before it is). */
+export function mimoCreditsFromMicros(micros: number): number {
+  return Math.max(0, Math.floor((micros * MIMO_CREDITS_PER_EUR) / 1_000_000))
+}
+
+/** Each plan's credits a month: 6.000 and 15.000. */
+export const MIMO_PLAN_CREDITS: Record<PlanKey, number> = {
+  esencial: mimoCreditsFromEur(MIMO_PLAN_CAP_EUR.esencial),
+  plus: mimoCreditsFromEur(MIMO_PLAN_CAP_EUR.plus),
+}
+
+/**
+ * Mimo's cap while the account hasn't confirmed its email (specs/auth.md →
+ * «Correo comprobado»): 1 euro, 1.000 credits, a sixth of Esencial's. Enough
+ * for the first days; confirming (the welcome email's button, or connecting
+ * WhatsApp) gives the plan's. It keeps an account made with a made-up email
+ * from spending a whole month of Mimo.
+ */
+export const MIMO_UNCONFIRMED_CAP_EUR = 1
+export const MIMO_UNCONFIRMED_CREDITS = mimoCreditsFromEur(MIMO_UNCONFIRMED_CAP_EUR)
+
+/** «6.000», «15.000»: always grouped with a dot (`toLocaleString('es-ES')` leaves four figures ungrouped). */
+export function formatMimoCredits(credits: number): string {
+  return String(Math.round(credits)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+}
+
+const ESENCIAL_CREDITS = formatMimoCredits(MIMO_PLAN_CREDITS.esencial)
+const PLUS_CREDITS = formatMimoCredits(MIMO_PLAN_CREDITS.plus)
+
 export interface PlanPrice {
   /** Amount charged, VAT included, in euro cents. */
   cents: number
@@ -78,7 +124,7 @@ interface PlanBase {
   featured: boolean
   /** One line under the name. */
   tagline: string
-  /** The 3–4 lines on the plan card. */
+  /** The 3–5 lines on the plan card. */
   highlights: string[]
 }
 
@@ -122,10 +168,12 @@ export const PAID_PLANS: readonly PaidPlan[] = [
       mensual: { cents: 499, label: '4,99 €/mes' },
       anual: { cents: 4999, label: '49,99 €/año', perMonth: '4,17 €/mes' },
     },
+    // Reenfoque (2026-12-11): first, what whoever stays on Gratis loses — the autopilot.
     highlights: [
-      'Menú de la semana y lista de la compra',
-      'Pedidos a tus tiendas de barrio',
-      'Mimo por chat, en la app y por WhatsApp',
+      'La semana, hecha sola cada jueves',
+      'Menú de la semana, lista de la compra y pedidos a tus tiendas',
+      `Mimo por chat y por voz, en la app y por WhatsApp: ${ESENCIAL_CREDITS} créditos al mes`,
+      'Mimo te escribe por WhatsApp: el menú de hoy, qué descongelar',
       'Importar recetas de fotos, webs y vídeos',
     ],
   },
@@ -133,16 +181,14 @@ export const PAID_PLANS: readonly PaidPlan[] = [
     key: 'plus',
     name: 'Plus',
     featured: false,
-    tagline: 'Para quien quiere cocinar hablando y que Mimo se adelante.',
+    tagline: 'Para la casa que habla con Mimo a diario.',
     prices: {
       mensual: { cents: 999, label: '9,99 €/mes' },
       anual: { cents: 9999, label: '99,99 €/año', perMonth: '8,33 €/mes' },
     },
     highlights: [
       'Todo lo de Esencial',
-      'Habla con Mimo por voz, con las manos ocupadas',
-      'Mimo te escribe por WhatsApp: el menú de hoy, qué descongelar',
-      'Más uso de Mimo cada mes',
+      `${PLUS_CREDITS} créditos de Mimo al mes: dos veces y media más`,
     ],
   },
 ]
@@ -151,9 +197,9 @@ export const PAID_PLANS: readonly PaidPlan[] = [
 export const PLANS: readonly Plan[] = [FREE_PLAN, ...PAID_PLANS]
 
 export const PLAN_HOUSEHOLD = 'para todo tu hogar'
-/** Shared fine print about usage caps (figures land with PRO-15, 2026-11-24). */
+/** Shared fine print about Mimo's credits and the other monthly limits (Miguel, 2026-12-11: never euros). */
 export const PLAN_CAPS_NOTE =
-  'Mimo, la voz y las importaciones de recetas tienen un tope de uso al mes; en Plus es más alto.'
+  'Hablar con Mimo gasta créditos según lo que cuesta pensar cada respuesta; no los gastan los botones de sus avisos, «¿qué hay hoy?» ni el menú y la lista de la app. Se renuevan el día 1. Importar recetas y la voz tienen además un límite de uso al mes.'
 
 export type FeatureValue = boolean | string
 
@@ -180,7 +226,7 @@ export const PLAN_FEATURE_GROUPS: readonly PlanFeatureGroup[] = [
       { label: 'Cambiar, fijar y mover platos', gratis: true, esencial: true, plus: true },
       { label: 'Catálogo de recetas de Mimoia', gratis: true, esencial: true, plus: true },
       { label: 'Tus recetas y tus libros de recetas', gratis: true, esencial: true, plus: true },
-      { label: 'Importar recetas', detail: 'De una foto, una web, YouTube, Instagram o TikTok.', gratis: false, esencial: 'Con tope mensual', plus: 'Tope más alto' },
+      { label: 'Importar recetas', detail: 'De una foto, una web, YouTube, Instagram o TikTok.', gratis: false, esencial: true, plus: true },
     ],
   },
   {
@@ -202,10 +248,17 @@ export const PLAN_FEATURE_GROUPS: readonly PlanFeatureGroup[] = [
   {
     title: 'Mimo, tu asistente',
     features: [
-      { label: 'Chat con Mimo en la app', gratis: false, esencial: 'Con tope mensual', plus: 'Tope más alto' },
-      { label: 'Chat con Mimo por WhatsApp', gratis: false, esencial: 'Con tope mensual', plus: 'Tope más alto' },
-      { label: 'Hablar con Mimo por voz', detail: 'Le hablas y te contesta en voz alta.', gratis: false, esencial: false, plus: true },
-      { label: 'Mimo te escribe por WhatsApp', detail: 'El menú de hoy, qué descongelar, la lista antes de comprar.', gratis: false, esencial: false, plus: true },
+      {
+        label: 'Créditos de Mimo al mes',
+        detail: 'Cada persona de la casa tiene los suyos. Cada respuesta gasta según lo que cuesta pensarla: una corta, pocos; una larga, más.',
+        gratis: false,
+        esencial: ESENCIAL_CREDITS,
+        plus: PLUS_CREDITS,
+      },
+      { label: 'Chat con Mimo en la app', gratis: false, esencial: true, plus: true },
+      { label: 'Chat con Mimo por WhatsApp', gratis: false, esencial: true, plus: true },
+      { label: 'Hablar con Mimo por voz', detail: 'Le hablas y te contesta en voz alta.', gratis: false, esencial: true, plus: true },
+      { label: 'Mimo te escribe por WhatsApp', detail: 'El menú de hoy, qué descongelar, la lista antes de comprar.', gratis: false, esencial: true, plus: true },
     ],
   },
   {
@@ -403,6 +456,12 @@ export function trialDaysLeftLabel(daysLeft: number): string {
   return daysLeft === 1 ? 'Te queda 1 día de prueba' : `Te quedan ${daysLeft} días de prueba`
 }
 
+/** Ajustes → Suscripción during the trial (Miguel, 2026-12-16: «Sin plan» read as having nothing): «Prueba gratis · te quedan 12 días». */
+export function trialHubLabel(daysLeft: number): string {
+  if (daysLeft <= 0) return 'Prueba gratis · último día'
+  return daysLeft === 1 ? 'Prueba gratis · te queda 1 día' : `Prueba gratis · te quedan ${daysLeft} días`
+}
+
 /**
  * What Gratis hears when it tries Mimo (API 402 `PLAN_GRATIS`, Mimo's panel
  * on the web, Mimo on WhatsApp once a day). Legal reviews it.
@@ -415,8 +474,18 @@ export const PLAN_GRATIS_IMPORTS_MESSAGE =
 export const PLAN_GRATIS_ORDERS_MESSAGE =
   'Los pedidos a tiendas no entran en el plan Gratis. Con Esencial, Mimo os escribe el pedido para cada tienda.'
 
+/** The caller's own Mimo credits this month (each person has theirs), from their real cap. */
+export interface MimoCredits {
+  used: number
+  total: number
+  /** The month's cap is spent (the server's rule, not `used >= total`). */
+  spent: boolean
+}
+
 /** What `GET /billing` answers (specs/billing.md). */
 export interface BillingState {
+  /** The caller's Mimo credits this month; null on Gratis (no Mimo) or when they can't be read. */
+  mimoCredits?: MimoCredits | null
   /** Payments are switched on (the API has Stripe keys). */
   enabled: boolean
   /** Until launch day the whole beta runs with Plus, free. */
@@ -457,6 +526,12 @@ export interface BillingState {
      */
     paymentDueBy?: string | null
   } | null
+  /**
+   * «Plazas regaladas» (11-dic): Esencial given by Mimoia, without Stripe,
+   * active or waiting to start (not revoked, not over). Null when there is
+   * none or when a paid Stripe subscription gives the plan (Stripe wins).
+   */
+  grant?: { plan: PlanKey; startsAt: string; endsAt: string } | null
 }
 
 /**
@@ -601,5 +676,62 @@ export function subscriptionSummary(sub: NonNullable<BillingState['subscription'
     tone: 'good',
     line: sub.nextChargeAt ? `Próximo cobro: ${dayEs(sub.nextChargeAt, true)}.` : 'Activa.',
     hub: `${name} · ${planByKey(sub.plan).prices[sub.period].label}`,
+  }
+}
+
+// ─── Plazas regaladas (Miguel, 11-dic) ───────────────────────
+
+/** Seats given at once (active or waiting to start): never more. */
+export const PLAN_GRANT_SEATS = 45
+/** How long a given seat lasts, in calendar months. */
+export const GRANT_MONTHS = 3
+/** A seat whose household hasn't really used Mimoia for this many days is freed (the daily rotation). */
+export const PLAN_GRANT_IDLE_DAYS = 21
+/** What a seat gives. */
+export const PLAN_GRANT_PLAN: PlanKey = 'esencial'
+
+/**
+ * Default start of a seat: when the household's trial ends (beta households:
+ * 29 December, 00:00 Madrid), or now if it already ended.
+ */
+export function grantDefaultStart(householdCreatedAt: Date | string | null, now: Date, trialDays?: number): Date {
+  const { endsAt } = trialEndsAt(householdCreatedAt, LAUNCH_DATE, trialDays)
+  return endsAt.getTime() > now.getTime() ? endsAt : now
+}
+
+/**
+ * End of a seat: 00:00 Madrid of the same day `months` later (clamped to the
+ * month's last day). 29 December → 29 March (the last day it counts: 28 March).
+ */
+export function grantEndsAt(startsAt: Date, months: number = GRANT_MONTHS): Date {
+  const [y, m, d] = madridIsoDate(startsAt.getTime()).split('-').map(Number)
+  const target = new Date(Date.UTC(y, m - 1 + months, 1))
+  const lastOfMonth = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate()
+  target.setUTCDate(Math.min(d, lastOfMonth))
+  return new Date(madridMidnight(target.toISOString().slice(0, 10)))
+}
+
+/** The seat gives Esencial now: started, not over, not revoked. */
+export function isGrantActive(
+  g: { startsAt: Date | string; endsAt: Date | string; revokedAt?: Date | string | null },
+  now: Date,
+): boolean {
+  if (g.revokedAt) return false
+  const t = now.getTime()
+  return new Date(g.startsAt).getTime() <= t && t < new Date(g.endsAt).getTime()
+}
+
+/** «28 de marzo de 2027»: the last day a seat counts (the day before its end, Madrid). */
+export function grantLastDayLabel(endsAt: string): string {
+  return dayEs(new Date(new Date(endsAt).getTime() - 1).toISOString(), true)
+}
+
+/** How a given seat reads on Perfil → Suscripción and the profile hub. Never a price. */
+export function grantSummary(grant: NonNullable<BillingState['grant']>): { hub: string; badge: string; line: string } {
+  const name = planByKey(grant.plan).name
+  return {
+    hub: `${name} · regalado`,
+    badge: 'Regalado',
+    line: `Tienes ${name} gratis hasta el ${grantLastDayLabel(grant.endsAt)}, un regalo de ${BRAND_NAME}. No hace falta tarjeta; si quieres seguir después, te avisamos antes.`,
   }
 }

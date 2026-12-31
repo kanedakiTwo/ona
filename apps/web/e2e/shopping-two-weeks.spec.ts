@@ -8,7 +8,7 @@
  * week has days left whatever day CI runs.
  */
 import { test, expect, type Page } from '@playwright/test'
-import { registerFreshUser, completeOnboarding } from './_helpers'
+import { registerFreshUser, completeOnboarding, priceEveryLine } from './_helpers'
 import { pinClock } from './_clock'
 
 const apiUrl = process.env.API_URL ?? 'http://localhost:8765'
@@ -53,11 +53,13 @@ test('/shopping: «Esta semana» is this week, «La que viene» the next, and tw
   const nextWeek = await listCount(page, headers, nextMonday, nextSunday)
   const both = await listCount(page, headers, today, nextSunday)
   expect(nextWeek).toBeGreaterThan(0)
+  // The € card only shows with a price; the progress card only once a product is ticked, so the lines are counted.
+  await priceEveryLine(page, headers, today, nextSunday)
 
   await page.goto('/shopping')
   const range = page.getByTestId('shopping-range')
-  const total = page.getByTestId('shopping-total')
-  await expect(total).toHaveText(String(both), { timeout: 15_000 })
+  const total = page.getByTestId('shopping-line')
+  await expect(total).toHaveCount(both, { timeout: 15_000 })
 
   const semana = page.getByRole('button', { name: 'Esta semana', exact: true })
   const siguiente = page.getByRole('button', { name: 'La que viene', exact: true })
@@ -80,7 +82,7 @@ test('/shopping: «Esta semana» is this week, «La que viene» the next, and tw
   await expect(semana).toHaveAttribute('aria-pressed', 'true')
   await expect(dos).toHaveAttribute('aria-pressed', 'false')
   await expect(range).toContainText(String(Number(sunday.slice(8))))
-  await expect(total).toHaveText(String(thisWeek), { timeout: 15_000 })
+  await expect(total).toHaveCount(thisWeek, { timeout: 15_000 })
   await expect(tags).toHaveCount(0)
   if (thisWeek > 0) await expect(page.getByTestId('shopping-total-title')).toHaveText('Total de esta semana estimado')
 
@@ -88,13 +90,13 @@ test('/shopping: «Esta semana» is this week, «La que viene» the next, and tw
   await siguiente.click()
   await expect(siguiente).toHaveAttribute('aria-pressed', 'true')
   await expect(range).toContainText(String(Number(nextMonday.slice(8))))
-  await expect(total).toHaveText(String(nextWeek), { timeout: 15_000 })
+  await expect(total).toHaveCount(nextWeek, { timeout: 15_000 })
   await expect(tags).toHaveCount(0)
   await expect(page.getByTestId('shopping-total-title')).toHaveText('Total de la semana que viene estimado')
 
   // Back to both.
   await dos.click()
   await expect(dos).toHaveAttribute('aria-pressed', 'true')
-  await expect(total).toHaveText(String(both), { timeout: 15_000 })
+  await expect(total).toHaveCount(both, { timeout: 15_000 })
   await expect(tags.first()).toBeVisible()
 })

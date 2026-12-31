@@ -23,7 +23,7 @@ export const KITCHEN_APPLIANCES: Readonly<Record<string, readonly string[]>> = {
   freidora: ['freidora', 'freidora electrica'],
   'robot de cocina': ['robot de cocina', 'thermomix', 'mambo', 'monsieur cuisine', 'robot de cocina multifuncion'],
   microondas: ['microondas', 'micro'],
-  'olla express': ['olla express', 'olla expres', 'olla rapida', 'olla a presion', 'olla de presion'],
+  'olla express': ['olla express', 'olla expres', 'olla rapida', 'olla a presion', 'olla de presion', 'olla presion'],
   'olla de coccion lenta': ['olla de coccion lenta', 'slow cooker', 'crockpot'],
   batidora: ['batidora', 'batidora de mano', 'batidora de brazo', 'batidora de vaso', 'minipimer', 'turmix', 'licuadora'],
   'batidora de varillas': ['batidora de varillas', 'varillas electricas', 'amasadora', 'robot de reposteria', 'robot amasador'],

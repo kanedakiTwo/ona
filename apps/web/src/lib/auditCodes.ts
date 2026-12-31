@@ -34,8 +34,15 @@ export const ACTION_LABELS: Record<string, string> = {
   'catalog_import.start': 'Importación de una tanda lanzada',
   'catalog_collection.import': 'Colección del catálogo subida',
   'catalog_recipe.source': 'Enlace o crédito de una receta cambiado',
+  'catalog_recipe.edit': 'Receta del catálogo arreglada',
+  'catalog_draft.tags': 'Etiquetas cambiadas en la mesa de la Yaya',
+  'catalog_recipe.review': 'Receta publicada repasada en la mesa de la Yaya',
+  'catalog_recipe.review_undo': 'Repaso de la mesa de la Yaya deshecho',
+  'household.mimo_cap': 'Tope de Mimo de un hogar cambiado',
   'whatsapp_question.send': 'Pregunta única enviada por WhatsApp',
   'email_question.send': 'Pregunta por correo enviada a los hogares que lo dejaron',
+  'plan_grant.give': 'Plaza de Esencial regalada',
+  'plan_grant.revoke': 'Plaza de Esencial quitada',
 }
 
 export function actionLabel(code: string): string {

@@ -6,7 +6,7 @@
  * `scripts/tagRecipesByType.ts`, whose rules counted soja as a pulse and as
  * Asian. A wrong one is fixed by Cocina when editing the recipe.
  */
-import { eq, inArray, isNull } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { DISH_TYPE_KEYS, type DishType } from '@ona/shared'
 import { ingredients as ingredientsTable, recipeIngredients, recipes } from '../db/schema.js'
 
@@ -35,7 +35,7 @@ function mainIngredients(input: DishTypeInput): string[] {
 
 const FISH = /\b(bacalao|merluza|salmon|lubina|dorada|atun|bonito|sepia|calamar(es)?|gambas?|langostinos?|mejillon(es)?|pescad(o|illa)|rape|sardinas?|boquerones?|caballa|pulpo|almejas?|trucha|lenguado|rodaballo|emperador|corvina|marisco|anchoas?|chipirones?|vieiras?)\b/
 const POULTRY = /\b(pollo|pavo|pechugas?|muslos?|contramuslos?|alitas|gallina|capon)\b/
-const MEAT = /\b(ternera|vacuno|buey|cerdo|cordero|conejo|carne|lomo|costillas?|solomillo|carrilleras?|osobuco|albondigas|hamburguesas?|chuleton|chuletas?|entrecot|secreto|presa|magret|pato|cochinita|chorizo|morcilla|panceta|bacon|jamon|salchichas?|picada|picadillo)\b/
+const MEAT = /\b(ternera|vacuno|buey|cerdo|cordero|conejo|carne|lomo|costillas?|solomillo|carrilleras?|oss?obuco|chuleton|chuletas?|entrecot|secreto|presa|magret|pato|cochinita|chorizo|morcilla|panceta|bacon|jamon|salchichas?|picada|picadillo)\b/
 const LEGUME = /\b(lentejas?|garbanzos?|alubias?|judiones?|fabes|fabada|frijol(es)?|hummus|humus|falafel|dal)\b/
 const EGG_DISH = /\b(huevos?|tortillas? (de|francesa|espanola)|tortilla$|revuelto|shakshuka|frittata|quiche)\b/
 
@@ -52,7 +52,8 @@ export function dishTypesOf(input: DishTypeInput): DishType[] {
   // Cuchara
   if (LEGUME.test(n) || (main[0] && LEGUME.test(main[0]))) out.add('legumbres')
   if (/^(crema|sopa|vichy|vichisoisse|gazpacho|salmorejo|caldo|consome|pure|potaje|ajoblanco)\b|\bramen\b|\bsopa\b/.test(n)) out.add('cremas-sopas')
-  if (/\b(guis(o|os|ad[oa]s?)|estofad\w*|cocido|ragu|ragout|caldereta|carrilleras?|osobuco|marmitako|jardinera|tajin|tagine|fabada|chili|potaje|fricando|rabo de toro|callos|mole)\b/.test(n)) out.add('guisos')
+  // 2026-12-10: a stew is also «en salsa», «a la riojana», «en su tinta», a curry, albóndigas… (Miguel: «en guisos no hay ninguna»)
+  if (/\b(guis(o|os|ad[oa]s?)|estofad\w*|cocido|ragu|ragout|caldereta|carrilleras?|oss?obuco|marmitako|jardinera|tajin|tagine|fabada|chili|potaje|fricando|rabo de toro|callos|mole|en salsa|riojana|en su tinta|suquet|zarzuela|albondigas|stroganoff|strogonoff|pepitoria|chilindron|vizcaina|goulash|gulash|bourguignon|blanqueta|encebollad[oa]|a la cazuela|menestra|curry|moqueca|mafe|dal)\b/.test(n)) out.add('guisos')
 
   // Pescado, carne y huevo (the broad ones by name or main ingredient)
   if (fishInName || (!meatInName && FISH.test(mainText))) out.add('pescado')
@@ -89,8 +90,8 @@ export function dishTypesOf(input: DishTypeInput): DishType[] {
   // Desayunos
   if (/\b(tostadas?|tostas?|pan con tomate|pan tumaca|tumaca)\b/.test(n) && !/\btostada francesa\b/.test(n)) out.add('tostadas')
   if (/\b(avena|porridge|granola|muesli|cereales|overnight oats)\b/.test(n)) out.add('cereales-avena')
-  if (/\b(yogur|yogurt|kefir|macedonia|bol de fruta|fruta con|smoothie bowl|acai)\b/.test(n)) out.add('yogur-fruta')
-  if (/\b(tortitas|pancakes?|crepes?|gofres?|waffles?|torrijas?|bizcocho|magdalenas?|churros|tostada francesa|french toast|bollos?|croissants?)\b/.test(n)) out.add('dulce-finde')
+  if (/^(yogur|yogurt|kefir|macedonia|bol de fruta|fruta con|smoothie bowl|acai|batido)\b/.test(n)) out.add('yogur-fruta')
+  if (/\b(tortitas|pancakes?|crepes?|gofres?|waffles?|torrijas?|bizcocho|magdalenas?|churros|tostada francesa|french toast|bollos?|croissants?)\b/.test(n) && !fishInName && !meatInName) out.add('dulce-finde')
 
   // A tag the recipe already carries with a type's own key counts too.
   for (const t of tags) if (isKnown(t)) out.add(t as DishType)
@@ -131,19 +132,23 @@ export async function refreshRecipeDishTypes(db: Db, recipeIds: string | string[
 }
 
 /**
- * Boot (idempotent): every recipe whose `dish_types` is still null gets them.
- * A second boot changes nothing. Logs a summary for Cocina.
+ * Boot (idempotent): every recipe whose `dish_types` is null or no longer what
+ * `dishTypesOf` gives gets them again, so a change in the rules reaches the
+ * recipes already saved (2026-12-10: the guisos «en salsa», «a la riojana»…).
+ * Nothing is lost: a save recomputes them the same way, and a type kept by
+ * hand lives in the recipe's tags. A second boot changes nothing.
  */
 export async function applyRecipeDishTypes(db: Db): Promise<number> {
-  const rows = await db.select({ id: recipes.id, name: recipes.name, tags: recipes.tags }).from(recipes).where(isNull(recipes.dishTypes))
+  const rows = await db.select({ id: recipes.id, name: recipes.name, tags: recipes.tags, dishTypes: recipes.dishTypes }).from(recipes)
   if (!rows.length) return 0
   const lines = await ingredientLines(db, rows.map((r: { id: string }) => r.id))
-  let typed = 0
+  let changed = 0
   for (const r of rows) {
     const types = dishTypesOf({ name: r.name, tags: r.tags, ingredients: lines.get(r.id) ?? [] })
-    if (types.length) typed++
+    if (r.dishTypes && r.dishTypes.join(',') === types.join(',')) continue
+    changed++
     await db.update(recipes).set({ dishTypes: types }).where(eq(recipes.id, r.id))
   }
-  console.log(`[dish-types] ${rows.length} recetas con su tipo de plato (${typed} con al menos uno)`)
-  return rows.length
+  if (changed) console.log(`[dish-types] ${changed} recetas con su tipo de plato puesto al día`)
+  return changed
 }

@@ -25,6 +25,7 @@ const OPEN = [
   '/register',
   '/reset',
   '/recuperar',
+  '/confirmar-correo',
   '/offline',
   '/lista/abc123',
   '/lista/baja',

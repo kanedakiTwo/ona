@@ -1,38 +1,49 @@
 /**
- * Beta feedback box (specs/feedback.md, 2026-10-15): the floating «Opinión»
- * pill opens a sheet; what's sent reaches GET /admin/feedback with the page,
- * and the agents' token sees it without identity. Mobile.
+ * «Danos tu opinión» (specs/feedback.md, 2026-12-11): no floating pill any
+ * more. On a phone it's a line at the end of Perfil; on a computer, an item at
+ * the bottom of the left menu. Both open Mimo, who asks first, in its words.
+ * (What the person answers reaches Admin → Opiniones through Mimo's
+ * `leave_feedback`: apps/api/src/tests/feedbackInvite.test.ts.)
  */
 
 import { test, expect } from '@playwright/test'
-import { completeOnboarding, registerFreshUser, uniqueId } from './_helpers'
+import { completeOnboarding, registerFreshUser } from './_helpers'
 
-const API_URL = process.env.API_URL ?? 'http://localhost:8765'
+const INVITE = /¿Me das tu opinión\? Cuéntame lo que te sobra/
 
-test('«Opinión» → write → Enviar → it reaches the admin list with the page', async ({ page }) => {
+test('phone: no floating «Opinión»; Perfil → «Danos tu opinión» → Mimo asks', async ({ page }) => {
   test.setTimeout(60_000)
   await page.setViewportSize({ width: 390, height: 844 })
   await registerFreshUser(page)
-  if (page.url().includes('/onboarding')) {
-    // Not shown during onboarding.
-    await expect(page.getByTestId('feedback-button')).toHaveCount(0)
-    await completeOnboarding(page)
-  }
+  if (page.url().includes('/onboarding')) await completeOnboarding(page)
 
   await page.goto('/shopping')
-  const button = page.getByTestId('feedback-button')
-  await expect(button).toBeVisible({ timeout: 15_000 })
-  await button.click()
-  const sheet = page.getByTestId('feedback-sheet')
-  await expect(sheet.getByRole('heading', { name: 'Danos tu opinión' })).toBeVisible()
-  const text = `Me gustaría ordenar la lista por tiendas ${uniqueId()}`
-  await sheet.getByRole('textbox', { name: 'Tu opinión' }).fill(text)
-  await sheet.getByRole('button', { name: 'Enviar' }).click()
-  await expect(sheet.getByRole('status')).toContainText('Lo leemos todo')
+  await expect(page.getByTestId('mimo-button')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('feedback-button')).toHaveCount(0)
 
-  test.skip(!process.env.E2E_ADMIN_TOKEN, 'needs the admin token from global-setup.ts')
-  const list = await (await page.request.get(`${API_URL}/admin/feedback?days=1`, { headers: { Authorization: `Bearer ${process.env.E2E_ADMIN_TOKEN}` } })).json()
-  const item = list.items.find((i: { text: string }) => i.text === text)
-  expect(item).toMatchObject({ channel: 'app', page: '/shopping' })
-  expect(item.username).toBeTruthy()
+  await page.goto('/profile')
+  const row = page.getByTestId('profile-feedback')
+  await expect(row).toBeVisible({ timeout: 15_000 })
+  await row.click()
+  const messages = page.getByTestId('mimo-messages')
+  await expect(messages).toContainText(INVITE)
+  // Twice in a row → said once.
+  await page.keyboard.press('Escape')
+  await page.goto('/profile')
+  await page.getByTestId('profile-feedback').click()
+  await expect(page.getByTestId('mimo-messages').getByText(INVITE)).toHaveCount(1)
+})
+
+test('computer: the left menu has «Danos tu opinión» and it opens Mimo asking', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await registerFreshUser(page)
+  if (page.url().includes('/onboarding')) await completeOnboarding(page)
+
+  await page.goto('/recipes')
+  const item = page.getByTestId('sidebar-feedback')
+  await expect(item).toBeVisible({ timeout: 15_000 })
+  await expect(item).toHaveText('Danos tu opinión')
+  await item.click()
+  await expect(page.getByTestId('mimo-messages')).toContainText(INVITE)
 })

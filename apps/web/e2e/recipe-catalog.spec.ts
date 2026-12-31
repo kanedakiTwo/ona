@@ -19,7 +19,7 @@ test('catalog renders + detail page opens for the first card', async ({ page }) 
   // Header is the editorial-mode "Recetas" title (font-display).
   await expect(page).toHaveURL(/\/recipes/)
 
-  // Look for at least one card. Cards are `<a href="/recipes/<uuid>">`
+  // Look for at least one card. Cards are `<a href="/recipes/<name>-<8 of the id>">`
   // inside <main>; `/recipes/new` (the "Nueva receta" header button) is not
   // a card.
   const cards = page
@@ -28,7 +28,7 @@ test('catalog renders + detail page opens for the first card', async ({ page }) 
   await expect(cards.first(), 'seeded catalogue shows no recipe cards').toBeVisible({ timeout: 10_000 })
 
   await Promise.all([
-    page.waitForURL(/\/recipes\/[0-9a-f-]{36}(\?|$)/, { timeout: 20_000 }),
+    page.waitForURL(/\/recipes\/[a-z0-9-]+-[0-9a-f]{8}(\?|$)/, { timeout: 20_000 }),
     cards.first().click(),
   ])
 

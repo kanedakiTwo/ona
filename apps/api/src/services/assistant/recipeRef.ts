@@ -10,7 +10,7 @@ import { normalizeText } from '../dietaryRestrictions.js'
  * recipe it names, and when it names more than one they ask which.
  */
 
-const NAME_FILLER = new Set(['con', 'sin', 'del', 'las', 'los', 'una', 'unos', 'unas', 'para', 'por', 'receta', 'plato'])
+export const NAME_FILLER = new Set(['con', 'sin', 'del', 'las', 'los', 'una', 'unos', 'unas', 'para', 'por', 'receta', 'plato'])
 
 /**
  * True when every meaningful word the user said appears in a recipe name

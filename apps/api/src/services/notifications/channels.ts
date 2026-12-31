@@ -11,8 +11,13 @@
  *     template, or a Meta error): the phone notification, if the person turned
  *     it on. If that also fails, the alert stays as not sent.
  *
+ * PRO-313 (piece 3): with «Avisos por Telegram» on, Telegram takes
+ * WhatsApp's place for all of them (the phone notification still behind it).
+ *
  * Email carries only account and legal messages (welcome, password, invites,
- * newsletter, trial day 12, the notice 15 days before the first charge). The
+ * newsletter, trial day 12, the notice 15 days before the first charge), and
+ * «vuestra semana ya está hecha» (PRO-382, `autoplanNotice.ts`) when neither
+ * WhatsApp nor the phone notification can carry it. The
  * founder offer (first resolved week or day 10, PRO-384) is in the app plus ONE message: WhatsApp if it gets
  * through, otherwise email (`founderOffer.ts`).
  */
@@ -22,7 +27,7 @@ import { notificationSchedule } from '../../db/schema.js'
 import { PushNotConfiguredError, sendPushToUser, type PushPayload } from '../pushNotifier.js'
 import type { ChannelOutcome, ProactiveKind } from '../whatsapp/proactive.js'
 
-export type AlertChannel = 'whatsapp' | 'push'
+export type AlertChannel = 'whatsapp' | 'telegram' | 'push'
 
 /** Whether WhatsApp can carry this person's alerts at all. */
 export type WhatsAppAlertState =
@@ -41,18 +46,20 @@ export const EMAIL_ONLY = ['welcome', 'password_reset', 'invite', 'newsletter', 
 
 /**
  * Pure: in which order to try the channels for an alert of `kind`. The
- * second entry, when there is one, is only the fallback.
+ * second entry, when there is one, is only the fallback. `telegram` = the
+ * person has «Avisos por Telegram» on: Telegram instead of WhatsApp.
  */
-export function channelsFor(kind: ProactiveKind, whatsapp: WhatsAppAlertState): AlertChannel[] {
+export function channelsFor(kind: ProactiveKind, whatsapp: WhatsAppAlertState, telegram = false): AlertChannel[] {
   if (whatsapp === 'kind_off') return []
+  if (telegram) return ['telegram', 'push']
   if (whatsapp === 'ready') return ['whatsapp', 'push']
   return PUSH_WITHOUT_WHATSAPP.has(kind) ? ['push'] : []
 }
 
-export interface DeliveryResult {
+export interface DeliveryResult<C extends string = AlertChannel> {
   status: 'sent' | 'failed'
   /** The channel that delivered it, null when none did. */
-  channel: AlertChannel | null
+  channel: C | null
   errorMessage: string | null
 }
 
@@ -61,15 +68,16 @@ export interface DeliveryResult {
  * runs only when the previous failed or was skipped (never both). A sender that
  * throws counts as an error.
  */
-export async function deliverInOrder(
-  channels: readonly AlertChannel[],
-  send: Record<AlertChannel, () => Promise<ChannelOutcome>>,
-): Promise<DeliveryResult> {
+export async function deliverInOrder<C extends string = AlertChannel>(
+  channels: readonly C[],
+  send: Partial<Record<C, () => Promise<ChannelOutcome>>>,
+): Promise<DeliveryResult<C>> {
   const errors: string[] = []
   for (const ch of channels) {
     let out: ChannelOutcome
     try {
-      out = await send[ch]()
+      const sender = send[ch]
+      out = sender ? await sender() : { status: 'skipped', error: 'no-sender' }
     } catch (err: any) {
       out = { status: 'error', error: String(err?.message ?? err).slice(0, 300) }
     }

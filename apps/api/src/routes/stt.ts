@@ -30,7 +30,8 @@ const sttLimiter = rateLimit({
   keyFn: (req) => (req as AuthRequest).userId ?? req.ip ?? 'unknown',
 })
 
-router.post('/stt', authMiddleware, requirePaidPlan(), sttLimiter, requireSpendCapacity(), upload.single('audio'), async (req: AuthRequest, res) => {
+// The revisora (La mesa de la Yaya) dictates her notes and fixes here: her iPad keyboard has no microphone.
+router.post('/stt', authMiddleware, requirePaidPlan({ also: ['reviewer'] }), sttLimiter, requireSpendCapacity(), upload.single('audio'), async (req: AuthRequest, res) => {
   if (!isSttConfigured()) {
     res.status(503).json({ error: 'La transcripción no está disponible', code: 'STT_DISABLED' })
     return

@@ -12,6 +12,7 @@ import { madridParts } from './madridTime.js'
 import { db as defaultDb } from '../db/connection.js'
 import { newsletterSends, users, waitlistEntries } from '../db/schema.js'
 import { maskEmail, sendEmail, sendEmailBatch, type EmailMessage, type EmailResult } from './email.js'
+import { mayEmailAccount } from './emailConfirmation.js'
 import {
   contentLinks,
   createDbNewsletterStatsRepo,
@@ -457,6 +458,8 @@ export interface NewsletterCandidate {
   referralCode?: string | null
   /** The account's id; user only. */
   userId?: string
+  /** Correo comprobado (specs/auth.md): false = an account that hasn't confirmed its email; user only. */
+  emailConfirmed?: boolean
   /** PRO-1123: what the waitlist entry told us (its name, its household); waitlist only. Accounts' come from `letters`. */
   letter?: LetterFacts
 }
@@ -487,6 +490,8 @@ export function selectNewsletterRecipients(
     const hash = recipientHash(c.email)
     if (alreadySent.has(hash) || seen.has(hash)) continue
     seen.add(hash)
+    // Correo comprobado: an unconfirmed account gets nothing, nor through its waitlist entry (users come first).
+    if (c.source === 'user' && !mayEmailAccount(c)) continue
     out.push({
       source: c.source,
       email: c.email.trim().toLowerCase(),
@@ -542,7 +547,7 @@ export function createDbNewsletterRepo(db: Db = defaultDb): NewsletterRepo {
   return {
     async candidates() {
       const people = await db
-        .select({ id: users.id, email: users.email, suspendedAt: users.suspendedAt, referralCode: users.referralCode })
+        .select({ id: users.id, email: users.email, suspendedAt: users.suspendedAt, referralCode: users.referralCode, emailConfirmedAt: users.emailConfirmedAt })
         .from(users)
         .where(eq(users.newsletterOptIn, true))
       const rows = await db
@@ -566,6 +571,7 @@ export function createDbNewsletterRepo(db: Db = defaultDb): NewsletterRepo {
           token: newsletterTokenForUser(u.id),
           userId: u.id,
           referralCode: u.referralCode,
+          emailConfirmed: u.emailConfirmedAt != null,
         })),
         ...rows.map((r) => ({
           source: 'waitlist' as const,

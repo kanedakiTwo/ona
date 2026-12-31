@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { ChevronLeft, ChevronRight, Lock } from "lucide-react"
+import { useBack } from "@/hooks/useBack"
 import type { FichaFactView } from "@ona/shared"
 
 /** 11.2 px uppercase kicker (sections, sheets). */
@@ -44,23 +45,26 @@ export function FichaShell({
   title,
   children,
 }: {
+  /** The parent «‹» goes to when the page was entered directly; otherwise back to where it came from (hooks/useBack.ts). */
   back: { href: string; label: string }
   eyebrow: string
   title: ReactNode
   children: ReactNode
 }) {
+  const backLink = useBack(back)
   return (
     <div className="min-h-screen bg-cream">
       <div className="mx-auto w-full max-w-[var(--page-max)] px-4 pb-14 pt-2 md:px-8 lg:px-12 lg:pt-6">
         <div className="flex flex-col gap-7 lg:max-w-[720px]">
           <header className="flex flex-col gap-3.5">
             <Link
-              href={back.href}
+              href={backLink.href}
+              onClick={backLink.onClick}
               draggable={false}
               className="-ml-2 inline-flex min-h-[44px] items-center gap-1.5 self-start rounded-full px-2 text-[14px] text-ink-mid transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-ink"
             >
               <ChevronLeft size={16} strokeWidth={1.8} aria-hidden="true" />
-              {back.label}
+              {backLink.label}
             </Link>
             <p className={FICHA_EYEBROW}>{eyebrow}</p>
             <h1 className="text-[36px] font-normal leading-[1.02] tracking-[-0.025em] text-ink [font-family:var(--font-display)] lg:text-[44px]">{title}</h1>

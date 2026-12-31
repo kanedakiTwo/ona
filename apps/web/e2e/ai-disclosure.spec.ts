@@ -34,7 +34,7 @@ test('Mimo discloses it is an AI before and during the conversation', async ({ p
   await expect(page.getByTestId('mimo-panel').getByText(/^Soy Mimo\./)).toBeVisible()
   await expect(page.getByText(/\bOna\b/)).toHaveCount(0)
 
-  await page.getByRole('button', { name: /qu[ée] toca cocinar hoy/i }).click()
+  await page.getByRole('button', { name: /qu[ée] cenamos hoy/i }).click()
   await expect(page.getByText('Hoy toca lentejas con verduras.')).toBeVisible()
   await expect(disclosure).toBeVisible()
 })

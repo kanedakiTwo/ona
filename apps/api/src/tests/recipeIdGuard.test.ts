@@ -83,7 +83,8 @@ describe('recipe id with a bad shape', () => {
       .filter((m) => m[2].includes('/recipes/:') || m[2].includes(':recipeId'))
     expect(decls.length).toBeGreaterThanOrEqual(7)
     for (const m of decls) {
-      expect(m[3], `${m[1].toUpperCase()} ${m[2]}`).toContain('requireRecipeId(')
+      // GET /recipes/:id also takes the address with the dish's name (resolveRecipeRef, 2026-12-16).
+      expect(m[3], `${m[1].toUpperCase()} ${m[2]}`).toMatch(/requireRecipeId\(|resolveRecipeRef\(/)
     }
   })
 })

@@ -121,7 +121,7 @@ describe('requireSpendCapacity anota el tope de la IA', () => {
   it('el texto que ve el usuario no cambia', async () => {
     const res = fakeRes()
     await requireSpendCapacity(over, async () => true)({ userId: 'u', user: { role: 'user' } } as any, res, vi.fn())
-    expect(res.body.error).toBe('Has llegado al límite de uso de la IA de este mes (10 €). Se renueva el día 1.')
+    expect(res.body.error).toBe('Has llegado al límite de uso de la IA de este mes. Se renueva el día 1.')
   })
 })
 

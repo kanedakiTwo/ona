@@ -1,13 +1,14 @@
 import { eq, or, sql } from 'drizzle-orm'
 import { db as defaultDb } from '../db/connection.js'
 import { households, menus, users } from '../db/schema.js'
-import { grantHealthConsent, hasHealthConsent, healthConsentCoversReligion } from './healthConsent.js'
+import { allowedRestrictions, grantHealthConsent, loadConsentScope } from './healthConsent.js'
 import { recordWishesFromFavoriteDishes } from './catalogWishes.js'
-import { applyFreezeAnswer, asksShopper, cookingFreqForStyle, isReligiousDiet, timeAvailableForChoice, type CookingFrequency, type CookingStyle, type FreezeAnswer, type Priority, type Shopper, type WeekdayCookingChoice } from '@ona/shared'
+import { applyFreezeAnswer, asksShopper, cookingFreqForStyle, needsHealthConsent, timeAvailableForAnswers, timeAvailableForChoice, type CookMinutesChoice, type CookingFrequency, type CookingStyle, type FreezeAnswer, type Priority, type Shopper, type WeekdayCookingChoice } from '@ona/shared'
 import { getMemoryForUser, setMemoryFact } from './userMemoryStore.js'
 import { cookingStyleHousehold, setCookingStyle } from './profile/cookingStyle.js'
 import { setShopper } from './profile/shopper.js'
 import { trackEvent } from './usageEvents.js'
+import { readFreeRestrictions } from './restrictionReader.js'
 
 /**
  * Save the first-steps answers and mark the user onboarded. Shared by the web
@@ -37,7 +38,17 @@ export interface OnboardingInput {
    */
   weekdayCooking?: WeekdayCookingChoice
   /**
-   * PRO-138 free «tu caso» text. Kept (≤ 500 chars) for the household's ficha
+   * 2026-12-11: «¿Cuánto rato quieres estar cocinando?» and «¿Puede quedarse
+   * algo haciéndose solo?» → Monday to Friday of `time_available`
+   * (`timeAvailableForAnswers`). Win over `weekdayCooking`.
+   */
+  cookMinutes?: CookMinutesChoice
+  leaveCooking?: boolean
+  /** «¿Y algo que no os guste nada?»: added to the `dislikes` memory (not health data). */
+  dislikes?: string[]
+  /**
+   * PRO-138 free «tu caso» text; since 2026-12-11 «¿Qué soléis cocinar en
+   * casa?» (the one free box). Kept (≤ 500 chars) for the household's ficha
    * (PRO-151): the sign-up day's signals read it. Absent leaves it as it is.
    */
   cookingNote?: string | null
@@ -89,6 +100,8 @@ export const onboardedUserColumns = {
 
 export async function saveOnboarding(userId: string, input: OnboardingInput, database: any = defaultDb) {
   const { adults, kidsCount, favoriteDishes, priority, healthConsent } = input
+  // Since 2026-12-11 the web gives it with the sign-up's line (v4, `POST /user/:id/health-consent`)
+  // and doesn't send this: `true` is an older app's box, the full text (v3).
   if (healthConsent === true) await grantHealthConsent(userId)
   const cookingFreq = onboardingCookingFreq(input)
   const set: Record<string, unknown> = {
@@ -96,23 +109,26 @@ export async function saveOnboarding(userId: string, input: OnboardingInput, dat
     kidsCount,
     // Clear the deprecated enum so it doesn't shadow the new fields.
     householdSize: null,
-    favoriteDishes,
     onboardingDone: true,
     // The sign-up in progress (PRO-178) is over.
     onboardingDraft: null,
     // The first time only: the day the ficha reads the sign-up answers (PRO-151).
     onboardingCompletedAt: sql`COALESCE(${users.onboardingCompletedAt}, now())`,
   }
+  // The web sends [] (the schema's default): the dishes «Lo que ya cocináis» saved stay (2026-12-01, M6).
+  if (favoriteDishes.length > 0) set.favoriteDishes = favoriteDishes
   if (cookingFreq) set.cookingFreq = cookingFreq
   if (priority) set.priority = priority
   const note = typeof input.cookingNote === 'string' ? input.cookingNote.trim().slice(0, ONBOARDING_NOTE_MAX) : undefined
   if (note) set.onboardingNote = note
   if (input.restrictions !== undefined) {
-    let restrictions = healthConsent === true || (await hasHealthConsent(userId)) ? input.restrictions : []
-    // A consent given now is the current text; an older one (v1) doesn't name a religious diet (E-19).
-    if (healthConsent !== true && restrictions.some(isReligiousDiet) && !(await healthConsentCoversReligion(userId))) {
-      restrictions = restrictions.filter((r) => !isReligiousDiet(r))
-    }
+    // Legal 2026-12-11: each restriction under its own permission — the allergies with the
+    // health one, «halal» with its own (or v2/v3), «vegetariano», «vegano», «sin alcohol» always.
+    const scope = await loadConsentScope(userId).catch(() => ({ health: false, religion: false, physical: false }))
+    let restrictions = allowedRestrictions(input.restrictions, scope)
+    // PRO-1263: what was written by hand in «Otra», read as Mimo reads it
+    // («nada d alergias. la abuela no come higado…» → «higado»). Real database only.
+    if (scope.health && restrictions.some(needsHealthConsent) && database === defaultDb) restrictions = await readFreeRestrictions(userId, restrictions)
     set.restrictions = restrictions
   }
   const [updated] = await database.update(users).set(set).where(eq(users.id, userId)).returning(onboardedUserColumns)
@@ -120,9 +136,9 @@ export async function saveOnboarding(userId: string, input: OnboardingInput, dat
   // catálogo» (web and WhatsApp sign-up both land here). Best effort, real
   // database only (unit tests pass their own `database`).
   if (updated && database === defaultDb) await recordWishesFromFavoriteDishes(userId, favoriteDishes)
-  if (updated && input.weekdayCooking) {
-    await setMemoryFact(userId, 'time_available', timeAvailableForChoice(input.weekdayCooking), 'onboarding')
-  }
+  const timeAvailable = onboardingTimeAvailable(input)
+  if (updated && timeAvailable) await setMemoryFact(userId, 'time_available', timeAvailable, 'onboarding')
+  if (updated && input.dislikes?.length && database === defaultDb) await addDislikes(userId, input.dislikes)
   if (updated && input.freezesMeatFish && database === defaultDb) {
     await saveFreezeAnswer(userId, input.freezesMeatFish)
   }
@@ -141,6 +157,39 @@ export async function saveOnboarding(userId: string, input: OnboardingInput, dat
     trackEvent('shopper_answered', { userId, channel: via, props: { value: input.shopper } })
   }
   return updated ?? null
+}
+
+/**
+ * Pure: the `time_available` the sign-up stores. The two questions of
+ * 2026-12-11 when both came; an older app's (or Mimo's) `weekdayCooking`;
+ * else nothing (what was saved stays).
+ */
+export function onboardingTimeAvailable(input: Pick<OnboardingInput, 'cookMinutes' | 'leaveCooking' | 'weekdayCooking'>) {
+  if (input.cookMinutes && typeof input.leaveCooking === 'boolean') return timeAvailableForAnswers(input.cookMinutes, input.leaveCooking)
+  if (input.weekdayCooking) return timeAvailableForChoice(input.weekdayCooking)
+  return null
+}
+
+/** Pure: the dislikes after the sign-up's, without repeating any (case and accents aside). */
+export function mergeDislikes(current: readonly unknown[], added: readonly string[]): string[] {
+  const key = (t: string) => t.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const out = current.filter((d): d is string => typeof d === 'string')
+  const seen = new Set(out.map(key))
+  for (const d of added) {
+    const t = d.trim()
+    if (t && !seen.has(key(t))) {
+      out.push(t)
+      seen.add(key(t))
+    }
+  }
+  return out
+}
+
+async function addDislikes(userId: string, added: string[]): Promise<void> {
+  const memory = await getMemoryForUser(userId)
+  const current = Array.isArray(memory.dislikes?.value) ? (memory.dislikes!.value as unknown[]) : []
+  const next = mergeDislikes(current, added)
+  if (next.length !== current.length) await setMemoryFact(userId, 'dislikes', next, 'onboarding')
 }
 
 /** PRO-221: the freezing answer into `prep_habits`, keeping the other habits; nothing when it doesn't change. */

@@ -1,4 +1,4 @@
-import type { DayTemplate, Meal, WeekPlan } from '@ona/shared'
+import { withLock, type DayMenu, type DayTemplate, type LockedSlots, type Meal, type WeekPlan } from '@ona/shared'
 
 /**
  * PRO-225 · «Antes de planificar». Applies the answers to «¿Alguna comida
@@ -51,6 +51,49 @@ export function applyWeekPlan(
     }
   }
   return { template: tpl, mealDiners: diners }
+}
+
+/**
+ * 2026-12-09 · «¿Algo distinto esta semana?» over a week already made (the
+ * semana tipo applied when the week was opened): the same two answers as
+ * `applyWeekPlan`, on the saved days instead of the template, so every other
+ * dish stays as the household saw it.
+ *   - a meal out removes that meal (no meal = the whole day) and its lock,
+ *     like «Quitar comida»: the person said it about that very meal;
+ *   - guests set `servings` on the day's meals that exist (or the one given);
+ *     a meal the day doesn't have is not added (there is no dish to scale).
+ * Pure: returns copies and how many meals it removed and resized.
+ */
+export function adjustWeekInPlace(
+  days: DayMenu[],
+  locked: LockedSlots | null | undefined,
+  plan: Pick<WeekPlan, 'mealsOut' | 'guests'> | null | undefined,
+): { days: DayMenu[]; locked: LockedSlots; removed: number; resized: number } {
+  const out = days.map((d) => ({ ...(d ?? {}) })) as DayMenu[]
+  let locks: LockedSlots = locked ?? {}
+  let removed = 0
+  let resized = 0
+  for (const o of plan?.mealsOut ?? []) {
+    const day = out[o.day]
+    if (!day) continue
+    for (const m of o.meal ? [o.meal] : (Object.keys(day) as Meal[])) {
+      if (!day[m]) continue
+      delete day[m]
+      locks = withLock(locks, o.day, m, false)
+      removed++
+    }
+  }
+  for (const g of plan?.guests ?? []) {
+    const day = out[g.day]
+    if (!day) continue
+    for (const m of g.meal ? [g.meal] : (Object.keys(day) as Meal[])) {
+      const slot = day[m]
+      if (!slot) continue
+      day[m] = { ...slot, servings: g.diners }
+      resized++
+    }
+  }
+  return { days: out, locked: locks, removed, resized }
 }
 
 const DAY_NAMES = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']

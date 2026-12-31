@@ -11,13 +11,14 @@ import { PROFILE_FACT_VALUE_SCHEMAS } from '@ona/shared'
 import { env } from '../../config/env.js'
 import { CLAUDE_MODEL, LOW_EFFORT, withThinkingRoom } from '../../config/models.js'
 import { recordAnthropicCost } from '../costLedger.js'
+import { anthropicClient } from '../anthropicClient.js'
 
 /** The value format of each type, with an example, for the model. */
 const FORMAT: Record<string, string> = {
   fixed_dish: '{"dish":"pizza","days":["viernes"],"meal":"dinner"} (days: lunes…domingo sin tilde; meal: breakfast|lunch|snack|dinner; days y meal opcionales)',
   skipped_meal: '{"days":["sabado","domingo"],"meal":"lunch","reason":"comen fuera"}',
   dish_frequency: '{"dish":"lentejas","minWeeks":2,"maxWeeks":3}',
-  affinity: '{"kind":"ingredient"|"style","target":"cuchara","score":2} (score de -2 no lo quiere a 2 le encanta)',
+  affinity: '{"kind":"ingredient"|"dish"|"style","target":"cuchara","score":2} (score de -2 no lo quiere a 2 le encanta)',
   effort: '{"days":["jueves"],"meal":"dinner","activeMinutes":15,"totalMinutes":30}',
   temporary_situation: '{"description":"Sin horno hasta nuevo aviso"}',
   shopping: '{"places":["frutería del barrio"],"days":["sabado"],"note":"..."} (todo opcional)',
@@ -33,7 +34,7 @@ const FORMAT: Record<string, string> = {
   prep_habits: '["Pongo las legumbres en remojo la noche antes"] (lista de frases)',
   nutrition_principles: '["Aceite de oliva siempre"] (lista de frases)',
   restrictions: '["sin gluten","vegetariano"] (lista)',
-  time_available: '{"lunes":{"mode":"activo","minutes":20},"sabado":{"mode":"total","minutes":90}} (mode activo = minutos de trabajo, total = de principio a fin)',
+  time_available: '{"lunes":{"activo":20},"sabado":{"activo":30,"total":90}} (activo = minutos de trabajo, total = de principio a fin; cada día uno, los dos o ninguno)',
   meal_times: '{"lunch":"14:00","dinner":"21:00"}',
   cuisine_bias: '{"española":70,"italiana":30}',
   weekly_budget_eur: '80',
@@ -88,7 +89,7 @@ export async function interpretCorrection(
   let create = deps.create
   if (!create) {
     if (!env.ANTHROPIC_API_KEY) return { kind: 'note', note: input.text.trim().slice(0, 280) }
-    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })
+    const client = anthropicClient()
     create = (p) => client.messages.create(p)
   }
   const user = [

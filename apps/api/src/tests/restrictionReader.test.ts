@@ -24,6 +24,7 @@ import {
   cleanModelRestrictions,
   mergeReading,
   readByRules,
+  readFreeRestrictions,
   readRestrictionText,
   readRestrictionTexts,
   restrictionsByWords,
@@ -34,6 +35,7 @@ const CATALOG = [
   { id: 'i-1', name: 'Pimiento rojo' },
   { id: 'i-2', name: 'Cilantro' },
   { id: 'i-3', name: 'Huevo' },
+  { id: 'i-4', name: 'Acelgas' },
 ]
 const loadCatalog = async () => CATALOG
 
@@ -81,6 +83,13 @@ describe('the reading without the model', () => {
     expect(readByRules('intolerancia al pimiento', CATALOG)).toMatchObject({ restrictions: ['pimiento'], understood: true })
     expect(readByRules('cilantro', CATALOG)).toMatchObject({ restrictions: ['cilantro'], understood: true })
     expect(readByRules('lo de siempre xd', CATALOG)).toMatchObject({ none: false, restrictions: [], understood: false })
+  })
+
+  it('a sentence: what follows «no come» and the catalogue ingredients it names (PRO-1263)', () => {
+    const text = 'nada d alergias. la abuela no come higado ni ver y el peque las acelgas tampoco jaja'
+    expect(readByRules(text, CATALOG)).toEqual({ text, none: false, restrictions: ['higado', 'acelgas'], understood: true })
+    expect(readByRules('sin glutn y al peque no le gusta el cilantro', CATALOG).restrictions).toEqual(['sin gluten', 'cilantro'])
+    expect(readByRules('no come nada raro', CATALOG)).toMatchObject({ understood: false })
   })
 
   it('no false typo on everyday words', () => {
@@ -138,8 +147,53 @@ describe('the reading with the model', () => {
     expect(r).toMatchObject({ restrictions: ['marisco'], understood: true })
   })
 
+  it('the sign-up\'s list: presets as they are, free texts read, the unclear kept as typed (PRO-1263)', async () => {
+    const create = toolReply({ restrictions: ['hígado', 'acelgas'], none: true })
+    const irene = 'nada d alergias. la abuela no come higado ni ver y el peque las acelgas tampoco jaja'
+    expect(await readFreeRestrictions('u-1', ['sin gluten', irene], { loadCatalog, create })).toEqual(['sin gluten', 'higado', 'acelgas'])
+    expect(await readFreeRestrictions('u-1', ['nada', 'lo de siempre xd'], { loadCatalog, create: toolReply({ restrictions: [], none: false }) })).toEqual([
+      'lo de siempre xd',
+    ])
+  })
+
   it('several texts, each once', async () => {
     const r = await readRestrictionTexts('u-1', ['sin glutn', ' sin glutn ', '', 'nada'], { loadCatalog, create: toolReply({ restrictions: [], none: false }) })
     expect(r.map((x) => x.text)).toEqual(['sin glutn', 'nada'])
+  })
+})
+
+describe('«sí pescado» is not a restriction (PRO-1596)', () => {
+  const PESCETARIAN = 'pescetariano: no como carne, sí pescado'
+
+  it('without the model: «pescetariano», never «pescado»', () => {
+    expect(readByRules(PESCETARIAN, CATALOG)).toMatchObject({ restrictions: ['pescetariano'], understood: true })
+    expect(restrictionsByWords(PESCETARIAN)).toEqual(['pescetariano'])
+  })
+
+  it('with the model: what it says is eaten goes, and «pescetariana» is «pescetariano»', async () => {
+    const r = await readRestrictionText('u1', PESCETARIAN, {
+      create: toolReply({ restrictions: ['pescetariano', 'pescetariana', 'pescado', 'sin carne'], none: false }),
+      loadCatalog,
+    })
+    expect(r).toMatchObject({ restrictions: ['pescetariano'], understood: true })
+    await expect(readFreeRestrictions('u1', ['sin gluten', PESCETARIAN], { create: toolReply({ restrictions: ['pescado'], none: false }), loadCatalog })).resolves.toEqual(['sin gluten', 'pescetariano'])
+  })
+
+  it('a «no» before it still counts: what isn\'t eaten stays', () => {
+    const cases: Array<[string, string[]]> = [
+      ['como pescado pero no marisco', ['marisco']],
+      ['si como gluten me sienta mal', ['sin gluten']],
+      ['sí como pescado', ['pescado']],
+      ['no como pescado si no está fresco', ['pescado']],
+      ['pescetariana, alergia al marisco', ['pescetariano', 'marisco']],
+      ['como huevo, pescado sí, gluten no', ['sin gluten']],
+    ]
+    for (const [text, want] of cases) expect(restrictionsByWords(text), text).toEqual(want)
+  })
+
+  it('the stored form is a diet without meat that allows fish', () => {
+    const rules = compileRestrictions(['pescetariano'])
+    expect(rules.allergens.has('pescado')).toBe(false)
+    expect(rules.terms).toContain('ternera')
   })
 })

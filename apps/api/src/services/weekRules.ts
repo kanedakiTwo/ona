@@ -511,9 +511,9 @@ function dayHasTime(dayIndex: number, budgets: ScoreWeekOptions['timeBudgetByDay
   const known = budgets && Object.values(budgets).some((b) => b != null)
   if (!known) return cfg.defaultDaysWithTime.includes(dayIndex % 7)
   const b = budgets![dayIndex] ?? null
-  if (!b || b.minutes <= 0) return true
+  if (!b) return true
   // «Poco rato de trabajo»: a long stew that cooks by itself fits; a total limit has to be over an hour.
-  return b.mode === 'activo' || b.minutes > cfg.longRecipeMinutes
+  return !b.total || b.total > cfg.longRecipeMinutes
 }
 
 /** Pure: score a week with every rule. */

@@ -18,7 +18,7 @@ export interface MarkedRow extends IngredientMarks {
   ingredientId: string
 }
 
-/** The marks a copied row carries (both «Añadir a mis recetas» paths). */
+/** The marks a copied row carries (both «Hacer mi versión» paths). */
 export function ingredientMarksOf(row: { role?: string | null; substituteIngredientIds?: string[] | null }): IngredientMarks {
   return {
     role: row.role === 'essential' || row.role === 'secondary' ? row.role : null,

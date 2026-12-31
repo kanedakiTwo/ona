@@ -85,6 +85,8 @@ export interface FichaPersonView {
   label: string
   /** People without an account: '0-2' | '3-5' | '6-12' | '13-17' | 'adulto'. */
   ageBand: string | null
+  /** PRO-1089: aged 0 to 2, their age in months when it was said. */
+  ageMonths?: number | null
   isViewer: boolean
   /** The reader may edit this person (people without an account). */
   canEdit: boolean

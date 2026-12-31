@@ -355,7 +355,7 @@ function UserSidePanel({
                       : "border border-border-soft text-ink-muted"
                   }`}
                 >
-                  {u.role === "admin" ? "Admin" : "Usuario"}
+                  {u.role === "admin" ? "Admin" : u.role === "reviewer" ? "Revisora" : "Usuario"}
                 </span>
                 {u.suspendedAt && (
                   <span className="rounded-full bg-warn-bg px-2 py-0.5 text-[10px] uppercase tracking-[0.1em] text-terracotta-deep">

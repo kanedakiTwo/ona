@@ -20,6 +20,9 @@
  * What is written by hand is read as Mimo reads it before saving
  * (`POST /user/:id/restrictions/read`, PRO-347): «sin glutn» is saved as «sin
  * gluten», «nada» as nothing, and what isn't understood is asked.
+ * PRO-1596: and what the text becomes is shown before it is saved
+ * («pescetariano: no como carne, sí pescado» → «pescetariano»): the first
+ * «Guardar» puts it in the list with a note; the second one saves.
  *
  * If the household's current week already has dishes and something was
  * added, it offers to remake the week (locked meals stay) before the menu.
@@ -97,6 +100,10 @@ export default function HouseholdAllergiesPage() {
   const [offerRemake, setOfferRemake] = useState(false)
   /** Written by hand and not understood (PRO-347): asked, not saved. */
   const [unclear, setUnclear] = useState<string[]>([])
+  /** PRO-1596: what was written and what it became, shown before saving. */
+  const [readAs, setReadAs] = useState<RestrictionReading[]>([])
+  /** What the reading gave, already shown: not read again. */
+  const shown = useRef<Set<string>>(new Set())
   /** PRO-1041: what Mimo's link marked (told in the chat or WhatsApp, not saved). */
   const [marked, setMarked] = useState<string[]>([])
   /** Marked by the link and the box still unticked: it can't be saved yet. */
@@ -195,6 +202,7 @@ export default function HouseholdAllergiesPage() {
     setSaving(true)
     setError("")
     setUnclear([])
+    setReadAs([])
     try {
       // Ticked here: the box of this screen, or the current text for a v1 consent.
       if (!consentState?.active || (needsReligion && religionOk)) {
@@ -203,18 +211,24 @@ export default function HouseholdAllergiesPage() {
       // PRO-347: what was written by hand is read as Mimo reads it («sin
       // glutn» → «sin gluten»); what isn't understood is asked, not saved.
       let final = toSave
-      const free = toSave.filter((r) => !(RESTRICTION_PRESETS as readonly string[]).includes(r))
+      const free = toSave.filter((r) => !(RESTRICTION_PRESETS as readonly string[]).includes(r) && !shown.current.has(r))
       if (free.length > 0) {
         const { readings } = await api.post<{ readings: RestrictionReading[] }>(`/user/${user.id}/restrictions/read`, { texts: free })
         final = unionRestrictions(
           toSave.filter((r) => !free.includes(r)),
           readings.flatMap((r) => r.restrictions),
         )
+        for (const r of readings) r.restrictions.forEach((x) => shown.current.add(x))
         const notUnderstood = readings.filter((r) => !r.understood).map((r) => r.text)
-        if (notUnderstood.length > 0) {
+        // PRO-1596: what became something else than what was typed is shown first.
+        const changed = readings.filter(
+          (r) => r.understood && !r.none && (r.restrictions.length !== 1 || r.restrictions[0] !== r.text.trim().toLowerCase()),
+        )
+        if (notUnderstood.length > 0 || changed.length > 0) {
           setRestrictions(final)
           setTyped("")
           setUnclear(notUnderstood)
+          setReadAs(changed)
           setSaving(false)
           return
         }
@@ -345,11 +359,29 @@ export default function HouseholdAllergiesPage() {
               onTypingChange={(text) => {
                 touched.current = true
                 setTyped(text)
-                if (text) setUnclear([])
+                if (text) {
+                  setUnclear([])
+                  setReadAs([])
+                }
               }}
               typed={typed}
               religion={{ needed: needsReligion, checked: religionOk, onChange: setReligionOk }}
             />
+            {readAs.length > 0 && (
+              <div
+                role="status"
+                data-testid="household-allergies-read"
+                className="mt-4 rounded-2xl bg-cream-deep p-3 text-[14px] leading-relaxed text-ink"
+              >
+                Lo que escribiste lo guardamos así:{" "}
+                {readAs.map((r, i) => (
+                  <span key={r.text}>
+                    {i > 0 && "; "}«{r.text}» → <strong>{r.restrictions.join(", ")}</strong>
+                  </span>
+                ))}
+                . Si está bien, pulsa «{saveLabel}»; si no, quítalo de la lista o escríbelo de otra forma.
+              </div>
+            )}
             {unclear.length > 0 && (
               <div
                 role="alert"

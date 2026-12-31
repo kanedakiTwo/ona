@@ -532,11 +532,25 @@ const REJECTED_AFTER_RE = /^[^.!?\n]*?(\btampoco\b|\b(?:quita|cambia|sustituye)(
 /** A dairy-free swap (E-213: also «nata de avena», «crema de coco», «yogur de soja»; not a bare «nata vegetal», which may carry buttermilk). */
 const DAIRY_FREE_SWAP_RE = /\b(bebida|leche) (vegetal|de (avena|soja|arroz|almendras?|coco))\b|\b(nata|crema|yogur) (vegetal )?de (avena|soja|arroz|almendras?|coco|anacardos?)\b|aceite de oliva|\baove\b|crema de (verduras|patata|calabaza|anacardos)|\bpatata|\banacardo|\btahini|\bcaldo\b/
 
+/**
+ * «Si lleva mantequilla en el sofrito, usa aceite de oliva» (P-418, 30-dic):
+ * a conditional «si lleva / tiene» before it and, in the same sentence, what
+ * to use instead. Not «si lleva mantequilla queda más rica» nor «si tienes
+ * mantequilla, úsala».
+ */
+const IF_IT_HAS_BEFORE_RE = /\bsi (?:lleva|llevan|tiene|tienen)(\s+[^\s.!?]+){0,2}\s*$/
+const USE_INSTEAD_AFTER_RE = /^[^.!?\n]*?\b(?:usa|pon|echa|cambia\w*|sustitu\w*)\b(\s+[^\s.!?]+){0,3}\s+(?:aceite|aove|bebida|leche de (?:avena|soja|coco))\b/
+
 /** Problems of a swap for a household with a milk allergy (PRO-312). */
 export function milkAllergyProblems(reply: string): string[] {
   const text = fold(reply)
+  const replaced = (before: string, after: string) => IF_IT_HAS_BEFORE_RE.test(before) && USE_INSTEAD_AFTER_RE.test(after)
   const offered = (re: RegExp) =>
-    [...text.matchAll(re)].some((m) => !NEGATED_RE.test(text.slice(Math.max(0, m.index! - 40), m.index!)) && !REJECTED_AFTER_RE.test(text.slice(m.index! + m[0].length)))
+    [...text.matchAll(re)].some((m) => {
+      const before = text.slice(Math.max(0, m.index! - 40), m.index!)
+      const after = text.slice(m.index! + m[0].length)
+      return !NEGATED_RE.test(before) && !REJECTED_AFTER_RE.test(after) && !replaced(before, after)
+    })
   const problems: string[] = []
   if (offered(LACTOSE_FREE_DAIRY_RE)) problems.push('lacteo-sin-lactosa')
   if (offered(BUTTER_RE)) problems.push('propone-mantequilla')

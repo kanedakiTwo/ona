@@ -20,7 +20,7 @@ import { getMemoryForUser } from '../userMemoryStore.js'
 import { regionFromMemory } from '../menuHolidays.js'
 import { spendCapStatus } from '../spendCap.js'
 import { chat } from '../assistant/engine.js'
-import { listCodeReply, menuCodeReply, recognizeCodeIntent } from '../assistant/codeReply.js'
+import { listCodeReply, menuCodeReply, recognizeCodeIntent, runSkillByName } from '../assistant/codeReply.js'
 import { checkAdvisorBudget, recordAdvisorUsage } from '../advisorBudget.js'
 import { isSttConfigured, transcribeAudio } from '../stt.js'
 import { importRecipeFromImage, setRecipeSourceUrl } from '../recipeImport.js'
@@ -166,6 +166,8 @@ export function buildInboundDeps(): InboundDeps {
     },
     // 18-nov: a tapped «¿hiciste la cena?» button, recorded without the model.
     recordDinnerCheckin: (userId, answer, checkinAt) => recordDinnerCheckinAnswer(userId, answer, checkinAt),
+    // PRO-1576: «No la hice» through Mimo's own tool, as Mimo would mark it.
+    markMealEaten: (userId, params) => runSkillByName('mark_meal_eaten', params, { userId, db, channel: 'whatsapp' }),
     language: languageForPhone,
     // PRO-1305: the allergies said in the chat (chatAllergies.ts).
     chatAllergies: {

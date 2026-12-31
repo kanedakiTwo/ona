@@ -20,6 +20,7 @@ import { API_SALDO_REPLY, setApiSaldoWriterForTests } from '../services/apiSaldo
 import { captionWithoutInvite, signupCaption, signupWords } from '../services/whatsapp/signupReply.js'
 import { COALESCE_WINDOW_MS } from '../services/whatsapp/coalesce.js'
 import { checkinReplyIdOfEmoji } from '../services/whatsapp/checkinButtons.js'
+import { madridParts } from '../services/madridTime.js'
 import { PAUSE_ASK_KIND, avisoPauseState, avisosPausedBefore, type ActivityRow } from '../services/whatsapp/fatigue.js'
 import { listCodeReply, menuCodeReply, recognizeCodeIntent, type RunSkill } from '../services/assistant/codeReply.js'
 import { capNoticeWhatsApp } from '../services/capNotice.js'
@@ -1389,7 +1390,7 @@ describe('processInbound — «¿hiciste la cena?» buttons, no model (18-nov)',
     const cases: Array<[string, string, object, string]> = [
       ['checkin:yes:3', 'Sí, estuvo bien', { cooked: true, rating: 3 }, 'Apuntada la cena: *Merluza en salsa*, y que estuvo bien.'],
       ['checkin:yes', 'Sí, hecho', { cooked: true, rating: null }, 'Apuntada la cena: *Merluza en salsa*.'],
-      ['checkin:no', 'No', { cooked: false, rating: null }, 'Vale, no la apunto.'],
+      ['checkin:no', 'No', { cooked: false, rating: null }, 'Vale, dejo la cena (*Merluza en salsa*) como no hecha. ¿Te la pongo otro día de esta semana? Dime cuál y la muevo.'],
     ]
     for (const [id, title, answer, line] of cases) {
       const recordDinnerCheckin = vi.fn(async () => ({ name: 'Merluza en salsa' }))
@@ -1399,6 +1400,37 @@ describe('processInbound — «¿hiciste la cena?» buttons, no model (18-nov)',
       expect(t.chat, id).not.toHaveBeenCalled()
       expect(t.sent, id).toEqual([{ type: 'text', text: line }])
     }
+  })
+
+  it('PRO-1576: «No la hice» marks that dinner as not made (mark_meal_eaten, eaten=false) and offers to put it on another day', async () => {
+    const recordDinnerCheckin = vi.fn(async () => ({ name: 'Merluza en salsa' }))
+    const markMealEaten = vi.fn(async () => ({ summary: 'Hecho' }))
+    const t = setup({ outboundKinds: new Map([['dinner_checkin', sentAt]]), recordDinnerCheckin, extra: { markMealEaten } })
+    await processInbound(tap('checkin:no', 'No la hice'), t.deps)
+    expect(recordDinnerCheckin).toHaveBeenCalledWith('user-1', { cooked: false, rating: null }, sentAt)
+    expect(markMealEaten).toHaveBeenCalledWith('user-1', { day: madridParts(sentAt).isoDate, meal: 'dinner', eaten: false })
+    expect(t.chat).not.toHaveBeenCalled()
+    expect(t.sent).toHaveLength(1)
+    const reply = (t.sent[0] as { text: string }).text
+    expect(reply).toContain('*Merluza en salsa*')
+    expect(reply).toContain('como no hecha')
+    expect(reply).toMatch(/otro día/)
+    expect(t.inboundUpdates.at(-1)).toMatchObject({ status: 'processed', meta: { tools: ['mark_meal_eaten'] } })
+  })
+
+  it('PRO-1576: a 👍 never marks the dinner as not made; a failed mark still answers', async () => {
+    const markMealEaten = vi.fn(async () => ({}))
+    const up = setup({ outboundKinds: new Map([['dinner_checkin', sentAt]]), recordDinnerCheckin: vi.fn(async () => ({ name: 'Merluza en salsa' })), extra: { markMealEaten } })
+    await processInbound(tap('checkin:up', '👍'), up.deps)
+    expect(markMealEaten).not.toHaveBeenCalled()
+    const failing = vi.fn(async () => {
+      throw new Error('db down')
+    })
+    const t = setup({ outboundKinds: new Map([['dinner_checkin', sentAt]]), recordDinnerCheckin: vi.fn(async () => ({ name: 'Merluza en salsa' })), extra: { markMealEaten: failing } })
+    await processInbound(tap('checkin:no', 'No la hice'), t.deps)
+    expect(failing).toHaveBeenCalled()
+    expect(t.sent).toHaveLength(1)
+    expect(t.inboundUpdates.at(-1)).toMatchObject({ status: 'processed', meta: { tools: [] } })
   })
 
   it('a typed 👍🏻 / 👎🏽 right after the check-in counts as the button (reviewer 20-nov: it was dropped as a lone emoji)', async () => {

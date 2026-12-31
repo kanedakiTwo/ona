@@ -24,9 +24,16 @@ export function stepSalts(text: string): boolean {
   return SALTS.test(normalizeText(text).replace(WITHOUT_SALT, ' '))
 }
 
+/**
+ * PRO-1595: «sin sal (bebé)», «sin sal ni azúcar», «bajo en sodio» — the
+ * salt or the sodium as a word of the restriction. Not «salsa de soja», «salmón».
+ */
+const SALT_WORD = /(^|[^a-z0-9])(sal|sodio)(?![a-z0-9])/
+
 /** Pure: is this restriction «sin sal» (or «poca sal», «sin sodio»…)? */
 export function isSaltRestriction(entry: string): boolean {
-  return SALT_KEYS.has(restrictionKey(entry))
+  const key = restrictionKey(entry)
+  return SALT_KEYS.has(key) || SALT_WORD.test(key)
 }
 
 interface FichaLike {

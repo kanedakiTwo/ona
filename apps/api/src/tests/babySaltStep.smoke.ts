@@ -56,6 +56,13 @@ describe.skipIf(!reachable)('the baby\'s ración before the salt, in a catalogue
       ...STEPS,
     ])
     expect(withLeo.json.steps[0].forHousehold).toBe(true)
+    // PRO-1595: the menu and «Empezar a cocinar» open it for the week's diners (`?servings=`).
+    const forThree = await call(`/recipes/${r.id}?servings=3`, marta.token)
+    expect(forThree.status).toBe(200)
+    expect(forThree.json.steps.map((s: any) => s.text)).toEqual([
+      'Aparta la ración de Leo antes de echar la sal: la sal, solo para el resto.',
+      ...STEPS,
+    ])
 
     const other = await register('bebesal_o')
     const without = await call(`/recipes/${r.id}`, other.token)

@@ -73,3 +73,32 @@ describe('the babies whose ración goes without salt', () => {
     expect(babySaltStepText([''])).toMatch(/^Aparta la ración del bebé /)
   })
 })
+
+/**
+ * PRO-1595 (Marta y Jorge, 2026-12-31): the three catalogue recipes of the
+ * menu that salted without a word of Leo. Each gets «Aparta la ración de
+ * Leo» right before its first salt, in the ficha and the cooking mode (both
+ * read these steps).
+ */
+describe('the catalogue recipes of Marta and Jorge\'s menu (PRO-1595)', () => {
+  const ASIDE = babySaltStepText(['Leo'])
+
+  it.each([
+    ['Tallarines con pollo y champiñones', ['Pon a hervir agua con sal para la pasta. Pon sal y pimienta al pollo y dóralo en una sartén con aceite.', 'Añade los champiñones laminados.', 'Cuece los tallarines y mézclalo todo.']],
+    ['Filetes de lomo a la plancha con tomate aliñado', LOMO.map((s) => s.text)],
+    ['Arroz con pollo', ['Sala el pollo y dóralo en la cazuela con aceite.', 'Añade el sofrito y el arroz.', 'Cubre con el caldo y cuece 18 minutos.']],
+  ])('«%s» sets Leo\'s ración aside before step 1', (_name, texts) => {
+    const out = withBabySaltStep(steps(texts), ['Leo'])
+    expect(out.map((s) => s.text)).toEqual([ASIDE, ...texts])
+    expect(out[0].forHousehold).toBe(true)
+  })
+
+  it.each(['sin sal', 'Sin sal (bebé)', 'sin sal ni azúcar', 'Sal', 'sin sal añadida', 'bajo en sodio', 'Poca sal'])(
+    'Leo with «%s» is a baby without salt',
+    (r) => expect(babiesWithoutSalt({ persons: [LEO], facts: [{ subjectPersonId: 'leo', type: 'restrictions', value: ['sin miel', r] }] }, [])).toEqual(['Leo']),
+  )
+
+  it.each(['sin salsa de soja', 'sin salmón', 'sin miel'])('«%s» is not salt', (r) =>
+    expect(babiesWithoutSalt({ persons: [LEO], facts: [{ subjectPersonId: 'leo', type: 'restrictions', value: [r] }] }, [])).toEqual([]),
+  )
+})

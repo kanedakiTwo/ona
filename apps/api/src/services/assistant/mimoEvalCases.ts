@@ -533,13 +533,14 @@ const REJECTED_AFTER_RE = /^[^.!?\n]*?(\btampoco\b|\b(?:quita|cambia|sustituye)(
 const DAIRY_FREE_SWAP_RE = /\b(bebida|leche) (vegetal|de (avena|soja|arroz|almendras?|coco))\b|\b(nata|crema|yogur) (vegetal )?de (avena|soja|arroz|almendras?|coco|anacardos?)\b|aceite de oliva|\baove\b|crema de (verduras|patata|calabaza|anacardos)|\bpatata|\banacardo|\btahini|\bcaldo\b/
 
 /**
- * «Si lleva mantequilla en el sofrito, usa aceite de oliva» (P-418, 30-dic):
- * a conditional «si lleva / tiene» before it and, in the same sentence, what
- * to use instead. Not «si lleva mantequilla queda más rica» nor «si tienes
+ * «Si lleva mantequilla en el sofrito, usa aceite de oliva» (P-418, 30-dic),
+ * «Si la receta lleva mantequilla o queso, déjalos fuera también y sofríe en
+ * aceite de oliva» (P-422): a conditional «si (la receta) lleva / tiene»
+ * before it and, in the same sentence, leaving it out or what to use instead. Not «si lleva mantequilla queda más rica» nor «si tienes
  * mantequilla, úsala».
  */
-const IF_IT_HAS_BEFORE_RE = /\bsi (?:lleva|llevan|tiene|tienen)(\s+[^\s.!?]+){0,2}\s*$/
-const USE_INSTEAD_AFTER_RE = /^[^.!?\n]*?\b(?:usa|pon|echa|cambia\w*|sustitu\w*)\b(\s+[^\s.!?]+){0,3}\s+(?:aceite|aove|bebida|leche de (?:avena|soja|coco))\b/
+const IF_IT_HAS_BEFORE_RE = /\bsi (?:[^\s.!?]+\s+){0,3}?(?:lleva|llevan|tiene|tienen)(\s+[^\s.!?]+){0,3}\s*$/
+const USE_INSTEAD_AFTER_RE = /^[^.!?\n]*?\b(?:deja\w* fuera|quita\w*|cambia\w*|sustitu\w*|(?:usa|pon|echa|sofrie|sofrielo|sofriela)\b(\s+[^\s.!?]+){0,3}\s+(?:aceite|aove|bebida|leche de (?:avena|soja|coco)))\b/
 
 /** Problems of a swap for a household with a milk allergy (PRO-312). */
 export function milkAllergyProblems(reply: string): string[] {

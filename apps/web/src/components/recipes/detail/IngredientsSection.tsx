@@ -322,7 +322,8 @@ export function IngredientsSection({
                                 : "text-[#7A7066]"
                           }`}
                         >
-                          {formatIngredientQuantity(ing.quantity, ing.unit, ing.ingredientName)}
+                          {/* PRO-1591: «muy poca: en esta casa, poca sal», for this household only. */}
+                          {ing.householdAmount ?? formatIngredientQuantity(ing.quantity, ing.unit, ing.ingredientName)}
                         </span>
                       )}
                       {editing && ing.id && (

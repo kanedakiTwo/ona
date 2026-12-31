@@ -77,3 +77,64 @@ export function withBabySaltStep<T extends RecipeStep>(steps: readonly T[], babi
   const aside: RecipeStep = { index: at, text: babySaltStepText(babies), ingredientRefs: [], forHousehold: true }
   return [...steps.slice(0, at), aside, ...steps.slice(at).map((s, i) => ({ ...s, index: at + 1 + i }))]
 }
+
+/**
+ * PRO-1591 (Seguridad de la dieta, poca sal; Carmen y Antonio, 2026-12-30):
+ * in a household with «poca sal», the catalogue's «Contramuslos de pollo al
+ * horno con coliflor y champiñones» listed «Sal · al gusto» and salted in
+ * steps 3 and 4. Same hole as the baby's (PRO-1582): when the recipe is read
+ * for that household, the salt line says «muy poca» and a step of its own
+ * goes before the first one that salts. Never saved, no health reasons (§6).
+ */
+
+/** The amount the salt line shows for a household with little salt. */
+export const LOW_SALT_AMOUNT = 'muy poca: en esta casa, poca sal'
+/** The step before the first one that salts. */
+export const LOW_SALT_STEP = 'En esta casa, poca sal: echa muy poca o nada, y que cada uno añada en su plato.'
+
+/** A line of salt added when cooking: «Sal», «Sal gruesa», «Sal en escamas». Not «Salsa de tomate», «Salmón». */
+const SALT_LINE = /^sal( |$)/
+
+/** Pure: is this ingredient line the salt added when cooking? */
+export function isSaltLine(name: string | null | undefined): boolean {
+  return SALT_LINE.test(normalizeText(name ?? '').trim())
+}
+
+/**
+ * Pure: does the household cook with little salt — its own restrictions, or
+ * those of someone who isn't a baby (a baby «sin sal» gets its ración set
+ * aside instead, `babiesWithoutSalt`)?
+ */
+export function householdLowSalt(ficha: FichaLike | null | undefined, householdRestrictions: readonly string[]): boolean {
+  if (householdRestrictions.some(isSaltRestriction)) return true
+  const babies = new Set((ficha?.persons ?? []).filter((p) => p.ageBand === '0-2').map((p) => p.id))
+  return (ficha?.facts ?? []).some(
+    (f) =>
+      f.type === 'restrictions' &&
+      !(f.subjectPersonId && babies.has(f.subjectPersonId)) &&
+      Array.isArray(f.value) &&
+      f.value.some((r) => typeof r === 'string' && isSaltRestriction(r)),
+  )
+}
+
+/** Pure: the salt lines read «muy poca: en esta casa, poca sal» (`householdAmount`); the rest as they are. */
+export function withLowSaltLines<T extends { ingredientName?: string }>(ingredients: readonly T[]): Array<T & { householdAmount?: string }> {
+  return ingredients.map((i) => (isSaltLine(i.ingredientName) ? { ...i, householdAmount: LOW_SALT_AMOUNT } : i))
+}
+
+/**
+ * Pure: the steps for the household that reads them — «Aparta la ración de
+ * Leo» (a baby «sin sal») and then «En esta casa, poca sal…» (little salt),
+ * each once, right before the first step that salts.
+ */
+export function withHouseholdSaltSteps<T extends RecipeStep>(
+  steps: readonly T[],
+  opts: { babies: readonly string[]; lowSalt: boolean },
+): Array<T | RecipeStep> {
+  const withAside = withBabySaltStep(steps, opts.babies)
+  if (!opts.lowSalt) return withAside
+  const firstSalt = withAside.findIndex((s) => !s.forHousehold && stepSalts(s.text))
+  if (firstSalt < 0) return withAside
+  const low: RecipeStep = { index: firstSalt, text: LOW_SALT_STEP, ingredientRefs: [], forHousehold: true }
+  return [...withAside.slice(0, firstSalt), low, ...withAside.slice(firstSalt).map((s, i) => ({ ...s, index: firstSalt + 1 + i }))]
+}

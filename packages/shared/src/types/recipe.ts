@@ -79,6 +79,12 @@ export const recipeIngredientSchema = recipeIngredientWriteSchema.extend({
   id: z.string().uuid(),
   /** Server-set: denormalized name for display */
   ingredientName: z.string().optional(),
+  /**
+   * PRO-1591: the amount shown instead of the quantity, only for the reader's
+   * household («muy poca: en esta casa, poca sal» on the salt line), added
+   * when the recipe is read, never saved.
+   */
+  householdAmount: z.string().optional(),
 })
 
 export type RecipeIngredient = z.infer<typeof recipeIngredientSchema>

@@ -123,7 +123,7 @@ export function StepsSection({
                           {ing.ingredientName ? ingredientDisplayName(ing.ingredientName) : "Ingrediente"}
                         </span>{" "}
                         <span className="font-mono text-[#7A7066]">
-                          · {formatQuantity(ing.quantity, ing.unit)}
+                          · {ing.householdAmount ?? formatQuantity(ing.quantity, ing.unit)}
                         </span>
                       </span>
                     ))}

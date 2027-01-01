@@ -1,9 +1,5 @@
 {
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-  "id": "99b88c2e-31f8-48a8-a2ab-a8ab4d4d3d9e",
-=======
   "id": "5782c3c6-0b11-43c3-b3bc-7c7e3b162af0",
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
   "prevId": "f19a4593-dbc9-4b91-b908-ca6d9b9198e7",
   "version": "7",
   "dialect": "postgresql",
@@ -3256,8 +3252,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-=======
         },
         "daily_brief_time": {
           "name": "daily_brief_time",
@@ -3270,7 +3264,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
         }
       },
       "indexes": {
@@ -10733,15 +10726,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-        },
-        "language": {
-          "name": "language",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-=======
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
         }
       },
       "indexes": {},

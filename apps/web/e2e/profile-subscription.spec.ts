@@ -7,23 +7,12 @@
  */
 
 import { test, expect } from '@playwright/test'
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-import { accountAccess } from '@ona/shared'
-import { completeOnboarding, registerFreshUser } from './_helpers'
-
-// The beta ended on launch day (D-057): a new household is then on its trial.
-const beta = accountAccess({ householdCreatedAt: null, paid: false, now: new Date() }).state === 'beta'
-
-test('profile → Suscripción: beta on Plus, payments not open yet', async ({ page }) => {
-  test.skip(!beta, 'the beta is over')
-=======
 import { LAUNCH_DATE, TRIAL_DAYS } from '@ona/shared'
 import { completeOnboarding, registerFreshUser } from './_helpers'
 
 const beta = () => Date.now() < Date.parse(`${LAUNCH_DATE}T00:00:00+01:00`)
 
 test('profile → Suscripción: the beta on Plus or, from launch day, the trial; payments not open yet', async ({ page }) => {
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
   test.setTimeout(60_000)
   await page.setViewportSize({ width: 390, height: 844 })
   await registerFreshUser(page)

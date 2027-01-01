@@ -59,13 +59,8 @@ import { quietAfterSignUp } from './signUpQuiet.js'
 import { isShoppingReminderWindow } from './proactive.js'
 import { loadHouseholdAlertTimes, loadUserAlertPrefs, mergeAlertPrefs, setAlertPrefs } from '../notifications/alertPrefs.js'
 import { ratingToSave } from './checkinButtons.js'
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-import { clearLanguage, type Lang } from './language.js'
-import { FATIGUE_STREAK, fatigueAskKind, fatigueQuestion, fatiguedKind, type FatigueKind } from './fatigue.js'
-=======
-import { detectLanguage, type Lang } from './language.js'
+import { clearLanguage, detectLanguage, type Lang } from './language.js'
 import { DORMANT_SKIPPED_KINDS, FATIGUE_KINDS, FATIGUE_STREAK, PAUSE_ASK_KIND, avisoPauseState, avisosPausedBefore, fatigueQuestion, isDormant, type FatigueKind } from './fatigue.js'
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
 import { OPT_OUT_REASON_TAG, type OptOutReason } from './optOutReason.js'
 import { fallbackKindsToday, pushFallbackForProactive, type WhatsAppAlertState } from '../notifications/channels.js'
 import { fillRecipeNames } from '../menuNames.js'

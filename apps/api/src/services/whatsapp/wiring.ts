@@ -29,11 +29,7 @@ import { isOnFreePlan } from '../accountAccess.js'
 import { loadHouseholdRepertoireSets } from '../tasteStore.js'
 import * as store from './store.js'
 import * as client from './client.js'
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-import { languageForPhone, recordDinnerCheckinAnswer, rememberLanguage, saveOptOutReason, setAvisoKind, writeGuided } from './outbound.js'
-=======
-import { avisosWerePaused, languageForPhone, recordDinnerCheckinAnswer, saveOptOutReason, setAvisoKind } from './outbound.js'
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
+import { avisosWerePaused, languageForPhone, recordDinnerCheckinAnswer, rememberLanguage, saveOptOutReason, setAvisoKind } from './outbound.js'
 import type { InboundDeps } from './inbound.js'
 import { fillRecipeNames } from '../menuNames.js'
 import type { InboundMessage } from './webhookParser.js'
@@ -173,9 +169,7 @@ export function buildInboundDeps(): InboundDeps {
     // PRO-1576: «No la hice» through Mimo's own tool, as Mimo would mark it.
     markMealEaten: (userId, params) => runSkillByName('mark_meal_eaten', params, { userId, db, channel: 'whatsapp' }),
     language: languageForPhone,
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
     rememberLanguage,
-=======
     // PRO-1305: the allergies said in the chat (chatAllergies.ts).
     chatAllergies: {
       beforeTurn: (userId, text) => noteSaidByCode(userId, text),
@@ -183,7 +177,6 @@ export function buildInboundDeps(): InboundDeps {
       repeatButtons: (userId, lang) => repeatAskButtons(userId, lang),
       finishTurn: (outbox, lang, send) => finishChatTurn(outbox, { lang, send }),
     },
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
     setAvisoKind,
     avisosWerePaused: (phone, wamid) => avisosWerePaused(phone, wamid),
     saveOptOutReason,
@@ -204,13 +197,9 @@ export function buildInboundDeps(): InboundDeps {
       const opts = { ...(await weekReplyOptions(userId, view)), lang }
       const t0 = Date.now()
       const madeWith = opts.inviteCode ? madeWithMimoLine(env.WEB_PUBLIC_URL, opts.inviteCode) : null
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-      const jpeg = await weekMenuImage(menu, { today: opts.today, webUrl: env.WEB_PUBLIC_URL, madeWith, lang, photoUrls: recipePhotoUrls })
-=======
       // The dishes' minutes of work, as /menu hydrates them (the stored menu has none).
       const timed = withWorkTimes(menu, await recipeWorkTimes(weekRecipeIds(menu)))
-      const jpeg = await weekMenuImage(timed, { today: opts.today, webUrl: env.WEB_PUBLIC_URL, madeWith, photoUrls: recipePhotoUrls })
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
+      const jpeg = await weekMenuImage(timed, { today: opts.today, webUrl: env.WEB_PUBLIC_URL, madeWith, lang, photoUrls: recipePhotoUrls })
       if (!jpeg) return null
       console.log(`[whatsapp] week image drawn in ${Date.now() - t0} ms (${Math.round(jpeg.length / 1024)} KB)`)
       return { jpeg, caption: weekMenuCaption(menu, opts) }

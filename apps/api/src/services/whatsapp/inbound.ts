@@ -12,18 +12,12 @@ import { shoppingItemsOf, shoppingListDigest } from '../shoppingText.js'
 import { captionVariants, type WeekView } from '../menuText.js'
 import { captionWithoutInvite, signupCaption, signupWords } from './signupReply.js'
 import { createCoalescer } from './coalesce.js'
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-import { AI_DISCLOSURE_FIRST_PERSON, AI_DISCLOSURE_FIRST_PERSON_EN, BRAND_SUPPORT_EMAIL, PLAN_GRATIS_MESSAGE, NotASchoolMenuError, SchoolMenuFileError, schoolLunchLines, type SchoolLunch } from '@ona/shared'
-import { guidedMeta, guideInLanguage, type GuideSpec, type GuidedResult } from './guided.js'
-import { controlCommand, OPT_IN_NO, OPT_IN_NO_EN, OPT_IN_YES, OPT_IN_YES_EN } from './commands.js'
-=======
 import { refTime } from './answerTarget.js'
 import { madridParts } from '../madridTime.js'
 import { resolveAnswer, type AnswerContext } from './answerTurn.js'
-import { AI_DISCLOSURE_FIRST_PERSON, BRAND_SUPPORT_EMAIL, PLAN_GRATIS_MESSAGE, formatMimoCredits, NotASchoolMenuError, SchoolMenuFileError, schoolLunchLines, type SchoolLunch } from '@ona/shared'
+import { AI_DISCLOSURE_FIRST_PERSON, AI_DISCLOSURE_FIRST_PERSON_EN, BRAND_SUPPORT_EMAIL, PLAN_GRATIS_MESSAGE, formatMimoCredits, NotASchoolMenuError, SchoolMenuFileError, schoolLunchLines, type SchoolLunch } from '@ona/shared'
 import { guidedMeta } from './guided.js'
-import { controlCommand, OPT_IN_NO, OPT_IN_YES } from './commands.js'
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
+import { controlCommand, OPT_IN_NO, OPT_IN_NO_EN, OPT_IN_YES, OPT_IN_YES_EN } from './commands.js'
 import { trackEvent } from '../usageEvents.js'
 import { noteAutoplanReply } from '../weeklyAutoplan.js'
 import { ATTACHMENT_DEFAULT_TEXT, ChatAttachmentError, attachmentForModel, mentionsDiet, withAttachmentMarker } from '../assistant/chatAttachment.js'
@@ -640,32 +634,40 @@ export const COPY = {
  * the questions (`WHATSAPP_ONBOARDING_QUESTIONS`).
  */
 export const WHATSAPP_ONBOARDING_QUESTIONS_EN: readonly string[] = [
-  "Who's at home? Tell me adults and children aged 2 to 10.",
-  'Which meals do you cook at home each week? For example: "6 dinners and 1 lunch".',
-  'Three dishes you make often.',
-  "Is there anything that doesn't come into your home? A food or a dish you don't like.",
+  'How many of you are at home? (adults and children aged 2 to 10)',
+  'What do you cook each week? For example: "6 dinners and 1 lunch".',
 ]
+
+/** The dishes question, in English (`WHATSAPP_DISHES_QUESTION`). */
+export const WHATSAPP_DISHES_QUESTION_EN = 'Tell me three dishes you make often.'
 
 const COUNT_WORDS_EN = ['zero', 'one', 'two', 'three', 'four', 'five']
 
+/** `signupQuestions`, in English. */
+export function signupQuestionsEn(askDishes: boolean): string[] {
+  return askDishes ? [...WHATSAPP_ONBOARDING_QUESTIONS_EN, WHATSAPP_DISHES_QUESTION_EN] : [...WHATSAPP_ONBOARDING_QUESTIONS_EN]
+}
+
 export const COPY_EN = {
-  linkedOnboarding: (name: string | null) =>
-    `Hi${name ? `, ${name}` : ''}! You're connected: I'm Mimo, from Mimoia. I'm an artificial intelligence (AI) assistant specialised in cooking: I can make mistakes and I'm not a substitute for a health professional, but I can take care of the routine tasks so that cooking is fun again.\n\nYou can write to me or send me voice notes, whatever suits you best.\n\nTo get started, let's put together your first menu right away: I only need to know ${COUNT_WORDS_EN[WHATSAPP_ONBOARDING_QUESTIONS_EN.length] ?? WHATSAPP_ONBOARDING_QUESTIONS_EN.length} things.\n\n${WHATSAPP_ONBOARDING_QUESTIONS_EN.map((q, i) => `*${i + 1}.* ${q}`).join('\n')}`,
+  linkedOnboarding: (name: string | null, opts: { askDishes?: boolean } = {}) => {
+    const questions = signupQuestionsEn(opts.askDishes !== false)
+    return `Hi${name ? `, ${name}` : ''}! I'm Mimo, from Mimoia. I make your weekly menu and your shopping list from what you already eat at home. You don't need to know how to cook.\n\n${AI_DISCLOSURE_FIRST_PERSON_EN}\n\nFor your first menu I need ${COUNT_WORDS_EN[questions.length] ?? questions.length} things:\n${questions.map((q, i) => `*${i + 1}.* ${q}`).join('\n')}\n\nIf there's anything you don't like, tell me and I'll leave it out. You can answer with a voice note.`
+  },
   healthOnWeb: (url: string) =>
-    `If anyone at home has allergies, intolerances or something you can't or don't want to eat, add it here with your permission and I'll take it into account: ${url}\nOn WhatsApp I'm not allowed to store health data.`,
+    `If anyone at home has allergies, intolerances or something you can't eat, tell me here and I'll note it down (I'll ask for your permission just once), or add it in your profile: ${url}`,
   linked: (name: string | null) =>
-    `All set${name ? `, ${name}` : ''}! Your WhatsApp is now connected to Mimoia. Ask me what's on today, ask me for the shopping list, send me a voice note or share a recipe with me (a link or a photo) to save it.\n\n${AI_DISCLOSURE_FIRST_PERSON_EN}`,
+    `All set${name ? `, ${name}` : ''}! Your WhatsApp is now connected to Mimoia. Ask me what's on today, ask me for the shopping list, tell me "I'm running late today, something quick" or send me a voice note.\n\n${AI_DISCLOSURE_FIRST_PERSON_EN}`,
   optInPrompt:
-    "Would you like me to write to you too? I don't write much, only what matters: a heads-up before cooking (frozen food, timings) and the shopping list on Saturdays. If you'd like the menu every morning, just ask. You can change this whenever you like, just by asking me.",
+    "Would you like me to write to you too? Rarely, and only what's useful: if a dinner needs starting early or something left to soak, I'll let you know, and in the evening I'll ask how it went. You can change this whenever you like, just ask me.",
   optInDeclined: "OK, I won't write to you on my own. If you change your mind, write START.",
-  firstSteps: (url: string) =>
-    `Here are some examples of things you can ask me right now:\n📸 Send me a photo or a link of a recipe, I'll read it and save it in your recipes.\n🍽️ "What's for dinner tonight?"\n🛒 "Make me the shopping list"\n\nAnd whenever you like, come back to Mimoia on the web: your weekly menu is there, with a quick tour of everything else.\n${url}`,
+  firstSteps: (url: string, confirmation: string) =>
+    `${confirmation}\n\nYou can ask me, for example:\n🍽️ "What's for dinner tonight?"\n🛒 "Make me the shopping list"\n⏱️ "I'm running late today: swap dinner for something quick"\n\nAnd whenever you like, come back to Mimoia on the web: your weekly menu is there, with a quick tour of everything else.\n${url}`,
   movedAccount: "This WhatsApp was connected to another Mimoia account. From now on it's connected to the account you got the code from.",
-  started: "Done: I'll send you notifications again (a heads-up before cooking, the shopping list). Write STOP to stop them.",
-  startedFirst: "Done: I'll send you notifications (a heads-up before cooking, the shopping list). Write STOP to stop them.",
+  started: "Done: I'll write to you again, just what's needed. Write STOP if you want me to stop.",
+  startedFirst: "Done: I'll write to you, just what's needed. Write STOP if you want me to stop.",
   badCode: "That code isn't valid or has expired. Get a new one in Mimoia → Perfil → Mimo en WhatsApp.",
   connect: (url: string) =>
-    `Hi, I'm Mimo, Mimoia's cooking assistant. ${AI_DISCLOSURE_FIRST_PERSON_EN}\n\nTo talk to me here, connect your account:\n${url}\n\nLog in (or create your account) and I'll give you a code to send me from this chat.`,
+    `Hi, I'm Mimo, Mimoia's assistant: I plan your weekly menu and make your shopping list. ${AI_DISCLOSURE_FIRST_PERSON_EN}\n\nTo talk to me here, connect your account:\n${url}\n\nLog in (or create your account) and I'll give you a code to send me from this chat.`,
   working: "One moment, I'm on it…",
 } satisfies Partial<Record<keyof typeof COPY, unknown>>
 
@@ -923,9 +925,9 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
     send(userId, 'optin_prompt', [{ type: 'buttons', text: signupCopy(lang).optInPrompt, buttons: optInButtons(lang) }])
   const sendText = (userId: string | null, kind: string, text: string) => send(userId, kind, renderPlainText(text))
   /** The sign-up's first message; the dishes only for a household that has none yet. */
-  const signupWelcome = async (userId: string) => {
+  const signupWelcome = async (userId: string, lang: Lang) => {
     const hasDishes = deps.hasSignupDishes ? await deps.hasSignupDishes(userId).catch(() => false) : false
-    return COPY.linkedOnboarding(msg.profileName, { askDishes: !hasDishes })
+    return signupCopy(lang).linkedOnboarding(msg.profileName, { askDishes: !hasDishes })
   }
   /**
    * PRO-07: the WhatsApp-first sign-up ends with three suggestions, right
@@ -938,20 +940,10 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
     const sent = await store.recentOutboundKinds(msg.from, new Date(0))
     return sent.has('onboarding') && sent.has('optin_prompt') && !sent.has('first_steps')
   }
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-  const sendFirstSteps = async (userId: string, lang: Lang) => {
-    const url = `${deps.webUrl.replace(/\/$/, '')}/menu`
-    const fixed = signupCopy(lang).firstSteps(url)
-    if (!deps.guided) return sendText(userId, 'first_steps', fixed)
-    // PRO-156: written from its guide; the fixed text is the safety net.
-    const written = await deps.guided(userId, msg.from, guideInLanguage(firstStepsGuide(url), lang), fixed)
-    return send(userId, 'first_steps', renderPlainText(written.text), guidedMeta(written))
-=======
   /** The opt-in answer's confirmation, with the suggestions under it when the sign-up ends here. */
-  const confirmOptIn = async (userId: string, kind: string, confirmation: string) => {
+  const confirmOptIn = async (userId: string, kind: string, confirmation: string, lang: Lang) => {
     if (!(await signupEnding())) return sendText(userId, kind, confirmation)
-    return sendText(userId, 'first_steps', COPY.firstSteps(`${deps.webUrl.replace(/\/$/, '')}/menu`, confirmation))
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
+    return sendText(userId, 'first_steps', signupCopy(lang).firstSteps(`${deps.webUrl.replace(/\/$/, '')}/menu`, confirmation))
   }
 
   await client.markReadWithTyping(msg.wamid)
@@ -984,14 +976,8 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
         // time it says «te escribiré», not «vuelvo a escribirte».
         const sentKinds = await store.recentOutboundKinds(msg.from, new Date(0))
         const first = !sentKinds.has('optin') && !sentKinds.has('optout')
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-        const ending = await signupEnding()
         const lang = await languageOf()
-        await sendText(userId, 'optin', first ? signupCopy(lang).startedFirst : signupCopy(lang).started)
-        if (ending) await sendFirstSteps(link.userId, lang)
-=======
-        await confirmOptIn(link.userId, 'optin', first ? COPY.startedFirst : COPY.started)
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
+        await confirmOptIn(link.userId, 'optin', first ? signupCopy(lang).startedFirst : signupCopy(lang).started, lang)
       } else {
         await sendText(null, 'optin', signupCopy(await languageOf()).connect(connectUrl(deps.webUrl)))
       }
@@ -1035,28 +1021,17 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
     }
   }
   // "No, gracias" only means something as the answer to the opt-in question.
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-  if (link && msg.text && isOptInNo(msg.text)) {
-=======
   // PRO-1295: its button always answers it, whatever Mimo sent after.
   const optInButton = msg.kind === 'interactive' && msg.replyId === 'optin_no'
-  if (link && msg.text && (optInButton || msg.text.trim().toLowerCase() === OPT_IN_NO.toLowerCase())) {
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
+  if (link && msg.text && (optInButton || isOptInNo(msg.text))) {
     const kinds = await store.recentOutboundKinds(msg.from, new Date(now.getTime() - 24 * 60 * 60 * 1000))
     const prompt = kinds.get('optin_prompt')
     if (optInButton || (prompt && [...kinds.values()].every((t) => t <= prompt))) {
       await store.updateInbound(msg.wamid, { status: 'ignored', userId: link.userId })
       await deps.optIn?.markDeclined(link.userId)
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-      // PRO-248: the answer is always confirmed, also before the suggestions.
-      const ending = await signupEnding()
-      const lang = await languageOf()
-      await sendText(link.userId, 'system', signupCopy(lang).optInDeclined)
-      if (ending) await sendFirstSteps(link.userId, lang)
-=======
       // PRO-248: the answer is always confirmed (with the suggestions under it at the end of the sign-up).
-      await confirmOptIn(link.userId, 'system', COPY.optInDeclined)
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
+      const lang = await languageOf()
+      await confirmOptIn(link.userId, 'system', signupCopy(lang).optInDeclined, lang)
       return
     }
   }
@@ -1078,11 +1053,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
       const lang = await rememberLanguage()
       await sendText(linked.userId, 'system', signupCopy(lang).movedAccount)
       if (linked.onboardingDone === false) {
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-        await sendText(linked.userId, 'onboarding', signupCopy(lang).linkedOnboarding(msg.profileName))
-=======
-        await sendText(linked.userId, 'onboarding', await signupWelcome(linked.userId))
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
+        await sendText(linked.userId, 'onboarding', await signupWelcome(linked.userId, lang))
         return
       }
       await sendText(linked.userId, 'system', signupCopy(lang).linked(msg.profileName))
@@ -1108,11 +1079,7 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
         if (linked.onboardingDone === false) {
           // WhatsApp-first sign-up: the first steps happen here; the opt-in
           // comes after the first menu (see the end of the turn).
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-          await sendText(linked.userId, 'onboarding', signupCopy(lang).linkedOnboarding(msg.profileName))
-=======
-          await sendText(linked.userId, 'onboarding', await signupWelcome(linked.userId))
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
+          await sendText(linked.userId, 'onboarding', await signupWelcome(linked.userId, lang))
           return
         }
         await sendText(linked.userId, 'system', signupCopy(lang).linked(msg.profileName))
@@ -1380,14 +1347,9 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
     }
     // PRO-250: a reply after midnight to last night's «¿hiciste la cena?» is about that day.
     const lateCheckin = lateDinnerCheckinNote(rows, now)
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-    const turnText = lateCheckin ? `${lateCheckin}\n\n${text}` : text
+    const turnText = [lateCheckin, answer.note, voiceNote ? withVoiceNoteNote(text) : text].filter(Boolean).join('\n\n')
     const chatText = signupLang === 'en' ? `${ONBOARDING_ENGLISH_NOTE}\n\n${turnText}` : turnText
-    const { usage, ...response } = await deps.chat(userId, chatText, history, {
-=======
-    const chatText = [lateCheckin, answer.note, voiceNote ? withVoiceNoteNote(text) : text].filter(Boolean).join('\n\n')
     const runChat = () => deps.chat(userId, chatText, history, {
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
       mode: 'whatsapp',
       ...(images ? { images } : {}),
       ...(answer.withoutTools ? { withoutTools: answer.withoutTools } : {}),
@@ -1454,13 +1416,9 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
         ...(images ? { photo: true } : {}),
       },
     })
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-    const reply = await replyMessages(response, userId, deps, lastSentButtons(rows), languageOf)
-    await out('reply', nearCap ? withBudgetWarning(reply) : reply)
-=======
     // PRO-382: a reply to «tu semana ya está hecha» → autoplan_accepted / autoplan_changed.
     noteAutoplanReply(userId, response.toolsUsed ?? [], now)
-    const reply = await replyMessages(response, userId, deps, lastSentButtons(rows))
+    const reply = await replyMessages(response, userId, deps, lastSentButtons(rows), languageOf)
     // PRO-1302: the turn that reaches the cap ends whole, with the notice
     // (once a month) — unless it asks something: the answer finishes it (the
     // grace above) and that turn says it.
@@ -1478,7 +1436,6 @@ export async function processInbound(msg: InboundMessage, deps: InboundDeps): Pr
         console.warn('[whatsapp] allergy notices not sent:', err?.message ?? err),
       )
     }
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
     // 19-nov: a survey always goes as a message of its own (never stuck to the
     // reply nor under another question's buttons).
     if (response.survey) await out('survey', renderPlainText(response.survey))

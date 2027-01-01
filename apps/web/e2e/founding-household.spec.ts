@@ -10,16 +10,6 @@
  * household's does.
  */
 
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-import { test, expect } from '@playwright/test'
-import { accountAccess } from '@ona/shared'
-import { completeOnboarding, registerFreshUser } from './_helpers'
-
-// After launch day (D-057) a new household is no longer a founding one.
-const beta = accountAccess({ householdCreatedAt: null, paid: false, now: new Date() }).state === 'beta'
-
-test('a beta household is «Hogar fundador» on the profile and on Casa; no price survey on day one', async ({ page }) => {
-=======
 import { test, expect, type Page } from '@playwright/test'
 import { LAUNCH_DATE } from '@ona/shared'
 import { completeOnboarding, registerFreshUser } from './_helpers'
@@ -37,7 +27,6 @@ async function householdFounding(page: Page): Promise<boolean | undefined> {
 }
 
 test('«Hogar fundador» on the profile and on Casa for a beta household, none from launch day; no price survey on day one', async ({ page }) => {
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
   test.setTimeout(60_000)
   await page.setViewportSize({ width: 390, height: 844 })
   await registerFreshUser(page)
@@ -50,9 +39,6 @@ test('«Hogar fundador» on the profile and on Casa for a beta household, none f
   await page.waitForTimeout(2_500)
   await expect(page.getByTestId('price-survey')).toHaveCount(0)
 
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-  if (!beta) return
-=======
   // The real API: founding only if created before launch day.
   const founding = foundingNow()
   expect(Boolean(await householdFounding(page))).toBe(founding)
@@ -71,7 +57,6 @@ test('«Hogar fundador» on the profile and on Casa for a beta household, none f
     const res = await route.fetch()
     await route.fulfill({ response: res, json: { ...(await res.json()), founding: true } })
   })
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
   await page.goto('/profile')
   await expect(page.getByTestId('founding-badge')).toHaveText(/Hogar fundador/i, { timeout: 10_000 })
   await page.goto('/profile/casa')

@@ -96,18 +96,14 @@ export async function runSignupFollowUps(now: Date = new Date()): Promise<number
         .where(eq(whatsappMessages.phone, row.phone))
       const which = dueSignupFollowUp({ completedAt: row.completedAt!, kinds, lastActivityAt: last?.at ?? null, now })
       if (!which) continue
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
       const lang = await languageForPhone(row.phone)
-      for (const m of signupFollowUpMessage(which, env.WEB_PUBLIC_URL, lang)) {
-=======
       // PRO-1305 (E-103 §3): an allergy said in the sign-up, no permission and
       // never asked → the one-time question instead of the link to the web.
-      if (which === 'health_link' && (await sendSignupAsk(row.userId, row.phone))) {
+      if (which === 'health_link' && (await sendSignupAsk(row.userId, row.phone, lang))) {
         sent++
         continue
       }
-      for (const m of signupFollowUpMessage(which, env.WEB_PUBLIC_URL)) {
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
+      for (const m of signupFollowUpMessage(which, env.WEB_PUBLIC_URL, lang)) {
         try {
           const wamid = await client.sendMessage(row.phone, m)
           void recordServiceMessageCost(row.userId)
@@ -126,14 +122,12 @@ export async function runSignupFollowUps(now: Date = new Date()): Promise<number
 }
 
 /** The one-time allergy question (PRO-1305), when it is due. True = it went out. */
-async function sendSignupAsk(userId: string, phone: string): Promise<boolean> {
-  const due = await signupAsk(userId, 'es').catch((err) => {
+async function sendSignupAsk(userId: string, phone: string, lang: Lang): Promise<boolean> {
+  const due = await signupAsk(userId, lang).catch((err) => {
     console.warn('[whatsapp] sign-up allergy question not read:', err?.message ?? err)
     return null
   })
   if (!due) return false
-  const { languageForPhone } = await import('./outbound.js')
-  const lang = await languageForPhone(phone).catch(() => 'es' as const)
   let wentOut = false
   await flushChatAllergyOutbox(due.outbox, {
     lang,

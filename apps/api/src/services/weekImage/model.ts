@@ -1,10 +1,5 @@
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
-import type { DayMenu, Dish } from '@ona/shared'
-import { DAY_NAME_EN, DAY_NAME_ES, MEAL_LABEL_EN, MEAL_LABEL_ES, MEAL_ORDER, MONTHS_EN, MONTHS_ES, plusDays, weekRangeEn, weekRangeEs, type MenuLang, type WeekMenuInput } from '../menuText.js'
-=======
 import { minutesText, recipeActiveMinutes, type DayMenu, type Dish } from '@ona/shared'
-import { DAY_NAME_ES, MEAL_LABEL_ES, MEAL_ORDER, MONTHS_ES, plusDays, weekRangeEs, type WeekMenuInput } from '../menuText.js'
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
+import { DAY_NAME_EN, DAY_NAME_ES, MEAL_LABEL_EN, MEAL_LABEL_ES, MEAL_ORDER, MONTHS_EN, MONTHS_ES, plusDays, weekRangeEn, weekRangeEs, type MenuLang, type WeekMenuInput } from '../menuText.js'
 
 /**
  * Pure: a week's menu → what the WhatsApp week image shows (2026-10-15,
@@ -112,23 +107,11 @@ function imageDish(d: Dish | null | undefined, lang: MenuLang): WeekImageDish | 
     return text ? { name: text, recipeId: null, workTime: null } : null
   }
   if (d.kind === 'recipe') {
-<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
     const base = stripEmoji(d.recipeName?.trim() || '') || (lang === 'en' ? 'Untitled recipe' : 'Receta sin nombre')
     const variant = d.variant ? (lang === 'en' ? VARIANT_EN : VARIANT_ES)[d.variant] : undefined
-    return { name: variant ? `${base} (${variant})` : base, recipeId: d.recipeId || null }
-=======
-    const base = stripEmoji(d.recipeName?.trim() || '') || 'Receta sin nombre'
-    const name = d.variant === 'freezer'
-      ? `${base} (del congelador)`
-      : d.variant === 'fridge'
-        ? `${base} (táper de la nevera)`
-        : d.variant === 'cooked'
-          ? `${base} (sobras de otro día)`
-          : d.variant === 'leftover' ? `${base} (sobras)` : base
     const cooked = (d.variant ?? 'planned') === 'planned' && !d.batchDate
     const work = cooked ? recipeActiveMinutes(d) : null
-    return { name, recipeId: d.recipeId || null, workTime: work != null ? minutesText(work) : null }
->>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
+    return { name: variant ? `${base} (${variant})` : base, recipeId: d.recipeId || null, workTime: work != null ? minutesText(work) : null }
   }
   return null
 }

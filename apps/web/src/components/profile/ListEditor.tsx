@@ -5,6 +5,8 @@
  * saved as chips with «Quitar», the usual ones to add with a tap, a box for
  * another one and «Guardar» once something changed. What is typed and not
  * added yet counts («Guardar» without Enter), as in `RestrictionsPicker`.
+ * PRO-1570: a chip added and not saved says so, and with `max` the cap is
+ * said before «Guardar», not as an error after it.
  */
 import { useEffect, useState } from "react"
 import { Plus, X } from "lucide-react"
@@ -21,6 +23,7 @@ export function ListEditor({
   saving,
   onSave,
   testId,
+  max,
 }: {
   saved: string[]
   presets?: readonly string[]
@@ -32,6 +35,8 @@ export function ListEditor({
   saving?: boolean
   onSave: (values: string[]) => void
   testId?: string
+  /** How many fit; at the cap the box says so instead of taking more. */
+  max?: number
 }) {
   const [items, setItems] = useState<string[]>(saved)
   const [typed, setTyped] = useState("")
@@ -45,10 +50,12 @@ export function ListEditor({
 
   const next = withTyped(items, typed)
   const dirty = next.join("\u0000") !== savedKey
+  const full = max !== undefined && items.length >= max
+  const over = max !== undefined && next.length > max
 
   function add(value: string) {
     const t = value.trim().toLowerCase()
-    if (t && !items.includes(t)) setItems([...items, t])
+    if (t && !items.includes(t) && !full) setItems([...items, t])
     setTyped("")
   }
 
@@ -76,7 +83,7 @@ export function ListEditor({
       ) : (
         <p className="text-[13px] italic text-ink-muted">{emptyText}</p>
       )}
-      {presets.length > 0 && (
+      {presets.length > 0 && !full && (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {presets
             .filter((r) => !items.includes(r))
@@ -92,26 +99,36 @@ export function ListEditor({
             ))}
         </div>
       )}
-      <div className="mt-3 flex gap-2">
-        <input
-          type="text"
-          value={typed}
-          aria-label={addLabel}
-          onChange={(e) => setTyped(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault()
-              add(typed)
-            }
-          }}
-          placeholder={placeholder}
-          className={`${SUB_INPUT} flex-1`}
-        />
-      </div>
+      {!full && (
+        <div className="mt-3 flex gap-2">
+          <input
+            type="text"
+            value={typed}
+            aria-label={addLabel}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault()
+                add(typed)
+              }
+            }}
+            placeholder={placeholder}
+            className={`${SUB_INPUT} flex-1`}
+          />
+        </div>
+      )}
+      {full && (
+        <p className="mt-2 text-[13px] text-ink-muted" data-testid="list-editor-full">
+          Caben {max} como mucho. Quita una para apuntar otra.
+        </p>
+      )}
       {dirty && (
-        <button type="button" onClick={() => onSave(next)} disabled={saving} className={`${PILL_INK} mt-3`}>
-          {saving ? "Guardando…" : "Guardar"}
-        </button>
+        <>
+          <p className="mt-3 text-[13px] text-ink-muted">Aún sin guardar: pulsa Guardar para que quede apuntado.</p>
+          <button type="button" onClick={() => onSave(next)} disabled={saving || over} className={`${PILL_INK} mt-2`}>
+            {saving ? "Guardando…" : "Guardar"}
+          </button>
+        </>
       )}
     </fieldset>
   )

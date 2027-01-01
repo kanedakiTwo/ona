@@ -19,7 +19,7 @@ import { useBack } from "@/hooks/useBack"
 import { useParams } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import { ChevronRight } from "lucide-react"
-import { RESTRICTION_PRESETS, unionRestrictions } from "@ona/shared"
+import { MAX_RESTRICTIONS, RESTRICTION_PRESETS, unionRestrictions } from "@ona/shared"
 import { api, ApiError } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { personAgePill } from "@/lib/ficha"
@@ -178,8 +178,10 @@ function Person({ person, healthConsent }: { person: PersonRow; healthConsent: b
     if (!user) return
     setError(null)
     // What is written by hand is read as Mimo reads it (PRO-347): «sin glutn» → «sin gluten».
+    // Only what is new (PRO-1570): what is saved was already read.
     let final = values
-    const free = values.filter((r) => !(RESTRICTION_PRESETS as readonly string[]).includes(r))
+    const saved = person.restrictions ?? []
+    const free = values.filter((r) => !(RESTRICTION_PRESETS as readonly string[]).includes(r) && !saved.includes(r))
     if (free.length > 0) {
       setReading(true)
       try {
@@ -229,6 +231,7 @@ function Person({ person, healthConsent }: { person: PersonRow; healthConsent: b
             addLabel="Otra alergia o dieta"
             emptyText="Ninguna apuntada"
             disabled={!healthConsent}
+            max={MAX_RESTRICTIONS}
             saving={reading || (setList.isPending && setList.variables?.list === "restrictions")}
             onSave={(values) => void saveRestrictions(values)}
           />

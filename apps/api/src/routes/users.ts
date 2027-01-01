@@ -9,7 +9,7 @@ import {
 } from '../db/schema.js'
 import { authMiddleware, type AuthRequest } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
-import { updateProfileSchema, onboardingSchema, onboardingDraftSchema } from '@ona/shared'
+import { MAX_RESTRICTIONS, updateProfileSchema, onboardingSchema, onboardingDraftSchema } from '@ona/shared'
 import { env } from '../config/env.js'
 import bcrypt from 'bcryptjs'
 import { AdminAccountDeletionError, deleteAccount } from '../services/accountDeletion.js'
@@ -445,7 +445,8 @@ router.post('/user/:id/allergies-none', async (req: AuthRequest, res) => {
 
 // POST /user/:id/restrictions/read — body `{ texts: string[] }`: the free
 // texts of the allergies box read as Mimo reads them (PRO-347), nothing
-// saved. Health data: only with the consent in force.
+// saved. Health data: only with the consent in force. As many as one person
+// can keep (PRO-1570: a baby with nine, plus «sin picante», got a 400).
 router.post('/user/:id/restrictions/read', async (req: AuthRequest, res) => {
   try {
     if (req.userId !== req.params.id) {
@@ -453,8 +454,8 @@ router.post('/user/:id/restrictions/read', async (req: AuthRequest, res) => {
       return
     }
     const texts = req.body?.texts
-    if (!Array.isArray(texts) || texts.length > 8 || !texts.every((t) => typeof t === 'string' && t.length <= 200)) {
-      res.status(400).json({ error: 'Body must be { texts: string[] } (at most 8, 200 characters each)' })
+    if (!Array.isArray(texts) || texts.length > MAX_RESTRICTIONS || !texts.every((t) => typeof t === 'string' && t.length <= 200)) {
+      res.status(400).json({ error: `Body must be { texts: string[] } (at most ${MAX_RESTRICTIONS}, 200 characters each)` })
       return
     }
     if (!(await hasHealthConsent(req.userId!))) {

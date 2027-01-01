@@ -12,8 +12,12 @@
 import type { RecipeStep } from '@ona/shared'
 import { normalizeText, restrictionKey, SALT_KEYS } from './dietaryRestrictions.js'
 
-/** A step that salts: «ponle sal», «salpimienta», «sazona», «rectifica de sal». Not «salsa», «saltea», «salmón». */
-const SALTS = /(^|[^a-z0-9])(sal|sala|salar|salamos|salad[oa]s?|salpiment\w*|salpimient\w*|sazon\w*)(?![a-z0-9])/
+/**
+ * A step that salts: «ponle sal», «salpimienta», «sazona», «rectifica de sal»;
+ * PRO-1608: also with the pronoun stuck on, «salarla», «sálalo», «salándolas».
+ * Not «salsa», «saltea», «salmón», «sale».
+ */
+const SALTS = /(^|[^a-z0-9])(sal|sala|salar|salamos|salad[oa]s?|sal(a|ar|ando|e)(l[oa]s?|les?)|salpiment\w*|salpimient\w*|sazon\w*)(?![a-z0-9])/
 /** «sin sal» / «sin nada de sal» doesn't salt. */
 const WITHOUT_SALT = /(^|[^a-z0-9])sin (nada de )?sal(?![a-z0-9])/g
 /** The recipe already sets the baby's ración aside (Mimo's recipes, PRO-174). */
@@ -58,12 +62,12 @@ export function babiesWithoutSalt(ficha: FichaLike | null | undefined, household
   return babies.filter((b) => noSalt.has(b.id)).map((b) => b.alias)
 }
 
-/** Pure: «Leo», «Leo y Sara», «del bebé» without a name. */
+/** Pure: «Leo», «Leo y Sara», «del bebé» without a name; PRO-1608: «el peque» → «del peque». */
 function whose(aliases: readonly string[]): string {
   const names = aliases.map((a) => a.trim()).filter(Boolean)
   if (names.length === 0) return 'del bebé'
-  if (names.length === 1) return `de ${names[0]}`
-  return `de ${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`
+  return /^el\s/i.test(list) ? `del ${list.slice(3).trimStart()}` : `de ${list}`
 }
 
 /** Pure: the step's text («Aparta la ración de Leo antes de echar la sal…»). */

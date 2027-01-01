@@ -72,4 +72,35 @@ describe.skipIf(!reachable)('the baby\'s ración before the salt, in a catalogue
 
     await db.delete(recipes).where(eq(recipes.id, r.id))
   }, 60_000)
+  // PRO-1608: the espaguetis con almejas salt the pasta water («…y salarla»), for «el peque» with a list of several things.
+  it('«salarla» in step 2 gets «Aparta la ración del peque» before it, in the recipe and in cook mode', async () => {
+    const ESPAGUETIS = [
+      'Picar cinco dientes del ajo junto con la cebolla, el puerro y el apio.',
+      'Llevar a ebullición el agua en una cazuela amplia y salarla.',
+      'Echar los espaguetis en el agua hirviendo y cocerlos según el tiempo que marque el paquete.',
+    ]
+    const [r] = await db
+      .insert(recipes)
+      .values({ name: `Espaguetis con almejas ${Date.now()}`, servings: 4, meals: ['dinner'], seasons: ['winter'], imageUrl: 'https://example.com/espaguetis.jpg' } as any)
+      .returning({ id: recipes.id })
+    await db.insert(recipeSteps).values(ESPAGUETIS.map((text, index) => ({ recipeId: r.id, index, text })) as any)
+
+    const marta = await register('bebesal_e')
+    const [u] = await db.select({ householdId: users.primaryHouseholdId }).from(users).where(eq(users.id, marta.id))
+    const [peque] = await db.insert(householdPersons).values({ householdId: u.householdId!, alias: 'el peque', ageBand: '0-2' }).returning({ id: householdPersons.id })
+    await db.insert(profileFacts).values({
+      householdId: u.householdId!, subjectPersonId: peque.id, type: 'restrictions', origin: 'user',
+      value: ['sin miel', 'sin acelgas', 'sin sal', 'sin azúcar'],
+    } as any)
+
+    const aside = 'Aparta la ración del peque antes de echar la sal: la sal, solo para el resto.'
+    for (const path of [`/recipes/${r.id}`, `/recipes/${r.id}?servings=2`]) {
+      const res = await call(path, marta.token)
+      expect(res.status).toBe(200)
+      expect(res.json.steps.map((s: any) => s.text)).toEqual([ESPAGUETIS[0], aside, ...ESPAGUETIS.slice(1)])
+      expect(res.json.steps[1].forHousehold).toBe(true)
+    }
+
+    await db.delete(recipes).where(eq(recipes.id, r.id))
+  }, 60_000)
 })

@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest'
 import { and, eq } from 'drizzle-orm'
 import { reachable, API_URL } from './smokeEnv.js'
 import { db } from '../db/connection.js'
-import { chatMessages, householdWeekTypes, profileFacts, profileRefinements, profileRefinerRuns, users } from '../db/schema.js'
+import { chatMessages, householdWeekTypes, profileFacts, profileRefinements, profileRefinerRuns, subscriptions, users } from '../db/schema.js'
 import {
   defaultRealtimeDeps,
   defaultRefinerDeps,
@@ -53,6 +53,8 @@ describe.skipIf(!reachable)('la ficha al momento y cada semana (PRO-320)', () =>
     expect(onb.status).toBe(200)
     const [user] = await db.select().from(users).where(eq(users.id, userId))
     const householdId = user.primaryHouseholdId!
+    // After launch day (D-057) the refiner only runs for subscribed households.
+    await db.insert(subscriptions).values({ householdId, userId, stripeCustomerId: `cus_${u}`, stripeSubscriptionId: `sub_${u}`, plan: 'plus', period: 'mensual', status: 'trialing' })
 
     // ── At the moment, after the sign-up ──
     const sent: any[] = []

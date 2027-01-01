@@ -5,7 +5,11 @@
  */
 
 import { test, expect } from '@playwright/test'
+import { accountAccess } from '@ona/shared'
 import { completeOnboarding, registerFreshUser } from './_helpers'
+
+// After launch day (D-057) a new household is no longer a founding one.
+const beta = accountAccess({ householdCreatedAt: null, paid: false, now: new Date() }).state === 'beta'
 
 test('a beta household is «Hogar fundador» on the profile and on Casa; no price survey on day one', async ({ page }) => {
   test.setTimeout(60_000)
@@ -20,6 +24,7 @@ test('a beta household is «Hogar fundador» on the profile and on Casa; no pric
   await page.waitForTimeout(2_500)
   await expect(page.getByTestId('price-survey')).toHaveCount(0)
 
+  if (!beta) return
   await page.goto('/profile')
   await expect(page.getByTestId('founding-badge')).toHaveText(/Hogar fundador/i, { timeout: 10_000 })
   await page.goto('/profile/casa')

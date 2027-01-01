@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest'
 import { and, eq } from 'drizzle-orm'
 import { reachable, API_URL } from './smokeEnv.js'
 import { db } from '../db/connection.js'
-import { chatMessages, profileChanges, profileFacts, profileQuestions, profileRefinements, profileRefinerRuns, users } from '../db/schema.js'
+import { chatMessages, profileChanges, profileFacts, profileQuestions, profileRefinements, profileRefinerRuns, subscriptions, users } from '../db/schema.js'
 import {
   collectRefinerResults,
   defaultRefinerDeps,
@@ -51,6 +51,8 @@ describe.skipIf(!reachable)('refinador nocturno de la ficha (PRO-152)', () => {
     const [user] = await db.select().from(users).where(eq(users.id, userId))
     const householdId = user.primaryHouseholdId!
     expect(householdId).toBeTruthy()
+    // After launch day (D-057) the refiner only runs for subscribed households.
+    await db.insert(subscriptions).values({ householdId, userId, stripeCustomerId: `cus_${u}`, stripeSubscriptionId: `sub_${u}`, plan: 'plus', period: 'mensual', status: 'trialing' })
 
     // What the user said (wins) and what happened today.
     const [userFact] = await db.insert(profileFacts).values({ householdId, type: 'equipment', value: ['horno', 'microondas'], origin: 'user', confidence: 1 }).returning()

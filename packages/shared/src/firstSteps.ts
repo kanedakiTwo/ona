@@ -16,6 +16,7 @@ export function isFirstStepKey(value: unknown): value is FirstStepKey {
  * Who already talks to Mimo by WhatsApp gets four steps: without the one that
  * introduces Mimo's button (they already know Mimo, and ask it from WhatsApp).
  */
-export function firstStepKeysFor(whatsappLinked: boolean): readonly FirstStepKey[] {
-  return whatsappLinked ? FIRST_STEP_KEYS.filter((k) => k !== 'mimo') : FIRST_STEP_KEYS
+export function firstStepKeysFor(whatsappLinked: boolean, gratis = false): readonly FirstStepKey[] {
+  // PRO-1569: on Gratis Mimo rests, so the guide doesn't offer it either.
+  return whatsappLinked || gratis ? FIRST_STEP_KEYS.filter((k) => k !== 'mimo') : FIRST_STEP_KEYS
 }

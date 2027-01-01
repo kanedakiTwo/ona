@@ -21,6 +21,8 @@ import { setCookStep, subscribeCookingCommands } from "@/lib/cookingCommands"
 import { useAuth } from "@/lib/auth"
 import { trackUsage } from "@/lib/usageEvents"
 import { useOptionalMimo } from "@/components/mimo/MimoProvider"
+import { useBilling } from "@/hooks/useBilling"
+import { isOnGratis } from "@/components/billing/AccountAccessNotice"
 import { StepCard, buildIngredientRefCounts } from "./StepCard"
 import { ChecklistPanel } from "./ChecklistPanel"
 import { RatingPromptSheet } from "./RatingPromptSheet"
@@ -101,7 +103,9 @@ export function CookingShell({
   const { user } = useAuth()
   // Signed out there is no MimoProvider (public shell), so no hands-free.
   const mimo = useOptionalMimo()
-  const showHandsFree = !!user && !!mimo?.canListen
+  // PRO-1569: on Gratis Mimo rests, so cook mode doesn't offer it.
+  const billing = useBilling({ enabled: !!user })
+  const showHandsFree = !!user && !!mimo?.canListen && !!billing.data && !isOnGratis(billing.data)
   const toggleHandsFree = () => {
     if (!mimo) return
     haptic.light()

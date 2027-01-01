@@ -18,6 +18,9 @@ describe('first steps', () => {
     expect(FIRST_STEP_KEYS).toEqual(['menu', 'compra', 'recetas', 'perfil', 'mimo'])
     expect(firstStepKeysFor(false)).toEqual(FIRST_STEP_KEYS)
     expect(firstStepKeysFor(true)).toEqual(['menu', 'compra', 'recetas', 'perfil'])
+    // PRO-1569: on Gratis Mimo rests, so the tour doesn't offer it either.
+    expect(firstStepKeysFor(false, true)).toEqual(['menu', 'compra', 'recetas', 'perfil'])
+    expect(firstStepsFor(false, true).map((s) => s.key)).toEqual(['menu', 'compra', 'recetas', 'perfil'])
     expect(isFirstStepKey('perfil')).toBe(true)
     expect(isFirstStepKey('otro')).toBe(false)
   })

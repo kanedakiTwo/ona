@@ -118,9 +118,12 @@ export default function MimoPanel() {
               <MimoAvatar size={40} />
               <div>
                 <h2 className="font-display text-[1.5rem] leading-none text-[#1A1612]">Mimo</h2>
-                <p className="mt-1 text-[11px] uppercase tracking-[0.12em] text-[#7A7066]" data-testid="mimo-status">
-                  {mimo.handsFree && mimo.status === 'idle' ? 'Manos libres' : STATUS_TEXT[mimo.status]}
-                </p>
+                {/* PRO-1569: not «Escribe o habla» on Gratis, where there's nowhere to write. */}
+                {!gratis && (
+                  <p className="mt-1 text-[11px] uppercase tracking-[0.12em] text-[#7A7066]" data-testid="mimo-status">
+                    {mimo.handsFree && mimo.status === 'idle' ? 'Manos libres' : STATUS_TEXT[mimo.status]}
+                  </p>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-1.5">
@@ -176,7 +179,8 @@ export default function MimoPanel() {
               </div>
             </div>
           )}
-          {mimo.messages.length === 0 && !busy && !listening && (
+          {/* PRO-1569: on Gratis Mimo doesn't answer, so it offers nothing to ask: only the notice below. */}
+          {mimo.messages.length === 0 && !busy && !listening && !gratis && (
             <div className={`flex ${offer ? 'pt-6' : 'h-full'} flex-col items-center justify-center gap-4 text-center`}>
               <p className="max-w-[260px] text-[14px] leading-snug text-[#4A4239]">
                 Soy Mimo. Pregúntame lo que quieras de tu menú, tus recetas o la compra, escribiendo o con la voz.
@@ -234,7 +238,7 @@ export default function MimoPanel() {
                 {m.role === 'assistant' && m.buttons?.length ? (
                   <HealthButtons message={m} onAnswer={mimo.answerButton} />
                 ) : null}
-                {last && options.length > 0 && !busy && !listening && (
+                {last && options.length > 0 && !busy && !listening && !gratis && (
                   <div className="flex flex-wrap gap-2 pl-9" role="group" aria-label="Opciones">
                     {options.map((o) => (
                       <button

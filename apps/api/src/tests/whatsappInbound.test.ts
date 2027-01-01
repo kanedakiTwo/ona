@@ -1593,7 +1593,7 @@ describe('processInbound — PRO-1292: el menú lo lee el código, sin modelo', 
     const t = setup({ menuImage, menuDigest: async () => 'digest', extra: { codeReply: codeReply(weekSkill) } })
     await processInbound(msg({ text: 'Mándame el menú' }), t.deps)
     expect(t.chat).not.toHaveBeenCalled()
-    expect(menuImage).toHaveBeenCalledWith('user-1', 'm-1', 'viewing')
+    expect(menuImage).toHaveBeenCalledWith('user-1', 'm-1', 'viewing', 'es')
     expect(t.sent).toHaveLength(1)
     expect(t.sent[0]).toMatchObject({ type: 'image', text: 'Tu menú de esta semana 🍽️\nona.test/menu' })
   })

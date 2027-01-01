@@ -91,4 +91,48 @@ describe.skipIf(!reachable)('«poca sal» at home, in a catalogue recipe (PRO-15
 
     await db.delete(recipes).where(eq(recipes.id, r.id))
   }, 60_000)
+
+  // PRO-1602 (Carmen y Antonio, 2026-12-31): their «poca sal» typed by hand — with the diabetes,
+  // with a reason, or only on Antonio's ficha. The ficha and «Empezar a cocinar» (`?servings=`) read the same.
+  it('«diabetes, poca sal», «hipertensión: poca sal» or «poca sal» on an adult\'s ficha: «muy poca» and the step', async () => {
+    const [r] = await db
+      .insert(recipes)
+      .values({ name: `Contramuslos de pollo al horno con coliflor y champiñones ${Date.now()}`, servings: 2, meals: ['dinner'], seasons: ['winter'], imageUrl: 'https://example.com/contramuslos.jpg' } as any)
+      .returning({ id: recipes.id })
+    await db.insert(recipeSteps).values(STEPS.map((text, index) => ({ recipeId: r.id, index, text })) as any)
+    await db.insert(recipeIngredients).values([
+      { recipeId: r.id, ingredientId: await ingredientId(`Contramuslos de pollo smoke ${Date.now()}`), quantity: 800, unit: 'g', displayOrder: 0 },
+      { recipeId: r.id, ingredientId: await ingredientId('Sal'), quantity: 0, unit: 'al_gusto', displayOrder: 1 },
+    ] as any)
+
+    const reads = async (token: string) => {
+      for (const path of [`/recipes/${r.id}`, `/recipes/${r.id}?servings=3`]) {
+        const got = await call(path, token)
+        expect(got.status).toBe(200)
+        expect(got.json.steps.map((s: any) => s.text)).toEqual([STEPS[0], STEPS[1], LOW, STEPS[2], STEPS[3]])
+        expect(salt(got.json).householdAmount).toBe('muy poca: en esta casa, poca sal')
+      }
+    }
+
+    for (const typed of ['diabetes, poca sal', 'hipertensión: poca sal']) {
+      const carmen = await register('pocasal_t')
+      await db.update(users).set({ restrictions: [typed] }).where(eq(users.id, carmen.id))
+      await reads(carmen.token)
+    }
+
+    const carmen = await register('pocasal_a')
+    const [u] = await db.select({ householdId: users.primaryHouseholdId }).from(users).where(eq(users.id, carmen.id))
+    const [antonio] = await db.insert(householdPersons).values({ householdId: u.householdId!, alias: 'Antonio', ageBand: 'adulto' }).returning({ id: householdPersons.id })
+    await db.insert(profileFacts).values({ householdId: u.householdId!, subjectPersonId: antonio.id, type: 'restrictions', value: ['diabetes', 'poca sal'], origin: 'user' } as any)
+    await reads(carmen.token)
+
+    // «salsa de soja» and «salmón» are not salt.
+    const other = await register('pocasal_s')
+    await db.update(users).set({ restrictions: ['sin salsa de soja', 'salmón'] }).where(eq(users.id, other.id))
+    const without = await call(`/recipes/${r.id}`, other.token)
+    expect(without.json.steps.map((s: any) => s.text)).toEqual(STEPS)
+    expect(salt(without.json).householdAmount).toBeUndefined()
+
+    await db.delete(recipes).where(eq(recipes.id, r.id))
+  }, 60_000)
 })

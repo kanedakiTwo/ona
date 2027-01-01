@@ -97,3 +97,49 @@ describe('the household with little salt', () => {
     expect(householdLowSalt(null, [])).toBe(false)
   })
 })
+
+/**
+ * PRO-1602 (Carmen y Antonio, 2026-12-31): the contramuslos still salted in
+ * staging. Their «poca sal» was typed by hand, together with the diabetes
+ * or with a reason: each of those forms makes the household one with little
+ * salt, and the recipe reads as it should for them.
+ */
+describe('Carmen and Antonio\'s «poca sal», as it was typed (PRO-1602)', () => {
+  const ANTONIO = { id: 'antonio', alias: 'Antonio', ageBand: 'adulto' }
+  const CONTRAMUSLOS_CATALOGO = steps([
+    'Precalentar el horno a 200 °C.',
+    'Cortar la coliflor en ramilletes y laminar los champiñones.',
+    'Mezclar la coliflor y los champiñones con aceite, espolvorear la curcuma, la sal y la pimienta negra y repartir en la bandeja.',
+    'Salar los contramuslos de pollo, frotarlos con el pimentón de la Vera y ponerlos encima. Hornear 40 minutos.',
+  ])
+
+  it.each(['diabetes, poca sal', 'Diabetes y poca sal', 'hipertensión: poca sal', 'Hipertensión (poca sal)'])(
+    'the household\'s «%s»',
+    (r) => expect(householdLowSalt({ persons: [CARMEN, ANTONIO], facts: [] }, [r])).toBe(true),
+  )
+
+  it.each(['poca sal', 'diabetes, poca sal', 'hipertensión: poca sal'])('«%s» only on Antonio\'s ficha (an adult)', (r) =>
+    expect(householdLowSalt({ persons: [CARMEN, ANTONIO], facts: [{ subjectPersonId: 'antonio', type: 'restrictions', value: ['diabetes', r] }] }, [])).toBe(true),
+  )
+
+  it('«poca sal» on the ficha of a member with an account (no person id)', () => {
+    expect(householdLowSalt({ persons: [CARMEN], facts: [{ subjectPersonId: null, type: 'restrictions', value: ['hipertensión: poca sal'] }] }, [])).toBe(true)
+  })
+
+  it.each(['salsa de soja', 'sin salsa de soja', 'salmón', 'sin salmón', 'diabetes'])('«%s» does not count', (r) => {
+    expect(householdLowSalt({ persons: [CARMEN, ANTONIO], facts: [{ subjectPersonId: 'antonio', type: 'restrictions', value: [r] }] }, [r])).toBe(false)
+  })
+
+  it('the catalogue\'s contramuslos: «Sal · muy poca» and «En esta casa, poca sal…» before step 3', () => {
+    const lowSalt = householdLowSalt({ persons: [CARMEN, ANTONIO], facts: [] }, ['diabetes, poca sal'])
+    const out = withHouseholdSaltSteps(CONTRAMUSLOS_CATALOGO, { babies: [], lowSalt })
+    expect(out.map((s) => s.text)).toEqual([
+      CONTRAMUSLOS_CATALOGO[0].text,
+      CONTRAMUSLOS_CATALOGO[1].text,
+      LOW_SALT_STEP,
+      CONTRAMUSLOS_CATALOGO[2].text,
+      CONTRAMUSLOS_CATALOGO[3].text,
+    ])
+    expect(withLowSaltLines([{ ingredientName: 'Sal' }])[0].householdAmount).toBe(LOW_SALT_AMOUNT)
+  })
+})

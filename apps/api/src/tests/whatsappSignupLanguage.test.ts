@@ -19,7 +19,7 @@ vi.mock('../services/whatsapp/store.js', async (importOriginal) => ({
   },
 }))
 
-import { COPY, COPY_EN, processInbound, WHATSAPP_ONBOARDING_QUESTIONS_EN, type InboundDeps } from '../services/whatsapp/inbound.js'
+import { COPY, COPY_EN, processInbound, WHATSAPP_DISHES_QUESTION_EN, WHATSAPP_ONBOARDING_QUESTIONS_EN, type InboundDeps } from '../services/whatsapp/inbound.js'
 import { languageForPhone, rememberLanguage } from '../services/whatsapp/outbound.js'
 import { clearLanguage, detectLanguage } from '../services/whatsapp/language.js'
 import { signupFollowUpMessage } from '../services/whatsapp/signupFollowUps.js'
@@ -160,8 +160,9 @@ describe('PRO-1300: the sign-up with a first message in English', () => {
     // 2. The code from the web (the prefilled message is Spanish-neutral).
     const linked = await h.write('Vincular Mimoia: QUPTV7')
     expect(linked.map(textOf)).toEqual([COPY_EN.linkedOnboarding('Ana')])
-    for (const q of WHATSAPP_ONBOARDING_QUESTIONS_EN) expect(textOf(linked[0])).toContain(q)
-    expect(textOf(linked[0])).toMatch(/I only need to know four things/)
+    for (const q of [...WHATSAPP_ONBOARDING_QUESTIONS_EN, WHATSAPP_DISHES_QUESTION_EN]) expect(textOf(linked[0])).toContain(q)
+    // No dishes from the web yet: the dishes go as a third question, as in Spanish.
+    expect(textOf(linked[0])).toMatch(/I need three things/)
     expect(mem.saved).toBe('en')
 
     // 3. The first steps: Mimo is told to answer in English; the first menu's
@@ -185,9 +186,9 @@ describe('PRO-1300: the sign-up with a first message in English', () => {
     expect((optIn[0] as any).buttons.map((b: any) => b.title)).toEqual(['Yes, notify me', 'No, thanks'])
     h.kinds.set('health_link', NOW).set('optin_prompt', NOW)
 
-    // 5. «Yes, notify me»: the confirmation and the three first steps.
+    // 5. «Yes, notify me»: one message, the confirmation with the three examples under it.
     const end = await h.write('Yes, notify me', { kind: 'interactive', replyId: 'optin_yes' })
-    expect(end.map(textOf)).toEqual([COPY_EN.startedFirst, COPY_EN.firstSteps(`${WEB}/menu`)])
+    expect(end.map(textOf)).toEqual([COPY_EN.firstSteps(`${WEB}/menu`, COPY_EN.startedFirst)])
 
     for (const m of [...first, ...linked, ...health, ...optIn, ...end]) expect(textOf(m)).not.toMatch(SPANISH)
     for (const b of (optIn[0] as any).buttons) expect(b.title).not.toMatch(SPANISH)
@@ -199,7 +200,7 @@ describe('PRO-1300: the sign-up with a first message in English', () => {
     await h.write('Vincular Mimoia: QUPTV7')
     h.kinds.set('optin_prompt', new Date(NOW.getTime() + 1000))
     const end = await h.write('No, thanks', { kind: 'interactive', replyId: 'optin_no' })
-    expect(end.map(textOf)).toEqual([COPY_EN.optInDeclined, COPY_EN.firstSteps(`${WEB}/menu`)])
+    expect(end.map(textOf)).toEqual([COPY_EN.firstSteps(`${WEB}/menu`, COPY_EN.optInDeclined)])
   })
 
   it('a lone «Hi» is enough for the first contact', async () => {
@@ -242,7 +243,7 @@ describe('PRO-1300: the sign-up with a first message in Spanish', () => {
     h.kinds.set('optin_prompt', new Date(NOW.getTime() + 1000))
 
     const end = await h.write('Sí, avísame', { kind: 'interactive', replyId: 'optin_yes' })
-    expect(end.map(textOf)).toEqual([COPY.startedFirst, COPY.firstSteps(`${WEB}/menu`)])
+    expect(end.map(textOf)).toEqual([COPY.firstSteps(`${WEB}/menu`, COPY.startedFirst)])
   })
 
   it('a number whose messages say nothing clear stays in Spanish and saves nothing', async () => {

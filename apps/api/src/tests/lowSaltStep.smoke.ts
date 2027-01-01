@@ -135,4 +135,64 @@ describe.skipIf(!reachable)('«poca sal» at home, in a catalogue recipe (PRO-15
 
     await db.delete(recipes).where(eq(recipes.id, r.id))
   }, 60_000)
+  // PRO-1607 (same household, 2027-01-01): the menu's «Chipirones a la plancha…» salts only at the
+  // end («Añadir la sal justo al terminar») and «Contramuslos de pollo guisados» in step 1 («Salpimentar»).
+  it('the chipirones (salt in the last but one step) and the contramuslos guisados («Salpimentar», step 1)', async () => {
+    const CHIPIRONES = [
+      'Secar los chipirones a fondo con papel de cocina. Si quedan mojados, no se tuestan.',
+      'Pelar el ajo y picarlo lo más menudo posible.',
+      'Juntar en un cuenco el ajo, el perejil fresco picado, el zumo de limón y la mitad del aceite de oliva virgen extra. Remover y reservar este aliño.',
+      'Calentar una plancha o una sartén amplia a fuego vivo con el aceite de oliva virgen extra restante.',
+      'Colocar los chipirones bien repartidos, sin que se toquen, y dorarlos por la primera cara.',
+      'Girarlos y dejarlos un poco más por el otro lado. Añadir la sal justo al terminar.',
+      'Pasar los chipirones a una fuente, bañarlos con el aliño y llevarlos a la mesa enseguida.',
+    ]
+    const GUISADOS = [
+      'Salpimentar los contramuslos. Dorarlos en aceite a fuego fuerte por ambos lados. Reservar.',
+      'En misma cazuela sofreír cebolla, ajo y zanahoria a fuego medio.',
+      'Añadir tomate y cocinar 5 minutos.',
+      'Verter el vino y dejar evaporar 2 min. Añadir caldo, laurel, tomillo.',
+      'Devolver el pollo a la cazuela, tapar y cocer 30 minutos a fuego suave.',
+    ]
+    const make = async (name: string, texts: string[], main: string) => {
+      const [r] = await db
+        .insert(recipes)
+        .values({ name: `${name} ${Date.now()}`, servings: 4, meals: ['lunch', 'dinner'], seasons: ['winter'], imageUrl: 'https://example.com/receta.jpg' } as any)
+        .returning({ id: recipes.id })
+      await db.insert(recipeSteps).values(texts.map((text, index) => ({ recipeId: r.id, index, text })) as any)
+      await db.insert(recipeIngredients).values([
+        { recipeId: r.id, ingredientId: await ingredientId(`${main} smoke ${Date.now()}`), quantity: 300, unit: 'g', displayOrder: 0 },
+        { recipeId: r.id, ingredientId: await ingredientId('Sal'), quantity: 0, unit: 'al_gusto', displayOrder: 1 },
+      ] as any)
+      return r.id
+    }
+    const chipirones = await make('Chipirones a la plancha con ajo, perejil y limón', CHIPIRONES, 'Chipirones')
+    const guisados = await make('Contramuslos de pollo guisados', GUISADOS, 'Contramuslos de pollo')
+
+    const carmen = await register('pocasal_m')
+    await db.update(users).set({ restrictions: ['diabetes', 'poca sal'] }).where(eq(users.id, carmen.id))
+    // The ficha and «Empezar a cocinar» (`?servings=`, as the menu opens them).
+    for (const q of ['', '?servings=2']) {
+      const c = await call(`/recipes/${chipirones}${q}`, carmen.token)
+      expect(c.status).toBe(200)
+      expect(c.json.steps.map((s: any) => s.text)).toEqual([...CHIPIRONES.slice(0, 5), LOW, CHIPIRONES[5], CHIPIRONES[6]])
+      expect(c.json.steps[5].forHousehold).toBe(true)
+      expect(salt(c.json).householdAmount).toBe('muy poca: en esta casa, poca sal')
+
+      const g = await call(`/recipes/${guisados}${q}`, carmen.token)
+      expect(g.status).toBe(200)
+      expect(g.json.steps.map((s: any) => s.text)).toEqual([LOW, ...GUISADOS])
+      expect(g.json.steps[0].forHousehold).toBe(true)
+      expect(salt(g.json).householdAmount).toBe('muy poca: en esta casa, poca sal')
+    }
+
+    // Without little salt at home, as they are saved.
+    const other = await register('pocasal_n')
+    const plain = await call(`/recipes/${chipirones}`, other.token)
+    expect(plain.json.steps.map((s: any) => s.text)).toEqual(CHIPIRONES)
+    expect(salt(plain.json).householdAmount).toBeUndefined()
+
+    await db.delete(recipes).where(eq(recipes.id, chipirones))
+    await db.delete(recipes).where(eq(recipes.id, guisados))
+  }, 60_000)
 })

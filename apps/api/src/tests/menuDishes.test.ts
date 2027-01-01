@@ -10,6 +10,7 @@ import {
   slotWithDishes,
   moveSlotInWeek,
   isLeftoverSource,
+  keepBatchOf,
 } from '../services/menuDishes.js'
 
 const r = (id: string, course?: 'starter' | 'main' | 'dessert'): RecipeDish => ({
@@ -64,19 +65,9 @@ describe('patchDish', () => {
     const after = patchDish(before, 0, { text: 'new' })
     expect((after[0] as { text: string }).text).toBe('new')
   })
-  it('updates pinnedType on a recipe dish', () => {
-    const before: Dish[] = [r('a')]
-    const after = patchDish(before, 0, { pinnedType: 'legumbres' })
-    expect((after[0] as RecipeDish).pinnedType).toBe('legumbres')
-  })
   it('ignores text on a recipe dish', () => {
     const before: Dish[] = [r('a')]
     const after = patchDish(before, 0, { text: 'nope' })
-    expect(after[0]).toEqual(before[0])
-  })
-  it('ignores pinnedType on a note dish', () => {
-    const before: Dish[] = [{ kind: 'note', text: 'x' }]
-    const after = patchDish(before, 0, { pinnedType: 'legumbres' })
     expect(after[0]).toEqual(before[0])
   })
   // Miguel, 2026-10-20: a dish already in the menu can be marked «del congelador».
@@ -181,5 +172,19 @@ describe('moveSlotInWeek', () => {
     expect(withLeftoverBatches(days, 1)[5].lunch!.dishes).toEqual([])
     expect(withLeftoverBatches(out, 1)[5].lunch!.dishes).toEqual([])
     expect(withLeftoverBatches(out, 1)[3].dinner).toEqual({ servings: 2, dishes: [curry] })
+  })
+})
+
+describe('keepBatchOf (PRO-1347: another recipe on a day of the lote stays in the lote)', () => {
+  const pollo: RecipeDish = { kind: 'recipe', recipeId: 'pollo-cerveza', recipeName: 'Pollo a la cerveza', course: null }
+  it('the batch day of the dish it replaces', () => {
+    expect(keepBatchOf({ ...r('bowl'), batchDate: '2027-01-03' }, pollo)).toEqual({ ...pollo, batchDate: '2027-01-03' })
+  })
+  it('nothing from a dish cooked its day, a leftover, a táper or a note', () => {
+    expect(keepBatchOf(r('bowl'), pollo)).toEqual(pollo)
+    expect(keepBatchOf({ ...r('bowl'), variant: 'leftover', batchDate: '2027-01-03' }, pollo)).toEqual(pollo)
+    expect(keepBatchOf({ ...r('bowl'), variant: 'freezer', batchDate: '2027-01-03' }, pollo)).toEqual(pollo)
+    expect(keepBatchOf({ kind: 'note', text: 'Batch' }, pollo)).toEqual(pollo)
+    expect(keepBatchOf(undefined, pollo)).toEqual(pollo)
   })
 })

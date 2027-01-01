@@ -46,6 +46,61 @@ export type IngredientCatalogEntry = {
   unitWeight?: number | null
   /** PRO-194: edible share of the weight as bought (bone-in cuts < 1). */
   edibleFraction?: number | null
+  /**
+   * PRO-1125: the row has no nutrition yet (a household's «Añadir», see
+   * `lacksNutrition`). Its lines are skipped and the recipe is incomplete.
+   */
+  missingNutrition?: boolean
+}
+
+/**
+ * PRO-1125: an ingredient with no nutrition yet — no USDA id and every
+ * per-100 g value at zero (the row «Añadir» creates, or a stub saved when
+ * USDA was down). Water and salt from USDA keep their id; BEDCA and
+ * estimated rows have values.
+ */
+export function lacksNutrition(row: {
+  fdcId?: number | null
+  calories?: number | null
+  protein?: number | null
+  carbs?: number | null
+  fat?: number | null
+  fiber?: number | null
+  salt?: number | null
+}): boolean {
+  if (row.fdcId != null) return false
+  return [row.calories, row.protein, row.carbs, row.fat, row.fiber, row.salt].every((v) => !v)
+}
+
+/** The aggregator's entry for an `ingredients` row (null values as 0). */
+export function catalogEntryFromRow(r: {
+  id: string
+  name: string
+  fdcId?: number | null
+  calories: number | null
+  protein: number | null
+  carbs: number | null
+  fat: number | null
+  fiber: number | null
+  salt: number | null
+  density?: number | null
+  unitWeight?: number | null
+  edibleFraction?: number | null
+}): IngredientCatalogEntry {
+  return {
+    id: r.id,
+    name: r.name,
+    calories: r.calories ?? 0,
+    protein: r.protein ?? 0,
+    carbs: r.carbs ?? 0,
+    fat: r.fat ?? 0,
+    fiber: r.fiber ?? 0,
+    salt: r.salt ?? 0,
+    density: r.density,
+    unitWeight: r.unitWeight,
+    edibleFraction: r.edibleFraction,
+    missingNutrition: lacksNutrition(r),
+  }
 }
 
 export type AggregateInput = {
@@ -60,6 +115,7 @@ export type SkippedReason =
   | 'no-unit-weight'
   | 'unmapped'
   | 'unsupported-unit'
+  | 'no-nutrition'
 
 export type SkippedIngredient = {
   ingredientId: string
@@ -106,6 +162,7 @@ function toGrams(
   unit: RecipeIngredient['unit'],
   quantity: number,
   entry: IngredientCatalogEntry,
+  note?: string | null,
 ): { grams: number } | { skip: SkippedReason } {
   switch (unit) {
     case 'g':
@@ -115,8 +172,9 @@ function toGrams(
       return { grams: quantity * entry.density }
     }
     case 'u': {
-      if (entry.unitWeight == null) return { skip: 'no-unit-weight' }
-      return { grams: quantity * entry.unitWeight }
+      const unitWeight = entry.unitWeight ?? gramsPerUnitFromNote(note)
+      if (unitWeight == null) return { skip: 'no-unit-weight' }
+      return { grams: quantity * unitWeight }
     }
     case 'cda': {
       // If we have a density, convert ml → g. Otherwise default 1 g/ml.
@@ -139,6 +197,22 @@ function toGrams(
     default:
       return { skip: 'unsupported-unit' }
   }
+}
+
+/**
+ * PRO-1047: the weight of one piece when the line's note says it («lomos de
+ * unos 150 g», «lata de 400 g», «de 150-200 g» → 175). Used for a line in
+ * units whose ingredient has no `unitWeight`: the catalogue's «Salmón en
+ * papillote» (4 u, «lomos de unos 150 g») gave 1,4 g of protein.
+ */
+export function gramsPerUnitFromNote(note: string | null | undefined): number | null {
+  if (!note) return null
+  const m = /(\d+(?:[.,]\d+)?)(?:\s*(?:-|–|a)\s*(\d+(?:[.,]\d+)?))?\s*(kg|g|gr|gramos)\b/i.exec(note)
+  if (!m) return null
+  const num = (s: string) => Number(s.replace(',', '.'))
+  const value = m[2] ? (num(m[1]) + num(m[2])) / 2 : num(m[1])
+  const grams = m[3].toLowerCase() === 'kg' ? value * 1000 : value
+  return Number.isFinite(grams) && grams > 0 ? grams : null
 }
 
 /** Edible share (PRO-194): 1 when unset or out of range. */
@@ -180,6 +254,10 @@ function round1(n: number): number {
  *   the absorbed share (`cookingMedium.ts`).
  * - kcal is rounded to integer; macros to 1 decimal.
  * - Bone-in cuts count only their `edibleFraction` (PRO-194).
+ * - A line in units with no `unitWeight` takes the weight its note gives
+ *   («lomos de unos 150 g», PRO-1047).
+ * - An ingredient with no nutrition yet (`missingNutrition`, PRO-1125) is
+ *   skipped with reason `no-nutrition`.
  * - `incomplete` (PRO-176): some skipped line matters (not salt, water,
  *   spices/herbs or «al gusto», see `negligible.ts`).
  *
@@ -216,7 +294,15 @@ export function aggregateNutrition(input: AggregateInput): AggregateResult {
       continue
     }
 
-    const conv = toGrams(ing.unit, ing.quantity, entry)
+    if (entry.missingNutrition) {
+      // PRO-1125: counted as nothing would hide the gap (burekas: 299 kcal
+      // instead of 870 while the puff pastry had no values).
+      skipped.push({ ingredientId: ing.ingredientId, reason: 'no-nutrition' })
+      if (!isNegligibleForNutrition(entry.name, ing.note)) incomplete = true
+      continue
+    }
+
+    const conv = toGrams(ing.unit, ing.quantity, entry, ing.note)
     if ('skip' in conv) {
       skipped.push({ ingredientId: ing.ingredientId, reason: conv.skip })
       if (!isNegligibleForNutrition(entry.name, ing.note)) incomplete = true

@@ -160,7 +160,7 @@ export async function submitWeeklyPlans(weekStart: string, now: Date, deps: Week
   const skip = (r: WeeklySkipReason) => { skipped[r] = (skipped[r] ?? 0) + 1 }
   const selected: Array<{ c: RefinerCandidate; prepared: Extract<PrepareResult, { ok: true }> }> = []
   for (const c of await deps.listCandidates()) {
-    const elig = refinerEligibility({ now, subscriptionStatus: c.subscriptionStatus, ownerSuspended: c.ownerSuspended })
+    const elig = refinerEligibility({ now, subscriptionStatus: c.subscriptionStatus, ownerSuspended: c.ownerSuspended, householdCreatedAt: c.householdCreatedAt, trialDays: c.trialDays })
     if (!elig.ok) { skip(elig.reason as WeeklySkipReason); continue }
     if (!(await deps.isActive(c, weekStart))) { skip('inactive'); continue }
     if (await deps.capExceeded(c.ownerId)) { skip('spend_cap'); continue }
@@ -316,7 +316,8 @@ export function defaultWeeklyDeps(db: Db = defaultDb): WeeklyDeps {
 
 /** From the scheduler tick: on Saturday night send the batch for next week (once); on every tick, collect ended batches. */
 export async function runWeeklyPlannerIfDue(now: Date = new Date(), deps?: WeeklyDeps): Promise<{ submit: WeeklySubmitResult | null; collected: number } | null> {
-  if (!deps && (!env.ANTHROPIC_API_KEY || !shadowPlannerEnabled())) return null
+  // With «Mimo remoto» (staging, PRO-390) nothing goes to Anthropic: no batch.
+  if (!deps && (!env.ANTHROPIC_API_KEY || env.MIMO_REMOTO || !shadowPlannerEnabled())) return null
   const d = deps ?? defaultWeeklyDeps()
   const { due, weekStart } = weeklyPlanDue(now)
   const submit = due ? await submitWeeklyPlans(weekStart, now, d) : null

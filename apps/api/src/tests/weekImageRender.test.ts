@@ -29,15 +29,20 @@ const PAIRS: [string, string][] = [
   ['Alubias rojas con entraña y embutidos', 'Lentejas guisadas'],
   ['Hamburguesa casera', 'Oreja a la plancha'],
 ]
-const WEEK_A = PAIRS.map(([l, d]) => ({ lunch: slot(r(l)), dinner: slot(r(d)) }))
+/** Minutes of work on most dishes (reenfoque, 2026-12-11), one without them. */
+const WORK = [12, 25, 15, 20, 10, 30, 18]
+const WEEK_A = PAIRS.map(([l, d], i) => ({
+  lunch: slot(r(l, { activeTime: WORK[i], totalTime: WORK[i] + 40 })),
+  dinner: slot(r(d, i === 3 ? { totalTime: 50 } : { prepTime: WORK[(i + 3) % 7] })),
+}))
 
 /** Prototype B: breakfast + lunch + dinner, two dishes each. */
 const BREAKFASTS = ['Porridge de avena con plátano', 'Tostadas con aguacate y huevo', 'Yogur con avena y manzana']
 const SIDES = ['Ensalada griega', 'Crema de calabacín', 'Sopa juliana', 'Ensalada de atún']
 const WEEK_B = PAIRS.map(([l, d], i) => ({
   breakfast: slot(r(BREAKFASTS[i % 3]), { kind: 'note', text: 'Fruta de temporada' }),
-  lunch: slot(r(l), r(SIDES[i % 4])),
-  dinner: slot(r(d), r(SIDES[(i + 2) % 4])),
+  lunch: slot(r(l, { activeTime: WORK[i] }), r(SIDES[i % 4])),
+  dinner: slot(r(d, { activeTime: WORK[(i + 2) % 7] }), r(SIDES[(i + 2) % 4])),
 }))
 
 /** Plain coloured squares stand in for recipe photos (no network in CI). */
@@ -76,6 +81,7 @@ describe('renderWeekImage', () => {
   it('draws format A (comida y cena, one dish each) as a 1080-wide JPG', async () => {
     const { model, jpg, meta, ms } = await draw(WEEK_A, 'server-A.jpg')
     expect(model.format).toBe('A')
+    expect(model.rows[0].cells[0].dishes[0].workTime).toBe('12 min')
     expect(meta.format).toBe('jpeg')
     expect(meta.width).toBe(WIDTH)
     expect(meta.height).toBeGreaterThan(1400)

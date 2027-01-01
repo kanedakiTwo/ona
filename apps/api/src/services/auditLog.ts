@@ -30,6 +30,8 @@ export type AdminAction =
   | 'ingredient.estimate_nutrition'
   | 'recipe.update'
   | 'recipe.delete'
+  // PRO-1118: an ingredient's allergens changed → the recipes using it
+  | 'recipe.allergens_recompute'
   | 'user.suspend'
   | 'user.unsuspend'
   | 'user.reset_password.generate'
@@ -40,6 +42,7 @@ export type AdminAction =
   | 'newsletter.send'
   | 'newsletter.wines_load'
   // Admin «Newsletter» editor (PRO-1123)
+  | 'newsletter.recommendation'
   | 'newsletter.template_save'
   | 'newsletter.preview'
   | 'newsletter.proof'
@@ -52,8 +55,22 @@ export type AdminAction =
   | 'catalog_import.start'
   | 'catalog_collection.import'
   | 'catalog_recipe.source'
+  // PRO-1290: a catalogue recipe fixed by the office (ingredients, allergens, steps, times, tags)
+  | 'catalog_recipe.edit'
+  // La mesa de la Yaya (D-1045): the «revisora» changed a draft's classification
+  | 'catalog_draft.tags'
+  // D-1065: her verdict on a published recipe («Está bien», «Hay que mirarla», «Quitarla») and its undo
+  | 'catalog_recipe.review'
+  | 'catalog_recipe.review_undo'
+  // PRO-1290: a household's own monthly Mimo cap
+  | 'household.mimo_cap'
   // «Pregunta única por WhatsApp» (PRO-1091)
   | 'whatsapp_question.send'
+  // «Pregunta por correo» (PRO-1197)
+  | 'email_question.send'
+  // «Plazas regaladas» (11-dic): a seat of Esencial given or taken back
+  | 'plan_grant.give'
+  | 'plan_grant.revoke'
 
 export type AuditTargetType =
   | 'ingredient'
@@ -67,6 +84,8 @@ export type AuditTargetType =
   | 'catalog_import'
   | 'catalog_collection'
   | 'whatsapp_question'
+  | 'email_question'
+  | 'household'
 
 export interface AuditRecord {
   adminId: string

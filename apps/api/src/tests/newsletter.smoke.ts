@@ -16,7 +16,7 @@ import { eq } from 'drizzle-orm'
 import { REFERRAL_CODE_RE } from '@ona/shared'
 import { API_URL, reachable } from './smokeEnv.js'
 import { db } from '../db/connection.js'
-import { newsletterSends, newsletterUnsubscribes } from '../db/schema.js'
+import { newsletterSends, newsletterUnsubscribes, users } from '../db/schema.js'
 import { createDbNewsletterRepo, recipientHash, selectNewsletterRecipients } from '../services/newsletter.js'
 import { createDbNewsletterStatsRepo } from '../services/newsletterStats.js'
 
@@ -113,6 +113,9 @@ describe.skipIf(!reachable)('newsletter (real API + DB)', () => {
     expect(reg.body.user.newsletterConsentVersion).toBeTruthy()
     const repo = createDbNewsletterRepo()
     const has = async () => selectNewsletterRecipients(await repo.candidates(), new Set()).some((p) => p.email === `nl_user_${id}@test.local`)
+    // Correo comprobado: nothing until the email is confirmed.
+    expect(await has()).toBe(false)
+    await db.update(users).set({ emailConfirmedAt: new Date() }).where(eq(users.id, reg.body.user.id))
     expect(await has()).toBe(true)
     // PRO-1019: «Corre la voz» carries the account's own code, the same by id or by email and the same as /referrals/me.
     const byId = await repo.ensureAccountCode!({ userId: reg.body.user.id })

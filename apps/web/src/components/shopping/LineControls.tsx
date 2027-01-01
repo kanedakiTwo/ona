@@ -1,11 +1,12 @@
 "use client"
 
 /**
- * PRO-292 — each line of /shopping is edited where it is, without opening
- * anything: the amount with − / + (or typed), the unit as a selector with
- * the ones that make sense for that product (`unitOptions` from the API:
- * g / ml / u when the ingredient converts), «Quitar» with «Deshacer», and a
- * «Añadir a la lista» field always on top. Menu lines go through
+ * PRO-292 — the pieces of a /shopping line: the amount with − / + (or
+ * typed) and the unit as a selector with the ones that make sense for that
+ * product (`unitOptions` from the API: g / ml / u when the ingredient
+ * converts) — in the line's sheet, opened by tapping its name —, the ×
+ * «Quitar» with «Deshacer» on the line itself, and a «Añadir a la lista»
+ * field always on top. Menu lines go through
  * `PUT …/edit` (own amount, unit, «No lo compro»), manual lines through
  * PATCH / DELETE / POST. Staples are changed in Mis básicos.
  */

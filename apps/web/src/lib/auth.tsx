@@ -12,7 +12,7 @@ import { api } from "@/lib/api"
 import { clearSessionData } from "@/lib/pwa/sessionData"
 import type { SignupAttribution } from "@/lib/signupAttribution"
 
-type Role = 'user' | 'admin'
+import type { Role } from "@ona/shared"
 
 interface User {
   id: string
@@ -30,17 +30,36 @@ interface AuthState {
   token: string | null
   user: User | null
   isLoading: boolean
-  login: (username: string, password: string) => Promise<void>
+  /** Resolves to the signed-in account (its role picks where to land). */
+  login: (username: string, password: string) => Promise<User>
   register: (
     username: string,
     email: string,
     password: string,
     ageConfirmed: boolean,
     invite?: { inviteCode?: string; householdInviteToken?: string; waitlistToken?: string; newsletterOptIn?: boolean } & SignupAttribution,
-  ) => Promise<void>
+  ) => Promise<User>
+  /**
+   * «Continuar con Google» (PRO-1503): the ID token from Google Identity
+   * Services. `needs_signup`: no account with that Google account or email
+   * yet; send it again with `ageConfirmed: true` to create it.
+   */
+  signInWithGoogle: (credential: string, extra?: GoogleSignInExtra) => Promise<GoogleSignInResult>
   logout: () => void
   updateUser: (updates: Partial<User>) => void
 }
+
+export type GoogleSignInExtra = {
+  ageConfirmed?: boolean
+  newsletterOptIn?: boolean
+  inviteCode?: string
+  householdInviteToken?: string
+  waitlistToken?: string
+} & SignupAttribution
+
+export type GoogleSignInResult =
+  | { status: "signed_in" | "created"; user: User }
+  | { status: "needs_signup"; email: string }
 
 const AuthContext = createContext<AuthState | undefined>(undefined)
 
@@ -81,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.setItem("ona_user", JSON.stringify(data.user))
     setToken(data.token)
     setUser(data.user)
+    return data.user
   }, [])
 
   const register = useCallback(
@@ -103,9 +123,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem("ona_user", JSON.stringify(data.user))
       setToken(data.token)
       setUser(data.user)
+      return data.user
     },
     []
   )
+
+  const signInWithGoogle = useCallback(async (credential: string, extra?: GoogleSignInExtra): Promise<GoogleSignInResult> => {
+    const data = await api.post<
+      | ({ status: "signed_in" | "created" } & AuthResponse)
+      | { status: "needs_signup"; email: string }
+    >("/auth/google", { credential, ...extra })
+    if (data.status === "needs_signup") return data
+    await clearSessionData()
+    localStorage.setItem("ona_token", data.token)
+    localStorage.setItem("ona_user", JSON.stringify(data.user))
+    setToken(data.token)
+    setUser(data.user)
+    return { status: data.status, user: data.user }
+  }, [])
 
   const logout = useCallback(() => {
     localStorage.removeItem("ona_token")
@@ -135,7 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <AuthContext.Provider value={{ token, user, isLoading, login, register, logout, updateUser }}>
+    <AuthContext.Provider value={{ token, user, isLoading, login, register, signInWithGoogle, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   )

@@ -8,6 +8,7 @@
  */
 
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { recipePath } from '@ona/shared'
 import { completeOnboarding, registerFreshUser } from './_helpers'
 
 const API_URL = process.env.API_URL ?? 'http://localhost:8765'
@@ -104,7 +105,8 @@ test('link previews: the recipe page sets its own title, Open Graph and canonica
   ).text()
   const esc = recipe.name.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
   expect(html).toContain(`<meta property="og:title" content="${esc}"/>`)
-  expect(html).toContain(`<link rel="canonical" href="https://mimoia.com/recipes/${recipe.id}"/>`)
+  // The canonical is the address with the dish's name (2026-12-16).
+  expect(html).toContain(`<link rel="canonical" href="https://mimoia.com${recipePath(recipe)}"/>`)
   expect(html).toContain('<meta name="twitter:card" content="summary_large_image"/>')
   // The photo, as an absolute URL (unit-tested in recipePublicPage.test.ts;
   // the e2e seed may have no photos).

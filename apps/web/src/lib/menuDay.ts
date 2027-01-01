@@ -6,7 +6,7 @@
  * so keep it dependency-free apart from `@ona/shared` types.
  */
 import type { DayMenu, Dish, MealSlot, RecipeDish } from "@ona/shared"
-import { batchServingsOf } from "@ona/shared"
+import { batchServingsOf, recipeActiveMinutes, recipeTotalMinutes, workTotalLabel } from "@ona/shared"
 
 export type MealKey = "breakfast" | "lunch" | "snack" | "dinner"
 
@@ -94,6 +94,31 @@ export function firstRecipeDish(slot: MealSlot | undefined | null): RecipeDish |
   return (dishes.find((d) => d.kind === "recipe") as RecipeDish | undefined) ?? null
 }
 
+/** A dish's name as the menu shows it (a recipe without its name: «Receta»). */
+export function dishName(d: Dish): string {
+  return d.kind === "recipe" ? d.recipeName?.trim() || "Receta" : d.text
+}
+
+/**
+ * Every dish of a meal (Miguel, 2026-11-10: «si hay más de un plato en una
+ * comida, no aparece… prefiero ver todo lo que hay»): the main one — the
+ * first recipe, else the first dish — shown big, and the others, in their
+ * order, as lines with their name. `position` is the dish's index in the slot
+ * (for «Quitar»).
+ */
+export function slotDishParts(slot: MealSlot | undefined | null): {
+  main: Dish | null
+  others: { dish: Dish; position: number }[]
+} {
+  const dishes: Dish[] = slot?.dishes ?? []
+  const mainAt = Math.max(0, dishes.findIndex((d) => d.kind === "recipe"))
+  const main = dishes[mainAt] ?? null
+  return {
+    main,
+    others: dishes.map((dish, position) => ({ dish, position })).filter((x) => x.position !== mainAt),
+  }
+}
+
 export interface DaySlot {
   meal: MealKey
   slot: MealSlot
@@ -177,17 +202,30 @@ export function feedsLeftovers(days: (DayMenu | undefined | null)[], day: number
   )
 }
 
-/** Minutes shown for a slot: the first recipe's total time, else its prep time. */
-export function slotMinutes(slot: MealSlot | undefined | null): number | null {
-  const r = firstRecipeDish(slot)
-  const v = r?.totalTime ?? r?.prepTime ?? null
-  return v != null && v > 0 ? v : null
+/**
+ * The time shown for a slot (reenfoque, 2026-12-11): the cook's own time,
+ * and the total only when it waits more than 5 minutes on top («5 min tuyos ·
+ * 45 en total», `workTotalLabel` in `@ona/shared`). With several recipes, the
+ * longest of each (PRO-1078: it showed only the first one's). Null without
+ * any time.
+ */
+export function slotTimeLabel(slot: MealSlot | undefined | null): string | null {
+  let active: number | null = null
+  let total: number | null = null
+  for (const d of slot?.dishes ?? []) {
+    if (d.kind !== "recipe") continue
+    const a = recipeActiveMinutes(d)
+    const t = recipeTotalMinutes(d)
+    if (a != null) active = Math.max(active ?? 0, a)
+    if (t != null) total = Math.max(total ?? 0, t)
+  }
+  return workTotalLabel(active, total) || null
 }
 
 /** "Comida · 28 min · 3 raciones" (parts that are unknown are skipped). */
-export function mealEyebrow(label: string, minutes: number | null, servings?: number | null): string {
+export function mealEyebrow(label: string, time: string | null, servings?: number | null): string {
   const parts = [label]
-  if (minutes != null && minutes > 0) parts.push(`${minutes} min`)
+  if (time) parts.push(time)
   if (servings != null && servings > 0) parts.push(`${servings} ${servings === 1 ? "ración" : "raciones"}`)
   return parts.join(" · ")
 }

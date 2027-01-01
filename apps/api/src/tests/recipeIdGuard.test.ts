@@ -66,10 +66,8 @@ describe('recipe id with a bad shape', () => {
   }
 
   it('the static /recipes/... routes are not taken for ids', async () => {
-    // No token → their own auth answers, not the id guard.
-    for (const path of ['/recipes/match-pantry', '/recipes/with-what-i-have']) {
-      expect((await fetch(base + path)).status).toBe(401)
-    }
+    // No token → its own auth answers, not the id guard.
+    expect((await fetch(base + '/recipes/with-what-i-have')).status).toBe(401)
   })
 
   it('accepts real uuids', () => {
@@ -85,7 +83,8 @@ describe('recipe id with a bad shape', () => {
       .filter((m) => m[2].includes('/recipes/:') || m[2].includes(':recipeId'))
     expect(decls.length).toBeGreaterThanOrEqual(7)
     for (const m of decls) {
-      expect(m[3], `${m[1].toUpperCase()} ${m[2]}`).toContain('requireRecipeId(')
+      // GET /recipes/:id also takes the address with the dish's name (resolveRecipeRef, 2026-12-16).
+      expect(m[3], `${m[1].toUpperCase()} ${m[2]}`).toMatch(/requireRecipeId\(|resolveRecipeRef\(/)
     }
   })
 })

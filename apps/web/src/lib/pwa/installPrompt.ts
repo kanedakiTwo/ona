@@ -2,6 +2,22 @@
 const KEY_VISITS = "ona-pwa-visits"
 const KEY_MENU_VISITS = "ona-pwa-menu-visits"
 const KEY_DISMISSED_UNTIL = "ona-pwa-dismissed-until"
+/** The day (local `YYYY-MM-DD`) this browser first reached /menu. */
+const KEY_FIRST_MENU_DAY = "ona-pwa-first-menu-day"
+
+/** Local `YYYY-MM-DD` of a date. */
+export function localDay(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+}
+
+/**
+ * Reenfoque (2026-12-11): «Añade Mimoia a tu inicio» never on the first day:
+ * a new household arriving at its first menu has the guide and the menu to
+ * look at. From the day after the first /menu on this browser.
+ */
+export function pastFirstMenuDay(firstMenuDay: string | null, today: string): boolean {
+  return firstMenuDay != null && /^\d{4}-\d{2}-\d{2}$/.test(firstMenuDay) && today > firstMenuDay
+}
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -33,6 +49,7 @@ export function recordMenuVisit() {
   if (typeof window === "undefined") return
   const current = Number(localStorage.getItem(KEY_MENU_VISITS) ?? "0")
   localStorage.setItem(KEY_MENU_VISITS, String(current + 1))
+  if (!localStorage.getItem(KEY_FIRST_MENU_DAY)) localStorage.setItem(KEY_FIRST_MENU_DAY, localDay())
 }
 
 export interface InstallPromptState {
@@ -63,7 +80,7 @@ export function getInstallPromptState(): InstallPromptState {
   const isStandalone = window.matchMedia("(display-mode: standalone)").matches
   const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
   const hasNativePrompt = stashedPrompt !== null
-  const meetsThreshold = visits >= 3 || menuVisits >= 2
+  const meetsThreshold = (visits >= 3 || menuVisits >= 2) && pastFirstMenuDay(localStorage.getItem(KEY_FIRST_MENU_DAY), localDay())
   const notDismissed = Date.now() >= dismissedUntil
   const canPrompt = hasNativePrompt || (isIOS && !isStandalone)
   const shouldShow = !isStandalone && meetsThreshold && notDismissed && canPrompt

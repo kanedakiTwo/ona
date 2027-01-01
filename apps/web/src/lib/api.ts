@@ -17,6 +17,8 @@ export interface LintIssuePayload {
   message: string
   /** Dot-path into the recipe shape, e.g. 'steps[3].text' or 'ingredients[0]'. Missing for top-level errors. */
   path?: string
+  /** STEP_DIET_INGREDIENT_NOT_LISTED with `askDiet` (PRO-1116): the words the step says («gambas»). */
+  term?: string
 }
 
 /**
@@ -161,20 +163,21 @@ export const api = {
     return apiFetch<T>(path, { method: "GET" })
   },
 
-  post<T = unknown>(path: string, body?: unknown) {
-    return apiFetch<T>(path, { method: "POST", body })
+  // `opts.signal`: e.g. the menu's changes give up after 20 s (2026-11-10).
+  post<T = unknown>(path: string, body?: unknown, opts?: { signal?: AbortSignal }) {
+    return apiFetch<T>(path, { method: "POST", body, ...opts })
   },
 
-  put<T = unknown>(path: string, body?: unknown) {
-    return apiFetch<T>(path, { method: "PUT", body })
+  put<T = unknown>(path: string, body?: unknown, opts?: { signal?: AbortSignal }) {
+    return apiFetch<T>(path, { method: "PUT", body, ...opts })
   },
 
-  patch<T = unknown>(path: string, body?: unknown) {
-    return apiFetch<T>(path, { method: "PATCH", body })
+  patch<T = unknown>(path: string, body?: unknown, opts?: { signal?: AbortSignal }) {
+    return apiFetch<T>(path, { method: "PATCH", body, ...opts })
   },
 
-  delete<T = unknown>(path: string, body?: unknown) {
-    return apiFetch<T>(path, { method: "DELETE", body })
+  delete<T = unknown>(path: string, body?: unknown, opts?: { signal?: AbortSignal }) {
+    return apiFetch<T>(path, { method: "DELETE", body, ...opts })
   },
 
   /** POST JSON, get audio back (chat read-aloud). null on 204 (nothing to say). */

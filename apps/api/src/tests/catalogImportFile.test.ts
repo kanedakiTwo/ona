@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   CATALOG_IMPORT_MAX_RECIPES,
+  NOT_REWRITTEN,
   buildCatalogImportPayload,
   catalogImportRequestSchema,
   checkCocinaBatch,
@@ -46,10 +47,13 @@ describe('checkCocinaBatch: a good file', () => {
     expect(r.warnings).toEqual([])
   })
 
-  it('a bare list of recipes is a file too (origin Cocina by default)', () => {
-    const r = checkCocinaBatch(RAW.recipes)
-    expect(r.ok).toBe(true)
-    if (r.ok) expect(r.origin).toBe('cocina')
+  it('PRO-1312: a batch without «reescrita»: true is refused, a bare list too (it can\'t say it)', () => {
+    for (const json of [RAW.recipes, { ...RAW, reescrita: false }, (({ reescrita: _r, ...rest }) => rest)(RAW)]) {
+      const r = checkCocinaBatch(json)
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.problems).toEqual([NOT_REWRITTEN])
+    }
+    expect(catalogImportRequestSchema.safeParse({ batch: 'cocina-02', file: RAW.recipes }).success).toBe(false)
   })
 
   it('warns, without failing, when a dish is twice in the file or the file is from Miguel\'s sources', () => {
@@ -149,7 +153,9 @@ describe('contract: what the page sends is what the route and the importer read'
     const fromRaw = draftsFromCocinaJson(RAW, fallback)
     expect(fromPayload).toEqual(fromRaw)
     expect(fromPayload[1].source.credit).toBe('Receta del primo Ficticio')
-    expect(fromPayload[0].sourceSteps).toHaveLength(2)
+    // Rewritten: the steps are the house's, nothing of a source to read.
+    expect(fromPayload[0].sourceSteps).toEqual([])
+    expect(fromPayload[0].rewritten?.steps).toHaveLength(2)
   })
 
   it('the link to the original survives the route schema (PRO-1015: it was stripped, so no ficha linked its creator)', () => {
@@ -163,6 +169,43 @@ describe('contract: what the page sends is what the route and the importer read'
     // A link that isn't one is told in Spanish, with where it is.
     json.recipes[0].source.url = 'blog inventado'
     expect(problemsOf(json).some((p) => p.includes('el enlace al original (source.url)'))).toBe(true)
+  })
+
+  it('reads imprescindible and sustitutos per ingredient («Cocinar ahora»)', () => {
+    const [d] = draftsFromCocinaJson(
+      {
+        recipes: [
+          {
+            name: 'Crema de calabacín',
+            ingredients: [
+              { name: 'calabacín', qty: 800, unit: 'g', imprescindible: true },
+              { name: 'nata', qty: 100, unit: 'ml', imprescindible: false, sustitutos: ['leche'] },
+              { name: 'perejil', qty: 5, unit: 'g' },
+            ],
+            steps: ['a'],
+          },
+        ],
+      },
+      { origin: 'cocina' } as any,
+    )
+    expect(d.ingredients.map((i) => i.role)).toEqual(['essential', 'secondary', undefined])
+    expect(d.ingredients[1].substitutes).toEqual(['leche'])
+    expect(d.ingredients[0].substitutes).toBeUndefined()
+  })
+
+  it('imprescindible and sustitutos survive the route schema; a wrong type is told', () => {
+    const json = clone()
+    json.recipes[0].ingredients[0].imprescindible = true
+    json.recipes[0].ingredients[1].imprescindible = false
+    json.recipes[0].ingredients[1].sustitutos = ['garbanzos cocidos']
+    const parsed = catalogImportRequestSchema.safeParse({ batch: 'cocina-10', fileName: 'tanda.json', file: json })
+    expect(parsed.success).toBe(true)
+    if (!parsed.success) return
+    const [first] = draftsFromCocinaJson(parsed.data.file, { origin: 'cocina' })
+    expect(first.ingredients[0].role).toBe('essential')
+    expect(first.ingredients[1]).toMatchObject({ role: 'secondary', substitutes: ['garbanzos cocidos'] })
+    json.recipes[0].ingredients[0].imprescindible = 'sí'
+    expect(problemsOf(json).some((p) => p.includes('ingrediente 1'))).toBe(true)
   })
 
   it('a bad batch name or a bad file never builds a payload', () => {

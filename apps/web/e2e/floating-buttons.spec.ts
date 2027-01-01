@@ -1,5 +1,5 @@
 /**
- * PRO-122: Mimo's floating button (right) and «Opinión» (left) covered the
+ * PRO-122: Mimo's floating button (and, until 2026-12-11, «Opinión») covered the
  * edge of controls at 390 px: the box of a new ingredient, the shopping
  * list's quantities, «Añadir comida», the account deletion card, «Guardar
  * cambios» (hogares de prueba, 2026-10-18/19). Now the page reserves their
@@ -18,7 +18,7 @@ const intersects = (a: Box, b: Box) =>
 /** Boxes of the floating buttons on screen right now. */
 async function floatingBoxes(page: Page): Promise<Box[]> {
   const out: Box[] = []
-  for (const id of ['mimo-button', 'feedback-button']) {
+  for (const id of ['mimo-button']) {
     const el = page.getByTestId(id)
     if ((await el.count()) && (await el.isVisible())) out.push((await el.boundingBox())!)
   }
@@ -56,10 +56,9 @@ async function expectClear(page: Page, locator: ReturnType<Page['locator']>, lab
 
 async function expectHidden(page: Page, label: string) {
   await expect(page.getByTestId('mimo-button'), label).toHaveCount(0)
-  await expect(page.getByTestId('feedback-button'), label).toHaveCount(0)
 }
 
-test('no floating button covers a control at 390×844; both hide with a sheet or the keyboard', async ({ page }) => {
+test('the Mimo button covers no control at 390×844; it hides with a sheet or the keyboard', async ({ page }) => {
   test.setTimeout(150_000)
   await registerFreshUser(page)
   await completeOnboarding(page)
@@ -67,11 +66,11 @@ test('no floating button covers a control at 390×844; both hide with a sheet or
   // «Añadir comida» on the menu, and its sheet.
   await page.goto('/menu')
   const addMeal = page.getByRole('button', { name: /^añadir comida$/i })
-  const skip = page.getByRole('button', { name: /^saltar día$/i })
+  const skip = page.getByRole('button', { name: /^este día no cocino$/i })
   await expect(skip).toBeVisible({ timeout: 20_000 })
   await expect(page.getByTestId('mimo-button')).toBeVisible()
   await expectNothingCoveredAtEnd(page, '/menu')
-  await expectClear(page, skip, '«Saltar día»')
+  await expectClear(page, skip, '«Este día no cocino»')
   if (await addMeal.count()) {
     await expectClear(page, addMeal, '«Añadir comida»')
     await addMeal.click()
@@ -82,35 +81,33 @@ test('no floating button covers a control at 390×844; both hide with a sheet or
 
   // The shopping list, quantities included.
   await page.goto('/shopping')
-  await expect(page.getByTestId('shopping-total')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('send-list')).toBeVisible({ timeout: 20_000 })
   await expectNothingCoveredAtEnd(page, '/shopping')
 
   // Deleting the account: the card at the end of the profile.
-  await page.goto('/profile')
+  await page.goto('/profile/ajustes')
   const del = page.getByRole('button', { name: 'Borrar mi cuenta' })
   await expect(del).toBeVisible({ timeout: 20_000 })
   await expectClear(page, del, '«Borrar mi cuenta»')
   await del.click()
   await expectClear(page, page.getByText('— No se puede deshacer.'), '«No se puede deshacer»')
   await expectClear(page, page.getByRole('button', { name: 'Borrar definitivamente' }), '«Borrar definitivamente»')
-  await expectNothingCoveredAtEnd(page, '/profile with the deletion card')
+  await expectNothingCoveredAtEnd(page, '/profile/ajustes with the deletion card')
   await page.locator('#delete-password').focus()
   await expectHidden(page, 'typing the password (keyboard up)')
   await page.locator('#delete-password').blur()
   await expect(page.getByTestId('mimo-button')).toBeVisible()
 
-  // A new recipe: the ingredient box, and the sticky «Crear receta» bar.
+  // A new recipe: the ingredient box, and the sticky «Guardar receta» bar.
   await page.goto('/recipes/new')
-  const ingredient = page.getByPlaceholder(/ingrediente|cargando/i).first()
+  const ingredient = page.locator('#recipe-ingredients')
   await expect(ingredient).toBeVisible({ timeout: 20_000 })
   await expectClear(page, ingredient, 'the ingredient box')
   await ingredient.focus()
   await expectHidden(page, 'typing an ingredient (keyboard up)')
   await ingredient.blur()
-  // A tap outside closes the suggestions, as on the phone (blur() alone leaves them open).
-  await page.locator('main').click({ position: { x: 2, y: 2 } })
-  await expect(page.getByTestId('feedback-button')).toBeVisible()
-  const submit = page.locator('main').getByRole('button', { name: /crear receta/i })
-  await expectClear(page, submit, '«Crear receta»')
+  await expect(page.getByTestId('mimo-button')).toBeVisible()
+  const submit = page.locator('main').getByRole('button', { name: /guardar receta/i })
+  await expectClear(page, submit, '«Guardar receta»')
   await expectNothingCoveredAtEnd(page, '/recipes/new')
 })

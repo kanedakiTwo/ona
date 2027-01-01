@@ -9,14 +9,14 @@ import {
 } from '../db/schema.js'
 import { authMiddleware, type AuthRequest } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
-import { updateProfileSchema, onboardingSchema, onboardingDraftSchema, fixedMealsFromTemplate } from '@ona/shared'
+import { updateProfileSchema, onboardingSchema, onboardingDraftSchema } from '@ona/shared'
 import { env } from '../config/env.js'
 import bcrypt from 'bcryptjs'
 import { AdminAccountDeletionError, deleteAccount } from '../services/accountDeletion.js'
 import { cancelSubscriptionsPaidBy } from '../services/billing.js'
 import { onboardingStatus, saveOnboarding } from '../services/onboarding.js'
 import { alignHouseholdMemory } from '../services/userMemoryStore.js'
-import { analyzeOnboardingIntoMemory, trackOnboardingAnalysis } from '../services/onboardingMemoryAnalysis.js'
+import { analyzeOnboardingIntoMemory, FIRST_MENU_WAIT_MS, trackOnboardingAnalysis, type OnboardingAnalysisResult } from '../services/onboardingMemoryAnalysis.js'
 import { refineHouseholdSoon } from '../services/profile/refiner.js'
 import { householdRestrictionsBefore, reviewHouseholdMenusSafely } from '../services/menuRestrictionsReview.js'
 import { readRestrictionTexts } from '../services/restrictionReader.js'
@@ -29,8 +29,13 @@ import {
   ReligionConsentRequiredError,
   stripHealthFromTemplate,
   withoutUncoveredReligiousDiets,
-  stripHealthProfileFields,
+  filterHealthProfileFields,
+  grantPhysicalConsent,
+  grantReligionConsent,
+  loadConsentScope,
   withdrawHealthConsent,
+  withdrawPhysicalConsent,
+  withdrawReligionConsent,
 } from '../services/healthConsent.js'
 
 const router = Router()
@@ -105,6 +110,7 @@ router.get('/user/:id', async (req: AuthRequest, res) => {
         priority: users.priority,
         onboardingDone: users.onboardingDone,
         firstStepsPending: users.firstStepsPending,
+        emailConfirmedAt: users.emailConfirmedAt,
         healthConsentAt: users.healthConsentAt,
         healthConsentVersion: users.healthConsentVersion,
         healthConsentWithdrawnAt: users.healthConsentWithdrawnAt,
@@ -126,7 +132,7 @@ router.get('/user/:id', async (req: AuthRequest, res) => {
     // stored key is from a previous month (the next regen will reset it).
     const monthKey = new Date().toISOString().slice(0, 7)
     const used = user.imageGenMonthKey === monthKey ? (user.imageGenCount ?? 0) : 0
-    const { imageGenMonthKey: _omit1, imageGenCount: _omit2, ...rest } = user
+    const { imageGenMonthKey: _omit1, imageGenCount: _omit2, emailConfirmedAt, ...rest } = user
     // PRO-178: whether /menu sends the account back to the sign-up, and
     // where the sign-up in progress was left.
     const status = await onboardingStatus(user.id)
@@ -137,6 +143,8 @@ router.get('/user/:id', async (req: AuthRequest, res) => {
       // PRO-1042: the sign-up still to do, offered apart when a menu is already there.
       onboardingPending: status?.onboardingPending ?? !user.onboardingDone,
       hasMenu: status?.hasMenu ?? false,
+      // Correo comprobado (specs/auth.md): /menu's soft notice with «Reenviar» while false.
+      emailConfirmed: emailConfirmedAt != null,
       onboardingDraft: status?.onboardingDraft ?? null,
       imageGenQuota: { used, limit: env.IMAGE_GEN_MONTHLY_LIMIT, monthKey },
     })
@@ -154,9 +162,10 @@ router.put('/user/:id', validate(updateProfileSchema), async (req: AuthRequest, 
       return
     }
 
-    // Health fields only with the art. 9 consent in force (PRO-21).
-    const body = (await hasHealthConsent(req.userId!)) ? req.body : stripHealthProfileFields(req.body)
-    if (Object.keys(body).length === 0) {
+    // Health fields only with the art. 9 consent in force (PRO-21); since 2026-12-11 each
+    // with its own scope (the physical data, «halal»), and the diets that need none always.
+    const body = filterHealthProfileFields(req.body, await loadConsentScope(req.userId!))
+    if (Object.keys(body).length === 0 && Object.keys(req.body ?? {}).length > 0) {
       res.status(403).json({
         error: 'Para guardar datos de salud necesitas dar tu consentimiento en tu perfil.',
         code: 'HEALTH_CONSENT_REQUIRED',
@@ -237,6 +246,19 @@ router.put('/user/:id/onboarding-draft', validate(onboardingDraftSchema), async 
   }
 })
 
+/** The analysis's result when it ends within `ms`; null when late or failed. */
+async function settleWithin(work: Promise<OnboardingAnalysisResult>, ms: number): Promise<OnboardingAnalysisResult | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms)
+  })
+  try {
+    return await Promise.race([work.catch(() => null), late])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 // POST /user/:id/onboarding
 router.post('/user/:id/onboarding', validate(onboardingSchema), async (req: AuthRequest, res) => {
   try {
@@ -245,11 +267,11 @@ router.post('/user/:id/onboarding', validate(onboardingSchema), async (req: Auth
       return
     }
 
-    const { adults, kidsCount, cookingFreq, favoriteDishes, priority, healthConsent, restrictions, weekdayCooking, cookingNote, cookingStyle, freezesMeatFish, shopper } = req.body
+    const { adults, kidsCount, cookingFreq, favoriteDishes, priority, healthConsent, restrictions, weekdayCooking, cookMinutes, leaveCooking, dislikes, cookingNote, cookingStyle, freezesMeatFish, shopper } = req.body
     // Allergies / restrictions are health data: stored only with the
     // separate consent box ticked (RGPD art. 9, PRO-21) — see saveOnboarding.
     const updated = await saveOnboarding(req.params.id, {
-      adults, kidsCount, cookingFreq, favoriteDishes, priority, healthConsent, restrictions, weekdayCooking, cookingNote, cookingStyle, freezesMeatFish, shopper, via: 'web',
+      adults, kidsCount, cookingFreq, favoriteDishes, priority, healthConsent, restrictions, weekdayCooking, cookMinutes, leaveCooking, dislikes, cookingNote, cookingStyle, freezesMeatFish, shopper, via: 'web',
     })
 
     if (!updated) {
@@ -264,7 +286,7 @@ router.post('/user/:id/onboarding', validate(onboardingSchema), async (req: Auth
     const analysis = trackOnboardingAnalysis(
       userId,
       analyzeOnboardingIntoMemory(userId, {
-        adults, kidsCount, cookingFreq, cookingStyle, favoriteDishes, priority, weekdayCooking, cookingNote,
+        adults, kidsCount, cookingFreq, cookingStyle, favoriteDishes, priority, weekdayCooking, cookMinutes, leaveCooking, cookingNote,
       }),
     )
     analysis.catch((err) => console.warn('[onboarding-analysis] failed:', err?.message ?? err))
@@ -272,7 +294,12 @@ router.post('/user/:id/onboarding', validate(onboardingSchema), async (req: Auth
     // registered the same way so the first menu waits for it too (≤ 15 s).
     void trackOnboardingAnalysis(userId, refineHouseholdSoon(userId, 'onboarding', analysis))
 
-    res.json(updated)
+    // «Semana tipo» fase 4 (D-182): with «tu caso» written, the answer waits
+    // for that read (at most FIRST_MENU_WAIT_MS, which the first menu waited
+    // anyway) and brings what went into the week type, for «Así lo he
+    // entendido». Late or failed → the sign-up goes on as before.
+    const understood = typeof cookingNote === 'string' && cookingNote.trim() ? await settleWithin(analysis, FIRST_MENU_WAIT_MS) : null
+    res.json(understood?.weekType ? { ...updated, weekTypeUnderstood: understood.weekType } : updated)
   } catch (err) {
     console.error('Onboarding error:', err)
     res.status(500).json({ error: 'Internal server error' })
@@ -337,13 +364,56 @@ router.post('/user/:id/health-consent', async (req: AuthRequest, res) => {
     }
     if (req.body.consent) {
       const restrictionsBefore = await householdRestrictionsBefore(req.params.id)
-      await grantHealthConsent(req.params.id)
+      // `short`: the sign-up's one line (v4, 2026-12-11); else the full text (v3).
+      await grantHealthConsent(req.params.id, { short: req.body.short === true })
       // PRO-364: with the consent, the restrictions it lets in count for the saved menus.
       await reviewHouseholdMenusSafely(req.params.id, restrictionsBefore)
     } else await withdrawHealthConsent(req.params.id)
     res.json(await getHealthConsent(req.params.id))
   } catch (err) {
     console.error('Set health consent error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// POST /user/:id/religion-consent — body `{ consent: boolean }` (2026-12-11):
+// «halal»'s own permission, from its line in the sign-up (and Perfil's «Retirar»).
+router.post('/user/:id/religion-consent', async (req: AuthRequest, res) => {
+  try {
+    if (req.userId !== req.params.id) {
+      res.status(403).json({ error: 'Forbidden' })
+      return
+    }
+    if (typeof req.body?.consent !== 'boolean') {
+      res.status(400).json({ error: 'Body must be { consent: boolean }' })
+      return
+    }
+    if (req.body.consent) await grantReligionConsent(req.params.id)
+    else await withdrawReligionConsent(req.params.id)
+    res.json(await getHealthConsent(req.params.id))
+  } catch (err) {
+    console.error('Set religion consent error:', err)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// POST /user/:id/physical-consent — body `{ consent: boolean }` (2026-12-11): the
+// physical data's own permission, in Perfil, for whoever's health one is v4.
+router.post('/user/:id/physical-consent', async (req: AuthRequest, res) => {
+  try {
+    if (req.userId !== req.params.id) {
+      res.status(403).json({ error: 'Forbidden' })
+      return
+    }
+    if (typeof req.body?.consent !== 'boolean') {
+      res.status(400).json({ error: 'Body must be { consent: boolean }' })
+      return
+    }
+    if (req.body.consent) await grantPhysicalConsent(req.params.id)
+    else await withdrawPhysicalConsent(req.params.id)
+    res.json(await getHealthConsent(req.params.id))
+  } catch (err) {
+    console.error('Set physical consent error:', err)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -422,6 +492,9 @@ router.get('/user/:id/settings', async (req: AuthRequest, res) => {
   }
 })
 
+/** The old plantilla's keys of `user_settings.template` (D-182: now in the week type). */
+const LEGACY_PLANTILLA_KEYS = ['mealTemplate', 'meal_template', 'mealDishCounts', 'fixedMeals', 'taperDays'] as const
+
 // PUT /user/:id/settings
 router.put('/user/:id/settings', async (req: AuthRequest, res) => {
   try {
@@ -433,16 +506,22 @@ router.put('/user/:id/settings', async (req: AuthRequest, res) => {
     const template = (await hasHealthConsent(req.params.id))
       ? withoutUncoveredReligiousDiets(req.body.template, await healthConsentCoversReligion(req.params.id))
       : stripHealthFromTemplate(req.body.template)
-    // Comidas fijas (PRO-218): keep only well-formed ones.
-    if (template && typeof template === 'object' && !Array.isArray(template) && 'fixedMeals' in template) {
-      ;(template as { fixedMeals?: unknown }).fixedMeals = fixedMealsFromTemplate(template)
-    }
-
     const [existing] = await db
-      .select({ id: userSettings.id })
+      .select({ id: userSettings.id, template: userSettings.template })
       .from(userSettings)
       .where(eq(userSettings.userId, req.params.id))
       .limit(1)
+    // «Semana tipo» (D-182): meals, diners, dishes, fixed meals and tápers
+    // live in the household's week type (PUT /households/me/week-type/…). The
+    // old keys are kept as they were stored (they only feed its migration),
+    // whatever this save sends, so saving the profile never changes the week.
+    if (template && typeof template === 'object' && !Array.isArray(template)) {
+      const stored = existing?.template && typeof existing.template === 'object' && !Array.isArray(existing.template) ? (existing.template as Record<string, unknown>) : {}
+      for (const key of LEGACY_PLANTILLA_KEYS) {
+        if (key in stored) (template as Record<string, unknown>)[key] = stored[key]
+        else delete (template as Record<string, unknown>)[key]
+      }
+    }
 
     let result
     if (existing) {

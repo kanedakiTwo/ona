@@ -175,7 +175,7 @@ describe('2. a dish change lands in the right week and the tool says where', () 
 
     expect(thisWeek.days[5].lunch).toEqual({ dishes: [{ kind: 'recipe', recipeId: 'r-mac', recipeName: 'Macarrones con tomate' }] })
     expect(nextWeek.days[5].lunch).toEqual(slot('siguiente comida 5'))
-    expect(r.summary).toBe('Hecho. He puesto "Macarrones con tomate" en la comida del sábado 17 de octubre.')
+    expect(r.summary).toBe('Hecho. He puesto "Macarrones con tomate" en la comida del sábado 17 de octubre. [recipeId r-mac]')
     expect(r.data.change).toEqual({ weekStart: '2026-10-12', date: '2026-10-17', dayIndex: 5, meal: 'lunch', dish: 'Macarrones con tomate' })
   })
 
@@ -271,6 +271,8 @@ describe('3. asking for a dish never regenerates the week', () => {
     const r = await skill('generate_weekly_menu').handler({}, { userId: 'u-1', db })
     expect(r.summary).toMatch(/^No he cambiado nada: la semana del lunes 12 de octubre ya tiene menu/)
     expect(r.summary).toContain('replaceExisting: true')
+    // 21-nov: the menu it kept, for WhatsApp to show it as a read (never «Listo»).
+    expect(r.data).toMatchObject({ replaced: false, menuId: 'm-12' })
     expect(generateMenu).not.toHaveBeenCalled()
     expect(log.some((q) => q.ops.insert)).toBe(false)
   })

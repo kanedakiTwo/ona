@@ -1,6 +1,6 @@
 import express, { Router, type RequestHandler } from 'express'
 import { eq } from 'drizzle-orm'
-import { checkoutRequestSchema, founderPriceIfSubscribing, trialDaysFor } from '@ona/shared'
+import { checkoutRequestSchema, founderPriceIfSubscribing, mimoCreditsFromMicros, trialDaysFor, type BillingState, type MimoCredits, type PlanKey } from '@ona/shared'
 import { env } from '../config/env.js'
 import { db } from '../db/connection.js'
 import { households, users } from '../db/schema.js'
@@ -15,18 +15,22 @@ import {
   handleBillingEvent,
   isBillingConfigured,
   type BillingGateway,
+  type PaymentFailure,
   type SubscriptionRepo,
 } from '../services/billing.js'
+import { budgetMicrosFor, getMonthlySpendMicros } from '../services/advisorBudget.js'
 import { creatorRefsSql } from '../services/creatorTrial.js'
 import { householdWeekResolved, trialFirstDay } from '../services/founderOffer.js'
+import { createPaymentFailedNotifier } from '../services/paymentFailures.js'
+import { liveGrantFor } from '../services/planGrants.js'
 
 /**
  * Subscriptions (specs/billing.md).
  *
- *   GET  /billing            auth: plan state of the caller's household
+ *   GET  /billing            auth: plan state of the caller's household (+ `grant`, a given seat of Esencial)
  *   POST /billing/checkout   auth, household owner: Stripe Checkout URL for a plan + period
  *   POST /billing/portal     auth, household owner: Stripe customer portal URL (change card, cancel); { cancel: true } → cancel flow
- *   POST /billing/webhook    Stripe → us, signed; mounted BEFORE express.json() (raw body)
+ *   POST /billing/webhook    Stripe → us, signed; mounted BEFORE express.json() (raw body); subscriptions + invoice.payment_failed (PRO-386)
  */
 
 export interface Payer {
@@ -52,6 +56,26 @@ export interface BillingDeps {
   auth: RequestHandler
   /** PRO-384: what the founder offer needs (resolved week, already sent). Only asked in the trial. */
   offerSignals: (payer: Payer) => Promise<{ weekResolved: boolean; founderOfferAt: Date | null }>
+  /** Plazas regaladas: the household's live seat of Esencial (active or waiting), if any. */
+  grant: (householdId: string) => Promise<{ plan: PlanKey; startsAt: Date; endsAt: Date } | null>
+  /** The caller's Mimo spend this month and their real cap, in micro-euros (shown as credits). */
+  mimoSpend: (userId: string) => Promise<{ spentMicros: number; budgetMicros: number }>
+}
+
+/**
+ * Pure: the caller's Mimo credits (Miguel, 2026-12-11), from their real cap
+ * (their own, their household's set by hand, or their plan's). Null on Gratis.
+ */
+export function mimoCreditsOf(access: BillingState['access'], spend: { spentMicros: number; budgetMicros: number } | null): MimoCredits | null {
+  if (access.state === 'gratis' || !spend) return null
+  const total = mimoCreditsFromMicros(spend.budgetMicros)
+  const spent = spend.spentMicros >= spend.budgetMicros
+  return { used: spent ? total : Math.min(total, mimoCreditsFromMicros(spend.spentMicros)), total, spent }
+}
+
+async function loadMimoSpend(userId: string): Promise<{ spentMicros: number; budgetMicros: number }> {
+  const [budgetMicros, spentMicros] = await Promise.all([budgetMicrosFor(userId), getMonthlySpendMicros(userId)])
+  return { spentMicros, budgetMicros }
 }
 
 async function loadOfferSignals(payer: Payer): Promise<{ weekResolved: boolean; founderOfferAt: Date | null }> {
@@ -98,6 +122,15 @@ function defaults(): BillingDeps {
     webUrl: env.WEB_PUBLIC_URL,
     auth: authMiddleware as RequestHandler,
     offerSignals: loadOfferSignals,
+    grant: async (householdId) => {
+      try {
+        return await liveGrantFor(householdId)
+      } catch (err) {
+        console.error('[billing] plan grant read failed:', err)
+        return null
+      }
+    },
+    mimoSpend: loadMimoSpend,
   }
 }
 
@@ -112,8 +145,10 @@ export function createBillingRouter(overrides: Partial<BillingDeps> = {}): Route
   router.get('/billing', d.auth, async (req: AuthRequest, res) => {
     const payer = await d.payer(req.userId!)
     const row = payer ? await d.repo.latestForHousehold(payer.householdId) : null
+    const grant = payer ? await d.grant(payer.householdId) : null
     const now = d.now()
     const opts = {
+      grant,
       enabled: d.enabled(),
       canManage: !!payer?.isOwner,
       now,
@@ -121,13 +156,21 @@ export function createBillingRouter(overrides: Partial<BillingDeps> = {}): Route
       householdCreatedAt: payer?.householdCreatedAt ?? null,
       trialDays: payer?.trialDays,
     }
-    const state = billingStateFor(row, opts)
+    let state = billingStateFor(row, opts)
     // PRO-384: before day 10 the offer depends on the resolved week; ask only then.
     if (payer && state.access.state === 'trial' && !state.subscription && !state.founder.offer) {
-      res.json(billingStateFor(row, { ...opts, ...(await d.offerSignals(payer)) }))
-      return
+      state = billingStateFor(row, { ...opts, ...(await d.offerSignals(payer)) })
     }
-    res.json(state)
+    // Miguel, 2026-12-11: the caller's own Mimo credits; a failed read hides them, never the page.
+    let mimoCredits: MimoCredits | null = null
+    if (state.access.state !== 'gratis') {
+      try {
+        mimoCredits = mimoCreditsOf(state.access, await d.mimoSpend(req.userId!))
+      } catch (err) {
+        console.warn('[billing] Mimo credits not read:', (err as Error)?.message ?? err)
+      }
+    }
+    res.json({ ...state, mimoCredits })
   })
 
   router.post('/billing/checkout', d.auth, async (req: AuthRequest, res) => {
@@ -209,8 +252,11 @@ export function createBillingRouter(overrides: Partial<BillingDeps> = {}): Route
 }
 
 /** Mounted in index.ts BEFORE `express.json()`: Stripe signs the raw bytes. */
-export function createBillingWebhookRouter(overrides: Partial<Pick<BillingDeps, 'repo' | 'gateway' | 'enabled'>> = {}): Router {
-  const d = { ...defaults(), ...overrides }
+export function createBillingWebhookRouter(
+  overrides: Partial<Pick<BillingDeps, 'repo' | 'gateway' | 'enabled'>> & { onPaymentFailed?: (f: PaymentFailure) => Promise<unknown> } = {},
+): Router {
+  // PRO-386: `invoice.payment_failed` → one notice per invoice (services/paymentFailures.ts).
+  const d = { ...defaults(), onPaymentFailed: overrides.onPaymentFailed ?? createPaymentFailedNotifier(), ...overrides }
   const router = Router()
   router.post('/billing/webhook', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => {
     if (!d.enabled()) {

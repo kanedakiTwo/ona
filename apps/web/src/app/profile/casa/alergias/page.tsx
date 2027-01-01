@@ -20,13 +20,28 @@
  * What is written by hand is read as Mimo reads it before saving
  * (`POST /user/:id/restrictions/read`, PRO-347): «sin glutn» is saved as «sin
  * gluten», «nada» as nothing, and what isn't understood is asked.
+ * PRO-1596: and what the text becomes is shown before it is saved
+ * («pescetariano: no como carne, sí pescado» → «pescetariano»): the first
+ * «Guardar» puts it in the list with a note; the second one saves.
  *
  * If the household's current week already has dishes and something was
  * added, it offers to remake the week (locked meals stay) before the menu.
- * Also opened from the warning above «Generar mi menú» (`?next=/menu`).
+ * Also opened from the warning above «Llenar con mi semana tipo» (`?next=/menu`).
+ *
+ * PRO-1041: and from Mimo's link when someone told it an allergy by the chat
+ * or WhatsApp (`#marcar=sin%20gluten`, lib/markedRestrictions.ts): what they
+ * said opens already marked and the box stays unticked; saving still needs
+ * it ticked, and «No tengo ninguna» is not offered over what they said.
+ *
+ * PRO-1363: what is marked and not saved is a draft in this tab
+ * (lib/allergiesDraft.ts): back and forward again, it is still marked, with
+ * a note that it isn't saved yet.
+ *
+ * 2026-11-26: «¿Sigues la dieta de un nutricionista? Mándasela a Mimo» opens
+ * Mimo's chat with the file picker; Mimo notes what its tools can hold.
  */
-import { useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useEffect, useRef, useState } from "react"
+import { useLeave } from "@/hooks/useBack"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   consentCoversReligiousDiet,
@@ -41,7 +56,11 @@ import { useAuth } from "@/lib/auth"
 import { safeNext } from "@/lib/safeNext"
 import { RestrictionsPicker } from "@/components/onboarding/RestrictionsPicker"
 import { withTyped } from "@/lib/restrictionText"
+import { clearMarkedRestrictions, readMarkedRestrictions } from "@/lib/markedRestrictions"
+import { clearAllergiesDraft, readAllergiesDraft, writeAllergiesDraft } from "@/lib/allergiesDraft"
 import { Accent, PILL_INK, PILL_OUTLINE, SubPage } from "@/components/profile/SubPage"
+import { useOptionalMimo } from "@/components/mimo/MimoProvider"
+import { NUTRITIONIST_DIET_DRAFT } from "@/lib/mimoAttachment"
 
 /** Mirrors `RestrictionReading` in apps/api/src/services/restrictionReader.ts. */
 interface RestrictionReading {
@@ -59,8 +78,10 @@ function weekHasDishes(days: WeekDays | undefined): boolean {
 
 export default function HouseholdAllergiesPage() {
   const { user, updateUser } = useAuth()
-  const router = useRouter()
+  // To `next`: back in history when it came from there, so «‹» there doesn't come back here (hooks/useBack.ts).
+  const leave = useLeave()
   const queryClient = useQueryClient()
+  const mimo = useOptionalMimo()
   const [householdName, setHouseholdName] = useState<string | null>(null)
   const [consent, setConsent] = useState(false)
   /** The consent already in force when the screen opened (null = none). */
@@ -79,6 +100,18 @@ export default function HouseholdAllergiesPage() {
   const [offerRemake, setOfferRemake] = useState(false)
   /** Written by hand and not understood (PRO-347): asked, not saved. */
   const [unclear, setUnclear] = useState<string[]>([])
+  /** PRO-1596: what was written and what it became, shown before saving. */
+  const [readAs, setReadAs] = useState<RestrictionReading[]>([])
+  /** What the reading gave, already shown: not read again. */
+  const shown = useRef<Set<string>>(new Set())
+  /** PRO-1041: what Mimo's link marked (told in the chat or WhatsApp, not saved). */
+  const [marked, setMarked] = useState<string[]>([])
+  /** Marked by the link and the box still unticked: it can't be saved yet. */
+  const markedWaiting = !consent && toSave.length > 0
+  /** PRO-1363: opened with what was marked before and not saved. */
+  const [draftRestored, setDraftRestored] = useState(false)
+  /** Changed by the person here: from then on, every change is the draft. */
+  const touched = useRef(false)
 
   const next = (() => {
     if (typeof window === "undefined") return "/menu"
@@ -95,11 +128,27 @@ export default function HouseholdAllergiesPage() {
       api.get<{ restrictions?: string[] }>(`/user/${user.id}`).catch(() => null),
     ]).then(([h, c, u]) => {
       if (cancelled) return
+      const fromLink = readMarkedRestrictions()
+      const draft = readAllergiesDraft(user.id)
+      setMarked(fromLink)
       setHouseholdName(h?.name ?? null)
       if (c?.active) {
         setConsentState(c)
         setConsent(true)
-        setRestrictions(unionRestrictions(u?.restrictions))
+      }
+      if (draft) {
+        // PRO-1363: the screen as it was left, never what was picked while this loaded.
+        if (!touched.current) {
+          setConsent(c?.active === true || draft.consent)
+          setRestrictions(unionRestrictions(draft.restrictions, fromLink))
+          setTyped(draft.typed)
+        }
+        setDraftRestored(true)
+      } else if (c?.active) {
+        setRestrictions(unionRestrictions(u?.restrictions, fromLink))
+      } else if (fromLink.length > 0) {
+        // Added, never replacing: what was picked while this loaded stays.
+        setRestrictions((picked) => unionRestrictions(picked, fromLink))
       }
       setLoaded(true)
     })
@@ -108,6 +157,20 @@ export default function HouseholdAllergiesPage() {
     }
   }, [user?.id])
 
+  // PRO-1363: what is marked here is kept until it's saved or answered.
+  useEffect(() => {
+    if (!user?.id || !touched.current) return
+    writeAllergiesDraft(user.id, { consent, restrictions, typed })
+  }, [user?.id, consent, restrictions, typed])
+
+  /** The answer is given: the draft and the link's marks go. */
+  function answered() {
+    clearMarkedRestrictions()
+    if (user?.id) clearAllergiesDraft(user.id)
+    touched.current = false
+    setDraftRestored(false)
+  }
+
   /** «No tengo ninguna» without the box: no health data, only the answer (PRO-347). */
   async function sayNone() {
     if (!user) return
@@ -115,19 +178,21 @@ export default function HouseholdAllergiesPage() {
     setError("")
     try {
       await api.post(`/user/${user.id}/allergies-none`)
+      answered()
       await queryClient.invalidateQueries({ queryKey: ["household-allergies"] })
+      await queryClient.invalidateQueries({ queryKey: ["household", "people"] })
     } catch {
       setSaving(false)
       setError("No hemos podido guardarlo. Inténtalo otra vez.")
       return
     }
-    router.push(next)
+    leave(next)
   }
 
   async function save() {
     if (!user) return
     if (!consent) {
-      router.push(next)
+      leave(next)
       return
     }
     if (needsReligion && !religionOk && toSave.some(isReligiousDiet)) {
@@ -137,6 +202,7 @@ export default function HouseholdAllergiesPage() {
     setSaving(true)
     setError("")
     setUnclear([])
+    setReadAs([])
     try {
       // Ticked here: the box of this screen, or the current text for a v1 consent.
       if (!consentState?.active || (needsReligion && religionOk)) {
@@ -145,18 +211,24 @@ export default function HouseholdAllergiesPage() {
       // PRO-347: what was written by hand is read as Mimo reads it («sin
       // glutn» → «sin gluten»); what isn't understood is asked, not saved.
       let final = toSave
-      const free = toSave.filter((r) => !(RESTRICTION_PRESETS as readonly string[]).includes(r))
+      const free = toSave.filter((r) => !(RESTRICTION_PRESETS as readonly string[]).includes(r) && !shown.current.has(r))
       if (free.length > 0) {
         const { readings } = await api.post<{ readings: RestrictionReading[] }>(`/user/${user.id}/restrictions/read`, { texts: free })
         final = unionRestrictions(
           toSave.filter((r) => !free.includes(r)),
           readings.flatMap((r) => r.restrictions),
         )
+        for (const r of readings) r.restrictions.forEach((x) => shown.current.add(x))
         const notUnderstood = readings.filter((r) => !r.understood).map((r) => r.text)
-        if (notUnderstood.length > 0) {
+        // PRO-1596: what became something else than what was typed is shown first.
+        const changed = readings.filter(
+          (r) => r.understood && !r.none && (r.restrictions.length !== 1 || r.restrictions[0] !== r.text.trim().toLowerCase()),
+        )
+        if (notUnderstood.length > 0 || changed.length > 0) {
           setRestrictions(final)
           setTyped("")
           setUnclear(notUnderstood)
+          setReadAs(changed)
           setSaving(false)
           return
         }
@@ -164,9 +236,11 @@ export default function HouseholdAllergiesPage() {
       const updated = await api.put<{ restrictions?: string[] }>(`/user/${user.id}`, { restrictions: final })
       updateUser({ restrictions: updated.restrictions ?? final })
       if (final.length === 0) await api.post(`/user/${user.id}/allergies-none`)
+      answered()
       await queryClient.invalidateQueries({ queryKey: ["household-allergies"] })
-      // The «Alergias e intolerancias» card on /profile reads it.
+      // Your row of «Quién come» (PRO-1203) reads it.
       await queryClient.invalidateQueries({ queryKey: ["user", user.id] })
+      await queryClient.invalidateQueries({ queryKey: ["household", "people"] })
       if (final.length > 0) {
         const { weeks } = firstMenuWeeks()
         const week = await api.get<{ days?: WeekDays }>(`/menu/${user.id}/${weeks[0]}`).catch(() => null)
@@ -181,7 +255,7 @@ export default function HouseholdAllergiesPage() {
       setError("No hemos podido guardarlo. Inténtalo otra vez o añádelo luego en tu perfil.")
       return
     }
-    router.push(next)
+    leave(next)
   }
 
   async function remakeWeek() {
@@ -197,14 +271,22 @@ export default function HouseholdAllergiesPage() {
       setError("No hemos podido rehacer el menú. Puedes cambiar los platos desde el menú o pedírselo a Mimo.")
       return
     }
-    router.push(next)
+    leave(next)
   }
 
-  // From «Alergias e intolerancias» on /profile (2026-10-22), not on the way to the menu.
+  // From your row of «Quién come» in Perfil (PRO-1203; «Alergias e intolerancias» since 2026-10-22), not on the way to the menu.
   const fromProfile = next.startsWith("/profile")
   const noneLabel = fromProfile ? "No tengo ninguna" : "No tengo ninguna, ver el menú"
   // PRO-347: «No tengo ninguna» also without the box — it stores no health data.
-  const primaryLabel = consent && toSave.length > 0 ? (fromProfile ? "Guardar" : "Guardar y ver el menú") : noneLabel
+  const saveLabel = fromProfile ? "Guardar" : "Guardar y ver el menú"
+  // PRO-1041: over what Mimo's link marked, never «No tengo ninguna».
+  const primaryLabel = (consent || markedWaiting) && toSave.length > 0 ? saveLabel : noneLabel
+
+  function onPrimary() {
+    if (consent) return void save()
+    if (markedWaiting) return setError("Para guardarlo, marca antes la casilla del consentimiento.")
+    void sayNone()
+  }
 
   return (
     <SubPage
@@ -238,25 +320,68 @@ export default function HouseholdAllergiesPage() {
               <button type="button" onClick={() => void remakeWeek()} disabled={saving} className={PILL_INK}>
                 {saving ? "Rehaciendo el menú…" : "Rehacer el menú de esta semana"}
               </button>
-              <button type="button" onClick={() => router.push(next)} disabled={saving} className={PILL_OUTLINE}>
+              <button type="button" onClick={() => leave(next)} disabled={saving} className={PILL_OUTLINE}>
                 {fromProfile ? "Dejar el menú tal cual" : "Ver el menú tal cual"}
               </button>
             </div>
           </div>
         ) : (
           <>
+            {marked.length > 0 && !consentState?.active && (
+              <div
+                data-testid="household-allergies-marked"
+                className="mt-6 rounded-[20px] border border-border-soft bg-paper p-4 text-[14px] leading-relaxed text-ink"
+              >
+                Lo que le contaste a Mimo ya va marcado: <strong>{marked.join(", ")}</strong>. Para guardarlo, marca la
+                casilla del consentimiento y pulsa «{saveLabel}».
+              </div>
+            )}
+            {draftRestored && toSave.length > 0 && (
+              <div
+                data-testid="household-allergies-draft"
+                className="mt-6 rounded-[20px] border border-border-soft bg-paper p-4 text-[14px] leading-relaxed text-ink"
+              >
+                Lo que marcaste sigue aquí, pero <strong>aún no está guardado</strong>. Pulsa «{saveLabel}» para que el
+                menú lo tenga en cuenta.
+              </div>
+            )}
             <RestrictionsPicker
               consent={consent}
-              onConsentChange={setConsent}
+              onConsentChange={(v) => {
+                touched.current = true
+                setConsent(v)
+              }}
               restrictions={restrictions}
-              onChange={setRestrictions}
+              onChange={(list) => {
+                touched.current = true
+                setRestrictions(list)
+              }}
               onTypingChange={(text) => {
+                touched.current = true
                 setTyped(text)
-                if (text) setUnclear([])
+                if (text) {
+                  setUnclear([])
+                  setReadAs([])
+                }
               }}
               typed={typed}
               religion={{ needed: needsReligion, checked: religionOk, onChange: setReligionOk }}
             />
+            {readAs.length > 0 && (
+              <div
+                role="status"
+                data-testid="household-allergies-read"
+                className="mt-4 rounded-2xl bg-cream-deep p-3 text-[14px] leading-relaxed text-ink"
+              >
+                Lo que escribiste lo guardamos así:{" "}
+                {readAs.map((r, i) => (
+                  <span key={r.text}>
+                    {i > 0 && "; "}«{r.text}» → <strong>{r.restrictions.join(", ")}</strong>
+                  </span>
+                ))}
+                . Si está bien, pulsa «{saveLabel}»; si no, quítalo de la lista o escríbelo de otra forma.
+              </div>
+            )}
             {unclear.length > 0 && (
               <div
                 role="alert"
@@ -268,17 +393,12 @@ export default function HouseholdAllergiesPage() {
               </div>
             )}
             <div className="mt-8 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => void (consent ? save() : sayNone())}
-                disabled={saving || !loaded}
-                className={PILL_INK}
-              >
+              <button type="button" onClick={onPrimary} disabled={saving || !loaded} className={PILL_INK}>
                 {saving ? "Guardando…" : primaryLabel}
               </button>
               {!consent && (
                 <>
-                  <button type="button" onClick={() => router.push(next)} disabled={saving} className={PILL_OUTLINE}>
+                  <button type="button" onClick={() => leave(next)} disabled={saving} className={PILL_OUTLINE}>
                     {fromProfile ? "Volver" : "Ahora no"}
                   </button>
                   <p className="text-center text-[13px] text-ink-muted">
@@ -287,6 +407,18 @@ export default function HouseholdAllergiesPage() {
                 </>
               )}
             </div>
+            {mimo && (
+              <div data-testid="nutritionist-diet" className="mt-8 flex flex-col gap-3 border-t border-border-soft pt-6">
+                <p className="text-[14px] leading-relaxed text-ink">¿Sigues la dieta de un nutricionista? Mándasela a Mimo.</p>
+                <button
+                  type="button"
+                  onClick={() => mimo.open({ draft: NUTRITIONIST_DIET_DRAFT, attach: true })}
+                  className={PILL_OUTLINE}
+                >
+                  Mandársela a Mimo
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>

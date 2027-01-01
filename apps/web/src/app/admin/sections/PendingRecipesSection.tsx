@@ -17,7 +17,7 @@
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { ApiError } from "@/lib/api"
-import type { CatalogDraftBatchView, CatalogDraftView } from "@ona/shared"
+import { mesaNoMotivosText, type CatalogDraftBatchView, type CatalogDraftView, type MesaFixView } from "@ona/shared"
 import { DISPLAY_UI } from "@/components/recipes/RecipeCard"
 import { RecipeCover } from "@/components/menu/RecipeCover"
 import { useCatalogDrafts, useDraftAction, usePublishBatch } from "@/hooks/useCatalogReview"
@@ -51,6 +51,25 @@ function Chip({ children, tone = "neutral" }: { children: React.ReactNode; tone?
 }
 
 type Notice = { tone: "ok" | "error"; text: string } | null
+
+/** D-1065: the published recipes the Yaya sent to the kitchen, with her reason. Cocina's fix sends each back to her mesa. */
+function MesaFixes({ fixes }: { fixes: MesaFixView[] }) {
+  return (
+    <section aria-label="La Yaya pide mirarlas" data-testid="mesa-mirar" className="rounded-2xl border border-border-soft bg-paper px-5 py-4">
+      <h2 className={`${DISPLAY_UI} text-[20px] text-ink`}>La Yaya pide mirarlas ({fixes.length})</h2>
+      <p className="mt-1 text-[12px] text-ink-muted">Publicadas que mandó a la cocina. Siguen a la vista; en cuanto Cocina la arregla, vuelve a su mesa.</p>
+      <ul className="mt-3 space-y-2">
+        {fixes.map((f) => (
+          <li key={f.id} className="text-[14px] text-ink">
+            <Link href={`/recipes/${f.id}`} className="font-medium underline-offset-2 hover:underline">{f.name}</Link>
+            <span className="text-ink-mid"> · {f.reasons.length ? mesaNoMotivosText(f.reasons) : "sin motivo"}</span>
+            {f.note && <span className="text-ink-mid"> · «{f.note}»</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 export function PendingRecipesSection() {
   const drafts = useCatalogDrafts()
@@ -123,6 +142,8 @@ export function PendingRecipesSection() {
           </nav>
         )}
       </div>
+
+      {drafts.data && drafts.data.mesaMirar?.length > 0 && <MesaFixes fixes={drafts.data.mesaMirar} />}
 
       {drafts.isLoading && <p className="text-[12px] italic text-ink-muted">Cargando borradores…</p>}
       {drafts.isError && <p className="text-[13px] text-warn-text">No se han podido cargar los borradores. Prueba otra vez.</p>}

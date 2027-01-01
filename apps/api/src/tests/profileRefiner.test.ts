@@ -224,6 +224,11 @@ describe('qué hogares se procesan', () => {
     expect(refinerEligibility({ now: AFTER_LAUNCH, subscriptionStatus: 'canceled', ownerSuspended: false })).toEqual({ ok: false, reason: 'not_subscribed' })
     expect(refinerEligibility({ now: AFTER_LAUNCH, subscriptionStatus: 'trialing', ownerSuspended: false })).toEqual({ ok: true })
     expect(refinerEligibility({ now: AFTER_LAUNCH, subscriptionStatus: 'active', ownerSuspended: false })).toEqual({ ok: true })
+    // The 14-day trial without a card has no subscription: in trial it counts, after it (Gratis) it doesn't.
+    expect(refinerEligibility({ now: AFTER_LAUNCH, subscriptionStatus: null, ownerSuspended: false, householdCreatedAt: AFTER_LAUNCH })).toEqual({ ok: true })
+    expect(refinerEligibility({ now: new Date(AFTER_LAUNCH.getTime() + 40 * 86_400_000), subscriptionStatus: null, ownerSuspended: false, householdCreatedAt: AFTER_LAUNCH })).toEqual({ ok: false, reason: 'not_subscribed' })
+    // A creator's link: 28 days.
+    expect(refinerEligibility({ now: new Date(AFTER_LAUNCH.getTime() + 20 * 86_400_000), subscriptionStatus: null, ownerSuspended: false, householdCreatedAt: AFTER_LAUNCH, trialDays: 28 })).toEqual({ ok: true })
   })
 })
 
@@ -236,6 +241,15 @@ describe('planRefinement — «Tu ficha» (PRO-317): the pause and what the read
     ] }))
     expect(plan.discarded.filter((d) => d.reason === 'paused')).toHaveLength(2)
     expect(plan.ops.map((o) => o.kind)).toEqual(['add'])
+  })
+
+  it('a fixed dish with its day and meal is never written by the refiner (the semana tipo is the household’s until phase 3, D-182)', () => {
+    const plan = planRefinement(ctx(), refsOf(ctx()), out({ facts: [
+      fact({ type: 'fixed_dish', valueJson: JSON.stringify({ dish: 'pizza', days: ['viernes'], meal: 'dinner' }) }),
+      fact({ type: 'fixed_dish', valueJson: JSON.stringify({ dish: 'paella' }) }),
+    ] }))
+    expect(plan.discarded).toEqual([{ reason: 'week_type', op: 'add', type: 'fixed_dish' }])
+    expect(plan.ops.filter((o) => o.kind === 'add').map((o) => o.kind === 'add' && o.value)).toEqual([{ dish: 'paella' }])
   })
 
   it('what the reader forgot comes back as a question, not as a fact', () => {

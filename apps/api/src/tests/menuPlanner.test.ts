@@ -107,7 +107,7 @@ describe('checkPlan (the fixed checker)', () => {
   })
 
   it('unknown references, missing and extra slots, vetoes, equipment, time and a weak day are caught', () => {
-    const tight = { ...ctx, slots: ctx.slots.map((s) => (s.dayIndex === 1 && s.meal === 'lunch' ? { ...s, timeBudget: { mode: 'total' as const, minutes: 20 } } : s)), bannedRecipeIds: new Set(['crema']), unavailableEquipment: new Set(['horno']) }
+    const tight = { ...ctx, slots: ctx.slots.map((s) => (s.dayIndex === 1 && s.meal === 'lunch' ? { ...s, timeBudget: { total: 20 } } : s)), bannedRecipeIds: new Set(['crema']), unavailableEquipment: new Set(['horno']) }
     const c = checkPlan(out([[0, 'lunch', 'C999'], [0, 'dinner', ref('crema')], [1, 'lunch', ref('merluza')], [1, 'dinner', ref('horno')], [3, 'lunch', ref('tortilla')], [1, 'dinner', ref('tortilla')]]), tight)
     const p = (d: number, m: string) => c.slots.find((s) => s.dayIndex === d && s.meal === m)!.problems
     expect(p(0, 'lunch')).toEqual(['no_candidata'])

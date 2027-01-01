@@ -91,26 +91,27 @@ describe('the weekly generator', () => {
     expect(ids.filter((id) => everydayIds.has(id))).toHaveLength(10)
   })
 
-  it('a household past starting gets at most 2 from outside, and some weeks does get them', () => {
+  it('a household past starting gets at most 1 from outside (D-1037; it was 2), and some weeks does get it', () => {
+    expect(DISCOVERIES_PER_WEEK).toBe(1)
     vi.spyOn(Math, 'random').mockImplementation(seeded(8))
     const policy = everydayPolicy(catalogue, false)
     let withDiscoveries = 0
     for (let i = 0; i < 40; i++) {
       const outside = recipeIds(week(defaultTemplate(), catalogue, policy).days).filter((id) => !everydayIds.has(id))
-      expect(outside.length).toBeLessThanOrEqual(2)
+      expect(outside.length).toBeLessThanOrEqual(DISCOVERIES_PER_WEEK)
       if (outside.length > 0) withDiscoveries++
     }
     expect(withDiscoveries).toBeGreaterThan(0)
   })
 
-  it('favourites do not count for the 2 from outside', () => {
+  it('favourites do not count for the one from outside', () => {
     vi.spyOn(Math, 'random').mockImplementation(seeded(10))
     const favourites = new Set(['x0', 'x1', 'x2', 'x3', 'x4', 'x5'])
     const policy = everydayPolicy(catalogue, false, favourites)
     let favouritesIn = 0
     for (let i = 0; i < 40; i++) {
       const ids = recipeIds(week(defaultTemplate(), catalogue, policy, favourites).days)
-      expect(ids.filter((id) => !everydayIds.has(id) && !favourites.has(id)).length).toBeLessThanOrEqual(2)
+      expect(ids.filter((id) => !everydayIds.has(id) && !favourites.has(id)).length).toBeLessThanOrEqual(DISCOVERIES_PER_WEEK)
       favouritesIn = Math.max(favouritesIn, ids.filter((id) => favourites.has(id)).length)
     }
     expect(favouritesIn).toBeGreaterThan(2)
@@ -130,12 +131,12 @@ describe('the weekly generator', () => {
 describe('one slot change (menuSlotPick)', () => {
   const options = (everyday?: ReadonlySet<string>) => ({ meal: 'lunch' as const, season: 'autumn' as const, usedRecipeIds: new Set<string>(), restrictions: [], favoriteRecipeIds: new Set<string>(), everyday })
 
-  it('starting: keeps to `diario`; past starting, only once the week has its 2 from outside', () => {
+  it('starting: keeps to `diario`; past starting, only once the week has its one from outside', () => {
     const starting = everydayPolicy(catalogue, true)
     const after = everydayPolicy(catalogue, false)
     expect(slotEveryday(starting, ['d1', 'd2'])).toBe(starting!.ids)
-    expect(slotEveryday(after, ['d1', 'x1'])).toBeUndefined()
-    expect(slotEveryday(after, ['x1', 'x2', 'd1'])).toBe(after!.ids)
+    expect(slotEveryday(after, ['d1', 'd2'])).toBeUndefined()
+    expect(slotEveryday(after, ['x1', 'd1'])).toBe(after!.ids)
     expect(slotEveryday(null, ['x1', 'x2', 'x3'])).toBeUndefined()
   })
 

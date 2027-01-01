@@ -2,7 +2,9 @@
 
 /**
  * «Tu semana tipo» (D-182 §4): the panel of one slot — a sheet on mobile, the
- * right column on desktop. Every change is saved at once (one slot).
+ * right column on desktop. Every change is saved at once (one slot). First
+ * whether that meal is at home and how many eat (the household's number
+ * unless changed here, in terracotta), then what it takes.
  */
 import { useState } from "react"
 import { ArrowDown, ArrowUp, Minus, Plus, X } from "lucide-react"
@@ -35,6 +37,14 @@ import { DAY_NAMES, MEAL_NAMES } from "./WeekTypeGrid"
 const EYEBROW = "text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
 const CHIP = "inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-ink"
 const INPUT = "min-h-[44px] w-full rounded-xl border border-border-soft bg-paper px-3 text-[15px] text-ink placeholder:text-ink-light focus:border-ink focus:outline-none"
+
+/** The panel's first question (Miguel's mock-up: «¿Cenáis en casa? Sí · Este día no»). */
+const AT_HOME_QUESTION: Record<Meal, string> = {
+  breakfast: "¿Desayunáis en casa?",
+  lunch: "¿Coméis en casa?",
+  snack: "¿Merendáis en casa?",
+  dinner: "¿Cenáis en casa?",
+}
 
 const shortDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("es-ES", { day: "numeric", month: "short", timeZone: "UTC" })
 
@@ -78,7 +88,7 @@ export function SlotEditor({
   }
   const diners = slot.diners ?? defaultDiners
   const explain = view.off
-    ? `Este día no hay ${mealName}: no sale en el menú ni en la compra.`
+    ? `Este día no hay ${mealName} en casa: no sale en el menú ni en la compra.`
     : options.length === 0
       ? "Libre: Mimo pone la receta que mejor encaje."
       : options.length === 1
@@ -91,10 +101,46 @@ export function SlotEditor({
 
   return (
     <div className="space-y-5" data-testid="wt-panel">
+      <div>
+        <div className={EYEBROW}>{AT_HOME_QUESTION[meal]}</div>
+        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={AT_HOME_QUESTION[meal]}>
+          <button
+            type="button"
+            aria-pressed={!view.off}
+            onClick={() => view.off && saveSlot({ off: undefined, offWhenFree: undefined })}
+            className={`${CHIP} font-medium ${!view.off ? "border-ink bg-ink text-cream" : "border-border bg-paper text-ink hover:border-ink"}`}
+          >
+            Sí
+          </button>
+          <button
+            type="button"
+            aria-pressed={view.off}
+            onClick={() => !view.off && saveSlot({ off: true, offWhenFree: undefined })}
+            className={`${CHIP} font-medium ${view.off ? "border-ink bg-ink text-cream" : "border-border bg-paper text-ink hover:border-ink"}`}
+          >
+            Este día no
+          </button>
+        </div>
+      </div>
+
       <p className="text-[14px] leading-snug text-ink-soft">{explain}</p>
 
       {!view.off && (
         <>
+          <div className="grid grid-cols-2 gap-3">
+            <Stepper
+              label="Comensales"
+              title="¿Cuántos?"
+              value={diners}
+              min={1}
+              max={24}
+              hint={`Lo normal en casa: ${defaultDiners}`}
+              warn={diners !== defaultDiners}
+              onChange={(n) => saveSlot({ diners: n === defaultDiners ? undefined : n })}
+            />
+            <Stepper label="Platos" value={slot.dishes ?? 1} min={1} max={3} onChange={(n) => saveSlot({ dishes: n > 1 ? (n as 2 | 3) : undefined })} />
+          </div>
+
           {options.length > 1 && (
             <div className="inline-flex rounded-full border border-border-soft bg-paper p-1" role="group" aria-label="Cómo se reparten">
               {[
@@ -194,18 +240,6 @@ export function SlotEditor({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Stepper
-              label="Comensales"
-              value={diners}
-              min={1}
-              max={24}
-              hint={slot.diners ? "Solo en este hueco" : "Los de casa"}
-              onChange={(n) => saveSlot({ diners: n === defaultDiners ? undefined : n })}
-            />
-            <Stepper label="Platos" value={slot.dishes ?? 1} min={1} max={3} onChange={(n) => saveSlot({ dishes: n > 1 ? (n as 2 | 3) : undefined })} />
-          </div>
-
           <div>
             <div className={EYEBROW}>Así lo pondría Mimo</div>
             <ul className="mt-2 space-y-1" data-testid="wt-preview">
@@ -238,28 +272,19 @@ export function SlotEditor({
           </div>
         </>
       )}
-
-      <button
-        type="button"
-        onClick={() => (view.off ? saveSlot({ off: undefined, offWhenFree: undefined }) : saveSlot({ off: true, offWhenFree: undefined }))}
-        aria-pressed={view.off}
-        className="inline-flex min-h-[44px] items-center rounded-full border border-border bg-paper px-4 text-[14px] font-medium text-ink hover:bg-cream-deep"
-      >
-        {view.off ? `Hay ${mealName} este día` : `No hay ${mealName} este día`}
-      </button>
     </div>
   )
 }
 
-function Stepper({ label, value, min, max, hint, onChange }: { label: string; value: number; min: number; max: number; hint?: string; onChange: (n: number) => void }) {
+function Stepper({ label, title, value, min, max, hint, warn, onChange }: { label: string; title?: string; value: number; min: number; max: number; hint?: string; warn?: boolean; onChange: (n: number) => void }) {
   return (
     <div>
-      <div className={EYEBROW}>{label}</div>
+      <div className={EYEBROW}>{title ?? label}</div>
       <div className="mt-1.5 flex items-center gap-1 rounded-full border border-border-soft bg-paper p-1">
         <button type="button" disabled={value <= min} onClick={() => onChange(value - 1)} aria-label={`Menos ${label.toLowerCase()}`} className="flex h-9 w-9 items-center justify-center rounded-full text-ink disabled:opacity-30">
           <Minus size={14} aria-hidden="true" />
         </button>
-        <span className="flex-1 text-center text-[15px] font-medium tabular-nums text-ink" aria-label={`${label}: ${value}`}>
+        <span className={`flex-1 text-center text-[15px] font-medium tabular-nums ${warn ? "text-terracotta-deep" : "text-ink"}`} aria-label={`${label}: ${value}`}>
           {value}
         </span>
         <button type="button" disabled={value >= max} onClick={() => onChange(value + 1)} aria-label={`Más ${label.toLowerCase()}`} className="flex h-9 w-9 items-center justify-center rounded-full text-ink disabled:opacity-30">

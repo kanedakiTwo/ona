@@ -103,6 +103,8 @@ export function useSetLearningPaused() {
 export interface FichaPersonInput {
   alias: string
   ageBand: string
+  /** PRO-1089: aged 0 to 2, «10 meses» (null: not said). */
+  ageMonths?: number | null
 }
 
 /** «+ Persona»: someone of the house without an account (a minor only with a generic alias: the API says why). */
@@ -118,7 +120,7 @@ export function useUpdatePerson() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (input: FichaPersonInput & { id: string }) =>
-      api.patch<{ id: string; alias: string; ageBand: string }>(`${FICHA_PATH}/persons/${input.id}`, { alias: input.alias, ageBand: input.ageBand }),
+      api.patch<{ id: string; alias: string; ageBand: string }>(`${FICHA_PATH}/persons/${input.id}`, { alias: input.alias, ageBand: input.ageBand, ageMonths: input.ageMonths }),
     onSuccess: () => invalidateFicha(qc),
   })
 }

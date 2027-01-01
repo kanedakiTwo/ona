@@ -9,6 +9,9 @@ const DAY_SHORT = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
 const MEAL_LABEL: Record<string, string> = { breakfast: "Desayuno", lunch: "Comida", snack: "Merienda", dinner: "Cena" }
 
 /**
+ * 2026-12-09: the same taps go over a week already made with the semana tipo
+ * (`WeekAdjustCard`, «¿Algo distinto esta semana?»): no heading, no warning.
+ *
  * PRO-225 · «Antes de planificar»: optional taps above «Llenar con mi semana tipo»
  * («¿Alguna comida fuera de casa?», «¿Viene alguien?» and, PRO-229, «¿Qué te
  * queda en la nevera?»). Closed by default: skipping them is just generating.
@@ -20,11 +23,22 @@ export function WeekPlanQuestions({
   meals,
   defaultDiners,
   onChange,
+  heading = "Antes de generar · opcional",
+  notice = true,
+  short = false,
+  className = "mx-auto mt-5 max-w-sm text-left",
 }: {
   /** Meals of each day (0 = lunes), from the blank week. */
   meals: string[][]
   defaultDiners: number
   onChange: (plan: WeekPlan | undefined) => void
+  /** The line over the taps. Over a week already made (`WeekAdjustCard`) the card says it itself: null. */
+  heading?: string | null
+  /** The allergies warning on top (PRO-271): only before generating. */
+  notice?: boolean
+  /** Short taps in one row («Comemos fuera», «Invitados», «Nevera»): the card over a made week already asks. The question stays as the accessible name. */
+  short?: boolean
+  className?: string
 }) {
   const [open, setOpen] = useState<"out" | "guests" | "fridge" | null>(null)
   const [fridge, setFridge] = useState("")
@@ -53,7 +67,7 @@ export function WeekPlanQuestions({
     setGuests((prev) => ({ ...prev, [day]: Math.min(24, Math.max(1, (prev[day] ?? defaultDiners) + delta)) }))
 
   const pill = (active: boolean) =>
-    `inline-flex min-h-[40px] items-center rounded-full border px-4 text-[13.5px] transition-colors ${
+    `inline-flex min-h-[40px] items-center rounded-full border ${short ? "px-3.5" : "px-4"} text-[13.5px] transition-colors ${
       active ? "border-ink bg-ink text-cream" : "border-border bg-paper text-ink-mid hover:border-ink hover:text-ink"
     }`
   const chip = (active: boolean) =>
@@ -65,34 +79,39 @@ export function WeekPlanQuestions({
   const guestCount = Object.keys(guests).length
 
   return (
-    <div className="mx-auto mt-5 max-w-sm text-left" data-testid="week-plan-questions">
+    <div className={className} data-testid="week-plan-questions">
       {/* PRO-271: nobody's allergies known → say so before «Llenar con mi semana tipo». */}
-      <HouseholdAllergiesNotice />
-      <p className="text-center text-[12.5px] uppercase tracking-[0.08em] text-ink-soft">Antes de generar · opcional</p>
-      <div className="mt-2 flex flex-wrap justify-center gap-2">
+      {notice && <HouseholdAllergiesNotice />}
+      {heading && <p className="text-center text-[12.5px] uppercase tracking-[0.08em] text-ink-soft">{heading}</p>}
+      <div className={`mt-2 flex flex-wrap gap-2 ${heading ? "justify-center" : ""}`}>
         <button
           type="button"
           aria-expanded={open === "out"}
+          aria-label={short ? `¿Alguna comida fuera de casa?${outCount > 0 ? ` · ${outCount}` : ""}` : undefined}
           onClick={() => setOpen(open === "out" ? null : "out")}
           className={pill(open === "out" || outCount > 0)}
         >
-          ¿Alguna comida fuera de casa?{outCount > 0 ? ` · ${outCount}` : ""}
+          {short ? "Comemos fuera" : "¿Alguna comida fuera de casa?"}
+          {outCount > 0 ? ` · ${outCount}` : ""}
         </button>
         <button
           type="button"
           aria-expanded={open === "guests"}
+          aria-label={short ? `¿Viene alguien?${guestCount > 0 ? ` · ${guestCount}` : ""}` : undefined}
           onClick={() => setOpen(open === "guests" ? null : "guests")}
           className={pill(open === "guests" || guestCount > 0)}
         >
-          ¿Viene alguien?{guestCount > 0 ? ` · ${guestCount}` : ""}
+          {short ? "Invitados" : "¿Viene alguien?"}
+          {guestCount > 0 ? ` · ${guestCount}` : ""}
         </button>
         <button
           type="button"
           aria-expanded={open === "fridge"}
+          aria-label={short ? "¿Qué te queda en la nevera?" : undefined}
           onClick={() => setOpen(open === "fridge" ? null : "fridge")}
           className={pill(open === "fridge" || fridge.trim().length > 0)}
         >
-          ¿Qué te queda en la nevera?
+          {short ? "Nevera" : "¿Qué te queda en la nevera?"}
         </button>
       </div>
 

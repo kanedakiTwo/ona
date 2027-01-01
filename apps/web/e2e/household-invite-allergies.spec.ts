@@ -183,10 +183,33 @@ test('«No tengo ninguna» sin el consentimiento; el texto con erratas se entien
   await expect(box).toHaveValue('')
   await expect(page).toHaveURL(/\/profile\/casa\/alergias/)
 
-  // …and typos are read: «sin glutn» is saved as «sin gluten».
+  // …and typos are read: «sin glutn» is saved as «sin gluten», shown first (PRO-1596).
   await box.fill('sin glutn')
+  await screen.getByRole('button', { name: 'Guardar' }).click()
+  await expect(page.getByTestId('household-allergies-read')).toContainText('«sin glutn» → sin gluten')
+  await expect(page).toHaveURL(/\/profile\/casa\/alergias/)
   await screen.getByRole('button', { name: 'Guardar' }).click()
   await page.waitForURL((u) => u.pathname === '/profile', { timeout: 15_000 })
   const me = await (await page.request.get(`${API}/user/${userId}`, { headers })).json()
   expect(me.restrictions).toEqual(['sin gluten'])
+})
+
+test('«pescetariano: no como carne, sí pescado» saves «pescetariano», never «pescado», and shows it first (PRO-1596)', async ({ page }) => {
+  test.setTimeout(90_000)
+  await registerFreshUser(page)
+  await completeOnboarding(page)
+  const { headers, userId } = await session(page)
+
+  await page.goto('/profile/casa/alergias?next=/profile')
+  const screen = page.getByTestId('household-allergies')
+  await screen.getByRole('checkbox', { name: 'Consiento que Mimoia trate mis datos de salud' }).check()
+  await screen.getByRole('button', { name: 'sin gluten', exact: true }).click()
+  await screen.getByPlaceholder('Otra: escríbela (p. ej. pimiento)').fill('pescetariano: no como carne, sí pescado')
+  await screen.getByRole('button', { name: 'Guardar' }).click()
+  await expect(page.getByTestId('household-allergies-read')).toContainText('→ pescetariano')
+  await expect(screen.getByRole('button', { name: 'pescado', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await screen.getByRole('button', { name: 'Guardar' }).click()
+  await page.waitForURL((u) => u.pathname === '/profile', { timeout: 15_000 })
+  const me = await (await page.request.get(`${API}/user/${userId}`, { headers })).json()
+  expect(me.restrictions).toEqual(['sin gluten', 'pescetariano'])
 })

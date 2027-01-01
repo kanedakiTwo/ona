@@ -1,5 +1,10 @@
+<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
 import type { DayMenu, Dish } from '@ona/shared'
 import { DAY_NAME_EN, DAY_NAME_ES, MEAL_LABEL_EN, MEAL_LABEL_ES, MEAL_ORDER, MONTHS_EN, MONTHS_ES, plusDays, weekRangeEn, weekRangeEs, type MenuLang, type WeekMenuInput } from '../menuText.js'
+=======
+import { minutesText, recipeActiveMinutes, type DayMenu, type Dish } from '@ona/shared'
+import { DAY_NAME_ES, MEAL_LABEL_ES, MEAL_ORDER, MONTHS_ES, plusDays, weekRangeEs, type WeekMenuInput } from '../menuText.js'
+>>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
 
 /**
  * Pure: a week's menu → what the WhatsApp week image shows (2026-10-15,
@@ -23,6 +28,13 @@ export interface WeekImageDish {
   name: string
   /** Recipe dishes only: the photo comes from the recipe. Notes have none. */
   recipeId: string | null
+  /**
+   * The cook's own minutes, «12 min», as /menu's cards say them (reenfoque,
+   * 2026-12-11: «un pollo guisado de 51» only seen on opening the recipe):
+   * `activeTime`, else `prepTime`, never the total. Null without them, and
+   * for a note or a táper (sobras, congelador, nevera, a batch's): nothing to cook.
+   */
+  workTime: string | null
 }
 
 export interface WeekImageCell {
@@ -97,12 +109,26 @@ function imageDish(d: Dish | null | undefined, lang: MenuLang): WeekImageDish | 
   if (!d || typeof d !== 'object') return null
   if (d.kind === 'note') {
     const text = stripEmoji(d.text ?? '')
-    return text ? { name: text, recipeId: null } : null
+    return text ? { name: text, recipeId: null, workTime: null } : null
   }
   if (d.kind === 'recipe') {
+<<<<<<< 646488d2398fc97cf995991f2eed07acee1deccf
     const base = stripEmoji(d.recipeName?.trim() || '') || (lang === 'en' ? 'Untitled recipe' : 'Receta sin nombre')
     const variant = d.variant ? (lang === 'en' ? VARIANT_EN : VARIANT_ES)[d.variant] : undefined
     return { name: variant ? `${base} (${variant})` : base, recipeId: d.recipeId || null }
+=======
+    const base = stripEmoji(d.recipeName?.trim() || '') || 'Receta sin nombre'
+    const name = d.variant === 'freezer'
+      ? `${base} (del congelador)`
+      : d.variant === 'fridge'
+        ? `${base} (táper de la nevera)`
+        : d.variant === 'cooked'
+          ? `${base} (sobras de otro día)`
+          : d.variant === 'leftover' ? `${base} (sobras)` : base
+    const cooked = (d.variant ?? 'planned') === 'planned' && !d.batchDate
+    const work = cooked ? recipeActiveMinutes(d) : null
+    return { name, recipeId: d.recipeId || null, workTime: work != null ? minutesText(work) : null }
+>>>>>>> b7c23339a7f2c6416cb2fa1fb3b15a77d72d596e
   }
   return null
 }
@@ -182,6 +208,51 @@ export function buildWeekImageModel(menu: WeekMenuInput, opts: { today: string; 
     ? `${range} · ${joinList(columns.map((c) => c.label.toLowerCase()), lang)}`
     : range
   return { format, subtitle, columns, rows, madeWith: opts.madeWith || null, lang }
+}
+
+/** Hands-on times of a recipe, as `recipes` keeps them (what /menu hydrates on its dishes). */
+export interface RecipeWorkTimes {
+  activeTime: number | null
+  prepTime: number | null
+}
+
+/** Recipe ids of every recipe dish of the week (to look their times up). */
+export function weekRecipeIds(menu: WeekMenuInput): string[] {
+  const ids = new Set<string>()
+  for (const day of Array.isArray(menu.days) ? menu.days : []) {
+    if (!day || typeof day !== 'object') continue
+    for (const slot of Object.values(day)) {
+      for (const d of Array.isArray(slot?.dishes) ? slot.dishes : []) {
+        if (d && d.kind === 'recipe' && d.recipeId) ids.add(d.recipeId)
+      }
+    }
+  }
+  return [...ids]
+}
+
+/**
+ * Pure: the week with each recipe dish's hands-on times from `times`
+ * (recipe id → times), as GET /menu hydrates them. The stored menu has none.
+ */
+export function withWorkTimes<T extends WeekMenuInput>(menu: T, times: Map<string, RecipeWorkTimes>): T {
+  if (times.size === 0 || !Array.isArray(menu.days)) return menu
+  const days = menu.days.map((day) => {
+    if (!day || typeof day !== 'object') return day
+    const next: DayMenu = {}
+    for (const [meal, slot] of Object.entries(day)) {
+      next[meal] = Array.isArray(slot?.dishes)
+        ? {
+            ...slot,
+            dishes: slot.dishes.map((d) => {
+              const t = d && d.kind === 'recipe' ? times.get(d.recipeId) : undefined
+              return t ? { ...d, activeTime: t.activeTime, prepTime: t.prepTime } : d
+            }),
+          }
+        : slot
+    }
+    return next
+  })
+  return { ...menu, days }
 }
 
 /** Recipe ids whose photo the image shows (first dish of a cell in B, every dish in A). */

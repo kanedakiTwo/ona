@@ -153,7 +153,7 @@ function LoggedIn({ username }: { username: string }) {
       >
         <p className={BODY}>
           Tu WhatsApp ({status.data.phone}) está conectado a <strong className="font-semibold text-ink">{username}</strong>.
-          Pregúntame qué toca hoy, mándame audios o compárteme recetas.
+          Pregúntame qué toca hoy, pídeme la lista de la compra o dime «hoy no llego, algo rápido».
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-center">
           {status.data.chatLink && (

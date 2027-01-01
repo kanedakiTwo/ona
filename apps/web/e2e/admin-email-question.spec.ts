@@ -31,7 +31,7 @@ async function loginAsAdmin(page: Page) {
 const EMAIL = {
   subject: '¿Qué te faltó en Mimoia?',
   from: 'Miguel de Mimoia',
-  footer: 'Te escribo porque tienes cuenta en la beta de Mimoia.',
+  footer: 'Te escribo porque tienes cuenta en Mimoia.',
   minChars: 80,
   maxChars: 4000,
 }
@@ -55,7 +55,7 @@ test('con la API de verdad: el recuento, el correo aprobado y nadie a quien envi
   await expect(page.getByRole('heading', { level: 1, name: 'Pregunta por correo' })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('email-question-count')).toHaveText('0', { timeout: 15_000 })
   await expect(page.getByTestId('email-question-subject')).toHaveText('¿Qué te faltó en Mimoia?')
-  await expect(page.getByTestId('email-question-preview')).toContainText('Te escribo porque tienes cuenta en la beta de Mimoia.')
+  await expect(page.getByTestId('email-question-preview')).toContainText('Te escribo porque tienes cuenta en Mimoia.')
   await textarea(page).fill(BODY)
   await expect(page.getByTestId('email-question-preview')).toContainText('Hola, Nombre:')
   await expect(page.getByRole('button', { name: /^Pregunta por correo a/ })).toBeDisabled()

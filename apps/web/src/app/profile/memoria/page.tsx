@@ -6,8 +6,9 @@
  * Every fact the assistant knows about the user, grouped by category, with
  * a source badge per fact. Each stored fact has a "···" sheet (Editar ·
  * Olvidar este dato); editing happens inline in the row with
- * `MemoryFactEditor`. Empty keys show "Añadir" so a first value can be set
- * from the UI.
+ * `MemoryFactEditor`. Reenfoque (2026-12-11): only the facts that have a
+ * value — no empty rows with «Añadir» — except the time and the comunidad
+ * autónoma (`ALWAYS_SHOWN`), which change the menu and are set here.
  *
  * Skin: "D · Luz y foto" (PRO-40) — paper group cards, rows split by
  * hairlines, two columns at lg+.
@@ -39,8 +40,8 @@ interface Group {
   keys: MemoryKey[]
 }
 
-/** Shown only with a value: their «Añadir» lives in the profile (PRO-201). */
-const ONLY_WITH_VALUE: ReadonlySet<MemoryKey> = new Set<MemoryKey>(["restrictions"])
+/** Shown with «Añadir» even without a value: they change the menu and this is where they are set. */
+const ALWAYS_SHOWN: ReadonlySet<MemoryKey> = new Set<MemoryKey>(["time_available", "region"])
 
 const GROUPS: Group[] = [
   {
@@ -73,7 +74,7 @@ const GROUPS: Group[] = [
     keys: ["time_available", "meal_times", "cuisine_bias"],
   },
   {
-    title: "Creencias nutricionales propias",
+    title: "Lo que os importa",
     keys: ["nutrition_principles"],
   },
   {
@@ -209,17 +210,16 @@ export default function MemoryPage() {
 
           <div className="grid gap-8 lg:grid-cols-2 lg:items-start lg:gap-x-10">
             {GROUPS.map((group) => {
-              // Show every key in the group — with its current value if any,
-              // or an "Añadir" row if missing, so a first entry for keys like
-              // `prep_habits` can be added from the UI.
-              // An empty list counts as missing: «Añadir» instead of a bare «—».
+              // Only the keys with a value (and «Añadir» for `ALWAYS_SHOWN`).
+              // An empty list counts as missing.
               const entries = group.keys
                 .map((k) => {
                   const fact = memory?.[k] ?? null
                   const empty = Array.isArray(fact?.value) && (fact.value as unknown[]).length === 0
                   return [k, empty ? null : fact] as const
                 })
-                .filter(([k, fact]) => fact != null || !ONLY_WITH_VALUE.has(k))
+                .filter(([k, fact]) => fact != null || ALWAYS_SHOWN.has(k))
+              if (entries.length === 0) return null
               return (
                 <section key={group.title} id={group.id} className="scroll-mt-4">
                   <h2 className={SUB_EYEBROW}>{group.title}</h2>

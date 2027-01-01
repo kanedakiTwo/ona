@@ -47,7 +47,7 @@ describe('PRO-1177 · «Sin plato todavía»', () => {
     expect(sheet).not.toMatch(/label="(Fijar|Una al azar|Del congelador|Táper de la nevera)"/)
     expect(sheet).toMatch(/label="Elegir receta"/)
     expect(sheet).toMatch(/label="Escribir un plato"/)
-    expect(sheet).toMatch(/label="Ya lo tengo hecho"/)
+    expect(sheet).toMatch(/label="Ya lo tengo en casa"/)
     // «Ya lo tengo hecho» es el buscador con los chips «Nevera» / «Congelador».
     expect(sheet).toMatch(/taperChips/)
     expect(read('RecipePickerSheet.tsx')).toMatch(/label: "Nevera"[\s\S]*label: "Congelador"/)

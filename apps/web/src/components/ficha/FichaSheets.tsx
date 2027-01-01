@@ -20,6 +20,7 @@ import { MenuSheet } from "@/components/menu/MenuSheet"
 import { FieldLabel, RequiredNote } from "@/components/FieldLabel"
 import { useFichaWhy } from "@/hooks/useFicha"
 import { AGE_BANDS, ageBandPill, endOfDayIso, localDay, longDate, shortDate, todayLocal } from "@/lib/ficha"
+import { MAX_AGE_MONTHS } from "@ona/shared"
 import { OriginBadge, TemporaryBadge } from "./FichaUI"
 
 const SHEET_PILL = "flex min-h-[48px] items-center justify-center rounded-full px-5 text-[15px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-40"
@@ -276,32 +277,39 @@ export function PersonSheet({
   error,
 }: {
   /** null = a new person. */
-  person: Pick<FichaPersonView, "key" | "label" | "ageBand"> | null
+  person: (Pick<FichaPersonView, "key" | "label" | "ageBand"> & { ageMonths?: number | null }) | null
   /** A new person's age to start from («Describir» an undescribed «Un niño», PRO-1203). */
   defaultAgeBand?: string
   open: boolean
   onClose: () => void
-  onSave: (input: { alias: string; ageBand: string }) => void
+  onSave: (input: { alias: string; ageBand: string; ageMonths: number | null }) => void
   saving: boolean
   error: string | null
 }) {
   const aliasId = useId()
   const noteId = useId()
+  const monthsId = useId()
+  const monthsNoteId = useId()
   const [alias, setAlias] = useState(person?.label ?? "")
   const [band, setBand] = useState<string>(person?.ageBand ?? defaultAgeBand)
+  const [months, setMonths] = useState<string>(person?.ageMonths != null ? String(person.ageMonths) : "")
 
   useEffect(() => {
     if (!open) return
     setAlias(person?.label ?? "")
     setBand(person?.ageBand ?? defaultAgeBand)
-  }, [open, person?.key, person?.label, person?.ageBand, defaultAgeBand])
+    setMonths(person?.ageMonths != null ? String(person.ageMonths) : "")
+  }, [open, person?.key, person?.label, person?.ageBand, person?.ageMonths, defaultAgeBand])
 
-  const ready = alias.trim().length > 0 && !!band
+  // PRO-1089: a baby's months (0 to 2 only; empty = not said).
+  const monthsValue = band === "0-2" && months.trim() !== "" ? Number(months) : null
+  const monthsOk = monthsValue === null || (Number.isInteger(monthsValue) && monthsValue >= 0 && monthsValue <= MAX_AGE_MONTHS)
+  const ready = alias.trim().length > 0 && !!band && monthsOk
 
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!ready || saving) return
-    onSave({ alias: alias.trim(), ageBand: band })
+    onSave({ alias: alias.trim(), ageBand: band, ageMonths: monthsValue })
   }
 
   return (
@@ -343,6 +351,33 @@ export function PersonSheet({
             ))}
           </div>
         </fieldset>
+
+        {band === "0-2" && (
+          <div className="flex flex-col gap-2">
+            <FieldLabel htmlFor={monthsId} optional className={LABEL}>
+              Meses que tiene
+            </FieldLabel>
+            <input
+              id={monthsId}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={MAX_AGE_MONTHS}
+              step={1}
+              value={months}
+              onChange={(e) => setMonths(e.target.value)}
+              aria-describedby={monthsNoteId}
+              aria-invalid={!monthsOk}
+              data-testid="ficha-person-months"
+              className={`${FIELD} min-h-[44px] w-32`}
+            />
+            <p id={monthsNoteId} className="text-[13.5px] leading-[1.45] text-ink-muted">
+              {monthsOk
+                ? "Si tiene menos de un año, el menú deja fuera lo que no va en su plato. Los meses suben solos."
+                : `De 0 a ${MAX_AGE_MONTHS} meses.`}
+            </p>
+          </div>
+        )}
 
         <SheetError message={error} />
 

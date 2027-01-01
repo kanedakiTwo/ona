@@ -60,10 +60,11 @@ export async function claimOptInReoffer(userId: string, now: Date = new Date(), 
 
 /**
  * The extra offer in the web chat (WhatsApp's is `COPY.optInReoffer`): one
- * line; «sí» → Mimo's set_whatsapp_notifications.
+ * line; «sí» → Mimo's set_whatsapp_notifications. Reenfoque (2026-12-11):
+ * the same promise as WhatsApp's, only what arrives.
  */
 export const REOFFER_WEB =
-  'Por cierto: si quieres, también te escribo yo por WhatsApp, solo lo importante (un aviso antes de cocinar y la lista de la compra los sábados). Dime «sí, avísame» y lo activo; solo te lo pregunto esta vez.'
+  'Por cierto: si quieres, también te escribo yo por WhatsApp, poco y solo lo útil (si una cena necesita empezar pronto o dejar algo en remojo, te aviso, y por la noche te pregunto qué tal salió). Dime «sí, avísame» y lo activo; solo te lo pregunto esta vez.'
 
 /** Pure: Mimo's web reply with the extra offer as its last line. */
 export function withReofferLine(message: string): string {

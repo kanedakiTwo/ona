@@ -34,7 +34,7 @@ test('saving the profile never changes the week type', async ({ page }) => {
   const { headers } = await auth(page)
   expect((await page.request.put(`${API_URL}/households/me/week-type/4/dinner`, { headers, data: { options: [{ kind: 'type', type: 'pizza' }] } })).ok()).toBe(true)
   const before = await (await page.request.get(`${API_URL}/households/me/week-type`, { headers })).json()
-  // Since PRO-1203 the profile's settings blob is saved from «Salud y objetivo», in your row of «Quién come».
+  // Since PRO-1203 the profile's settings blob is saved from «Tus datos de salud», in your row of «Quién come».
   await page.goto('/profile/quien/me')
   const card = page.getByTestId('health-and-goal')
   const consent = card.getByRole('checkbox', { name: /datos de salud/i })
@@ -84,10 +84,10 @@ test('«Tu semana tipo», end to end: a type, «cada 2», turns, together, remov
   // Sunday: no dinner.
   await page.keyboard.press('Escape')
   await page.getByTestId('wt-cell-6-dinner').click()
-  await page.getByTestId('wt-panel').getByRole('button', { name: 'No hay cena este día' }).click()
+  await page.getByTestId('wt-panel').getByRole('group', { name: '¿Cenáis en casa?' }).getByRole('button', { name: 'Este día no' }).click()
   await expect.poll(async () => (await weekType())[6].dinner.off).toBe(true)
   await page.keyboard.press('Escape')
-  await expect(page.getByTestId('wt-cell-6-dinner')).toHaveAttribute('aria-label', 'Domingo, cena: no hay')
+  await expect(page.getByTestId('wt-cell-6-dinner')).toHaveAttribute('aria-label', 'Domingo, cena: no cenamos en casa')
   await expect(page.getByTestId('wt-cell-4-dinner')).toHaveAttribute('aria-label', 'Viernes, cena: Pizza')
 
   // The next week follows it.

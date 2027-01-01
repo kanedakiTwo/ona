@@ -185,7 +185,9 @@ describe('loadRecipeBaseUses: «Usa: Sofrito (2 raciones)»', () => {
       { id: 'b2', name: 'Verduras asadas', authorId: null, status: 'draft', servings: 1 },
       { id: 'b1', name: 'Sofrito', authorId: null, status: 'published', servings: 2 },
     ]
-    expect(await loadRecipeBaseUses('d1', { userId: 'u-1' }, makeDb(rows))).toEqual([{ id: 'b1', name: 'Sofrito', servings: 2 }])
+    expect(await loadRecipeBaseUses('d1', { userId: 'u-1' }, makeDb(rows))).toEqual([
+      { id: 'b1', name: 'Sofrito', servings: 2, choice: 'make', chosen: false, canBuy: false, homeMadeOnly: false, makeMinutes: null, amount: 200, unit: 'g', bought: null },
+    ])
     expect((await loadRecipeBaseUses('d1', { userId: 'u-1', isAdmin: true }, makeDb(rows))).map((b) => b.name)).toEqual(['Sofrito', 'Verduras asadas'])
   })
 })

@@ -31,9 +31,10 @@ describe('users.first_steps_pending', () => {
   })
 
   it('only the sign-up sets it to true; the guide endpoint sets it back to false', () => {
+    // The sign-up (password or Google, PRO-1503) creates the account in one place.
     const auth = readFileSync(join(SRC, 'routes/auth.ts'), 'utf8')
-    const register = auth.slice(auth.indexOf("router.post('/register'"), auth.indexOf("router.post('/login'"))
-    expect(register).toMatch(/firstStepsPending: true/)
+    const signUp = readFileSync(join(SRC, 'services/accountSignup.ts'), 'utf8')
+    expect(signUp.slice(signUp.indexOf('export async function signUp'))).toMatch(/firstStepsPending: true/)
 
     const usersRoutes = readFileSync(join(SRC, 'routes/users.ts'), 'utf8')
     const done = usersRoutes.slice(usersRoutes.indexOf("router.post('/user/:id/first-steps'"))
@@ -41,7 +42,7 @@ describe('users.first_steps_pending', () => {
     expect(done).toMatch(/req\.userId !== req\.params\.id/)
 
     // No other code path turns it on.
-    const occurrences = [auth, usersRoutes].join('\n').match(/firstStepsPending: true/g) ?? []
+    const occurrences = [auth, signUp, usersRoutes].join('\n').match(/firstStepsPending: true/g) ?? []
     expect(occurrences).toHaveLength(1)
   })
 })

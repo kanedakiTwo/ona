@@ -4,7 +4,7 @@
  * publish). The orchestration and the rules live in catalogImport.ts.
  */
 import { and, eq, inArray, isNull } from 'drizzle-orm'
-import type { Unit } from '@ona/shared'
+import { UNITS, type Unit } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
 import { ingredients, recipeBases, recipes, type CatalogSourceInfo } from '../db/schema.js'
 import { matchIngredients } from './recipeExtractor.js'
@@ -12,6 +12,7 @@ import { tokenSetMatch } from './ingredientTokenMatch.js'
 import { persistRecipe } from './recipePersistence.js'
 import { detectSourceType } from './sources/sourceType.js'
 import { applyCatalogTimeTrim } from './recipeTimeTrim.js'
+import { splitDayBeforeWaits } from './recipeWaitTime.js'
 import { markWishesCovered } from './catalogWishes.js'
 import { DRAFT, PUBLISHED } from './recipeVisibility.js'
 import { baseNameKey, catalogSourceRecord, planBatchPublish, reviewDecision, type BatchRecipe, type CatalogImportDeps, type CatalogRewrite, type CatalogDraftInput, type RewriteOptions, type DraftIngredient, type MatchedIngredient, type PersistDraftInput } from './catalogImport.js'
@@ -67,6 +68,42 @@ export async function matchDraftIngredients(recipeName: string, ings: DraftIngre
 }
 
 /**
+ * PRO-1312 (D-164): a rewritten batch's lines matched without the AI and
+ * without creating anything. A line with `catalogo` (`catalogRef`) is that
+ * ingredient — its id, or its exact name, accents, case and spacing aside —
+ * and nothing else; without it, its own name the same way, then the token
+ * match (`tokenSetMatch`, the first stage of every import). No match →
+ * `ingredientId: null` (the import leaves it out and the audit holds the recipe).
+ */
+export async function matchDraftIngredientsFromCatalog(ings: readonly DraftIngredient[], db: Pick<Db, 'select'> = defaultDb): Promise<MatchedIngredient[]> {
+  if (ings.length === 0) return []
+  const catalog = await db
+    .select({ id: ingredients.id, name: ingredients.name, unitWeight: ingredients.unitWeight, density: ingredients.density, edibleFraction: ingredients.edibleFraction })
+    .from(ingredients)
+  const byId = new Map(catalog.map((c) => [c.id, c]))
+  const byName = new Map<string, (typeof catalog)[number]>()
+  for (const c of catalog) if (!byName.has(baseNameKey(c.name))) byName.set(baseNameKey(c.name), c)
+  return ings.map((i) => {
+    const ref = i.catalogRef?.trim()
+    const own = byName.get(baseNameKey(i.name))
+    const token = () => {
+      const v = tokenSetMatch(i.name, catalog)
+      return v.kind === 'no-match' ? undefined : byId.get(v.catalog.id)
+    }
+    const row = ref ? byId.get(ref) ?? byName.get(baseNameKey(ref)) : own ?? token()
+    return {
+      ingredientId: row?.id ?? null,
+      name: row?.name ?? i.name,
+      quantity: i.quantity,
+      unit: ((UNITS as readonly string[]).includes(i.unit) ? i.unit : 'g') as Unit,
+      unitWeight: row?.unitWeight ?? null,
+      density: row?.density ?? null,
+      edibleFraction: row?.edibleFraction ?? null,
+    }
+  })
+}
+
+/**
  * Save as a draft. The row is created as `draft` first and then filled by
  * `persistRecipe` in update mode, so the recipe is never visible, not even
  * for a moment. Reviewer (lint) errors → the empty row is removed.
@@ -93,6 +130,9 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
         freezable: input.freezable,
         fridgeDays: input.fridgeDays,
         featuredOn: input.featuredOn ?? null,
+        // PRO-1341: «Si no la haces» and «solo casera», on a base.
+        baseBought: input.baseBought ?? null,
+        baseHomeMadeOnly: !!input.baseHomeMadeOnly,
       })
       .returning({ id: recipes.id })
   } catch (err) {
@@ -100,14 +140,19 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
     if (input.featuredOn && isFeaturedOnConflict(err)) return { ok: false, errors: [featuredOnTaken(input.featuredOn, null)] }
     throw err
   }
+  // PRO-402: a soak or a marinade of the day before is not cooking time;
+  // it goes to the recipe's «preparativos con antelación».
+  const times = splitDayBeforeWaits(input, input.steps)
   try {
     const res = await persistRecipe(
       {
         name: input.name,
         servings: input.servings,
         servingsConfidence: 'explicit',
-        prepTime: input.prepTime,
-        cookTime: input.cookTime,
+        prepTime: times.prepTime,
+        cookTime: times.cookTime,
+        activeTime: input.activeTime ?? null,
+        ...(times.advancePrep.length ? { advancePrep: times.advancePrep } : {}),
         difficulty: input.difficulty,
         meals: input.meals,
         seasons: input.seasons,
@@ -116,6 +161,7 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
         tags: input.tags,
         internalTags: input.internalTags,
         tips: input.tips,
+        moreTime: input.moreTime ?? null,
         // PRO-1015: the original's address from the batch file, so the ficha links it.
         sourceUrl: input.catalogSource.url ?? null,
         sourceType: input.catalogSource.url ? detectSourceType(input.catalogSource.url) : null,
@@ -130,7 +176,7 @@ export async function persistCatalogDraft(input: PersistDraftInput, db: Db = def
     }
     // PRO-373: the bases it uses (already resolved by name).
     if (input.bases?.length) {
-      await db.insert(recipeBases).values(input.bases.map((b) => ({ recipeId: row.id, baseRecipeId: b.baseRecipeId, servingsUsed: b.servingsUsed })))
+      await db.insert(recipeBases).values(input.bases.map((b) => ({ recipeId: row.id, baseRecipeId: b.baseRecipeId, servingsUsed: b.servingsUsed, startsWith: b.startsWith ?? null })))
     }
     // PRO-284: the same total rule as the boot fix (prep done while the
     // oven or the pot go by themselves); the rewriter's prep is already
@@ -175,6 +221,7 @@ export function createDbCatalogImportDeps(
     catalogNames: () => allCatalogNames(),
     rewrite,
     matchIngredients: (name, ings) => matchDraftIngredients(name, ings),
+    matchFromCatalog: (ings) => matchDraftIngredientsFromCatalog(ings),
     findIngredientIds: (names) => findCatalogIngredientIds(names),
     persistDraft: (input) => persistCatalogDraft(input),
     findCatalogRecipe: (name) => findCatalogRecipeByName(name),

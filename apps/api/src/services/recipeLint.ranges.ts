@@ -40,7 +40,8 @@ export const INGREDIENT_RANGES: Record<string, QuantityRange> = {
   pescado: { minPerServingG: 80, maxPerServingG: 250 },
   salmon: { minPerServingG: 80, maxPerServingG: 250 },
   bacalao: { minPerServingG: 80, maxPerServingG: 250 },
-  atun: { minPerServingG: 80, maxPerServingG: 250 },
+  // PRO-1543: a tin of tuna goes into a scramble or a salad (60 g a serving).
+  atun: { minPerServingG: 40, maxPerServingG: 250 },
   merluza: { minPerServingG: 80, maxPerServingG: 250 },
   gambas: { minPerServingG: 50, maxPerServingG: 200 },
   langostinos: { minPerServingG: 50, maxPerServingG: 200 },

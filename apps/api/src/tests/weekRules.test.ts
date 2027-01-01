@@ -471,10 +471,10 @@ describe('las 4 reglas blandas nuevas (COC-17, PRO-280)', () => {
 
   it('largo_con_tiempo: con los tiempos del hogar (PRO-138), los días sin límite o de «poco trabajo» tienen tiempo', () => {
     const plan: Plan = [[], [], [C.cocido, C.tortilla], [], [], [C.carrilleras, C.ensaladaGriega]]
-    const budgets = { 2: null, 4: { mode: 'total' as const, minutes: 30 }, 5: { mode: 'total' as const, minutes: 30 } }
+    const budgets = { 2: null, 4: { total: 30 }, 5: { total: 30 } }
     const res = cocina(plan, {}, { ...OCTOBER, timeBudgetByDay: budgets }).rules.find((x) => x.id === 'largo_con_tiempo')!
     expect(res.detail).toBe('Carrilleras de ternera con vino tinto (sábado)')
-    const relaxed = cocina(plan, {}, { ...OCTOBER, timeBudgetByDay: { ...budgets, 5: { mode: 'activo', minutes: 20 } } })
+    const relaxed = cocina(plan, {}, { ...OCTOBER, timeBudgetByDay: { ...budgets, 5: { activo: 20 } } })
     expect(relaxed.rules.find((x) => x.id === 'largo_con_tiempo')!.ok).toBe(true)
   })
 })

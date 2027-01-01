@@ -24,7 +24,7 @@ import {
   Shield,
   Wrench,
 } from 'lucide-react'
-import { subscriptionSummary } from '@ona/shared'
+import { grantSummary, subscriptionSummary, trialHubLabel } from '@ona/shared'
 import { MenuSheet, SheetAction } from '@/components/menu/MenuSheet'
 import { GroupLabel, MoreButton, ProfileCard, ProfileHubLink, Switch } from '../sections/ProfileCards'
 import { SUB_LIST, SubPage } from '@/components/profile/SubPage'
@@ -134,9 +134,9 @@ function MimoBlock() {
       </span>
 
       {showWhatsApp && whatsapp.data && (
-        <ProfileCard icon={MessageCircle} title="WhatsApp" status={whatsapp.data.linked ? 'Conectado' : 'Sin conectar'}>
+        <ProfileCard id="whatsapp" icon={MessageCircle} title="WhatsApp" status={whatsapp.data.linked ? 'Conectado' : 'Sin conectar'}>
           <p className="mt-3 text-[13px] leading-snug text-ink-muted">
-            Todo lo que hace el asistente, desde tu WhatsApp: escríbele, mándale audios o compártele recetas.
+            Todo lo que hace el asistente, desde tu WhatsApp: escríbele o mándale un audio.
           </p>
           <div className="mt-3">
             <WhatsAppCard status={whatsapp.data} />
@@ -235,11 +235,15 @@ function PlanBlock() {
         : '…'
       : billing.data.subscription
         ? subscriptionSummary(billing.data.subscription).hub
-        : billing.data.beta
-          ? 'Beta: Plus gratis'
-          : billing.data.access?.state === 'gratis'
-            ? 'Plan Gratis'
-            : 'Sin plan'
+        : billing.data.grant
+          ? grantSummary(billing.data.grant).hub
+          : billing.data.beta
+            ? 'Beta: Plus gratis'
+            : billing.data.access?.state === 'gratis'
+              ? 'Plan Gratis'
+              : billing.data.access?.state === 'trial' && billing.data.access.daysLeft != null
+                ? trialHubLabel(billing.data.access.daysLeft)
+                : 'Sin plan'
   return (
     <section aria-labelledby="settings-plan-title" data-testid="settings-plan" className="grid gap-3">
       <span id="settings-plan-title">

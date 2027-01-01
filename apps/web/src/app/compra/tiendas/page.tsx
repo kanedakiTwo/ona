@@ -8,10 +8,12 @@
  */
 import { useState } from "react"
 import Link from "next/link"
+import { useBack } from "@/hooks/useBack"
 import { ArrowDown, ArrowUp, ChevronLeft, MessageCircle, Mail, Globe, Phone, Pencil, Plus, Trash2 } from "lucide-react"
 import { SHOP_KIND_LABELS, type Shop } from "@ona/shared"
 import { useAuth } from "@/lib/auth"
 import { useDeleteShop, useMoveShop, useShops } from "@/hooks/useShopOrders"
+import { useRedStatus } from "@/hooks/useRed"
 import { ShopForm } from "@/components/compra/ShopForm"
 
 function contactOf(s: Shop): { icon: React.ReactNode; text: string } {
@@ -29,10 +31,15 @@ function contactOf(s: Shop): { icon: React.ReactNode; text: string } {
 
 export default function ShopsPage() {
   const { user } = useAuth()
+  // Opened from Perfil too: «‹» goes back there, not to the orders (hooks/useBack.ts).
+  const back = useBack({ href: "/compra", label: "Volver a la compra" })
   const { data: shops, isLoading } = useShops()
   const del = useDeleteShop()
   const move = useMoveShop()
   const [editing, setEditing] = useState<Shop | "new" | null>(null)
+  const { data: redStatus } = useRedStatus()
+  // The live discount; without it (still loading, Red off) no number at all.
+  const redDiscount = redStatus?.discountPct != null ? `−${redStatus.discountPct} %` : "con descuento"
 
   if (!user) return null
 
@@ -44,8 +51,8 @@ export default function ShopsPage() {
   return (
     <div className="bg-[#FAF6EE] min-h-screen pb-24 lg:mx-auto lg:max-w-[900px]">
       <header className="px-5 pt-8 pb-6">
-        <Link href="/compra" className="inline-flex items-center gap-1 text-eyebrow text-[#7A7066] hover:text-[#C65D38]">
-          <ChevronLeft size={14} /> Volver a la compra
+        <Link href={back.href} onClick={back.onClick} className="inline-flex items-center gap-1 text-eyebrow text-[#7A7066] hover:text-[#C65D38]">
+          <ChevronLeft size={14} /> {back.label}
         </Link>
         <div className="mt-3 text-eyebrow">Dónde compras</div>
         <h1 className="mt-1 font-display text-[2.2rem] leading-[0.95] text-[#1A1612]">
@@ -73,6 +80,8 @@ export default function ShopsPage() {
                   <div className="min-w-0">
                     <div className="text-[10px] uppercase tracking-[0.14em] text-[#C65D38]">
                       {SHOP_KIND_LABELS[s.kind]}
+                      {s.origin === "red" && <span className="text-[#2D6A4F]"> · de la Red · {redDiscount}</span>}
+                      {s.origin !== "red" && s.redShopId && <span className="text-[#2D6A4F]"> · en la Red · {redDiscount}</span>}
                       {sameKind(s).length > 1 ? (
                         <span className="ml-1.5 normal-case tracking-normal text-[#7A7066]">
                           · {rank(s) === 0 ? "la primera: recibe el pedido" : `${rank(s) + 1}.ª`}
@@ -110,9 +119,11 @@ export default function ShopsPage() {
                         </button>
                       </>
                     ) : null}
-                    <button aria-label={`Editar ${s.name}`} onClick={() => setEditing(s)} className="rounded-full p-2 text-[#7A7066] hover:bg-[#F2EDE0] hover:text-[#1A1612]">
-                      <Pencil size={14} />
-                    </button>
+                    {s.origin !== "red" && (
+                      <button aria-label={`Editar ${s.name}`} onClick={() => setEditing(s)} className="rounded-full p-2 text-[#7A7066] hover:bg-[#F2EDE0] hover:text-[#1A1612]">
+                        <Pencil size={14} />
+                      </button>
+                    )}
                     <button
                       aria-label={`Borrar ${s.name}`}
                       onClick={() => {

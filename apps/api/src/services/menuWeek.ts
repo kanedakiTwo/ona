@@ -1,19 +1,21 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
-import { pastDayIndexes, type DayMenu, type LockedSlots, type Meal } from '@ona/shared'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { isBatchCooked, isTaperVariant, pastDayIndexes, type DayMenu, type LockedSlots, type Meal } from '@ona/shared'
 import { db as defaultDb } from '../db/connection.js'
-import { menuLogs, menus } from '../db/schema.js'
+import { cookLogs, menuBlindVotes, menuEdits, menuLogs, menuPlans, menus, shoppingLists } from '../db/schema.js'
 import { resolveScope, scopeWhere } from './scopeResolver.js'
 
 /**
  * What a (re)generation of a week must carry over from the week's current
  * menu: locked slots (the user said "don't touch"), vetoed recipes and
- * "sin cocinar" days. The previous row stays in the DB as history; the new
- * row is what the UI reads. Used by POST /menu/generate and the assistant's
+ * "sin cocinar" days. The previous row stays in the DB as history (unless
+ * it is an empty one: `saveWeekRow`, PRO-1144); the new row is what the UI reads. Used by POST /menu/generate and the assistant's
  * generate_weekly_menu so both keep the same promises.
  */
 export interface PreviousWeek {
   /** The week's current menu row (none → undefined). */
   menuId?: string
+  /** PRO-1298: when that row was made (a menu made after the request = the request was a repeat). */
+  createdAt?: Date
   days: DayMenu[] | undefined
   locked: LockedSlots
   bannedRecipeIds: Set<string>
@@ -29,6 +31,7 @@ export async function loadPreviousWeek(userId: string, weekStart: string, db: an
       locked: menus.locked,
       bannedRecipeIds: menus.bannedRecipeIds,
       skippedDays: menus.skippedDays,
+      createdAt: menus.createdAt,
     })
     .from(menus)
     .where(and(scopeWhere(menus.userId, menus.householdId, scope), eq(menus.weekStart, weekStart)))
@@ -36,11 +39,48 @@ export async function loadPreviousWeek(userId: string, weekStart: string, db: an
     .limit(1)
   return {
     ...(typeof previous?.id === 'string' ? { menuId: previous.id } : {}),
+    ...(previous?.createdAt instanceof Date ? { createdAt: previous.createdAt } : {}),
     days: Array.isArray(previous?.days) ? (previous.days as DayMenu[]) : undefined,
     locked: lockedThatExist((previous?.locked as LockedSlots | null) ?? {}, previous?.days as DayMenu[] | undefined),
     bannedRecipeIds: new Set<string>(previous?.bannedRecipeIds ?? []),
     skippedDays: new Set<number>(previous?.skippedDays ?? []),
   }
+}
+
+/**
+ * PRO-1144 · One row per week. Generating (the web, Mimo and the Thursday
+ * autopilot) or emptying a week fills the row it already has when that row
+ * is the empty one a visit left — opening a week with no menu makes it — so
+ * the household doesn't end up with two rows for that week. A row with
+ * dishes stays as history and the new week goes in a new row, as before.
+ * An empty row something already points at (a shopping list, a log, an
+ * edit, Mimo's shadow plan…) isn't reused either: those belong to it.
+ */
+export async function saveWeekRow(
+  previous: Pick<PreviousWeek, 'menuId' | 'days'>,
+  values: typeof menus.$inferInsert,
+  db: any = defaultDb,
+): Promise<typeof menus.$inferSelect> {
+  if (previous.menuId && !menuHasDishes(previous.days) && !(await rowIsReferenced(previous.menuId, db))) {
+    const [filled] = await db
+      .update(menus)
+      // Newest again, as an insert would be; the old verdict was of nothing.
+      .set({ ...values, fit: null, createdAt: new Date() })
+      .where(eq(menus.id, previous.menuId))
+      .returning()
+    if (filled) return filled
+  }
+  const [menu] = await db.insert(menus).values(values).returning()
+  return menu
+}
+
+/** Does any other table point at this menu row? */
+async function rowIsReferenced(menuId: string, db: any): Promise<boolean> {
+  for (const table of [shoppingLists, menuLogs, cookLogs, menuEdits, menuPlans, menuBlindVotes]) {
+    const [row] = await db.select({ id: table.id }).from(table).where(eq(table.menuId, menuId)).limit(1)
+    if (row) return true
+  }
+  return false
 }
 
 /** Locks that still point at a slot with dishes (a lock on an empty slot protects nothing). */
@@ -66,6 +106,36 @@ export function menuHasDishes(days: DayMenu[] | undefined): boolean {
   )
 }
 
+/**
+ * 2026-12-09 · Pure: is this week still unfilled — never had a dish and was
+ * never generated? `rows` are all its rows (any order); `generated`, whether
+ * any of them has a menu log (a generation, even one that came out empty).
+ * True for the empty row a visit left (or no row at all): the page fills it
+ * with the semana tipo. False for a week emptied on purpose («Vaciar semana»
+ * leaves the old row with its dishes as history).
+ */
+export function weekIsUnfilled(rows: ReadonlyArray<{ days: unknown }>, generated: boolean): boolean {
+  if (generated) return false
+  return !rows.some((r) => menuHasDishes(r.days as DayMenu[] | undefined))
+}
+
+/** `weekIsUnfilled` for a household's week, from the DB. */
+export async function loadWeekIsUnfilled(userId: string, weekStart: string, db: any = defaultDb): Promise<boolean> {
+  const scope = await resolveScope(userId, db)
+  const rows: Array<{ id: string; days: unknown }> = await db
+    .select({ id: menus.id, days: menus.days })
+    .from(menus)
+    .where(and(scopeWhere(menus.userId, menus.householdId, scope), eq(menus.weekStart, weekStart)))
+  if (!weekIsUnfilled(rows, false)) return false
+  if (rows.length === 0) return true
+  const [log] = await db
+    .select({ id: menuLogs.id })
+    .from(menuLogs)
+    .where(inArray(menuLogs.menuId, rows.map((r) => r.id)))
+    .limit(1)
+  return !log
+}
+
 /** Copy locked slots from the previous week into freshly built days (in place) and return them. */
 export function keepLockedSlots(days: DayMenu[], previous: DayMenu[] | undefined, locked: LockedSlots): DayMenu[] {
   if (!previous) return days
@@ -77,6 +147,28 @@ export function keepLockedSlots(days: DayMenu[], previous: DayMenu[] | undefined
     }
   }
   return days
+}
+
+/**
+ * «¿Rehago la semana que viene con vuestros platos?» (after the repertoire
+ * cards): the redo keeps what is already cooked, as it keeps the locked
+ * meals — a meal marked eaten, a táper already made (freezer, fridge,
+ * «sobras de otro día») and a batch dish whose batch day is `today` or
+ * before. Pure: the week's locks plus those slots, for the generator only
+ * (the stored `locked` stays the household's own).
+ */
+export function withCookedLocks(locked: LockedSlots, days: DayMenu[] | undefined, today: string): LockedSlots {
+  const out: LockedSlots = Object.fromEntries(Object.entries(locked).map(([d, m]) => [d, { ...m }]))
+  ;(days ?? []).forEach((day, dayIndex) => {
+    for (const [meal, slot] of Object.entries(day ?? {})) {
+      const cooked =
+        slot?.eaten === true ||
+        (slot?.dishes ?? []).some((d) => (d.kind === 'recipe' && isTaperVariant(d.variant)) || (isBatchCooked(d) && d.batchDate <= today))
+      if (!cooked) continue
+      out[String(dayIndex)] = { ...(out[String(dayIndex)] ?? {}), [meal]: true }
+    }
+  })
+  return out
 }
 
 /**

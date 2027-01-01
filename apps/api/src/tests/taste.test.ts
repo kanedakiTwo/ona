@@ -81,7 +81,9 @@ describe('cards', () => {
     expect(formatMinutes(28)).toBe('28 min')
     expect(formatMinutes(200)).toBe('3 h 20 min')
     const lentejas = tasteCatalog.find((r) => r.name === 'Lentejas estofadas')!
-    expect(cardMeta({ ...lentejas, totalTime: 53 })).toBe('Cuchara · 53 min')
+    expect(cardMeta({ ...lentejas, prepTime: null, activeTime: 10, cookTime: 40, totalTime: 53 })).toBe('Cuchara · Prep. 10 min · Cocción 40 min')
+    // Neither time known: the total.
+    expect(cardMeta({ ...lentejas, prepTime: null, activeTime: null, cookTime: null, totalTime: 53 })).toBe('Cuchara · 53 min')
     expect(toCard(lentejas).recipeId).toBe(lentejas.id)
   })
 

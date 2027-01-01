@@ -3,18 +3,24 @@
  * (tiempo, aparatos, nivel) and «Lo que os gusta» (cocinas, «No os gusta»).
  * Pure, so they're tested without a browser.
  */
-import { dayTimeBudget, formatDayTimeBudget, type DayTimeBudget } from "@ona/shared"
+import { dayTimeBudget, formatDayTimeBudget, sameDayTimeBudget, type DayTimeBudget } from "@ona/shared"
 
 const SKILL: Record<string, string> = { easy: "Nivel fácil", medium: "Nivel medio", advanced: "Nivel avanzado" }
 
+/** «20 min de trabajo», «30 min» (a total limit alone), or both. */
 function minutes(b: DayTimeBudget): string {
-  return b.mode === "activo" ? formatDayTimeBudget(b) : `${b.minutes} min`
+  return b.total && !b.activo ? `${b.total} min` : formatDayTimeBudget(b)
 }
 
-/** «30 min entre semana · 90 min el finde», from `time_available` (Monday and Saturday stand for each half). */
+/**
+ * «30 min entre semana · 90 min el finde», from `time_available` (Monday and
+ * Saturday stand for each half); the same both halves (the sign-up's «Lo
+ * mínimo»), «20 min de trabajo todos los días».
+ */
 export function timeLine(timeAvailable: unknown): string | null {
   const weekday = dayTimeBudget(timeAvailable, 0)
   const weekend = dayTimeBudget(timeAvailable, 5)
+  if (weekday && weekend && sameDayTimeBudget(weekday, weekend)) return `${minutes(weekday)} todos los días`
   const parts = [weekday && `${minutes(weekday)} entre semana`, weekend && `${minutes(weekend)} el finde`].filter(Boolean)
   return parts.length > 0 ? parts.join(" · ") : null
 }

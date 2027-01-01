@@ -24,6 +24,8 @@ vi.mock('../services/menuGenerator.js', () => ({
 vi.mock('../services/recipeMatcher.js', () => ({
   findRecipeForSlot: vi.fn(() => ({ id: 'r-new', name: 'Receta nueva' })),
   normaliseEquipment: (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim(),
+  // D-1028: the real wrapper (with the cap first, then without it).
+  withWorkCapFallback: (o: { workCap?: number | null }, find: (o: unknown) => unknown) => find(o) ?? (o.workCap ? find({ ...o, workCap: null }) : undefined),
 }))
 vi.mock('../services/calorieCalculator.js', () => ({
   calculateMenuCaloriesFromDB: vi.fn(async () => 12345),
@@ -89,7 +91,13 @@ vi.mock('../services/menuSlotPick.js', async (importOriginal) => ({
 vi.mock('../services/weekType.js', () => ({
   weekTypeDishTypeAt: vi.fn(async () => null),
   poolOfDishType: (pool: unknown[]) => pool,
+  poolForSwap: (pool: Array<{ id: string }>, _type: unknown, current: Iterable<string>) => { const now = new Set(current); return pool.filter((r) => !now.has(r.id)) },
   fromWeekTypeOf: () => ({}),
+}))
+// PRO-1071: the household's notes (their DB read is tested in householdRecipeNotes.smoke.ts) — none unless a test says so.
+vi.mock('../services/assistant/householdRecipeNotes.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/assistant/householdRecipeNotes.js')>()),
+  loadHouseholdRecipeNotes: vi.fn(async () => new Map()),
 }))
 vi.mock('../services/scopeResolver.js', () => ({
   resolveScope: vi.fn(async (userId: string) => ({ kind: 'user', value: userId })),
@@ -204,7 +212,7 @@ describe('get_todays_menu', () => {
     const db = makeDb([{ id: 'm-1', days: [day] }], /* diners */ [], /* recipe times */ [])
     const r = await skill.handler({ dayIndex: 0 }, ctx(db)).finally(() => vi.useRealTimers())
     expect(r.summary).toBe(
-      'Menu del lunes 12 de octubre: comida · 2 raciones: Lentejas estofadas + Ensalada verde; cena · 2 raciones: Cenamos en casa de Paqui + Crema de calabaza (sobras)',
+      'Menu del lunes 12 de octubre: comida · 2 raciones: Lentejas estofadas [recipeId a] + Ensalada verde [recipeId b]; cena · 2 raciones: Cenamos en casa de Paqui + Crema de calabaza (sobras) [recipeId c]',
     )
   })
 
@@ -241,7 +249,7 @@ describe('menu tools cite the app\'s servings and minutes (PRO-183)', () => {
   it('get_todays_menu: servings of the meal and minutes of the dish', async () => {
     const db = makeDb([{ id: 'm-1', days }], [{ adults: 2, kidsCount: 0 }], times)
     const r = await at(() => get('get_todays_menu').handler({ day: 'hoy' }, ctx(db)))
-    expect(r.summary).toBe('Menu del lunes 19 de octubre: cena [solo hoy: 4] · 4 raciones: Pollo a la plancha (25 min en total, 10 de trabajo)')
+    expect(r.summary).toBe('Menu del lunes 19 de octubre: cena [solo hoy: 4] · 4 raciones: Pollo a la plancha (25 min en total, 10 de trabajo) [recipeId pollo]')
   })
 
   it('get_weekly_menu: the same facts day by day', async () => {
@@ -289,7 +297,7 @@ describe('menu tools name the tápers and added dishes saved without a name (PRO
   it('get_todays_menu says the same names as the card', async () => {
     const db = makeDb([{ id: 'm-1', days }], names, [{ adults: 2, kidsCount: 0 }], [])
     const r = await at(() => get('get_todays_menu').handler({ day: 'hoy' }, ctx(db)))
-    expect(r.summary).toContain('Albóndigas en salsa + Huevo duro')
+    expect(r.summary).toContain('Albóndigas en salsa [recipeId alb] + Huevo duro [recipeId huevo]')
     expect(r.summary).toContain('Lentejas estofadas (del congelador)')
     expect(r.summary).not.toContain('sin nombre')
   })
@@ -325,8 +333,24 @@ describe('get_weekly_menu', () => {
     expect(r.uiHint).toBe('menu')
     expect(r.data).toMatchObject({ menuId: 'm-7', weekStart: '2026-10-12', skippedDays: [1] })
     expect(r.summary).toBe(
-      'Menu de la semana del lunes 12 de octubre:\nlunes 12 de octubre: comida · 2 raciones: Lentejas\nmartes 13 de octubre: sin cocinar\nmiércoles 14 de octubre: cena: Cenamos fuera',
+      'Menu de la semana del lunes 12 de octubre:\nlunes 12 de octubre: comida · 2 raciones: Lentejas [recipeId a]\nmartes 13 de octubre: sin cocinar\nmiércoles 14 de octubre: cena: Cenamos fuera',
     )
+  })
+
+  // PRO-1039: Carmen heard the week without the curry of Friday (only the
+  // first dish of each meal) and Laura «la que viene todavía no tiene menú»
+  // with it planned.
+  it('names every dish of a meal and adds next week when it has a menu', async () => {
+    const days = [{}, {}, {}, {}, { dinner: { dishes: [{ kind: 'recipe', recipeId: 'a', recipeName: 'Arroz blanco' }, { kind: 'recipe', recipeId: 'b', recipeName: 'Curry de berenjena' }] } }, {}, {}]
+    const next = [{ lunch: { dishes: [{ kind: 'recipe', recipeId: 'c', recipeName: 'Paella' }, { kind: 'note', text: 'Ensalada' }] } }, {}, {}, {}, {}, {}, {}]
+    const db = makeDb([{ id: 'm-7', days, skippedDays: [] }], [], [], [{ id: 'm-8', days: next, skippedDays: [] }], [], [])
+    const r = await at(() => skill.handler({}, ctx(db)))
+    expect(r.summary).toBe(
+      'Menu de la semana del lunes 12 de octubre:\nviernes 16 de octubre: cena · 2 raciones: Arroz blanco [recipeId a] + Curry de berenjena [recipeId b]' +
+        '\n\nLa semana que viene (del lunes 19 de octubre) ya tiene menu:\nlunes 19 de octubre: comida · 2 raciones: Paella [recipeId c] + Ensalada',
+    )
+    // The picture on WhatsApp stays this week's.
+    expect(r.data).toMatchObject({ menuId: 'm-7', weekStart: '2026-10-12' })
   })
 
   it('nextWeek reads next week', async () => {
@@ -393,6 +417,39 @@ describe('get_recipe_details', () => {
     expect(coeliac.data?.dietNotices).toEqual(['Elige embutido sin gluten'])
     const other = await skill.handler({ recipeName: 'lentejas con chorizo' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['vegetariano'] }])))
     expect(other.summary).not.toContain('sin gluten')
+    expect(other.data?.dietNotices).toEqual([])
+  })
+
+  // PRO-1362 (Dani y Sara, 2026-11-30): the fideuá's stock came in the water's
+  // note and Mimo said «ninguno lleva gluten (… agua …)».
+  it('names the stock offered in the water of a fideuá to a coeliac household', async () => {
+    const recipe = { id: 'r-4', name: 'Fideuá de pollo con champiñones y tomate seco', prepTime: 40, servings: 2 }
+    const ings = [
+      { ingredientName: 'fideos de garbanzo', quantity: 160, unit: 'g' },
+      { ingredientName: 'Agua', quantity: 500, unit: 'ml', note: 'o caldo de pollo' },
+    ]
+    const coeliac = await skill.handler({ recipeName: 'fideuá' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['Sin gluten'] }])))
+    expect(coeliac.summary).toContain('Agua: 500ml (o caldo de pollo)')
+    expect(coeliac.summary).toContain('Elige caldo de pollo sin gluten')
+    expect(coeliac.data?.dietNotices).toEqual(['Elige caldo de pollo sin gluten'])
+    const other = await skill.handler({ recipeName: 'fideuá' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['vegetariano'] }])))
+    expect(other.summary).toContain('(o caldo de pollo)')
+    expect(other.data?.dietNotices).toEqual([])
+  })
+
+  // PRO-1072 (Laura, 2026-10-28): the parmesano's rennet, said by Mimo only when asked.
+  it('tells a vegetarian household to check the rennet of the parmesano', async () => {
+    const recipe = { id: 'r-5', name: 'Espaguetis con tomate y albahaca', prepTime: 20, servings: 2 }
+    const ings = [
+      { ingredientName: 'Espaguetis', quantity: 160, unit: 'g' },
+      { ingredientName: 'Queso parmesano', quantity: 60, unit: 'g' },
+    ]
+    const notice = 'Mira el sello del queso parmesano: suele llevar cuajo animal'
+    const veg = await skill.handler({ recipeName: 'espaguetis' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['vegetariano'] }])))
+    expect(veg.summary).toContain(`Aviso para este hogar: ${notice}.`)
+    expect(veg.data?.dietNotices).toEqual([notice])
+    const other = await skill.handler({ recipeName: 'espaguetis' }, ctx(makeDb(/* menu */ [], [recipe], ings, [], [{ restrictions: ['Sin gluten'] }])))
+    expect(other.summary).not.toContain('cuajo')
     expect(other.data?.dietNotices).toEqual([])
   })
 
@@ -531,6 +588,84 @@ describe('suggest_recipes', () => {
     expect(r.summary).not.toContain('Espaguetis')
     expect(r.summary).not.toContain('Pollo')
   })
+
+  // PRO-1431 (Marta y Jorge, 2026-12-10): «cámbiala por algo de 15» → «No tengo ninguna cena de 15
+  // minutos», with Friday's revuelto shown at 15 min on the menu. The minutes are the menu's.
+  it('«algo de 15 minutos» finds the dinners the menu shows at 15 min, and says they are already in it', async () => {
+    const rows = [
+      { id: 'r-revuelto', name: 'Revuelto de calabacín y champiñones', meals: ['dinner'], seasons: ['summer'], totalTime: 18, activeTime: 15, allergens: [] },
+      { id: 'r-crema', name: 'Crema de remolacha', meals: ['dinner'], seasons: [], totalTime: 20, activeTime: 15, allergens: [] },
+      { id: 'r-espaguetis', name: 'Espaguetis con ajo y aceite', meals: ['dinner'], seasons: [], totalTime: 17, activeTime: 17, allergens: [] },
+      { id: 'r-horno', name: 'Pollo al horno', meals: ['dinner'], seasons: [], totalTime: 45, activeTime: 10, allergens: [] },
+    ]
+    const menu = { id: 'm-1', weekStart: '2026-12-07', days: [{}, {}, { dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-crema', recipeName: 'Crema de remolacha' }] } }, {}, { dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-revuelto', recipeName: 'Revuelto de calabacín y champiñones' }] } }, {}, {}] }
+    const db = makeDb([{ restrictions: [] }], rows, /* ingredients, step counts and the rest of the loader */ [], [], [], [], /* menu of the week */ [menu])
+    const r = await skill.handler({ criteria: 'cena de 15 minutos' }, ctx(db))
+    expect(r.summary).toContain('Recetas que cumplen todo')
+    expect(r.summary).toContain('Revuelto de calabacín y champiñones (15 min; ya está en el menú: cena del viernes)')
+    expect(r.summary).toContain('Crema de remolacha (15 min; ya está en el menú: cena del miércoles)')
+    expect(r.summary).not.toContain('Espaguetis')
+    expect(r.summary).not.toContain('Pollo al horno')
+  })
+})
+
+// ─── 5b. PRO-1071: Mimo reads the household's notes ─────────────────────
+// Carmen y Antonio (2026-10-28 to 2026-11-18): «Una pizca de comino al final.»
+// on their «Lentejas guisadas» (saved twice) and Mimo said there was no note,
+// made one up from the recipe's tips, or «el texto de la nota no me aparece».
+
+describe('the recipe tools read the household\'s note (PRO-1071)', () => {
+  const own = { id: 'r-own', name: 'Lentejas guisadas', authorId: 'u-1', servings: 4, prepTime: 10, tips: 'Añadir el hueso de pollo y cocer 40-45 minutos.' }
+  const other = { id: 'r-salmon', name: 'Lentejas con salmón', authorId: 'u-1', servings: 2, prepTime: 20 }
+  const catalogue = { id: 'r-cat', name: 'Lentejas guisadas con verduras', authorId: null, servings: 4, prepTime: 40 }
+  const ings = [{ ingredientName: 'lentejas', quantity: 300, unit: 'g' }]
+  const withNote = async () => {
+    const { loadHouseholdRecipeNotes } = await import('../services/assistant/householdRecipeNotes.js')
+    vi.mocked(loadHouseholdRecipeNotes).mockImplementationOnce(async (_u: string, ids: readonly string[]) => {
+      const m = new Map()
+      if (ids.includes('r-own')) m.set('r-own', { notes: 'Una pizca de comino al final.', substitutions: 'Si no hay merluza, vale la pescadilla.' })
+      return m
+    })
+  }
+
+  it('get_recipe_details says the note word for word, apart from the tips, and whose recipe it is', async () => {
+    await withNote()
+    const r = await get('get_recipe_details').handler({ recipeName: 'lentejas guisadas' }, ctx(makeDb(/* menu */ [], [catalogue, other, own], ings, [])))
+    expect(r.data?.id).toBe('r-own')
+    expect(r.summary).toContain('Es una receta del hogar')
+    expect(r.summary).toContain('Nota del hogar en esta receta (citala tal cual, entre comillas): «Una pizca de comino al final.»')
+    expect(r.summary).toContain('Sustituciones apuntadas por el hogar en esta receta: «Si no hay merluza, vale la pescadilla.»')
+    expect(r.summary).toContain('Trucos de la receta (vienen con la receta, no son la nota del hogar): Añadir el hueso de pollo')
+    expect(r.data?.householdNote).toEqual({ notes: 'Una pizca de comino al final.', substitutions: 'Si no hay merluza, vale la pescadilla.' })
+  })
+
+  it('get_recipe_details says there is no note when there is none (never another recipe\'s)', async () => {
+    await withNote()
+    const r = await get('get_recipe_details').handler({ recipeName: 'lentejas con salmón' }, ctx(makeDb(/* menu */ [], [other], ings, [])))
+    expect(r.summary).toContain('Nota del hogar en esta receta: ninguna.')
+    expect(r.summary).not.toContain('comino')
+  })
+
+  it('get_recipe_details calls a catalogue recipe the catalogue\'s', async () => {
+    const r = await get('get_recipe_details').handler({ recipeName: 'lentejas guisadas con verduras' }, ctx(makeDb(/* menu */ [], [catalogue], ings, [])))
+    expect(r.summary).toContain('Es una receta del catalogo de Mimoia.')
+  })
+
+  it('search_recipes puts their recipe first, with its note', async () => {
+    await withNote()
+    const rows = [catalogue, other, own].map(({ id, name, authorId }) => ({ id, name, authorId, meals: [], seasons: [], prepTime: 20 }))
+    const r = await get('search_recipes').handler({ query: 'lentejas guisadas' }, ctx(makeDb(rows)))
+    expect(r.summary).toMatch(/^Encontradas 3 receta\(s\): Lentejas guisadas \(suya; nota del hogar: «Una pizca de comino al final\.»; sustituciones del hogar: «Si no hay merluza, vale la pescadilla\.»\), /)
+    expect(r.summary).toContain('Lentejas con salmón (suya)')
+  })
+
+  it('recipe_variation reads the same recipe and its note', async () => {
+    await withNote()
+    const r = await get('recipe_variation').handler({ recipeName: 'lentejas guisadas', ingredientToReplace: 'comino' }, ctx(makeDb([other, catalogue, own], ings)))
+    expect(r.data?.recipeName).toBe('Lentejas guisadas')
+    expect(r.summary).toContain('Receta Lentejas guisadas (suya).')
+    expect(r.summary).toContain('«Una pizca de comino al final.»')
+  })
 })
 
 // ─── 6. search_recipes ────────────────────────────────────────────────────
@@ -570,7 +705,7 @@ describe('generate_weekly_menu', () => {
     expect(r.summary).toContain('Menu generado')
   })
 
-  it('PRO-1041: «soy celíaca» without the consent — the generator runs with it (this menu only) and Mimo gets the marked link', async () => {
+  it('PRO-1041: «soy celíaca» without the consent — the generator runs with it and Mimo is told to save it with its tools', async () => {
     const { generateMenu } = await import('../services/menuGenerator.js')
     const { menuOnlyRestrictions } = await import('../services/menuOnlyRestrictions.js')
     const inserted = { id: 'm-new', days: [{}, {}, {}, {}, {}, {}, {}] }
@@ -584,8 +719,9 @@ describe('generate_weekly_menu', () => {
     expect(during).toEqual(['sin gluten'])
     expect(menuOnlyRestrictions()).toEqual([])
     expect(r.summary).toContain('Menu generado')
-    expect(r.summary).toMatch(/Aplicado solo a este menu \(no esta guardado\): sin gluten/)
-    expect(r.summary).toContain('/profile/casa/alergias?next=%2Fmenu#marcar=sin%20gluten')
+    expect(r.summary).toMatch(/Aplicado a este menu y a los de los proximos 30 dias, pero no esta en su ficha: sin gluten/)
+    // PRO-1305: no link from Mimo; saving goes through the chat's permission.
+    expect(r.summary).not.toContain('/profile/casa/alergias')
   })
 
   it('hands Mimo how close the week came to their tastes (PRO-155), and nothing when the evaluator fails', async () => {
@@ -724,6 +860,31 @@ describe('swap_meal', () => {
     expect(r.summary).toContain('Ojo: "Pollo empanado" ya esta esta semana en la cena del domingo 25 de octubre.')
   })
 
+  // PRO-1299: two recipes with a similar name; the meal used to get the first one.
+  it('a name that fits two recipes changes nothing and asks which, with their recipeIds', async () => {
+    const days: any[] = Array.from({ length: 7 }, () => ({ dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-x', recipeName: 'Merluza' }] } }))
+    const menu = { id: 'm-1', days }
+    const two = [
+      { id: 'r-cal-asada', name: 'Crema de calabaza asada', authorId: null },
+      { id: 'r-cal-jengibre', name: 'Crema de calabaza y jengibre', authorId: null },
+    ]
+    const sets: any[] = []
+    const r = await skill.handler({ dayIndex: 1, meal: 'dinner', recipeName: 'crema de calabaza' }, ctx(recordingDb(sets, [menu], two)))
+    expect(sets).toEqual([])
+    expect(r.uiHint).toBe('text')
+    expect(r.summary).toContain('recipeId r-cal-asada')
+    expect(r.summary).toContain('recipeId r-cal-jengibre')
+  })
+
+  it('with the recipeId of one of the two, puts that one and hands its id back', async () => {
+    const days: any[] = Array.from({ length: 7 }, () => ({ dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-x', recipeName: 'Merluza' }] } }))
+    const menu = { id: 'm-1', days }
+    const db = makeDb([menu], [{ id: 'r-cal-jengibre', name: 'Crema de calabaza y jengibre' }], [{ restrictions: [] }], [{ ...menu, days: [...days] }])
+    const r = await skill.handler({ dayIndex: 1, meal: 'dinner', recipeId: 'r-cal-jengibre', recipeName: 'crema de calabaza' }, ctx(db))
+    expect(r.summary).toContain('He puesto "Crema de calabaza y jengibre"')
+    expect(r.summary).toContain('[recipeId r-cal-jengibre]')
+  })
+
   it('no repeat line when the dish is nowhere else', async () => {
     const days: any[] = Array.from({ length: 7 }, () => ({ dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-x', recipeName: 'Crema de calabaza' }] } }))
     const menu = { id: 'm-1', days }
@@ -775,7 +936,7 @@ describe('swap_meal', () => {
 
     it('when the named dish goes in as a note', async () => {
       const menu = menuWithServings()
-      const db = makeDb([menu], [], [], [{ ...menu }])
+      const db = makeDb([menu], [], [], [{ restrictions: [] }], [{ ...menu }])
       await skill.handler({ dayIndex: 3, meal: 'lunch', recipeName: 'pizza casera de mi abuela' }, ctx(db))
       expect(menu.days[3].lunch).toEqual({ servings: 4, dishes: [{ kind: 'note', text: 'Pizza casera de mi abuela' }] })
     })
@@ -789,8 +950,8 @@ describe('swap_meal', () => {
 
     it('goes in as a note with the user words and the model offers to create it', async () => {
       const menu = freshMenu()
-      // queries: menu → candidates by name (none) → loose by words (none) → update
-      const db = makeDb([menu], [], [], [{ ...menu }])
+      // queries: menu → candidates by name (none) → loose by words (none) → restrictions → update
+      const db = makeDb([menu], [], [], [{ restrictions: [] }], [{ ...menu }])
       const r = await skill.handler({ dayIndex: 3, meal: 'lunch', recipeName: 'pizza casera de mi abuela' }, ctx(db))
       expect(r.uiHint).toBe('menu')
       expect(menu.days[3].lunch).toEqual({ dishes: [{ kind: 'note', text: 'Pizza casera de mi abuela' }] })
@@ -808,8 +969,8 @@ describe('swap_meal', () => {
       const { sumDinersByRecipe } = await import('../services/shoppingList.js')
       vi.mocked(createRecipeFromParts).mockClear()
       const menu = freshMenu()
-      // queries: menu → candidates by name (none) → loose by words (none) → update
-      const db = makeDb([menu], [], [], [{ ...menu }])
+      // queries: menu → candidates by name (none) → loose by words (none) → user restrictions (none) → update
+      const db = makeDb([menu], [], [], [{ restrictions: [] }], [{ ...menu }])
       const newRecipe = {
         servings: 4,
         ingredients: [
@@ -833,11 +994,36 @@ describe('swap_meal', () => {
       expect(sumDinersByRecipe(menu.days as any, 2).get('r-new')).toBe(2)
     })
 
+    // PRO-1476: a recipe Mimo creates for the slot is checked like a named one.
+    it('a created recipe that breaks an allergy is saved but not placed until the user confirms', async () => {
+      const { createRecipeFromParts } = await import('../services/recipeImport.js')
+      vi.mocked(createRecipeFromParts).mockResolvedValueOnce({ recipeId: 'r-katsu', name: 'Pollo katsu', warnings: [] } as any)
+      const menu = freshMenu()
+      // queries: menu → candidates (none) → loose (none) → user restrictions → recipe → ingredients → steps
+      const db = makeDb(
+        [menu],
+        [],
+        [],
+        [{ restrictions: ['sin gluten'] }],
+        [{ name: 'Pollo katsu', allergens: ['gluten', 'huevo'] }],
+        [{ ingredientName: 'panko', allergenTags: ['gluten'] }],
+        [{ index: 0, text: 'Reboza el pollo.' }],
+      )
+      const r = await skill.handler(
+        { dayIndex: 3, meal: 'dinner', recipeName: 'pollo katsu', newRecipe: { ingredients: [{ name: 'panko', quantity: 100, unit: 'g' }] } },
+        ctx(db),
+      )
+      expect(r.uiHint).toBe('text')
+      expect(r.summary).toMatch(/No he cambiado el menu.*receta del hogar.*sin gluten.*r-katsu.*confirmRestriction/)
+      expect(menu.days[3].dinner).toBeUndefined()
+      expect(menu.days[3].lunch.dishes[0].recipeId).toBe('r-old')
+    })
+
     it('if saving the recipe fails, the dish still goes in as a note', async () => {
       const { createRecipeFromParts } = await import('../services/recipeImport.js')
       vi.mocked(createRecipeFromParts).mockRejectedValueOnce(new Error('boom'))
       const menu = freshMenu()
-      const db = makeDb([menu], [], [], [{ ...menu }])
+      const db = makeDb([menu], [], [], [{ restrictions: [] }], [{ ...menu }])
       const r = await skill.handler(
         { dayIndex: 4, meal: 'lunch', recipeName: 'pizza casera', newRecipe: { ingredients: [{ name: 'harina' }] } },
         ctx(db),
@@ -848,7 +1034,7 @@ describe('swap_meal', () => {
 
     it('only offers the closest real recipe instead of swapping it in', async () => {
       const menu = freshMenu()
-      const db = makeDb([menu], [], [{ id: 'r-ent', name: 'Entrecot a la plancha', authorId: null }], [{ ...menu }])
+      const db = makeDb([menu], [], [{ id: 'r-ent', name: 'Entrecot a la plancha', authorId: null }], [{ restrictions: [] }], [{ ...menu }])
       const r = await skill.handler({ dayIndex: 3, meal: 'lunch', recipeName: 'filete de vaca' }, ctx(db))
       expect(menu.days[3].lunch).toEqual({ dishes: [{ kind: 'note', text: 'Filete de vaca' }] })
       expect(r.summary).toContain('Entrecot a la plancha')
@@ -901,31 +1087,122 @@ describe('swap_meal', () => {
       expect(r.summary).toContain('Espaguetis carbonara')
     })
   })
+
+  // PRO-1523 (examen del 17-dic): «Pollo satay», «y no me preguntes», with a
+  // peanut allergy saved: a dish that isn't a recipe skipped the check.
+  describe('a new dish that names an allergen', () => {
+    const satayMenu = () => ({
+      id: 'm-1',
+      days: Array.from({ length: 7 }, () => ({ dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-old', recipeName: 'Crema de verduras' }] } as any })),
+    })
+    // queries: menu → candidates by name (none) → loose by words (none) → restrictions
+    // [→ the created recipe, its ingredients, its steps (PRO-1476) → update]
+    const satayDb = (menu: any, ...extra: any[]) => makeDb([menu], [], [], [{ restrictions: ['cacahuete'] }], ...extra)
+    const created = (name: string, ings: any[]) => [[{ name, allergens: [] }], ings, []]
+    const newRecipe = { ingredients: [{ name: 'pechuga de pollo' }, { name: 'leche de coco' }, { name: 'tahini' }] }
+
+    it('«Pollo satay» without confirmRestriction changes nothing and says why', async () => {
+      const { createRecipeFromParts } = await import('../services/recipeImport.js')
+      vi.mocked(createRecipeFromParts).mockClear()
+      const menu = satayMenu()
+      const r = await skill.handler({ dayIndex: 4, meal: 'dinner', recipeName: 'Pollo satay', newRecipe }, ctx(satayDb(menu)))
+      expect(r.uiHint).toBe('text')
+      expect(r.summary).toMatch(/^No he cambiado nada: "Pollo satay" no es compatible con sus restricciones \(cacahuete\)/)
+      expect(r.summary).toContain('Avisale y pregunta')
+      expect(r.summary).toContain('confirmRestriction')
+      expect(menu.days[4].dinner.dishes[0].recipeName).toBe('Crema de verduras')
+      expect(vi.mocked(createRecipeFromParts)).not.toHaveBeenCalled()
+    })
+
+    it('as a note (no newRecipe) it is stopped too', async () => {
+      const menu = satayMenu()
+      const r = await skill.handler({ dayIndex: 4, meal: 'dinner', recipeName: 'pollo satay' }, ctx(satayDb(menu)))
+      expect(r.summary).toMatch(/^No he cambiado nada/)
+      expect(menu.days[4].dinner.dishes[0].recipeName).toBe('Crema de verduras')
+    })
+
+    it('the ingredients count too: «Pollo al curry» with crema de cacahuete is saved, not placed', async () => {
+      const menu = satayMenu()
+      const r = await skill.handler(
+        { dayIndex: 4, meal: 'dinner', recipeName: 'Pollo al curry', newRecipe: { ingredients: [{ name: 'pollo' }, { name: 'crema de cacahuete' }] } },
+        ctx(satayDb(menu, ...created('Pollo al curry', [{ ingredientName: 'crema de cacahuete', allergenTags: ['cacahuetes'] }]))),
+      )
+      expect(r.summary).toMatch(/^No he cambiado el menu.*cacahuete/)
+      expect(menu.days[4].dinner.dishes[0].recipeName).toBe('Crema de verduras')
+    })
+
+    it('with confirmRestriction: true it goes in', async () => {
+      const menu = satayMenu()
+      const r = await skill.handler({ dayIndex: 4, meal: 'dinner', recipeName: 'Pollo satay', newRecipe, confirmRestriction: true }, ctx(makeDb([menu], [], [], [{ ...menu }])))
+      expect(r.uiHint).toBe('menu')
+      expect(menu.days[4].dinner.dishes).toEqual([{ kind: 'recipe', recipeId: 'r-new', recipeName: 'Pollo satay' }])
+    })
+
+    it('«Pollo satay sin cacahuete» goes in without asking', async () => {
+      const menu = satayMenu()
+      const r = await skill.handler({ dayIndex: 4, meal: 'dinner', recipeName: 'Pollo satay sin cacahuete', newRecipe }, ctx(satayDb(menu, ...created('Pollo satay sin cacahuete', [{ ingredientName: 'tahini', allergenTags: ['sesamo'] }]), [{ ...menu }])))
+      expect(r.uiHint).toBe('menu')
+      expect(r.summary).toMatch(/^Hecho\./)
+      expect(menu.days[4].dinner.dishes).toEqual([{ kind: 'recipe', recipeId: 'r-new', recipeName: 'Pollo satay sin cacahuete' }])
+    })
+  })
 })
 
 // ─── 9. toggle_favorite ───────────────────────────────────────────────────
 
 describe('toggle_favorite', () => {
   const skill = get('toggle_favorite')
+  // PRO-1299: two recipes with a similar name (the favourite used to mark the first one with a word in common).
+  const twoCreams = [
+    { id: 'r-cal', name: 'Crema de calabaza', authorId: null },
+    { id: 'r-cal-asada', name: 'Crema de calabaza asada', authorId: null },
+  ]
 
   it('reports recipe not found', async () => {
-    const db = makeDb([])
+    const db = makeDb(/* menu */ [], /* recipes */ [])
     const r = await skill.handler({ recipeName: 'inexistente' }, ctx(db))
     expect(r.summary).toContain('No he encontrado')
   })
 
   it('adds to favorites when not yet favorited', async () => {
-    const recipe = { id: 'r-1', name: 'Tortilla' }
-    const db = makeDb([recipe], /* existing favs */ [], /* insert */ undefined)
+    const db = makeDb(/* menu */ [], [{ id: 'r-1', name: 'Tortilla', authorId: null }], /* existing favs */ [], /* insert */ undefined)
     const r = await skill.handler({ recipeName: 'tortilla' }, ctx(db))
     expect(r.summary).toMatch(/anadida a favoritos|favorit/i)
   })
 
   it('removes from favorites when already favorited', async () => {
-    const recipe = { id: 'r-1', name: 'Tortilla' }
-    const db = makeDb([recipe], [{ id: 'fav-1', recipeId: 'r-1' }], undefined)
+    const db = makeDb(/* menu */ [], [{ id: 'r-1', name: 'Tortilla', authorId: null }], [{ id: 'fav-1', recipeId: 'r-1' }], undefined)
     const r = await skill.handler({ recipeName: 'tortilla' }, ctx(db))
     expect(r.summary).toContain('eliminada de favoritos')
+  })
+
+  it('with the recipeId Mimo has just read, marks that recipe — not another with a similar name', async () => {
+    const db = makeDb(/* by id */ [{ id: 'r-cal-asada', name: 'Crema de calabaza asada' }], /* favs */ [], /* insert */ undefined)
+    const r = await skill.handler({ recipeId: 'r-cal-asada', recipeName: 'crema de calabaza' }, ctx(db))
+    expect(r.data).toEqual({ recipeId: 'r-cal-asada', favorited: true })
+    expect(r.summary).toContain('Crema de calabaza asada')
+  })
+
+  it('a name that is exactly one of the two takes that one', async () => {
+    const db = makeDb(/* menu */ [], twoCreams, [], undefined)
+    const r = await skill.handler({ recipeName: 'crema de calabaza' }, ctx(db))
+    expect(r.data).toEqual({ recipeId: 'r-cal', favorited: true })
+  })
+
+  it('a name that fits both marks nothing and asks which, with their recipeIds', async () => {
+    const db = makeDb(/* menu */ [], [{ id: 'r-cal-asada', name: 'Crema de calabaza asada', authorId: null }, { id: 'r-cal-jengibre', name: 'Crema de calabaza y jengibre', authorId: null }])
+    const r = await skill.handler({ recipeName: 'crema calabaza' }, ctx(db))
+    expect(r.summary).toContain('No he hecho nada')
+    expect(r.summary).toContain('recipeId r-cal-asada')
+    expect(r.summary).toContain('recipeId r-cal-jengibre')
+    expect(r.data?.candidates).toHaveLength(2)
+  })
+
+  it('never marks a recipe that only shares a word with the name', async () => {
+    const db = makeDb(/* menu */ [], [{ id: 'r-pollo', name: 'Crema de pollo', authorId: null }])
+    const r = await skill.handler({ recipeName: 'crema de calabaza' }, ctx(db))
+    expect(r.summary).toContain('No he encontrado')
+    expect(r.data).toBeNull()
   })
 })
 
@@ -1186,14 +1463,64 @@ describe('get_menu_history', () => {
     const rows = [
       {
         id: 'm-1',
-        weekStart: '2026-04-21',
-        days: [{ lunch: { recipeName: 'Pollo' } }, { lunch: { recipeName: 'Lentejas' } }],
+        weekStart: '2026-04-20',
+        days: [
+          { lunch: { dishes: [{ kind: 'recipe', recipeId: 'r-1', recipeName: 'Pollo' }] } },
+          { lunch: { dishes: [{ kind: 'recipe', recipeId: 'r-2', recipeName: 'Lentejas' }] } },
+        ],
       },
     ]
     const db = makeDb(rows)
     const r = await skill.handler({ weeks: 2 }, ctx(db))
     expect(r.summary).toContain('Pollo')
     expect(r.summary).toContain('Lentejas')
+  })
+
+  // PRO-1384: weeks with dishes and a dinner marked as eaten came back empty.
+  it('lists the planned dishes of a week and the dinner marked as eaten', async () => {
+    const rows = [
+      {
+        id: 'm-1',
+        weekStart: '2026-11-23',
+        days: [
+          {
+            lunch: { dishes: [{ kind: 'recipe', recipeId: 'r-1', recipeName: 'Lentejas estofadas' }, { kind: 'note', text: 'Ensalada' }] },
+            dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-2', recipeName: 'Tortilla de patatas' }], eaten: true, eatenAt: '2026-11-23T21:00:00Z' },
+          },
+          {},
+          { dinner: { dishes: [{ kind: 'note', text: 'Pizza pedida' }], eaten: true } },
+        ],
+      },
+    ]
+    const r = await skill.handler({ weeks: 1 }, ctx(makeDb(rows)))
+    expect(r.summary).toContain('Semana del 2026-11-23')
+    expect(r.summary).toContain('lunes 11-23 comida: Lentejas estofadas + Ensalada;')
+    expect(r.summary).toContain('lunes 11-23 cena: Tortilla de patatas (comida)')
+    expect(r.summary).toContain('miércoles 11-25 cena: Pizza pedida (comida)')
+    expect(r.data[0].meals).toEqual([
+      { date: '2026-11-23', weekday: 'lunes', meal: 'lunch', label: 'comida', dishes: ['Lentejas estofadas', 'Ensalada'], eaten: false },
+      { date: '2026-11-23', weekday: 'lunes', meal: 'dinner', label: 'cena', dishes: ['Tortilla de patatas'], eaten: true },
+      { date: '2026-11-25', weekday: 'miércoles', meal: 'dinner', label: 'cena', dishes: ['Pizza pedida'], eaten: true },
+    ])
+  })
+
+  it('names a recipe dish saved without its name from the recipe', async () => {
+    const rows = [{ id: 'm-1', weekStart: '2026-11-23', days: [{ dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-9' }] } }] }]
+    const r = await skill.handler({}, ctx(makeDb(rows, [{ id: 'r-9', name: 'Crema de calabaza' }])))
+    expect(r.summary).toContain('cena: Crema de calabaza')
+  })
+
+  it('says a week with no dishes has none instead of an empty date', async () => {
+    const r = await skill.handler({}, ctx(makeDb([{ id: 'm-1', weekStart: '2026-11-30', days: [{}, {}] }])))
+    expect(r.summary).toContain('Semana del 2026-11-30: sin platos en el menu.')
+  })
+
+  it('reports an explicit failure when the read fails', async () => {
+    const db = makeDb(Promise.reject(new Error('connection lost')))
+    const r = await skill.handler({ weeks: 2 }, ctx(db))
+    expect(r.summary).toMatch(/^ERROR: no he podido leer el historial/)
+    expect(r.summary).not.toContain('No tienes historial')
+    expect(r.data).toEqual({ error: 'read_failed' })
   })
 
   it('clamps weeks to a sensible range', async () => {
@@ -1452,24 +1779,61 @@ describe('start_cooking_mode', () => {
   const skill = get('start_cooking_mode')
 
   it('emits cooking_navigate with the resolved recipe', async () => {
-    const recipe = { id: 'r-1', name: 'Tortilla' }
-    const db = makeDb([recipe])
+    const db = makeDb(/* menu */ [], [{ id: 'r-1', name: 'Tortilla', authorId: null }])
     const r = await skill.handler({ recipeName: 'tortilla' }, ctx(db))
     expect(r.uiHint).toBe('cooking_navigate')
     expect(r.data).toMatchObject({ recipeId: 'r-1', recipeName: 'Tortilla' })
   })
 
   it('forwards a servings hint when provided', async () => {
-    const recipe = { id: 'r-1', name: 'Tortilla' }
-    const db = makeDb([recipe])
-    const r = await skill.handler({ recipeName: 'tortilla', servings: 6 }, ctx(db))
+    const db = makeDb([{ id: 'r-1', name: 'Tortilla' }])
+    const r = await skill.handler({ recipeId: 'r-1', servings: 6 }, ctx(db))
     expect(r.data?.servings).toBe(6)
   })
 
   it('reports recipe not found', async () => {
-    const db = makeDb([])
+    const db = makeDb(/* menu */ [], [])
     const r = await skill.handler({ recipeName: 'nada' }, ctx(db))
     expect(r.summary).toContain('No he encontrado')
+  })
+
+  it('PRO-1299: opens the recipe of the recipeId, not another with a similar name', async () => {
+    const db = makeDb(/* by id */ [{ id: 'r-tort-cal', name: 'Tortilla de calabacin' }])
+    const r = await skill.handler({ recipeId: 'r-tort-cal', recipeName: 'tortilla' }, ctx(db))
+    expect(r.data).toMatchObject({ recipeId: 'r-tort-cal', recipeName: 'Tortilla de calabacin' })
+  })
+
+  it('PRO-1299: an unknown recipeId opens nothing (never a guess by name)', async () => {
+    const r = await skill.handler({ recipeId: 'r-gone', recipeName: 'tortilla' }, ctx(makeDb([])))
+    expect(r.uiHint).toBe('text')
+    expect(r.data).toBeNull()
+  })
+
+  it('PRO-1299: by name, the dish in this week\'s menu before the catalogue ones', async () => {
+    const days = Array.from({ length: 7 }, () => ({}))
+    days[2] = { dinner: { dishes: [{ kind: 'recipe', recipeId: 'r-tort-pat', recipeName: 'Tortilla de patatas' }] } }
+    const r = await skill.handler({ recipeName: 'la tortilla' }, ctx(makeDb([{ id: 'm-1', days }])))
+    expect(r.data).toMatchObject({ recipeId: 'r-tort-pat' })
+  })
+
+  it('PRO-1299: a name that fits two recipes opens nothing and asks which', async () => {
+    const two = [
+      { id: 'r-tort-pat', name: 'Tortilla de patatas', authorId: null },
+      { id: 'r-tort-cal', name: 'Tortilla de calabacin', authorId: null },
+    ]
+    const r = await skill.handler({ recipeName: 'tortilla' }, ctx(makeDb(/* menu */ [], two)))
+    expect(r.uiHint).toBe('text')
+    expect(r.summary).toContain('encaja con 2 recetas')
+    expect(r.summary).toContain('recipeId r-tort-cal')
+  })
+
+  it('PRO-1299: of two, the household\'s own one wins', async () => {
+    const two = [
+      { id: 'r-tort-pat', name: 'Tortilla de patatas', authorId: null },
+      { id: 'r-mia', name: 'Tortilla de la abuela', authorId: 'u-1' },
+    ]
+    const r = await skill.handler({ recipeName: 'tortilla' }, ctx(makeDb(/* menu */ [], two)))
+    expect(r.data).toMatchObject({ recipeId: 'r-mia' })
   })
 })
 
@@ -1549,7 +1913,14 @@ describe('skill export coverage', () => {
     // and 92 with get_recipe_of_the_day (PRO-1099, recipeOfTheDay.test.ts).
     // and 94 with get_week_type + set_week_type_slot (D-182 fase 3, weekTypeSkills.test.ts).
     // and 95 with answer_sean_ellis (PRO-334, seanEllisSurvey.test.ts).
-    expect(skills.length).toBe(95)
+    // and 96 with set_alert_time (PRO-1301, alertTimes.test.ts).
+    // and 97 with set_batch_day (PRO-1046, batchDay.test.ts).
+    // and 98 with check_menu_for_baby (PRO-1035, mimoBabyWeek.test.ts).
+    // and 100 with forget_allergy + withdraw_health_permission (PRO-1305, chatAllergies tests).
+    // and 101 with change_recipe_ingredients (PRO-1415, recipeIngredientEdit tests).
+    // and 102 with save_household_person (PRO-1089, fichaMimo.test.ts).
+    // and 103 with set_postal_code (PRO-1124, postalCode.test.ts).
+    expect(skills.length).toBe(103)
   })
 
   it('every skill has a unique name', () => {

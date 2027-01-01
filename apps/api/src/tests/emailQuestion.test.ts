@@ -78,7 +78,7 @@ describe('planEmailQuestion', () => {
   it('keeps out each of the five cases and counts why', () => {
     const plan = planEmailQuestion(group(), ctx())
     expect(plan.recipients.map((r) => r.householdId)).toEqual(['h-ok-1', 'h-ok-never'])
-    expect(plan.excluded).toEqual({ activo: 2, interna: 1, prueba: 1, suspendida: 1, baja: 1, ya_enviada: 0 })
+    expect(plan.excluded).toEqual({ activo: 2, interna: 1, prueba: 1, suspendida: 1, baja: 1, sin_confirmar: 0, ya_enviada: 0 })
   })
 
   it.each([
@@ -128,7 +128,7 @@ describe('the email', () => {
     expect(msg).toMatchObject({ to: 'lucia@example.org', subject: QUESTION_SUBJECT, fromName: QUESTION_FROM_NAME, replyToSender: true })
     expect(QUESTION_SUBJECT).toBe('¿Qué te faltó en Mimoia?')
     expect(QUESTION_FROM_NAME).toBe('Miguel de Mimoia')
-    expect(QUESTION_FOOTER).toBe('Te escribo porque tienes cuenta en la beta de Mimoia.')
+    expect(QUESTION_FOOTER).toBe('Te escribo porque tienes cuenta en Mimoia.')
     expect(msg.text).toBe(`Hola, Lucía:\n\n${cleanBody(BODY)}\n\n--\n${QUESTION_FOOTER}`)
     expect(msg.html).toContain('Hola, Lucía:')
     expect(msg.html).toContain('1. Primera pregunta de prueba<br>2. Segunda pregunta de prueba')

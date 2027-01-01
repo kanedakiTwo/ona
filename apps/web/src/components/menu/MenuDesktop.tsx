@@ -59,7 +59,7 @@ import {
   mealEyebrow,
   orderedSlots,
   slotDishParts,
-  slotMinutes,
+  slotTimeLabel,
   splitDay,
   weekColumnLabel,
   weekdayName,
@@ -105,12 +105,16 @@ interface Props {
   onAddMealAuto: (day: number, meal: MealKey, dishType: string | null) => Promise<unknown>
   /** A missing meal as a note («Escribir un plato», «Usar "<lo escrito>" como plato»). */
   onAddNote: (day: number, meal: MealKey, text: string) => void
-  /** «Ya lo tengo hecho» → «Nevera» / «Congelador». */
+  /** «Ya lo tengo en casa» → «Nevera» / «Congelador». */
   onAddFreezer: (day: number, meal: MealKey, recipeId: string, variant: "freezer" | "fridge") => void
   /** «¿Todos los viernes? Ponlo en tu semana tipo» in «Sin plato todavía». */
   weekTypeLink?: boolean
   /** Rendered under the week (vetoes panel, pantry card). */
   footer?: ReactNode
+  /** PRO-1046: «Cocinas hoy» of the selected day, above its meals. */
+  dayTop?: ReactNode
+  /** PRO-1347: the selected day cooks a batch: no «Según tu semana: … fuera» nor «no hay» cards that day. */
+  batchDay?: boolean
 }
 
 interface DragData {
@@ -149,7 +153,7 @@ export function MenuDesktop(p: Props) {
   const { featured, rest } = splitDay(day)
   const slotProps = p.slotPropsFor(p.selectedDay)
   const missing = DAY_MEAL_ORDER.filter((m) => !day || day[m] == null)
-  const absent = absentMeals(p.days, p.selectedDay, p.skippedDays)
+  const absent = p.batchDay ? [] : absentMeals(p.days, p.selectedDay, p.skippedDays)
 
   function onDragStart(e: DragStartEvent) {
     setDragging((e.active.data.current as DragData | undefined) ?? null)
@@ -208,7 +212,8 @@ export function MenuDesktop(p: Props) {
       >
         {/* Hero row */}
         <div ref={heroRef}>
-          {!isSkipped && <WeekTypeDayLine weekStart={p.weekStart} day={p.selectedDay} className="-mt-3 mb-2" />}
+          {p.dayTop && <div className="mb-4">{p.dayTop}</div>}
+          {!isSkipped && !p.batchDay && <WeekTypeDayLine weekStart={p.weekStart} day={p.selectedDay} className="-mt-3 mb-2" />}
           {isSkipped ? (
             <SkippedDay readOnly={p.readOnly} onUnskip={() => p.onUnskipDay(p.selectedDay)} />
           ) : (
@@ -406,7 +411,7 @@ function SideMeal({
   }
   const { main } = slotDishParts(slot)
   const title = main ? dishName(main) : ""
-  const eyebrow = mealEyebrow(mealLabel(meal), slotMinutes(slot))
+  const eyebrow = mealEyebrow(mealLabel(meal), slotTimeLabel(slot))
   const content = (
     <>
       <RecipeCover

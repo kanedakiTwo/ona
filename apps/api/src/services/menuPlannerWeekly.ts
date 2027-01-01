@@ -160,7 +160,7 @@ export async function submitWeeklyPlans(weekStart: string, now: Date, deps: Week
   const skip = (r: WeeklySkipReason) => { skipped[r] = (skipped[r] ?? 0) + 1 }
   const selected: Array<{ c: RefinerCandidate; prepared: Extract<PrepareResult, { ok: true }> }> = []
   for (const c of await deps.listCandidates()) {
-    const elig = refinerEligibility({ now, subscriptionStatus: c.subscriptionStatus, ownerSuspended: c.ownerSuspended })
+    const elig = refinerEligibility({ now, subscriptionStatus: c.subscriptionStatus, ownerSuspended: c.ownerSuspended, householdCreatedAt: c.householdCreatedAt, trialDays: c.trialDays })
     if (!elig.ok) { skip(elig.reason as WeeklySkipReason); continue }
     if (!(await deps.isActive(c, weekStart))) { skip('inactive'); continue }
     if (await deps.capExceeded(c.ownerId)) { skip('spend_cap'); continue }

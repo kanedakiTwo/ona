@@ -4,7 +4,7 @@
  * each cell shows, and which rows are today / past / skipped / empty.
  */
 import { describe, it, expect } from 'vitest'
-import { buildWeekImageModel, photoRecipeIds, stripEmoji } from '../services/weekImage/model.js'
+import { buildWeekImageModel, photoRecipeIds, stripEmoji, weekRecipeIds, withWorkTimes } from '../services/weekImage/model.js'
 import { captionVariants, weekMenuCaption, weekMenuDigest } from '../services/menuText.js'
 import { weekImageTree } from '../services/weekImage/render.js'
 
@@ -73,8 +73,8 @@ describe('buildWeekImageModel — cells', () => {
       week([{ lunch: slot(note('Comida fuera')), dinner: slot(r('Lentejas', { variant: 'leftover' })) }, { dinner: slot(r('Cocido', { variant: 'freezer' })) }]),
       THU,
     )!
-    expect(m.rows[0].cells[0].dishes[0]).toEqual({ name: 'Comida fuera', recipeId: null })
-    expect(m.rows[0].cells[1].dishes[0]).toEqual({ name: 'Lentejas (sobras)', recipeId: 'id-Lentejas' })
+    expect(m.rows[0].cells[0].dishes[0]).toEqual({ name: 'Comida fuera', recipeId: null, workTime: null })
+    expect(m.rows[0].cells[1].dishes[0]).toEqual({ name: 'Lentejas (sobras)', recipeId: 'id-Lentejas', workTime: null })
     expect(m.rows[1].cells[1].dishes[0].name).toBe('Cocido (del congelador)')
   })
 
@@ -222,5 +222,69 @@ describe('the household’s invitation on the forwarded week (PRO-1016, D-132)',
     const plain = buildWeekImageModel(week(LUIS), { today: '2026-10-15' })!
     expect(plain.madeWith).toBeNull()
     expect(JSON.stringify(weekImageTree(plain, () => null))).not.toContain('Hecho con Mimo')
+  })
+})
+
+// Reenfoque (2026-12-11): «un pollo guisado de 51» only seen on opening the
+// recipe. Each dish says the cook's own minutes, as /menu's cards do.
+describe('buildWeekImageModel — minutes of work', () => {
+  it('each cooked dish carries its minutes of work («12 min»): activeTime, else prepTime, never the total', () => {
+    const m = buildWeekImageModel(
+      week([
+        {
+          lunch: slot(r('Pollo guisado', { activeTime: 12, prepTime: 20, totalTime: 51 })),
+          dinner: slot(r('Crema de calabacín', { prepTime: 15, totalTime: 35 })),
+        },
+        { lunch: slot(r('Cocido', { activeTime: 90, totalTime: 180 })), dinner: slot(r('Ensalada', { totalTime: 10 })) },
+      ]),
+      THU,
+    )!
+    const [mon, tue] = m.rows
+    expect(mon.cells[0].dishes[0].workTime).toBe('12 min')
+    expect(mon.cells[1].dishes[0].workTime).toBe('15 min')
+    expect(tue.cells[0].dishes[0].workTime).toBe('1 h 30 min')
+    // Only a total: nothing (the minutes of work, or none).
+    expect(tue.cells[1].dishes[0].workTime).toBeNull()
+  })
+
+  it('no minutes for a note nor a táper (sobras, congelador, nevera, a batch\'s): nothing to cook', () => {
+    const t = { activeTime: 20, totalTime: 40 }
+    const m = buildWeekImageModel(
+      week([
+        { lunch: slot(note('Comida fuera')), dinner: slot(r('Lentejas', { variant: 'leftover', ...t })) },
+        { lunch: slot(r('Cocido', { variant: 'freezer', ...t })), dinner: slot(r('Arroz', { variant: 'fridge', ...t })) },
+        { lunch: slot(r('Pisto', { variant: 'cooked', ...t })), dinner: slot(r('Guiso', { batchDate: '2026-10-12', ...t })) },
+      ]),
+      THU,
+    )!
+    const all = m.rows.flatMap((row) => row.cells.flatMap((c) => c.dishes))
+    expect(all).toHaveLength(6)
+    for (const d of all) expect(d.workTime).toBeNull()
+  })
+
+  it('the stored menu gets its recipes\' times (withWorkTimes / weekRecipeIds), then the image has them', () => {
+    const stored = week([{ lunch: slot(r('Pollo guisado'), note('Pan')), dinner: slot(r('Sopa')) }, null, { dinner: slot(r('Sopa')) }])
+    expect(weekRecipeIds(stored).sort()).toEqual(['id-Pollo guisado', 'id-Sopa'])
+    const timed = withWorkTimes(stored, new Map([['id-Pollo guisado', { activeTime: 12, prepTime: 25 }], ['id-Sopa', { activeTime: null, prepTime: null }]]))
+    const m = buildWeekImageModel(timed, THU)!
+    expect(m.rows[0].cells[0].dishes.map((d) => d.workTime)).toEqual(['12 min', null])
+    expect(m.rows[0].cells[1].dishes[0].workTime).toBeNull()
+    // Nothing looked up: the menu as it was.
+    expect(withWorkTimes(stored, new Map())).toBe(stored)
+  })
+
+  it('the image draws the minutes on their own line, under the name (format A and B)', () => {
+    const a = buildWeekImageModel(week([{ lunch: slot(r('Pollo guisado', { activeTime: 12 })), dinner: slot(r('Sopa')) }]), THU)!
+    expect(a.format).toBe('A')
+    const treeA = JSON.stringify(weekImageTree(a, () => null))
+    expect(treeA).toContain('"children":"12 min"')
+    expect(treeA.indexOf('Pollo guisado')).toBeLessThan(treeA.indexOf('12 min'))
+    expect(treeA.match(/ min"/g)).toHaveLength(1)
+
+    const b = buildWeekImageModel(week([{ lunch: slot(r('Pollo guisado', { activeTime: 12 }), r('Ensalada', { activeTime: 5 })) }]), THU)!
+    expect(b.format).toBe('B')
+    const treeB = JSON.stringify(weekImageTree(b, () => null))
+    expect(treeB.indexOf('Pollo guisado')).toBeLessThan(treeB.indexOf('"children":"12 min"'))
+    expect(treeB.indexOf('"children":"12 min"')).toBeLessThan(treeB.indexOf('+ Ensalada'))
   })
 })

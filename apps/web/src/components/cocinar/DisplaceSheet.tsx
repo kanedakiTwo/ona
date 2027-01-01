@@ -3,7 +3,8 @@
 /**
  * «Cocinar esta» when the meal of now already had something planned
  * (specs/cook-now.md): move it to another day of the week (same meal) or
- * take it out. Closing the sheet counts as «Quitarlas».
+ * take it out. Closing the sheet (swipe down, tap outside, the X, Escape)
+ * cancels: today's dish stays where it was. Only its button takes it out.
  */
 import { useState } from "react"
 import { CalendarArrowUp, Trash2 } from "lucide-react"
@@ -21,6 +22,7 @@ export function DisplaceSheet({
   today,
   targets,
   onChoose,
+  onCancel,
 }: {
   open: boolean
   plannedNames: string[]
@@ -29,6 +31,8 @@ export function DisplaceSheet({
   targets: DisplaceTarget[]
   /** Day the planned dishes move to; null = take them out. */
   onChoose: (displacedTo: number | null) => void
+  /** Closed without choosing: nothing moves, nothing is cooked. */
+  onCancel: () => void
 }) {
   const [showDays, setShowDays] = useState(false)
   const article = plannedNames.length > 1 ? "las" : "el"
@@ -37,7 +41,7 @@ export function DisplaceSheet({
   return (
     <MenuSheet
       open={open}
-      onClose={() => onChoose(null)}
+      onClose={onCancel}
       eyebrow="Cocinar ahora"
       title={
         <>

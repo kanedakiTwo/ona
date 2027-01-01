@@ -45,8 +45,8 @@ test('tapping a product of the month shows only the recipes that use it', async 
   ).json()) as Array<{ id: string }>
   expect(filtered.length).toBeGreaterThanOrEqual(3)
   await expect(cards).toHaveCount(filtered.length)
-  const hrefs = await cards.evaluateAll((els) => els.map((el) => el.getAttribute('href')))
-  expect(hrefs.sort()).toEqual(filtered.map((r) => `/recipes/${r.id}`).sort())
+  const ids = await cards.evaluateAll((els) => els.map((el) => el.getAttribute('data-recipe-id')))
+  expect(ids.sort()).toEqual(filtered.map((r) => r.id).sort())
   await expect(page.getByText(`${filtered.length} recetas`, { exact: true })).toBeVisible()
 
   // The chip takes the filter off: the whole catalogue is back.

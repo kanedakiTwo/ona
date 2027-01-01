@@ -27,7 +27,7 @@ test('recipe detail: marking cooked increments the count', async ({ page }) => {
     .locator('a[href^="/recipes/"]:not([href="/recipes/new"]):not([href="/recipes/mias"]):not([href="/recipes/recetarios"])')
     .first()
   await expect(card).toBeVisible({ timeout: 10_000 })
-  await Promise.all([page.waitForURL(/\/recipes\/[0-9a-f-]{36}(\?|$)/), card.click()])
+  await Promise.all([page.waitForURL(/\/recipes\/[a-z0-9-]+-[0-9a-f]{8}(\?|$)/), card.click()])
 
   // "Empezar a cocinar" lives in the sticky bottom action bar; the
   // "Cocinada" button lives in the Notas tab, so open it and scope to it.

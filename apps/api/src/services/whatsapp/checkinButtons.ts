@@ -5,7 +5,8 @@ import type { Lang } from './language.js'
  *
  *   - «¿qué tal la cena?» (`CHECKIN_BUTTONS` in proactive.ts): 👍 = made it
  *     and liked it (rating 4), 👎 = made it, not again (rating 1: it no
- *     longer comes out on its own in the menu), «No la hice» = not made.
+ *     longer comes out on its own in the menu), «No la hice» = not made
+ *     (PRO-1576: marked on the menu, and the dish offered for another day).
  *     The cooked dinner goes on the day of the check-in, then a short fixed
  *     confirmation. The ids of the earlier check-in (`checkin:yes`,
  *     `checkin:yes:5`, `checkin:yes:3`) still work for messages already out.
@@ -40,6 +41,11 @@ export function checkinAnswerOf(replyId: string | null | undefined): CheckinAnsw
 
 /** A tap counts for a check-in sent this long ago at most (a late tap goes to Mimo). */
 export const CHECKIN_ANSWER_WINDOW_MS = 30 * 60 * 60 * 1000
+/**
+ * PRO-1295: a tap whose button says which check-in it answers counts for
+ * that day's dinner up to a week later (older → Mimo).
+ */
+export const CHECKIN_REF_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 
 /**
  * 20-nov (reviewer, `webhook.emoji_tono_piel_ignorado`): a 👍🏻 typed instead
@@ -88,12 +94,13 @@ export function ratingToSave(existing: number | null | undefined, tapped: number
 /** The fixed confirmation. «La cena» (feminine) fits any dish's gender. */
 export function checkinConfirmation(answer: CheckinAnswer, name: string, lang: Lang = 'es'): string {
   if (lang === 'en') {
-    if (!answer.cooked) return "Fine, I won't note it."
+    if (!answer.cooked) return `Fine, I've left *${name}* as not made. Shall I put it on another day this week? Tell me which and I'll move it.`
     if (answer.rating === 1) return `Noted: *${name}*. I won't put it in the menu on my own again.`
     if (answer.rating === 4 || answer.rating === 5) return `Noted: *${name}*, and that you liked it.`
     return `Noted: *${name}*.`
   }
-  if (!answer.cooked) return 'Vale, no la apunto.'
+  // PRO-1576: the dinner stays as not made and the dish is offered for another day.
+  if (!answer.cooked) return `Vale, dejo la cena (*${name}*) como no hecha. ¿Te la pongo otro día de esta semana? Dime cuál y la muevo.`
   if (answer.rating === 1) return `Apuntada la cena: *${name}*. No la vuelvo a poner sola en el menú.`
   if (answer.rating === 4) return `Apuntada la cena: *${name}*, y que os gustó.`
   if (answer.rating === 5) return `Apuntada la cena: *${name}*, y que es para repetir.`

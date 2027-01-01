@@ -114,10 +114,20 @@ export function ChecklistPanel({
                                   checked ? "line-through decoration-ink-muted/60" : ""
                                 }`}
                               >
-                                <span className="font-mono text-[13px] tabular-nums text-ink-muted">
-                                  {formatQuantity(ing.quantity, ing.unit)}
-                                </span>{" "}
-                                {ing.ingredientName}
+                                {ing.householdAmount ? (
+                                  // PRO-1591: «Sal · muy poca: en esta casa, poca sal».
+                                  <>
+                                    {ing.ingredientName}{" "}
+                                    <span className="font-mono text-[13px] text-ink-muted">· {ing.householdAmount}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="font-mono text-[13px] tabular-nums text-ink-muted">
+                                      {formatQuantity(ing.quantity, ing.unit)}
+                                    </span>{" "}
+                                    {ing.ingredientName}
+                                  </>
+                                )}
                                 {ing.optional && (
                                   <span className="ml-1.5 rounded-full bg-cream-deep px-1.5 py-0.5 text-[10px] uppercase tracking-[0.1em] text-ink-muted">
                                     opcional

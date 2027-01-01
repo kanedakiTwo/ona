@@ -52,6 +52,8 @@ import { menuRecipeHref } from "@/lib/menuReturn"
 import { cookHref } from "@/lib/cookHref"
 import { api } from "@/lib/api"
 import { postRepertoireAnswer } from "@/hooks/useRepertoire"
+import { useBilling } from "@/hooks/useBilling"
+import { isOnGratis } from "@/components/billing/AccountAccessNotice"
 import {
   Ban,
   BookOpen,
@@ -194,6 +196,16 @@ export interface SlotContext {
 }
 
 /** Servings a menu dish opens its recipe / cook mode with (PRO-75). */
+/**
+ * PRO-1569: the one-tap swap works on Gratis (it's the menu's, not Mimo's:
+ * specs/billing.md), but there Mimo rests, so it's «Que elija Mimoia», like
+ * the picker's.
+ */
+function useSwapLabel(): string {
+  const billing = useBilling()
+  return isOnGratis(billing.data) ? "Que elija Mimoia" : "Que elija Mimo"
+}
+
 export function slotServings(ctx: SlotContext): number {
   return ctx.batchServings ?? ctx.slot.servings ?? ctx.defaultDiners
 }
@@ -271,6 +283,7 @@ export function MealOptionsSheets({
   const { open, setOpen } = ctl
   const close = useCallback(() => setOpen(null), [setOpen])
   const router = useRouter()
+  const swapLabel = useSwapLabel()
   const dishes: Dish[] = ctx.slot.dishes ?? []
   const first = dishes.find((d): d is RecipeDish => d.kind === "recipe") ?? null
   const isSingleRecipe = isSingleRecipeMeal(ctx.slot)
@@ -532,7 +545,7 @@ export function MealOptionsSheets({
               onClick={() => openPicker("picker")}
             />
             <PlateButton
-              label={swapping ? "Buscando…" : "Que elija Mimo"}
+              label={swapping ? "Buscando…" : swapLabel}
               action="cambiar_azar"
               variant="outline"
               icon={Shuffle}
@@ -946,6 +959,7 @@ function PlateSheetBody({
 }) {
   const cooked = useMarkCooked(ctx, [dish.recipeId], onAskRating)
   const has = (t: (typeof plate.top)[number]) => plate.top.includes(t)
+  const swapLabel = useSwapLabel()
   const row = (r: (typeof plate.rows)[number]) => plate.rows.includes(r)
   const past = has("cocinamos")
   const eaten = Boolean(ctx.slot.eaten)
@@ -959,7 +973,7 @@ function PlateSheetBody({
           )}
           {has("que_elija_mimo") && (
             <PlateButton
-              label={swapping ? "Buscando…" : "Que elija Mimo"}
+              label={swapping ? "Buscando…" : swapLabel}
               action="cambiar_azar"
               variant="outline"
               icon={Shuffle}

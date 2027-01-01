@@ -19,7 +19,7 @@
  * model (no key, error) only those words and catalogue ingredients count.
  */
 import Anthropic from '@anthropic-ai/sdk'
-import { RESTRICTION_PRESETS, saysNone, unionRestrictions } from '@ona/shared'
+import { MAX_RESTRICTIONS, RESTRICTION_PRESETS, saysNone, unionRestrictions } from '@ona/shared'
 import { env } from '../config/env.js'
 import { CLAUDE_MODEL, LOW_EFFORT, withThinkingRoom } from '../config/models.js'
 import { recordAnthropicCost } from './costLedger.js'
@@ -385,8 +385,8 @@ export async function readFreeRestrictions(userId: string, list: readonly string
   return unionRestrictions(out)
 }
 
-/** Read every free text of the box (at most 8). */
+/** Read every free text of the box (at most `MAX_RESTRICTIONS`, PRO-1570). */
 export async function readRestrictionTexts(userId: string, texts: readonly string[], deps: RestrictionReaderDeps = {}): Promise<RestrictionReading[]> {
-  const clean = [...new Set(texts.map((x) => x.trim()).filter(Boolean))].slice(0, 8)
+  const clean = [...new Set(texts.map((x) => x.trim()).filter(Boolean))].slice(0, MAX_RESTRICTIONS)
   return Promise.all(clean.map((x) => readRestrictionText(userId, x, deps)))
 }

@@ -4,7 +4,7 @@
  * already given): «nada d alergias. la abuela no come higado…» saves
  * «higado». What isn't understood stays as typed (Perfil shows it); «nada» goes.
  */
-import { RESTRICTION_PRESETS, unionRestrictions } from "@ona/shared"
+import { MAX_RESTRICTIONS, RESTRICTION_PRESETS, unionRestrictions } from "@ona/shared"
 import { api } from "@/lib/api"
 
 /** Mirrors `RestrictionReading` in apps/api/src/services/restrictionReader.ts. */
@@ -16,7 +16,7 @@ interface RestrictionReading {
 }
 
 export async function readFreeRestrictions(userId: string, list: readonly string[]): Promise<string[]> {
-  const free = list.filter((r) => !(RESTRICTION_PRESETS as readonly string[]).includes(r)).slice(0, 8)
+  const free = list.filter((r) => !(RESTRICTION_PRESETS as readonly string[]).includes(r)).slice(0, MAX_RESTRICTIONS)
   if (free.length === 0) return [...list]
   const { readings } = await api.post<{ readings: RestrictionReading[] }>(`/user/${userId}/restrictions/read`, { texts: free })
   const byText = new Map(readings.map((r) => [r.text, r]))

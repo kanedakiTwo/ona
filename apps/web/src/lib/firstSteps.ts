@@ -53,9 +53,9 @@ export const FIRST_STEPS: readonly FirstStep[] = [
 
 export const FIRST_STEPS_DONE_LABEL = "Ver mi menú"
 
-/** Who talks to Mimo by WhatsApp: four steps, without Mimo's button (PRO-161). */
-export function firstStepsFor(whatsappLinked: boolean): readonly FirstStep[] {
-  const keys = firstStepKeysFor(whatsappLinked)
+/** Who talks to Mimo by WhatsApp (PRO-161) or is on Gratis (PRO-1569): four steps, without Mimo's button. */
+export function firstStepsFor(whatsappLinked: boolean, gratis = false): readonly FirstStep[] {
+  const keys = firstStepKeysFor(whatsappLinked, gratis)
   return FIRST_STEPS.filter((s) => keys.includes(s.key))
 }
 

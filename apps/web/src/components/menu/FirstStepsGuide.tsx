@@ -3,7 +3,8 @@
 /**
  * «Primeros pasos» (PRO-07): the first time a new account lands on /menu,
  * five steps over the real screen (four for who talks to Mimo by WhatsApp:
- * without the one about Mimo's button, PRO-161), each with a title that
+ * without the one about Mimo's button, PRO-161; also on Gratis, where Mimo
+ * rests, PRO-1569), each with a title that
  * names the thing and one line with what can be done there, the thing lit up
  * and the rest dimmed: the dish on screen (today's; with nothing today, the
  * next one — the page moves to its day, `onOpen`), then Compra, Recetas and
@@ -20,6 +21,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/lib/api"
 import { useWhatsAppStatus } from "@/hooks/useWhatsApp"
+import { useBilling } from "@/hooks/useBilling"
+import { isOnGratis } from "@/components/billing/AccountAccessNotice"
 import { FIRST_STEPS_DONE_LABEL, firstStepText, firstStepsFor } from "@/lib/firstSteps"
 
 type Rect = { top: number; left: number; width: number; height: number }
@@ -68,8 +71,10 @@ export function FirstStepsGuide({
   const cardRef = useRef<HTMLDivElement | null>(null)
   const whatsapp = useWhatsAppStatus()
   const linked = Boolean(whatsapp.data?.linked)
-  const steps = useMemo(() => firstStepsFor(linked), [linked])
-  const open = ready && pending === true && !closed && !whatsapp.isPending
+  const billing = useBilling()
+  const gratis = isOnGratis(billing.data)
+  const steps = useMemo(() => firstStepsFor(linked, gratis), [linked, gratis])
+  const open = ready && pending === true && !closed && !whatsapp.isPending && !billing.isPending
   const onOpenRef = useRef(onOpen)
   onOpenRef.current = onOpen
   const openedRef = useRef(false)

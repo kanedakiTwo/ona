@@ -143,3 +143,49 @@ describe('Carmen and Antonio\'s «poca sal», as it was typed (PRO-1602)', () =>
     expect(withLowSaltLines([{ ingredientName: 'Sal' }])[0].householdAmount).toBe(LOW_SALT_AMOUNT)
   })
 })
+
+/**
+ * PRO-1607 (Carmen y Antonio, 2027-01-01): two more recipes of the menu, as
+ * the catalogue has them — «Chipirones a la plancha…» salts only at the end
+ * (step 6), and «Contramuslos de pollo guisados» in step 1 («Salpimentar»).
+ * Its salt line is «sal», lowercase.
+ */
+describe('the menu\'s chipirones and contramuslos guisados, for a household with «poca sal» (PRO-1607)', () => {
+  const CHIPIRONES = steps([
+    'Secar los chipirones a fondo con papel de cocina. Si quedan mojados, no se tuestan.',
+    'Pelar el ajo y picarlo lo más menudo posible.',
+    'Juntar en un cuenco el ajo, el perejil fresco picado, el zumo de limón y la mitad del aceite de oliva virgen extra. Remover y reservar este aliño.',
+    'Calentar una plancha o una sartén amplia a fuego vivo con el aceite de oliva virgen extra restante.',
+    'Colocar los chipirones bien repartidos, sin que se toquen, y dorarlos por la primera cara.',
+    'Girarlos y dejarlos un poco más por el otro lado. Añadir la sal justo al terminar.',
+    'Pasar los chipirones a una fuente, bañarlos con el aliño y llevarlos a la mesa enseguida.',
+  ])
+  const GUISADOS = steps([
+    'Salpimentar los contramuslos. Dorarlos en aceite a fuego fuerte por ambos lados. Reservar.',
+    'En misma cazuela sofreír cebolla, ajo y zanahoria a fuego medio.',
+    'Añadir tomate y cocinar 5 minutos.',
+    'Verter el vino y dejar evaporar 2 min. Añadir caldo, laurel, tomillo.',
+    'Devolver el pollo a la cazuela, tapar y cocer 30 minutos a fuego suave.',
+  ])
+  const lowSalt = householdLowSalt({ persons: [CARMEN], facts: [] }, ['diabetes, poca sal'])
+
+  it('the chipirones: «En esta casa, poca sal…» right before «Añadir la sal justo al terminar» (the last but one)', () => {
+    const out = withHouseholdSaltSteps(CHIPIRONES, { babies: [], lowSalt })
+    expect(out.map((s) => s.text)).toEqual([...CHIPIRONES.slice(0, 5).map((s) => s.text), LOW_SALT_STEP, CHIPIRONES[5].text, CHIPIRONES[6].text])
+    expect(out[5]).toEqual({ index: 5, text: LOW_SALT_STEP, ingredientRefs: [], forHousehold: true })
+    expect(out.map((s) => s.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+  })
+
+  it('the contramuslos guisados: «En esta casa, poca sal…» first, before «Salpimentar los contramuslos»', () => {
+    const out = withHouseholdSaltSteps(GUISADOS, { babies: [], lowSalt })
+    expect(out.map((s) => s.text)).toEqual([LOW_SALT_STEP, ...GUISADOS.map((s) => s.text)])
+    expect(out[0].forHousehold).toBe(true)
+    expect(out.map((s) => s.index)).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
+  it('their «sal · al gusto» (lowercase) reads «muy poca»; «pimienta negra» as it is', () => {
+    const out = withLowSaltLines([{ ingredientName: 'sal' }, { ingredientName: 'pimienta negra' }])
+    expect(out[0].householdAmount).toBe(LOW_SALT_AMOUNT)
+    expect(out[1].householdAmount).toBeUndefined()
+  })
+})

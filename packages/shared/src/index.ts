@@ -347,7 +347,7 @@ export {
 } from './constants/healthConsent.js'
 export type { HealthConsentState } from './constants/healthConsent.js'
 export { silencesSafety, stripSilencing, SAFETY_FIRST_RULE } from './constants/safetyFirst.js'
-export { RESTRICTION_PRESETS, HOUSEHOLD_DIETS, ALLERGY_PRESETS, NO_CONSENT_DIETS, isNoConsentDiet, needsHealthConsent, dislikeKind, saysNone, unionRestrictions } from './constants/restrictions.js'
+export { MAX_RESTRICTIONS, RESTRICTION_PRESETS, HOUSEHOLD_DIETS, ALLERGY_PRESETS, NO_CONSENT_DIETS, isNoConsentDiet, needsHealthConsent, dislikeKind, saysNone, unionRestrictions } from './constants/restrictions.js'
 export type { DislikeKind } from './constants/restrictions.js'
 export type { RestrictionPreset } from './constants/restrictions.js'
 

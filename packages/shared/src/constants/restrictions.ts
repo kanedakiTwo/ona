@@ -6,6 +6,12 @@
  * dietaryRestrictions.ts), and a test checks each preset maps to a real rule.
  * Users can still type free text ("cilantro", "picante").
  */
+/**
+ * PRO-1570 · How many «Alergias y dieta» one person can keep (the same cap as
+ * `PUT /households/me/people/:id/restrictions`). A baby easily has nine or ten.
+ */
+export const MAX_RESTRICTIONS = 40
+
 export const RESTRICTION_PRESETS = [
   'sin gluten',
   'sin lactosa',

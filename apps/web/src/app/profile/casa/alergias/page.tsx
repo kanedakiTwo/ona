@@ -135,6 +135,8 @@ export default function HouseholdAllergiesPage() {
       if (c?.active) {
         setConsentState(c)
         setConsent(true)
+        // PRO-1570: what is saved was already read; only what is new goes to the reader.
+        for (const r of u?.restrictions ?? []) shown.current.add(r)
       }
       if (draft) {
         // PRO-1363: the screen as it was left, never what was picked while this loaded.

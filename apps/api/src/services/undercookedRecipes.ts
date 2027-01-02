@@ -91,6 +91,8 @@ export const UNDERCOOKED_RECIPES: readonly UndercookedRecipe[] = [
   yolk('Tostadas con aguacate y huevo', 'a3e9d08a-a96e-4eda-805b-75865471f7b9', `${SAFETY_PREFIX} cuece los huevos 10 minutos, hasta que la yema esté firme.`),
   yolk('Revuelto de calabacín', 'bb99c444-4701-4351-8115-bec7fe11e15c', `${SAFETY_PREFIX} remueve hasta que no quede huevo líquido.`),
   mince("Kofta b'siniyah (kofta de cordero y ternera con salsa de tahini)", 'cb246da9-eb0e-4cc2-90dc-22416fe95c0e', `${SAFETY_PREFIX} hornéalas 4 minutos más, hasta que no quede rosa por dentro (71 °C).`),
+  // PRO-1613: imported from ditaly.es on 2027-01-02 (raw beef).
+  mince('Carpaccio de ternera con parmesano', '0ed155bb-ff63-4705-a7b0-1d1959c6a439', `${SAFETY_PREFIX} este plato lleva la carne cruda; mejor otro.`),
 ]
 
 /** Pure: is there someone aged 0 to 2 in the household (ficha persons)? */

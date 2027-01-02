@@ -26,9 +26,9 @@ vi.mock('../services/recipeVisibility.js', () => ({
 const { loadMatchableRecipes } = await import('../services/matchableRecipes.js')
 
 describe('Cocina’s list (COC-510, auditoría up to 2026-11-12, and PRO-1231 up to 2026-11-17)', () => {
-  it('has the 37 runny or raw yolk recipes and the 5 pink or raw meat ones', () => {
+  it('has the 37 runny or raw yolk recipes and the 6 pink or raw meat ones', () => {
     expect(UNDERCOOKED_RECIPES.filter((u) => u.tag === LIQUID_YOLK_TAG)).toHaveLength(37)
-    expect(UNDERCOOKED_RECIPES.filter((u) => u.tag === UNDERCOOKED_MINCE_TAG)).toHaveLength(5)
+    expect(UNDERCOOKED_RECIPES.filter((u) => u.tag === UNDERCOOKED_MINCE_TAG)).toHaveLength(6)
   })
 
   it('names and ids are never repeated', () => {
@@ -47,6 +47,13 @@ describe('Cocina’s list (COC-510, auditoría up to 2026-11-12, and PRO-1231 up
     expect(undercookedEntryFor({ id: 'staging-id', name: 'ensalada cesar' })?.name).toBe('Ensalada César')
     expect(undercookedEntryFor({ id: 'staging-id', name: 'Brick de huevo' })?.tag).toBe(LIQUID_YOLK_TAG)
     expect(undercookedEntryFor({ id: 'staging-id', name: 'Tortilla de patatas' })).toBeNull()
+  })
+
+  it('PRO-1613: the carpaccio de ternera (raw beef) never reaches a baby and tells pregnancy to pick another', () => {
+    const e = undercookedEntryFor({ id: '0ed155bb-ff63-4705-a7b0-1d1959c6a439', name: 'Otro nombre' })
+    expect(e?.tag).toBe(UNDERCOOKED_MINCE_TAG)
+    expect(e?.line).toBe('Para embarazo o bebés: este plato lleva la carne cruda; mejor otro.')
+    expect(undercookedEntryFor({ id: 'staging-id', name: 'carpaccio de ternera con parmesano' })?.tag).toBe(UNDERCOOKED_MINCE_TAG)
   })
 })
 

@@ -202,6 +202,8 @@ interface IngredientBucket {
   sides: Set<string>
   /** PRO-1341: dishes a base bought made («la compro») is for. */
   forDishes: Set<string>
+  /** The menu's dishes this product is for («Lentejas estofadas»). */
+  recipes: Set<string>
 }
 
 export interface ScaledRow {
@@ -215,6 +217,8 @@ export interface ScaledRow {
   side?: string | null
   /** PRO-1341: the product of a base bought made, for these dishes. */
   forDishes?: string[]
+  /** Name of the menu dish this row comes from (not set for a base or a side: those say so themselves). */
+  recipe?: string | null
 }
 
 /** PRO-373: a dish uses `servingsUsed` servings of a base per batch of the dish (`recipe_bases`). */
@@ -788,7 +792,9 @@ export async function generateShoppingList(
       quantity: row.quantity * factor,
       unit: row.unit,
       note: row.note ?? null,
-      ...(baseNameById.has(row.recipeId) ? { [sideIds.has(row.recipeId) ? 'side' : 'base']: baseNameById.get(row.recipeId) } : {}),
+      ...(baseNameById.has(row.recipeId)
+        ? { [sideIds.has(row.recipeId) ? 'side' : 'base']: baseNameById.get(row.recipeId) }
+        : nameById.has(row.recipeId) ? { recipe: nameById.get(row.recipeId) } : {}),
     })
   }
 
@@ -971,6 +977,7 @@ export function aggregateScaledRows(scaled: ScaledRow[], catalogById: Map<string
         bases: new Set(),
         sides: new Set(),
         forDishes: new Set(),
+        recipes: new Set(),
       }
       buckets.set(group.key, bucket)
     }
@@ -986,6 +993,7 @@ export function aggregateScaledRows(scaled: ScaledRow[], catalogById: Map<string
     if (s.base) bucket.bases.add(s.base)
     if (s.side) bucket.sides.add(s.side)
     for (const d of s.forDishes ?? []) bucket.forDishes.add(d)
+    if (s.recipe) bucket.recipes.add(s.recipe)
   }
 
   // 5. Pick canonical unit per product, fold compatible units into it.
@@ -1037,6 +1045,7 @@ export function aggregateScaledRows(scaled: ScaledRow[], catalogById: Map<string
         ...(bucket.bases.size ? { bases: [...bucket.bases] } : {}),
         ...(bucket.sides.size ? { sides: [...bucket.sides] } : {}),
         ...(bucket.forDishes.size ? { forDishes: [...bucket.forDishes] } : {}),
+        ...(bucket.recipes.size ? { recipes: [...bucket.recipes].sort((a, b) => a.localeCompare(b, 'es')) } : {}),
       })
     }
   }

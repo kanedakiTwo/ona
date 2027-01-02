@@ -43,6 +43,12 @@ export interface ShoppingItem {
    * for («Para: Albóndigas, Arroz a la cubana»), under the product's line.
    */
   forDishes?: string[]
+  /**
+   * Menu items: the week's dishes this product is for («Lentejas estofadas»),
+   * shown in the line's sheet («Para: …»). Bases and sides say so in
+   * `bases` / `sides`; comidas fijas and manual lines have none.
+   */
+  recipes?: string[]
   /** Manual items: 'default' when the user typed no amount (stored as 1 u). */
   quantitySource?: 'user' | 'default'
   /**

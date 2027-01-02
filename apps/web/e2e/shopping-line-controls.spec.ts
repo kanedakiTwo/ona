@@ -75,6 +75,8 @@ test('a line has the tick, its name with the amount and the ×, nothing else; th
   // The name opens the sheet with the rest.
   await openSheet(page, ONION)
   const s = sheet(page)
+  // Which of the menu's dishes it is for (Miguel, 2027-01-02).
+  await expect(s.getByTestId('line-sheet-recipes')).toContainText(/Para: .*Alb[oó]ndigas en salsa espa[nñ]ola/i)
   await expect(s.getByRole('button', { name: `Más ${ONION}`, exact: true })).toBeVisible()
   await expect(s.getByRole('button', { name: `Menos ${ONION}`, exact: true })).toBeVisible()
   await expect(amount(page, ONION)).toBeVisible()

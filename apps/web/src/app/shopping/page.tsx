@@ -768,6 +768,12 @@ function LineSheet({ item, listId, busy, onClose }: { item: any | null; listId: 
     <MenuSheet open={!!item} onClose={onClose} eyebrow="Lista de la compra" title={item ? ingredientDisplayName(item.name) : ''}>
       {item ? (
         <div className="space-y-3" data-testid="line-sheet">
+          {Array.isArray(item.recipes) && item.recipes.length > 0 && (
+            // The menu's dishes this product is for (Miguel, 2027-01-02).
+            <p className="text-[14px] text-ink-soft" data-testid="line-sheet-recipes">
+              Para: {item.recipes.join(', ')}
+            </p>
+          )}
           {isStaple ? (
             <p className="text-[15px] text-ink-soft">Es uno de tus básicos: su cantidad se cambia en Mis básicos.</p>
           ) : (
